@@ -1,3 +1,18 @@
+# Rebuild branch scope
+
+This worktree intentionally removes the old `packages/javascript` implementation.
+Do not restore its architecture or public contract merely to satisfy historical
+routes below. The next task will design and implement the replacement renderer.
+Preserve `packages/flutter`, `shared` assets and Flutter tooling unless explicitly
+requested otherwise. Shared JavaScript tooling is not the removed JS library.
+Root `js:*` commands and the JS npm workspace are intentionally absent.
+Only the JSON fixture used by unchanged Flutter tests remains at its old path.
+Historical combined docs/CI/release checks are not valid scaffold completion gates;
+see README.md. For this preparation, verify base ancestry, Flutter/shared tree
+identity, removed package files, npm lock/workspace consistency and clean commit.
+
+---
+
 # PatchMap agent instructions
 
 ## Bootstrap and documentation routing

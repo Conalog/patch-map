@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { compareObservations, compareRuns, contractFingerprint, qualify } from './compare.mjs';
 import { verifyApiBindings } from './api-bindings.mjs';
 import { inventoryPublicApi } from './inventory.mjs';
-import { collectPackageFailures } from '../../packages/javascript/verification/package/evidence.mjs';
+import { collectPackageFailures } from './legacy-js-package-evidence.mjs';
 import { verifyPreparedFlutterAssets } from '../assets/prepare.mjs';
 import { NATIVE_HOST_ROOTS, NATIVE_PACKAGE_INPUTS, SOURCE_SCOPES, isScopedSource } from './inputs.mjs';
 import { dependencyGraph } from '../dependencies/closure.mjs';

@@ -1,30 +1,35 @@
-# PatchMap workspace
+# PatchMap renderer rebuild workspace
 
-Private repository workspace for independently released JavaScript and Flutter packages.
+This branch starts from `release/1.0` at `3ec7687feb00c9dafb0437683fdcd4c721e85d33`.
+The previous JavaScript package (`1.0.0-alpha.12`) has been removed to prepare
+for a new Three.js-based renderer. No replacement renderer is implemented yet.
+The original implementation remains available in the base branch and Git history.
 
-| Owner | Package | Status |
-| --- | --- | --- |
-| `packages/javascript/` | `@conalog/patch-map` | JavaScript renderer; version in its [manifest](packages/javascript/package.json) |
-| `packages/flutter/` | `conalog_patch_map` | Native runtime implemented; [qualification incomplete](docs/engineering/flutter-runtime/coverage.md), publication blocked |
-| `verification/` | `@patch-map/verification` | Private shared tooling |
-| `conformance/` | Shared behavior targets | Definitions; Flutter runtime witnesses pending |
+- `packages/flutter/`: preserved unchanged (`conalog_patch_map` alpha.3).
+- `shared/`: preserved shared icons, fonts and other Flutter inputs.
+- `verification/`, `conformance/`, `.github/`, `docs/engineering/`: retained
+  shared/Flutter tooling and historical contracts. JavaScript and cross-runtime
+  references describe the old implementation, not a contract for the rebuild.
+- `packages/javascript/`: only `tests/fixtures/large-grid-scene.json` remains,
+  because unchanged Flutter tests and SDK workspace copying use that exact path.
+  This is reference data, not JavaScript runtime code.
 
-Use Node.js 22 and `npm ci` at the repository root. JavaScript source, unit tests,
-examples and performance tooling belong to the JavaScript package.
+Use Node.js 22. `npm ci` installs the retained private verification workspace.
+`npm run assets:prepare` prepares Flutter assets only. Flutter package source and
+its package-local configuration were not changed by this preparation commit.
 
-```sh
-npm run js:test
-npm run js:build
-npm run js:verify:package -- --require-audit
-npm run flutter:verify
-npm run verify:tooling
-npm run verify:docs
-```
+The inherited combined documentation checks, release planners and CI workflows
+still assume both packages exist. They are not a passing validation or publication
+path for this temporary scaffold; rework them when the new JavaScript package is
+introduced, before using this branch for releases or merging it. No workflow has
+been deployed or run remotely by this change.
 
-JavaScript installation and usage: [package README](packages/javascript/README.md).
-Flutter consumer setup: [package README](packages/flutter/README.md).
-JavaScript behavior contracts: [package docs](packages/javascript/docs/README.md).
-Repository development: [contributing](CONTRIBUTING.md) and [engineering](docs/engineering/README.md).
-Flutter development environment: [package workflow](docs/engineering/flutter-package.md).
-Independent npm and Dart releases: [release operations](docs/engineering/releases.md).
-Cross-runtime targets and qualification status: [conformance](conformance/README.md).
+The shared evidence helper was moved out of the deleted JS package into
+`verification/conformance/legacy-js-package-evidence.mjs` to preserve shared
+tooling imports. This does not retain the old renderer.
+
+Flutter's preserved `generate_relation_reference.cjs` references deleted JS geometry
+source and cannot regenerate its fixture here; the existing reference JSON remains
+unchanged. Revisit its generator when the replacement geometry is implemented.
+
+Existing lab experiments, other worktrees, and release branches are untouched.
