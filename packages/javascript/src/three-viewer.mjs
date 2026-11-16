@@ -1,0 +1,727 @@
+import * as THREE from 'three';
+import {contains, createCore, layout, resolve, transformPoint} from './core.mjs';
+import {createOrderedBatches, meshBounds} from './rect-batch.mjs';
+import {drawBackend, openBackend} from './three-backend.mjs';
+
+const layer = {side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false};
+
+function interpolate({from, to, start}, now, duration) {
+  const fraction = Math.max(0, Math.min(1, (now - start) / duration));
+  return fraction === 1 ? to : from + (to - from) * fraction;
+}
+
+function normalized(value) {
+  return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
+}
+
+function rectMaterial(color = '#ffffff', radius = 0, opacity = 1, stroke = 0, border = {}) {
+  const material = new THREE.MeshBasicMaterial(layer);
+  material.userData.rectangle = {radius, color: new THREE.Color(color), opacity, stroke,
+    borderColor: new THREE.Color(border.color ?? '#ffffff'), borderWidth: border.width ?? 0};
+  return material;
+}
+
+function placeMesh(mesh, {x, y, width, height}) {
+  mesh.position.set(x + width / 2, y + height / 2, 0);
+  mesh.scale.set(width, -height, 1);
+}
+
+function drawLabel(text, color) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const context = canvas.getContext('2d');
+  context.fillStyle = color;
+  context.font = '600 28px sans-serif';
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  const lines = text.split('\n');
+  for (const [index, line] of lines.entries()) {
+    context.fillText(line, 128, 64 + (index - (lines.length - 1) / 2) * 32, 248);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+export function createViewer(container, {
+  structure, appearance, onSelect = () => {}, animationMs = 0,
+  pixelRatio = Math.min(devicePixelRatio, 2), capture = false, onFrame, backend = 'auto',
+} = {}) {
+  if (!container?.appendChild || !Number.isFinite(animationMs) || animationMs < 0 ||
+      !Number.isFinite(pixelRatio) || pixelRatio <= 0 || !['auto', 'webgpu', 'webgl2'].includes(backend)) {
+    throw new Error('INVALID_VIEWER_OPTIONS');
+  }
+
+  const core = createCore(structure, appearance);
+  const scene = new THREE.Scene();
+  const camera = new THREE.OrthographicCamera(0, 1, 0, 1, -100, 100);
+  const plane = new THREE.PlaneGeometry(1, 1);
+  const batches = createOrderedBatches(plane);
+  const assets = core.assets();
+  const images = new Map();
+  const labelTextures = new Map();
+  const labels = [];
+  const nodes = new Map();
+  const pickOrder = [];
+  const dirty = new Set();
+  const targetDirty = new Map();
+  const elementDirty = new Set();
+  const visibilityDirty = new Set();
+  const animations = new Set();
+  const stats = {frames: 0, objectRefreshes: 0, elementRefreshes: 0, textUploads: 0, orderBuilds: 1, backend: null, disposed: false};
+  const pendingView = {x: 20, y: 20, zoom: 1, width: 1, height: 1};
+  let published;
+  let publishedAt = 0;
+  let renderer;
+  let captured;
+  let observer;
+  let unsubscribe;
+  let raf = null;
+  let selected = null;
+  let drag = null;
+  let order = 0;
+  let viewDirty = true;
+  let labelViewport;
+  let logicalChanges = onFrame ? [] : null;
+  let resolveReady;
+  let rejectReady;
+  const ready = new Promise((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
+  // Callers may use the synchronous handle before observing readiness.
+  ready.catch(() => {});
+
+  function request() {
+    if (!stats.disposed && renderer && raf === null) raf = requestAnimationFrame(frame);
+  }
+
+  function dispose(error = new Error('DISPOSED')) {
+    if (stats.disposed) return;
+    rejectReady(error);
+    stats.disposed = true;
+    published = undefined;
+    drag = null;
+    if (raf !== null) cancelAnimationFrame(raf);
+    raf = null;
+    unsubscribe?.();
+    observer?.disconnect();
+    const canvas = renderer?.domElement;
+    for (const [name, listener] of Object.entries(listeners)) canvas?.removeEventListener(name, listener);
+    scene.traverse(node => node.material?.dispose());
+    for (const image of images.values()) image.texture.dispose();
+    for (const label of labelTextures.values()) label.texture.dispose();
+    labelTextures.clear();
+    labels.length = 0;
+    batches.dispose();
+    plane.dispose();
+    renderer?.dispose().catch(() => {});
+    canvas?.remove();
+    if (captured) captured.width = captured.height = 0;
+    captured = undefined;
+    core.dispose();
+    scene.clear();
+    images.clear();
+    nodes.clear();
+    pickOrder.length = 0;
+    animations.clear();
+    targetDirty.clear();
+    elementDirty.clear();
+    visibilityDirty.clear();
+    if (logicalChanges) logicalChanges.length = 0;
+    dirty.clear();
+  }
+
+  function meshFor(material, group) {
+    const mesh = new THREE.Mesh(plane, material);
+    mesh.renderOrder = order++;
+    mesh.frustumCulled = false;
+    group.add(mesh);
+    batches.track(mesh);
+    return mesh;
+  }
+
+  function loadImage(key, objectId) {
+    if (!images.has(key)) {
+      const image = {owners: new Set(), ready: false, failed: false, texture: null};
+      function complete(failed) {
+        if (stats.disposed) {
+          if (!failed) image.texture.dispose();
+          return;
+        }
+        image.ready = !failed;
+        image.failed = failed;
+        if (failed) stats.assetErrors = (stats.assetErrors ?? 0) + 1;
+        for (const id of image.owners) dirty.add(id);
+        request();
+      }
+      image.texture = new THREE.TextureLoader().load(assets[key].source, () => complete(false), undefined, () => complete(true));
+      image.texture.colorSpace = THREE.SRGBColorSpace;
+      images.set(key, image);
+    }
+    const image = images.get(key);
+    image.owners.add(objectId);
+    return image;
+  }
+
+  function buildScene() {
+    const {sequence, bindings} = core.paintPlan();
+    for (const entry of sequence) {
+      const group = new THREE.Group();
+      scene.add(group);
+      if (entry.type === 'object') {
+        const binding = bindings.get(entry.id);
+        const elements = binding.elements.map(definition => {
+          const material = definition.kind === 'rect'
+            ? rectMaterial(typeof definition.fill === 'string' ? definition.fill : '#ffffff', definition.radius, definition.opacity, 0, definition.border)
+            : new THREE.MeshBasicMaterial({...layer, color: definition.tint ?? '#ffffff'});
+          const mesh = meshFor(material, group);
+          const image = definition.kind === 'image' ? loadImage(definition.asset, entry.id) : null;
+          if (image) mesh.material.map = image.texture;
+          return {definition, mesh, image, tint: definition.kind === 'rect' && definition.tint
+            ? new THREE.Color(definition.tint) : null, text: undefined, textColor: undefined};
+        });
+        const highlight = meshFor(rectMaterial('#ef6c00', 0, 1, 2), group);
+        highlight.visible = false;
+        const gpuHeightKeys = new Set();
+        for (const [key, indices] of binding.dependencies) {
+          if ([...indices].every(index => {
+            const element = elements[index].definition;
+            return element.kind === 'rect' && element.frame?.heightFraction?.input === key;
+          })) gpuHeightKeys.add(key);
+        }
+        const node = {...entry, group, elements, highlight, selectable: binding.selectable !== false,
+          dependencies: binding.dependencies, gpuHeightKeys, visible: false, placement: null,
+          display: Object.create(null), target: {}, tweens: new Map(), dirtyElements: new Set()};
+        nodes.set(entry.id, node);
+        pickOrder.push(node);
+        for (const [index, element] of elements.entries()) {
+          if (element.definition.kind === 'text') labels.push({node, element, index});
+        }
+      } else {
+        const lines = entry.type === 'relation'
+          ? core.relation(entry.id).links
+          : entry.style.points.slice(1).map((point, i) => ({a: entry.style.points[i], b: point}));
+        const radius = entry.style.cap === 'round' ? (entry.style.width ?? 1) / 2 : 0;
+        const meshes = lines.map(() => meshFor(rectMaterial(entry.style.color, radius), group));
+        nodes.set(entry.id, {...entry, group, lines, meshes});
+      }
+      dirty.add(entry.id);
+    }
+  }
+
+  function markElements(node, key) {
+    const indices = node.dependencies.get(key);
+    if (!indices) return;
+    for (const index of indices) markElement(node, index);
+  }
+
+  function markElement(node, index) {
+    if (!node.dirtyElements.size) elementDirty.add(node);
+    node.dirtyElements.add(index);
+  }
+
+  function acceptTarget(node, now, visible, keys, revision) {
+    const next = core.values(node.id);
+    if (!visible || !node.visible) {
+      node.tweens.clear();
+      node.display = Object.assign(Object.create(null), next);
+    } else {
+      for (const key of keys) {
+        if (!Object.hasOwn(next, key)) {
+          node.tweens.delete(key);
+          delete node.display[key];
+          markElements(node, key);
+          continue;
+        }
+        const value = next[key];
+        if (Object.is(value, node.target[key]) && Object.hasOwn(node.target, key)) continue;
+        const previous = node.tweens.get(key);
+        const from = previous?.gpu ? interpolate(previous, publishedAt, animationMs) : node.display[key];
+        if (animationMs > 0 && typeof value === 'number' && typeof from === 'number' && from !== value) {
+          node.display[key] = from;
+          const gpu = node.gpuHeightKeys.has(key) && from >= 0 && from <= 1 && value >= 0 && value <= 1;
+          node.tweens.set(key, {from, to: value, start: now, revision, started: false, gpu});
+        } else {
+          node.display[key] = value;
+          node.tweens.delete(key);
+        }
+        markElements(node, key);
+      }
+    }
+    node.target = next;
+    if (node.tweens.size) animations.add(node);
+    else animations.delete(node);
+  }
+
+  function sampleAnimations(now, effects) {
+    for (const node of animations) {
+      for (const [key, tween] of node.tweens) {
+        const {to, start} = tween;
+        const complete = now - start >= animationMs;
+        if (tween.gpu) {
+          if (effects && !tween.started && now > start) {
+            effects.push([node.id, tween.revision, key]);
+            tween.started = true;
+          }
+          if (complete) {
+            node.display[key] = to;
+            node.tweens.delete(key);
+          }
+          continue;
+        }
+        const value = interpolate(tween, now, animationMs);
+        if (!Object.is(value, node.display[key])) {
+          node.display[key] = value;
+          markElements(node, key);
+          if (effects && !tween.started) {
+            effects.push([node.id, tween.revision, key]);
+            tween.started = true;
+          }
+        }
+        if (complete) node.tweens.delete(key);
+      }
+      if (!node.tweens.size) animations.delete(node);
+    }
+  }
+
+  function labelInView(box) {
+    return labelViewport && box && box.right >= labelViewport.left && box.left <= labelViewport.right &&
+      box.bottom >= labelViewport.top && box.top <= labelViewport.bottom;
+  }
+
+  function releaseLabel(element) {
+    if (!element.labelKey) return;
+    const label = labelTextures.get(element.labelKey);
+    if (!--label.references) {
+      label.texture.dispose();
+      labelTextures.delete(element.labelKey);
+    }
+    element.mesh.material.map = null;
+    element.mesh.material.needsUpdate = true;
+    element.labelKey = null;
+  }
+
+  function assignLabel(element, text, color) {
+    const key = JSON.stringify([color, text]);
+    if (element.labelKey === key) return;
+    releaseLabel(element);
+    if (!labelTextures.has(key)) {
+      labelTextures.set(key, {texture: drawLabel(text, color), references: 0});
+      stats.textUploads++;
+    }
+    const label = labelTextures.get(key);
+    label.references++;
+    element.labelKey = key;
+    element.mesh.material.map = label.texture;
+    element.mesh.material.needsUpdate = true;
+  }
+
+  function refreshElement(node, element) {
+    stats.elementRefreshes++;
+    const {definition, mesh, image, tint} = element;
+    const isText = definition.kind === 'text';
+    const inputs = isText ? node.target : node.display;
+    const fractionSource = definition.frame?.heightFraction;
+    const rect = element.rect ??= layout(fractionSource === undefined ? definition.frame :
+      {...definition.frame, heightFraction: 1}, node.placement);
+    const motion = node.tweens.get(fractionSource?.input);
+    const gpuMotion = motion?.gpu ? motion : null;
+    const fraction = gpuMotion?.from ?? resolve(fractionSource, inputs);
+    const height = fractionSource === undefined ? rect.height
+      : rect.height * normalized(fraction);
+    const difference = rect.height - height;
+    const y = definition.frame?.anchor === 'bottom' ? rect.y + difference
+      : definition.frame?.anchor === 'top' ? rect.y : rect.y + difference / 2;
+    const targetHeight = gpuMotion ? rect.height * normalized(gpuMotion.to) : height;
+    mesh.visible = resolve(definition.visible, inputs) !== false && rect.width > 0 && (height > 0 || targetHeight > 0);
+    if (isText) {
+      const value = resolve(definition.text, inputs);
+      const text = value == null ? '' : String(value);
+      const color = resolve(definition.fill, inputs) ?? '#10243b';
+      const labelWidth = Math.min(rect.width, 70);
+      const labelHeight = Math.min(height, 32);
+      placeMesh(mesh, {
+        x: rect.x + (rect.width - labelWidth) / 2,
+        y: definition.frame?.anchor === 'top' ? y : y + (height - labelHeight) / 2,
+        width: labelWidth, height: labelHeight,
+      });
+      element.labelBounds = meshBounds(mesh);
+      element.inView = Boolean(labelInView(element.labelBounds));
+      mesh.visible &&= element.inView && text.length > 0;
+      if (mesh.visible) assignLabel(element, text, color);
+      else releaseLabel(element);
+      element.text = text;
+    } else {
+      mesh.position.set(rect.x + rect.width / 2, y + height / 2, 0);
+      mesh.scale.set(rect.width, -height, 1);
+      const alignment = definition.frame?.anchor === 'bottom' ? -.5 : definition.frame?.anchor === 'top' ? .5 : 0;
+      mesh.userData.heightMotion = gpuMotion ? {height: targetHeight, shiftY: (targetHeight - height) * alignment,
+        start: gpuMotion.start, end: gpuMotion.start + animationMs} : null;
+      if (image) mesh.visible &&= image.ready;
+      if (definition.kind === 'rect') {
+        const value = resolve(definition.fill, inputs);
+        const color = typeof value === 'string' ? value : '#ffffff';
+        if (color !== element.color) {
+          element.color = color;
+          const uniform = mesh.material.userData.rectangle.color;
+          uniform.set(color);
+          if (tint) uniform.multiply(tint);
+        }
+      }
+    }
+    batches.invalidate(mesh);
+  }
+
+  function refreshObject(node, partial = false) {
+    stats.objectRefreshes++;
+    if (partial) {
+      if (node.visible) {
+        for (const index of node.dirtyElements) refreshElement(node, node.elements[index]);
+      }
+      return;
+    }
+    const object = core.object(node.id);
+    node.placement = object;
+    node.visible = core.visible(node.id);
+    node.group.position.set(object.x, object.y, 0);
+    node.group.rotation.z = object.angle * Math.PI / 180;
+    node.group.visible = node.visible;
+    if (!node.visible) {
+      node.tweens.clear();
+      animations.delete(node);
+      for (const element of node.elements) {
+        releaseLabel(element);
+        batches.invalidate(element.mesh);
+      }
+    } else {
+      for (const element of node.elements) refreshElement(node, element);
+    }
+    placeMesh(node.highlight, {x: 0, y: 0, width: object.width, height: object.height});
+    node.highlight.visible = node.id === selected;
+    batches.invalidate(node.highlight);
+  }
+
+  function updateOffscreenLabels(node, keys, revision) {
+    if (!published || targetDirty.has(node.id)) return false;
+    let hasLabels = false;
+    for (const key of keys) {
+      const indices = node.dependencies.get(key);
+      if (!indices) continue;
+      for (const index of indices) {
+        const element = node.elements[index];
+        if (element.definition.kind !== 'text' || element.definition.frame?.heightFraction?.input === key ||
+            (node.visible && element.inView)) return false;
+        hasLabels = true;
+      }
+    }
+    if (!hasLabels) return false;
+    const next = core.values(node.id);
+    for (const key of keys) {
+      if (Object.hasOwn(next, key)) node.display[key] = next[key];
+      else delete node.display[key];
+    }
+    node.target = next;
+    logicalChanges?.push([node.id, revision]);
+    return true;
+  }
+
+  function center(id) {
+    const object = core.object(id);
+    return transformPoint(object, object.width / 2, object.height / 2);
+  }
+
+  function refreshLines(node) {
+    node.group.visible = node.style.visible !== false;
+    for (const [index, line] of node.lines.entries()) {
+      const a = line.source ? center(line.source) : {x: line.a[0], y: line.a[1]};
+      const b = line.target ? center(line.target) : {x: line.b[0], y: line.b[1]};
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const length = Math.hypot(dx, dy);
+      const width = node.style.width ?? 1;
+      const renderedLength = node.style.cap === 'round' ? length + width : length;
+      const mesh = node.meshes[index];
+      mesh.position.set((a.x + b.x) / 2, (a.y + b.y) / 2, 0);
+      mesh.rotation.z = Math.atan2(dy, dx);
+      mesh.scale.set(renderedLength, -width, 1);
+      batches.invalidate(mesh);
+    }
+  }
+
+  function applyCamera() {
+    const {x, y, zoom, width, height} = pendingView;
+    if (published?.width !== width || published?.height !== height) renderer.setSize(width, height, false);
+    camera.left = -x / zoom;
+    camera.right = (width - x) / zoom;
+    camera.top = -y / zoom;
+    camera.bottom = (height - y) / zoom;
+    camera.updateProjectionMatrix();
+    labelViewport = zoom >= .4 ? {left: camera.left, right: camera.right, top: camera.top, bottom: camera.bottom} : null;
+    if (published && (zoom >= .4 || published.zoom >= .4)) {
+      for (const {node, element, index} of labels) {
+        if (!node.visible) continue;
+        const inView = Boolean(labelInView(element.labelBounds));
+        if (inView !== element.inView) {
+          markElement(node, index);
+          if (inView && targetDirty.has(node.id)) visibilityDirty.add(node.id);
+        }
+      }
+    }
+    viewDirty = false;
+  }
+
+  function frame(now) {
+    raf = null;
+    if (stats.disposed) return;
+    const start = onFrame ? performance.now() : 0;
+    const applied = onFrame ? [] : null;
+    const effects = onFrame ? [] : null;
+    function accept(node, change, visible) {
+      acceptTarget(node, now, visible, change?.keys ?? [], change?.revision);
+      if (applied && change) {
+        const deferred = change.keys.filter(key => node.tweens.get(key)?.revision === change.revision);
+        applied.push([node.id, change.revision, deferred]);
+      }
+    }
+    try {
+      if (viewDirty) applyCamera();
+      const cameraEnd = onFrame ? performance.now() : 0;
+      for (const id of visibilityDirty) {
+        const node = nodes.get(id);
+        const change = targetDirty.get(id);
+        accept(node, change, core.visible(id));
+        targetDirty.delete(id);
+      }
+      visibilityDirty.clear();
+      const preparationStart = targetDirty.size ? performance.now() : 0;
+      let processed = 0;
+      for (const [id, change] of targetDirty) {
+        if (published && processed && performance.now() - preparationStart >= 2) break;
+        const node = nodes.get(id);
+        accept(node, change, node.visible);
+        if (node.dirtyElements.size && !dirty.has(id)) {
+          refreshObject(node, true);
+          node.dirtyElements.clear();
+          elementDirty.delete(node);
+        }
+        targetDirty.delete(id);
+        processed++;
+      }
+      sampleAnimations(now, effects);
+      const valuesEnd = onFrame ? performance.now() : 0;
+      for (const id of dirty) {
+        const node = nodes.get(id);
+        if (node.type === 'object') refreshObject(node);
+        else refreshLines(node);
+      }
+      for (const node of elementDirty) {
+        if (!dirty.has(node.id)) refreshObject(node, true);
+        node.dirtyElements.clear();
+      }
+      elementDirty.clear();
+      dirty.clear();
+      const refreshEnd = onFrame ? performance.now() : 0;
+      batches.prepare(now);
+      const drawStart = onFrame ? performance.now() : 0;
+      const draws = drawBackend(renderer, batches.scene, camera);
+      if (captured) {
+        const canvas = renderer.domElement;
+        if (captured.width !== canvas.width || captured.height !== canvas.height) {
+          captured.width = canvas.width;
+          captured.height = canvas.height;
+        }
+        captured.getContext('2d').drawImage(canvas, 0, 0);
+      }
+      published = {...pendingView};
+      publishedAt = now;
+      stats.frames++;
+      if (stats.frames === 1) resolveReady();
+      if (animations.size || targetDirty.size) request();
+      if (onFrame) {
+        const submitted = performance.now();
+        const logical = logicalChanges;
+        logicalChanges = [];
+        onFrame({timestamp: now, submitted, prepareMs: drawStart - start, drawMs: submitted - drawStart,
+          cameraMs: cameraEnd - start, valuesMs: valuesEnd - cameraEnd, refreshMs: refreshEnd - valuesEnd,
+          batchMs: drawStart - refreshEnd,
+          applied, effects, logical, pending: targetDirty.size, draws, view: {...published}});
+      }
+    } catch (error) {
+      const mounted = stats.frames > 0;
+      dispose(error);
+      if (mounted) throw error;
+    }
+  }
+
+  function resize() {
+    if (stats.disposed) return;
+    const width = Math.max(1, container.clientWidth);
+    const height = Math.max(1, container.clientHeight);
+    if (width === pendingView.width && height === pendingView.height && published) return;
+    Object.assign(pendingView, {width, height});
+    viewDirty = true;
+    request();
+  }
+
+  function point(event, view) {
+    const box = renderer.domElement.getBoundingClientRect();
+    if (!box.width || !box.height) return null;
+    const x = event.clientX - box.left;
+    const y = event.clientY - box.top;
+    if (x < 0 || y < 0 || x >= box.width || y >= box.height) return null;
+    return {x: x * view.width / box.width, y: y * view.height / box.height};
+  }
+
+  function hit(x, y) {
+    for (let index = pickOrder.length - 1; index >= 0; index--) {
+      const node = pickOrder[index];
+      if (node.visible && node.selectable && contains(node.placement, x, y)) return node.id;
+    }
+    return null;
+  }
+
+  const listeners = {
+    pointerdown(event) {
+      if (!published || drag || event.button !== 0) return;
+      const {clientX: x, clientY: y, pointerId} = event;
+      drag = {x, y, startX: x, startY: y, moved: false, pointerId};
+      renderer.domElement.setPointerCapture(pointerId);
+    },
+    pointermove(event) {
+      if (drag?.pointerId !== event.pointerId) return;
+      const {clientX: x, clientY: y} = event;
+      if (Math.hypot(x - drag.startX, y - drag.startY) > 3) drag.moved = true;
+      if (drag.moved) {
+        pendingView.x += x - drag.x;
+        pendingView.y += y - drag.y;
+        viewDirty = true;
+        request();
+      }
+      Object.assign(drag, {x, y});
+    },
+    pointerup(event) {
+      if (drag?.pointerId !== event.pointerId) return;
+      const {moved} = drag;
+      drag = null;
+      if (moved || !published) return;
+      const position = point(event, published);
+      if (!position) return;
+      const id = hit((position.x - published.x) / published.zoom, (position.y - published.y) / published.zoom);
+      if (selected !== id) {
+        if (selected) dirty.add(selected);
+        if (id) dirty.add(id);
+        selected = id;
+        request();
+      }
+      onSelect({objectId: id});
+    },
+    pointercancel(event) {
+      if (drag?.pointerId === event.pointerId) drag = null;
+    },
+    wheel(event) {
+      const p = point(event, pendingView);
+      if (!p) return;
+      event.preventDefault();
+      const zoom = Math.max(.1, Math.min(8, pendingView.zoom * Math.exp(-event.deltaY * .001)));
+      const factor = zoom / pendingView.zoom;
+      if (factor === 1) return;
+      pendingView.x = p.x - (p.x - pendingView.x) * factor;
+      pendingView.y = p.y - (p.y - pendingView.y) * factor;
+      pendingView.zoom = zoom;
+      viewDirty = true;
+      request();
+    },
+  };
+
+  try {
+    buildScene();
+    unsubscribe = core.subscribe(change => {
+      for (const id of change.ids) {
+        const node = nodes.get(id);
+        if (!node) continue;
+        if (change.reason === 'values') {
+          const keys = change.keys.get(id);
+          if (updateOffscreenLabels(node, keys, change.revision)) continue;
+          let pending = targetDirty.get(id);
+          for (const key of keys) {
+            if (!node.dependencies.has(key)) continue;
+            if (!pending) {
+              pending = {keys: [], revision: change.revision};
+              targetDirty.set(id, pending);
+            }
+            pending.revision = change.revision;
+            if (!pending.keys.includes(key)) pending.keys.push(key);
+          }
+        } else {
+          dirty.add(id);
+          if (change.reason === 'visibility') visibilityDirty.add(id);
+        }
+      }
+      if (dirty.size || targetDirty.size) request();
+    });
+  } catch (error) {
+    dispose(error);
+    throw error;
+  }
+
+  openBackend(backend, capture, pixelRatio, dispose).then(({renderer: candidate, actual}) => {
+    if (stats.disposed) {
+      candidate.dispose().catch(() => {});
+      return;
+    }
+    renderer = candidate;
+    stats.backend = actual;
+    if (capture && (actual === 'webgpu' || !renderer.getContext().getContextAttributes().preserveDrawingBuffer)) {
+      captured = document.createElement('canvas');
+    }
+    renderer.domElement.style.cssText = 'width:100%;height:100%;display:block;touch-action:none';
+    container.appendChild(renderer.domElement);
+    observer = new ResizeObserver(resize);
+    observer.observe(container);
+    for (const [name, listener] of Object.entries(listeners)) {
+      renderer.domElement.addEventListener(name, listener, {passive: name !== 'wheel'});
+    }
+    resize();
+  }).catch(dispose);
+
+  return {
+    core, ready, stats,
+    get canvas() { return renderer?.domElement ?? null; },
+    get frameCanvas() { return captured ?? renderer?.domElement ?? null; },
+    setInputs: updates => core.setInputs(updates),
+    setVisible: (id, visible) => core.setVisible(id, visible),
+    setPlacement: (id, placement) => core.setPlacement(id, placement),
+    setCamera({pan, zoom}) {
+      if (stats.disposed) throw new Error('DISPOSED');
+      if (!Number.isFinite(pan?.x) || !Number.isFinite(pan?.y) || !Number.isFinite(zoom) || zoom <= 0) {
+        throw new Error('INVALID_CAMERA');
+      }
+      Object.assign(pendingView, {x: pan.x, y: pan.y, zoom});
+      viewDirty = true;
+      request();
+    },
+    snapshot() {
+      const view = published ?? pendingView;
+      return {
+        stats: {...stats}, selected,
+        camera: {zoom: view.zoom, pan: {x: view.x, y: view.y}},
+        renderer: {...renderer?.info.memory},
+        assets: [...images].map(([id, image]) => ({id, ready: image.ready, failed: image.failed})),
+        objects: pickOrder.map(node => {
+          const display = {...node.display};
+          for (const [key, tween] of node.tweens) {
+            if (tween.gpu) display[key] = interpolate(tween, publishedAt, animationMs);
+          }
+          return {id: node.id, display, visible: node.visible, elements: node.elements.map(({definition, mesh, text}) => {
+            const motion = mesh.userData.heightMotion;
+            const from = Math.abs(mesh.scale.y);
+            const height = motion ? interpolate({from, to: motion.height, start: motion.start}, publishedAt, animationMs) : from;
+            const visible = node.visible && mesh.visible && height > 0;
+            const value = !visible && definition.kind === 'text' ? resolve(definition.text, node.target) : text;
+            return {id: definition.id, visible, width: mesh.scale.x, height, text: value == null ? value : String(value)};
+          })};
+        }),
+      };
+    },
+    dispose() { dispose(); },
+  };
+}

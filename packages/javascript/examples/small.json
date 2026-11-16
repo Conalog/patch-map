@@ -1,0 +1,318 @@
+{
+  "structure": {
+    "format": "patchmap-draft/0",
+    "objects": [
+      {
+        "id": "I1",
+        "placement": {
+          "x": 180,
+          "y": 20,
+          "angle": 0
+        },
+        "bounds": {
+          "width": 60,
+          "height": 80
+        }
+      },
+      {
+        "id": "E1",
+        "placement": {
+          "x": 270,
+          "y": 20,
+          "angle": 0
+        },
+        "bounds": {
+          "width": 40,
+          "height": 70
+        }
+      }
+    ],
+    "grids": [
+      {
+        "id": "G1",
+        "placement": {
+          "x": 20,
+          "y": 20,
+          "angle": 25
+        },
+        "cellBounds": {
+          "width": 40,
+          "height": 80
+        },
+        "gap": {
+          "x": 4,
+          "y": 4
+        },
+        "cells": [
+          [
+            "G1.0.0",
+            null,
+            "G1.0.2"
+          ]
+        ]
+      }
+    ],
+    "relations": [
+      {
+        "id": "R1",
+        "links": [
+          {
+            "source": "G1.0.0",
+            "target": "I1"
+          },
+          {
+            "source": "G1.0.2",
+            "target": "I1"
+          },
+          {
+            "source": "I1",
+            "target": "E1"
+          }
+        ]
+      }
+    ]
+  },
+  "appearance": {
+    "format": "patchmap-draft/0",
+    "assets": {
+      "battery": {
+        "source": "./battery.svg"
+      },
+      "warning": {
+        "source": "./warning.svg"
+      }
+    },
+    "definitions": {
+      "panel": {
+        "elements": [
+          {
+            "id": "frame",
+            "kind": "rect",
+            "frame": {
+              "width": "100%",
+              "height": "100%"
+            },
+            "radius": 6,
+            "fill": "#ffffff"
+          },
+          {
+            "id": "fill",
+            "kind": "rect",
+            "frame": {
+              "inset": 3,
+              "anchor": "bottom",
+              "heightFraction": {
+                "input": "level"
+              }
+            },
+            "radius": 3,
+            "fill": "#377ad6"
+          },
+          {
+            "id": "value",
+            "kind": "text",
+            "text": {
+              "input": "valueText"
+            },
+            "frame": {
+              "anchor": "center"
+            }
+          }
+        ]
+      },
+      "inverter": {
+        "elements": [
+          {
+            "id": "frame",
+            "kind": "rect",
+            "frame": {
+              "width": "100%",
+              "height": "100%"
+            },
+            "fill": "#ffffff"
+          },
+          {
+            "id": "fill",
+            "kind": "rect",
+            "frame": {
+              "inset": {
+                "top": 20,
+                "right": 4,
+                "bottom": 4,
+                "left": 4
+              },
+              "anchor": "bottom",
+              "heightFraction": {
+                "input": "level"
+              }
+            },
+            "radius": 3,
+            "fill": "#377ad6"
+          },
+          {
+            "id": "name",
+            "kind": "text",
+            "text": "INV",
+            "frame": {
+              "anchor": "top"
+            }
+          },
+          {
+            "id": "value",
+            "kind": "text",
+            "text": {
+              "input": "valueText"
+            },
+            "frame": {
+              "anchor": "center"
+            }
+          },
+          {
+            "id": "status",
+            "kind": "image",
+            "asset": "warning",
+            "visible": {
+              "input": "warningVisible"
+            },
+            "frame": {
+              "anchor": "center",
+              "width": 20,
+              "height": 20
+            }
+          }
+        ]
+      },
+      "battery": {
+        "elements": [
+          {
+            "id": "shell",
+            "kind": "image",
+            "asset": "battery",
+            "frame": {
+              "width": "100%",
+              "height": "100%"
+            }
+          },
+          {
+            "id": "fill",
+            "kind": "rect",
+            "frame": {
+              "inset": {
+                "top": 7,
+                "right": 4,
+                "bottom": 4,
+                "left": 4
+              },
+              "anchor": "bottom",
+              "heightFraction": {
+                "input": "level"
+              }
+            },
+            "radius": 3,
+            "fill": "#377ad6"
+          },
+          {
+            "id": "value",
+            "kind": "text",
+            "text": {
+              "input": "valueText"
+            },
+            "frame": {
+              "anchor": "center"
+            }
+          },
+          {
+            "id": "status",
+            "kind": "image",
+            "asset": "warning",
+            "visible": {
+              "input": "warningVisible"
+            },
+            "frame": {
+              "anchor": "center",
+              "width": 20,
+              "height": 20
+            }
+          }
+        ]
+      }
+    },
+    "scene": [
+      {
+        "relationId": "R1",
+        "kind": "line",
+        "visible": true,
+        "width": 2,
+        "color": "#808080"
+      },
+      {
+        "gridId": "G1",
+        "children": [
+          {
+            "objectId": "G1.0.0",
+            "definition": "panel"
+          },
+          {
+            "objectId": "G1.0.2",
+            "definition": "panel",
+            "visible": false
+          }
+        ]
+      },
+      {
+        "objectId": "I1",
+        "definition": "inverter",
+        "elementOverrides": {
+          "name": {
+            "text": "INV-01"
+          }
+        }
+      },
+      {
+        "objectId": "E1",
+        "definition": "battery"
+      },
+      {
+        "id": "divider",
+        "kind": "polyline",
+        "points": [
+          [
+            0,
+            120
+          ],
+          [
+            340,
+            120
+          ]
+        ],
+        "width": 1,
+        "color": "#aaaaaa"
+      }
+    ]
+  },
+  "initial": [
+    {
+      "objectId": "G1.0.0",
+      "inputs": {
+        "level": 0.4,
+        "valueText": "40\nW"
+      }
+    },
+    {
+      "objectId": "I1",
+      "inputs": {
+        "level": 0.6,
+        "valueText": "60\nkW",
+        "warningVisible": false
+      }
+    },
+    {
+      "objectId": "E1",
+      "inputs": {
+        "level": 0.8,
+        "valueText": "80%",
+        "warningVisible": true
+      }
+    }
+  ]
+}
