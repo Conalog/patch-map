@@ -4,6 +4,8 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createCore} from '../src/core.mjs';
 
+export {duplicateScene} from './benchmark-scene.mjs';
+
 const sampleIds = ['HXuYYJMgaZG2xy9', 'ib4yQzD9I1HYrVN', 'C29ZwIFD7KB7VO9'];
 const sides = ['top', 'right', 'bottom', 'left'];
 
@@ -44,49 +46,6 @@ function color(value, colors, id, field) {
 
 export function representative(records) {
   return records.filter(record => sampleIds.includes(record.id));
-}
-
-export function duplicateScene(input) {
-  const result = structuredClone(input);
-  const duplicate = structuredClone(input);
-  const {objects, grids, relations} = duplicate.structure;
-  const extents = objects.map(object => [object.placement.x, object.placement.x + object.bounds.width]);
-  for (const grid of grids) {
-    const columns = Math.max(0, ...grid.cells.map(row => row.length));
-    const width = columns * grid.cellBounds.width + Math.max(columns - 1, 0) * grid.gap.x;
-    extents.push([grid.placement.x, grid.placement.x + width]);
-  }
-  if (!extents.length) throw new Error('Cannot duplicate an empty benchmark scene');
-  const shift = Math.ceil(Math.max(...extents.map(([, right]) => right)) - Math.min(...extents.map(([left]) => left))) + 400;
-  const prefix = id => `copy2/${id}`;
-  for (const object of [...objects, ...grids]) {
-    object.id = prefix(object.id);
-    object.placement.x += shift;
-  }
-  for (const grid of grids) grid.cells = grid.cells.map(row => row.map(id => id === null ? null : prefix(id)));
-  for (const relation of relations) {
-    relation.id = prefix(relation.id);
-    for (const link of relation.links) {
-      link.source = prefix(link.source);
-      link.target = prefix(link.target);
-    }
-  }
-  function rewrite(entry) {
-    if (entry.objectId) entry.objectId = prefix(entry.objectId);
-    else if (entry.relationId) entry.relationId = prefix(entry.relationId);
-    else if (entry.gridId) {
-      entry.gridId = prefix(entry.gridId);
-      entry.children.forEach(rewrite);
-    } else {
-      entry.id = prefix(entry.id);
-      entry.points = entry.points.map(([x, y]) => [x + shift, y]);
-    }
-  }
-  duplicate.appearance.scene.forEach(rewrite);
-  for (const key of ['objects', 'grids', 'relations']) result.structure[key].push(...duplicate.structure[key]);
-  result.appearance.scene.push(...duplicate.appearance.scene);
-  result.initial.push(...duplicate.initial.map(change => ({...change, objectId: prefix(change.objectId)})));
-  return result;
 }
 
 export function convertKuchinashi(records, resources, {only = null} = {}) {

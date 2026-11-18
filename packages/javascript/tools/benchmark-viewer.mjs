@@ -3,7 +3,7 @@ import {mkdir, readFile, realpath, writeFile} from 'node:fs/promises';
 import {arch, cpus, platform, release, totalmem} from 'node:os';
 import {parseArgs} from 'node:util';
 import {chromium} from 'playwright-core';
-import {duplicateScene} from './kuchinashi.mjs';
+import {duplicateScene} from './benchmark-scene.mjs';
 
 const {values: args} = parseArgs({options: {
   protocol: {type: 'string'}, input: {type: 'string'}, backend: {type: 'string', default: 'webgl2'},
@@ -25,25 +25,9 @@ if (identity.root !== await realpath(new URL('..', import.meta.url))) throw new 
 async function measure(page, fixture, mode) {
   const running = page.evaluate(async ({fixture, mode, protocol, requestedBackend, diagnostic}) => {
     const {createViewer} = await import('/src/index.mjs');
-    const usesBar = mode !== 'text';
-    const usesText = mode === 'mixed' || mode === 'text';
+    const {prepareBenchmarkScene} = await import('/tools/benchmark-scene.mjs');
+    const {panelIds, usesBar, usesText, initial} = prepareBenchmarkScene(fixture, mode);
     const workload = mode === 'full' ? protocol.full : protocol.normal;
-    const panelIds = fixture.structure.grids.flatMap(grid => grid.cells.flat().filter(Boolean));
-    const panelSet = new Set(panelIds);
-    if (usesText) {
-      const definitions = new Set();
-      for (const entry of fixture.appearance.scene) {
-        if (entry.gridId) for (const child of entry.children) definitions.add(child.definition);
-      }
-      for (const id of definitions) fixture.appearance.definitions[id].elements.push({
-        id: 'benchmark-text', kind: 'text', text: {input: 'valueText'}, frame: {height: 20}, fill: '#10243b',
-      });
-    }
-    const initial = new Map();
-    for (const change of fixture.initial) {
-      initial.set(change.objectId, panelSet.has(change.objectId)
-        ? {level: .5, barVisible: usesBar, ...(usesText ? {valueText: '500 W'} : {})} : change.inputs);
-    }
     const host = document.createElement('div');
     host.style.cssText = `position:absolute;left:0;top:0;width:${protocol.width}px;height:${protocol.height}px`;
     document.body.append(host);
@@ -154,7 +138,7 @@ async function measure(page, fixture, mode) {
     }
 
     function delay(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
-    viewer.setInputs([...initial].map(([objectId, inputs]) => ({objectId, inputs})));
+    viewer.setInputs(initial);
     cameraAt(0);
     await viewer.ready;
     viewer.canvas.addEventListener('webglcontextlost', () => { contextLost = true; }, {once: true});

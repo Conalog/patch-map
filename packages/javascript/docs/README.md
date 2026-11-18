@@ -144,6 +144,26 @@ Run the local server for the last two commands. Results are written under
 Use `--backend webgpu` to compare the native backend. A budget failure produces
 a nonzero exit and preserves the result.
 
+Open [the renderer benchmark page](http://127.0.0.1:4319/examples/benchmark.html)
+with the same server and prepared `artifacts/kuchinashi/full.json`. It uses the
+same panel duplication, workload configuration and input worker as the CLI.
+Choose ×1 or ×2, a backend and a workload, then start or stop updates while
+exploring the map. The interactive panel labels fit the number and unit on
+two lines. The page reports the active canvas size's interactive
+frame and draw statistics. Use the CLI for the fixed camera and viewport
+comparison.
+
+To enable the PixiJS comparison after `npm ci --ignore-scripts`, run
+`npm run build:benchmark-alpha` in this package. The page loads the npm
+`@conalog/patch-map@1.0.0-alpha.12` release with PixiJS 8.22.0 when selected.
+Both sides use the same 기준 도면 panel IDs, links, scale, input seed and
+period. **Apply scene** loads a static view. **Run workload** starts updates.
+With automatic backend selection, alpha uses WebGL2. Choose a specific
+backend for both runs to compare it. Alpha uses its native middle-button pan,
+text layout and 200 ms bar easing. Callback intervals are sampled by the
+page for both renderers. Alpha's public API reports input acceptance and
+does not expose the CPU frame and draw-call metrics displayed for Three.js.
+
 ## Evidence
 
 - `tests/core.test.mjs`: focused state/ID/binding/order/change/disposal assertions.
