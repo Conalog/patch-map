@@ -9,6 +9,7 @@ const status = byId('status');
 const sceneInfo = byId('scene-info');
 const applyButton = byId('apply');
 const runButton = byId('run');
+const runAllButton = byId('run-all');
 const stopButton = byId('stop');
 const fitButton = byId('fit');
 const focusButton = byId('focus');
@@ -20,7 +21,7 @@ let run;
 let loading = false;
 
 function refreshButtons() {
-  applyButton.disabled = runButton.disabled = loading || Boolean(run);
+  applyButton.disabled = runButton.disabled = runAllButton.disabled = loading || Boolean(run);
   stopButton.disabled = !run;
   fitButton.disabled = focusButton.disabled = loading || !scene;
 }
@@ -143,7 +144,7 @@ function startRun(workload, protocol, data) {
     scoreMs: protocol.scoreMs, startAt: performance.timeOrigin + start});
 }
 
-async function mount(start) {
+async function mount(start, {allPanels = false} = {}) {
   if (loading || run) return;
   const form = new FormData(settings);
   const factor = Number(form.get('factor'));
@@ -170,7 +171,8 @@ async function mount(start) {
     const [original, protocol] = source;
     const fixture = factor === 2 ? duplicateScene(original) : structuredClone(original);
     const data = prepareBenchmarkScene(fixture, mode, {fitPanelLabels: true});
-    const workload = mode === 'full' ? protocol.full : protocol.normal;
+    const schedule = mode === 'full' ? protocol.full : protocol.normal;
+    const workload = allPanels ? {...schedule, partialRatio: 1, fullTick: null} : schedule;
     const onSelect = ({objectId}) => { selection.textContent = objectId ? `선택 · ${objectId}` : '선택 없음'; };
     const structure = createStructure(fixture.structure);
     const extent = {left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity};
@@ -203,7 +205,7 @@ async function mount(start) {
     byId('engine-note').textContent = engine === 'alpha'
       ? 'alpha 기본 조작은 휠 버튼 드래그로 이동, 휠로 확대, 클릭으로 선택입니다. alpha 고유의 텍스트·보간을 사용하며 CPU 프레임과 draw 호출은 미계측입니다.'
       : '기본 조작은 드래그 이동, 휠 확대, 클릭 선택입니다.';
-    const scope = workload.fullTick ? `${workload.partialRatio * 100}% · ${workload.fullTick}번째 전수` : '전수';
+    const scope = workload.fullTick ? `${workload.partialRatio * 100}% · ${workload.fullTick}번째 전수` : '전체 패널';
     byId('protocol').textContent = `${workload.periodMs}ms마다 ${scope} · 준비 ${protocol.warmupMs / 1000}초 · 부하 ${protocol.scoreMs / 1000}초 · DPR ${protocol.dpr}`;
     if (start) startRun(workload, protocol, data);
     else status.textContent = '장면 준비 완료';
@@ -220,7 +222,7 @@ async function mount(start) {
 
 settings.addEventListener('submit', event => {
   event.preventDefault();
-  void mount(true);
+  void mount(true, {allPanels: event.submitter === runAllButton});
 });
 applyButton.addEventListener('click', () => void mount(false));
 stopButton.addEventListener('click', () => finishRun('부하 수동 정지'));

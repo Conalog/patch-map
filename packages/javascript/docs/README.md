@@ -174,7 +174,10 @@ To enable the PixiJS comparison after `npm ci --ignore-scripts`, run
 `npm run build:benchmark-alpha` in this package. The page loads the npm
 `@conalog/patch-map@1.0.0-alpha.12` release with PixiJS 8.22.0 when selected.
 Both sides use the same 기준 도면 panel IDs, links, scale, input seed and
-period. **Apply scene** loads a static view. **Run workload** starts updates.
+period. **장면 적용** loads a static view. **부하 실행** uses the selected
+scenario's schedule. **전체 패널 부하 실행** updates every panel on every tick,
+including offscreen panels. Bar, text and mixed scenarios keep their 300 ms
+period. The full-visibility scenario runs every 200 ms with either button.
 With automatic backend selection, alpha uses WebGL2. Choose a specific
 backend for both runs to compare it. Alpha uses its native middle-button pan,
 text layout and 200 ms bar easing. Callback intervals are sampled by the
