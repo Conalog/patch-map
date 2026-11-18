@@ -1,0 +1,186 @@
+import assert from 'node:assert/strict';
+
+export async function verifyFrameReentry(page) {
+  const cases = await page.evaluate(async () => {
+    const {createViewer} = await import('/src/index.mjs');
+    const request = window.requestAnimationFrame;
+    const cancel = window.cancelAnimationFrame;
+    const clock = Object.getOwnPropertyDescriptor(performance, 'now');
+    const callbacks = new Map();
+    let serial = 0;
+    let time = performance.now();
+    let budget = time;
+    window.requestAnimationFrame = callback => {
+      callbacks.set(++serial, callback);
+      return serial;
+    };
+    window.cancelAnimationFrame = id => callbacks.delete(id);
+    function step(ms = 16) {
+      time += ms;
+      for (const [id, callback] of [...callbacks]) {
+        if (callbacks.delete(id)) callback(time);
+      }
+    }
+
+    const ids = ['A', 'B', 'C'];
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;left:0;top:0;width:200px;height:100px';
+    document.body.append(host);
+    const frames = [];
+    const viewer = createViewer(host, {
+      backend: window.patchmapBackend, capture: true, pixelRatio: 1, animationMs: 200,
+      structure: {objects: ids.map((id, i) => ({
+        id, placement: {x: i * 40, y: 0}, bounds: {width: 40, height: 40},
+      }))},
+      appearance: {
+        definitions: {panel: {elements: [
+          {id: 'bar', kind: 'rect', fill: {input: 'color'},
+            frame: {width: 12, height: 20, heightFraction: {input: 'level'}, anchor: 'bottom'}},
+          {id: 'title', kind: 'text', text: {input: 'title'},
+            frame: {height: 18, anchor: 'top', heightFraction: {input: 'titleSize'}}},
+        ]}},
+        scene: ids.map(objectId => ({objectId, definition: 'panel'})),
+      },
+      onFrame: frame => frames.push(frame.applied.map(([id]) => id)),
+    });
+    const context = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
+    function pixels(x, y, width, height) {
+      context.drawImage(viewer.frameCanvas, x, y, width, height, 0, 0, width, height);
+      return context.getImageData(0, 0, width, height).data;
+    }
+    const label = () => pixels(100, 20, 40, 18);
+    const equal = (a, b) => a.every((channel, i) => channel === b[i]);
+    const update = (objectId, inputs) => viewer.setInputs([{objectId, inputs}]);
+    const readC = () => viewer.snapshot().objects.find(o => o.id === 'C');
+    const camera = (x = 20, zoom = 1) => viewer.setCamera({pan: {x, y: 20}, zoom});
+    const result = {};
+    try {
+      viewer.setInputs(ids.map(objectId => ({objectId, inputs: {
+        level: .25, color: '#ff0000', title: 'NEW', titleSize: 1,
+      }})));
+      await window.waitForCanvas(viewer);
+      step();
+      await viewer.ready;
+      const latest = label();
+      Object.defineProperty(performance, 'now', {value: () => budget += 3, configurable: true});
+
+      for (const mode of ['placement', 'camera', 'placementAndCamera', 'show']) {
+        viewer.setPlacement('C', {x: 80});
+        camera();
+        update('C', {level: .25, color: '#ff0000', title: 'OLD'});
+        step();
+        step(200);
+        const distinguishesTitles = !equal(label(), latest);
+        if (mode === 'show') viewer.setVisible('C', false);
+        else if (mode === 'camera') camera(140);
+        else viewer.setPlacement('C', {x: 500});
+        step();
+
+        // With the test clock only the head of the regular value queue fits in a frame.
+        viewer.setInputs(ids.map(objectId => ({objectId, inputs: {
+          level: .75, color: '#00ff00', title: 'NEW',
+        }})));
+        if (mode === 'show') viewer.setVisible('C', true);
+        if (mode === 'placement') viewer.setPlacement('C', {x: 80});
+        if (mode === 'camera') camera();
+        if (mode === 'placementAndCamera') {
+          viewer.setPlacement('C', {x: 300});
+          camera(-200);
+        }
+        step();
+        const first = frames.at(-1);
+        const c = readC();
+        result[mode] = {distinguishesTitles, latest: equal(label(), latest),
+          barPixel: Array.from(pixels(120, 58, 1, 1)), level: c.display.level, first};
+        step();
+        result[mode].second = frames.at(-1);
+        step(200);
+        viewer.setInputs(ids.map(objectId => ({objectId, inputs: {level: .25, color: '#ff0000', title: 'OLD'}})));
+        for (let i = 0; i < ids.length; i++) step();
+        step(200);
+      }
+
+      // A visible-to-visible move follows normal queue order. Moving again during
+      // interpolation must preserve the submitted start value and elapsed time.
+      viewer.setInputs(ids.map(objectId => ({objectId, inputs: {level: 1, title: 'NEW'}})));
+      viewer.setPlacement('C', {x: 82});
+      step();
+      result.visibleMove = {first: frames.at(-1), title: readC().elements[1].text};
+      step();
+      step();
+      step(50);
+      result.visibleMove.quarter = readC().display.level;
+      viewer.setPlacement('C', {x: 80});
+      step(50);
+      result.visibleMove.half = readC().display.level;
+      camera(20, .3);
+      step(10);
+      viewer.setInputs(ids.map(objectId => ({objectId, inputs: {color: '#0000ff', title: 'OLD'}})));
+      camera();
+      step(10);
+      result.lod = {title: readC().elements[1].text, level: readC().display.level,
+        barPixel: Array.from(pixels(120, 58, 1, 1))};
+
+      // Only the expanded label crosses the top edge. The former zero-height label
+      // lies above the viewport even after the placement is applied.
+      viewer.setPlacement('C', {x: 80, y: -27});
+      update('C', {title: 'NEW'});
+      step();
+      step(200);
+      const strip = () => pixels(100, 0, 40, 11);
+      const expanded = strip();
+      viewer.setPlacement('C', {x: 500});
+      update('C', {titleSize: 0, title: 'OLD'});
+      step();
+      step(200);
+      const empty = strip();
+      viewer.setInputs(ids.map(objectId => ({objectId, inputs: {titleSize: 1, title: 'NEW', color: '#ffff00'}})));
+      viewer.setPlacement('C', {x: 80});
+      step();
+      result.expandedLabel = {hasInk: !equal(empty, expanded), latest: equal(strip(), expanded)};
+
+      for (const [mode, titleSize, color] of [['shrink', 0, '#ff0000'], ['delete', null, '#00ff00']]) {
+        step();
+        update('C', {titleSize: 1, title: 'NEW'});
+        step();
+        step(200);
+        const hadInk = equal(strip(), expanded);
+        viewer.setPlacement('C', {x: 500});
+        step();
+        viewer.setInputs(ids.map(objectId => ({objectId, inputs: {
+          titleSize, title: mode === 'delete' ? null : 'OLD', color,
+        }})));
+        viewer.setPlacement('C', {x: 80});
+        step();
+        result[mode] = {hadInk, firstFrameEmpty: equal(strip(), empty)};
+      }
+      return result;
+    } finally {
+      viewer.dispose();
+      host.remove();
+      if (clock) Object.defineProperty(performance, 'now', clock);
+      else delete performance.now;
+      window.requestAnimationFrame = request;
+      window.cancelAnimationFrame = cancel;
+    }
+  });
+  for (const mode of ['placement', 'camera', 'placementAndCamera', 'show']) {
+    const observed = cases[mode];
+    assert.ok(observed.distinguishesTitles, mode);
+    assert.ok(observed.latest, `${mode}: first visible frame has a stale label`);
+    assert.deepEqual(observed.barPixel, [0, 255, 0, 255], mode);
+    assert.equal(observed.level, mode === 'show' ? .75 : .25, mode);
+    assert.deepEqual(observed.first.toSorted(), ['A', 'C'], mode);
+    assert.deepEqual(observed.second, ['B'], mode);
+  }
+  assert.deepEqual(cases.visibleMove, {first: ['A'], title: 'OLD', quarter: .4375, half: .625});
+  assert.equal(cases.lod.title, 'OLD');
+  assert.ok(Math.abs(cases.lod.level - .7) < 1e-8);
+  assert.deepEqual(cases.lod.barPixel, [0, 0, 255, 255]);
+  assert.deepEqual(cases.expandedLabel, {hasInk: true, latest: true});
+  for (const mode of ['shrink', 'delete']) {
+    assert.deepEqual(cases[mode], {hadInk: true, firstFrameEmpty: true}, mode);
+  }
+  return {placement: true, camera: true, placementAndCamera: true, show: true, visibleMove: true,
+    lod: true, expandedLabel: true, shrink: true, delete: true};
+}

@@ -175,7 +175,11 @@ export function createOrderedBatches(plane) {
       } else {
         entry.active = isVisible(source);
         if (!entry.active) {
-          if (entry.alias) entry.alias.visible = false;
+          if (entry.alias?.visible) {
+            entry.alias.visible = false;
+            // Release the draw material's reference when the source label drops its map.
+            entry.texture.sync();
+          }
           continue;
         }
         activeRun = null;

@@ -68,7 +68,9 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
 - Effective input keys invalidate their dependent elements. The renderer merges
   pending changes per object and processes them in queue order with a 2 ms
   initial value-preparation budget per frame. Placement also marks attached
-  relations. Reappearing labels consume queued values before drawing.
+  relations. On camera, placement or visibility changes, labels entering the
+  viewport consume the object's pending input before the first visible draw.
+  A bar already visible continues its current interpolation.
 - Adjacent rectangles use instanced runs within stable painter-order blocks.
   A visible image or label breaks a run at its position in the order. Stable
   runs upload changed instance ranges. Repeated text and color share a texture
@@ -91,6 +93,9 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
   An interrupted animation begins from the last rendered number. A hidden
   object's first visible frame and text returning from LOD use the latest value.
   Failed images are omitted and reported by asset ID in `snapshot().assets`.
+- With the optional `onFrame` diagnostic, `logical` reports the latest
+  offscreen-only revision per object since the previous frame. These updates
+  do not request an extra draw.
 - Basic multiline CanvasTexture text and supplied SVG images. Text LOD below
   zoom .4 is a local placeholder. All contents rotate with their object;
   **upright is not implemented or implicitly decided**.

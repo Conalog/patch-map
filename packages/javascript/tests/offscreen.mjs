@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+
+export async function verifyOffscreenRetention(page) {
+  const result = await page.evaluate(async () => {
+    const {WebGPURenderer} = await import('three/webgpu');
+    const {createViewer} = await import('/src/index.mjs');
+    const render = WebGPURenderer.prototype.render;
+    let submittedScene;
+    WebGPURenderer.prototype.render = function (scene, camera) {
+      const result = render.call(this, scene, camera);
+      submittedScene = scene;
+      return result;
+    };
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;left:0;top:0;width:150px;height:80px';
+    document.body.append(host);
+    let viewer;
+    let logical;
+    function submittedLabelTextures() {
+      const textures = new Set();
+      for (const child of submittedScene.children) {
+        child.material.colorNode?.traverse(node => {
+          if (node.isTextureNode && node.value?.isCanvasTexture) textures.add(node.value);
+        });
+      }
+      return textures;
+    }
+    async function afterFrame() {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }
+    try {
+      viewer = createViewer(host, {
+        backend: window.patchmapBackend, pixelRatio: 1,
+        structure: {objects: ['a', 'b'].map((id, i) =>
+          ({id, placement: {x: i * 50, y: 0}, bounds: {width: 40, height: 40}}))},
+        appearance: {definitions: {label: {elements: [{id: 'title', kind: 'text', text: {input: 'title'}}]}},
+          scene: ['a', 'b'].map(objectId => ({objectId, definition: 'label'}))},
+        onFrame(frame) { logical = frame.logical; },
+      });
+      viewer.setInputs(['a', 'b'].map(objectId => ({objectId, inputs: {title: 'shared'}})));
+      await viewer.ready;
+      const textures = submittedLabelTextures();
+      const [texture] = textures;
+      let releases = 0;
+      texture.addEventListener('dispose', () => releases++);
+      viewer.setVisible('a', false);
+      await afterFrame();
+      const stillShared = releases === 0 && submittedLabelTextures().has(texture);
+      viewer.setCamera({pan: {x: 2000, y: 2000}, zoom: 1});
+      await afterFrame();
+      const retained = submittedLabelTextures().has(texture);
+      const before = viewer.stats.frames;
+      for (let i = 0; i < 1000; i++) {
+        viewer.setInputs([{objectId: 'b', inputs: {title: String(i)}}]);
+      }
+      const revision = viewer.core.revision;
+      await afterFrame();
+      const idleFrames = viewer.stats.frames - before;
+      viewer.setCamera({pan: {x: 20, y: 20}, zoom: 1});
+      await afterFrame();
+      const label = viewer.snapshot().objects.find(o => o.id === 'b').elements[0];
+      return {initialTextures: textures.size, stillShared, releases, retained, idleFrames,
+        queued: logical.length, latestRevision: logical.at(-1)?.[1] === revision,
+        restored: label.visible && label.text === '999'};
+    } finally {
+      viewer?.dispose();
+      host.remove();
+      WebGPURenderer.prototype.render = render;
+    }
+  });
+  assert.deepEqual(result, {initialTextures: 1, stillShared: true, releases: 1, retained: false,
+    idleFrames: 0, queued: 1, latestRevision: true, restored: true});
+  return result;
+}

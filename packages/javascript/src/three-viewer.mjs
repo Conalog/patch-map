@@ -110,6 +110,7 @@ export function createViewer(container, {
   const targetDirty = new Map();
   const elementDirty = new Set();
   const visibilityDirty = new Set();
+  const placementDirty = new Set();
   const animations = new Set();
   const stats = {frames: 0, objectRefreshes: 0, elementRefreshes: 0, textUploads: 0, orderBuilds: 1, assetErrors: 0, backend: null, disposed: false};
   const publicStats = {};
@@ -131,7 +132,8 @@ export function createViewer(container, {
   let order = 0;
   let viewDirty = true;
   let labelViewport;
-  let logicalChanges = onFrame ? [] : null;
+  let labelProbe;
+  const logicalChanges = onFrame ? new Map() : null;
   let resolveReady;
   let rejectReady;
   const ready = new Promise((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
@@ -180,7 +182,8 @@ export function createViewer(container, {
     targetDirty.clear();
     elementDirty.clear();
     visibilityDirty.clear();
-    if (logicalChanges) logicalChanges.length = 0;
+    placementDirty.clear();
+    logicalChanges?.clear();
     dirty.clear();
   }
 
@@ -342,11 +345,30 @@ export function createViewer(container, {
       box.bottom >= labelViewport.top && box.top <= labelViewport.bottom;
   }
 
+  function nextLabelInView(node, element) {
+    // If the submitted geometry would enter the viewport, also apply a queued
+    // shrink or deletion now so the former label cannot flash for one frame.
+    const submittedInView = labelInView(element.labelBounds);
+    if (submittedInView) return true;
+    const frame = element.definition.frame;
+    const key = frame?.heightFraction?.input;
+    if (!labelViewport || element.inView || !key || !targetDirty.get(node.id)?.keys.includes(key)) return false;
+    // A queued height change can bring a formerly clipped label into view.
+    const rect = layout(frame, node.placement, core.values(node.id));
+    labelProbe ??= new THREE.Object3D();
+    placeLabel(labelProbe, rect, rect.y, rect.height, frame.anchor, element.definition.fit === 'contain');
+    labelProbe.parent = node.group;
+    const bounds = meshBounds(labelProbe);
+    labelProbe.parent = null;
+    return labelInView(bounds);
+  }
+
   function releaseLabel(element) {
     if (!element.labelKey) return;
     const label = labelTextures.get(element.labelKey);
     if (!--label.references) {
       label.texture.dispose();
+      label.texture.image = null;
       labelTextures.delete(element.labelKey);
     }
     element.mesh.material.map = null;
@@ -426,6 +448,13 @@ export function createViewer(container, {
     batches.invalidate(mesh);
   }
 
+  function applyPlacement(node) {
+    const object = core.object(node.id);
+    node.placement = object;
+    node.group.position.set(object.x, object.y, 0);
+    node.group.rotation.z = object.angle * Math.PI / 180;
+  }
+
   function refreshObject(node, partial = false) {
     stats.objectRefreshes++;
     if (partial) {
@@ -434,11 +463,9 @@ export function createViewer(container, {
       }
       return;
     }
-    const object = core.object(node.id);
-    node.placement = object;
+    if (!node.placement) applyPlacement(node);
+    const object = node.placement;
     node.visible = core.visible(node.id);
-    node.group.position.set(object.x, object.y, 0);
-    node.group.rotation.z = object.angle * Math.PI / 180;
     node.group.visible = node.visible;
     if (!node.visible) {
       node.tweens.clear();
@@ -475,7 +502,7 @@ export function createViewer(container, {
       else delete node.display[key];
     }
     node.target = next;
-    logicalChanges?.push([node.id, revision]);
+    logicalChanges?.set(node.id, revision);
     return true;
   }
 
@@ -514,7 +541,7 @@ export function createViewer(container, {
     if (published && (zoom >= .4 || published.zoom >= .4)) {
       for (const {node, element, index} of labels) {
         if (!node.visible) continue;
-        const inView = Boolean(labelInView(element.labelBounds));
+        const inView = Boolean(nextLabelInView(node, element));
         if (inView !== element.inView) {
           markElement(node, index);
           if (inView && targetDirty.has(node.id)) visibilityDirty.add(node.id);
@@ -538,6 +565,20 @@ export function createViewer(container, {
       }
     }
     try {
+      for (const node of placementDirty) {
+        applyPlacement(node);
+        if (!node.visible || !targetDirty.has(node.id)) continue;
+        for (const element of node.elements) {
+          if (element.definition.kind !== 'text' || element.inView) continue;
+          element.labelBounds = meshBounds(element.mesh);
+          // A simultaneous camera change checks these bounds against the new viewport below.
+          if (!viewDirty && nextLabelInView(node, element)) {
+            visibilityDirty.add(node.id);
+            break;
+          }
+        }
+      }
+      placementDirty.clear();
       if (viewDirty) applyCamera();
       const cameraEnd = onFrame ? performance.now() : 0;
       for (const id of visibilityDirty) {
@@ -593,8 +634,8 @@ export function createViewer(container, {
       if (animations.size || targetDirty.size) request();
       if (onFrame) {
         const submitted = performance.now();
-        const logical = logicalChanges;
-        logicalChanges = [];
+        const logical = Array.from(logicalChanges);
+        logicalChanges.clear();
         onFrame({timestamp: now, submitted, prepareMs: drawStart - start, drawMs: submitted - drawStart,
           cameraMs: cameraEnd - start, valuesMs: valuesEnd - cameraEnd, refreshMs: refreshEnd - valuesEnd,
           batchMs: drawStart - refreshEnd,
@@ -709,6 +750,7 @@ export function createViewer(container, {
         } else {
           dirty.add(id);
           if (change.reason === 'visibility') visibilityDirty.add(id);
+          if (change.reason === 'placement' && node.type === 'object') placementDirty.add(node);
         }
       }
       if (dirty.size || targetDirty.size) request();
