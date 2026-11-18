@@ -82,6 +82,10 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
   tries WebGPU and uses WebGL2 when unavailable during startup. Explicit
   `webgpu` or `webgl2` requires that backend. Initialization failure or early
   disposal rejects `ready`. Device loss or uncaptured GPU error closes the view.
+- `viewer.dispose()` and `viewer.core.dispose()` close the same viewer.
+  The viewer detaches its canvas and clears both canvas getters synchronously.
+  Backend teardown releases the owned WebGL2 context or WebGPU device and
+  canvas configuration. A retained `viewer.stats` is a read-only live view.
 - Browser pan/wheel zoom, structural object selection event, highlight,
   resize, optional numeric slot animation and idempotent dispose.
   An interrupted animation begins from the last rendered number. A hidden
@@ -139,6 +143,7 @@ a nonzero exit and preserves the result.
 - `tests/browser.mjs`: headless installed Chrome WebGPU and WebGL2, interaction,
   zero/missing, visibility, selected owner, alpha-composite pixel, sRGB fill color pixel, dispose.
 - `artifacts/browser-result.json`, `artifacts/small-viewer.png`: latest run.
+  Set `PATCHMAP_TEST_ARTIFACT_DIR` to keep results from separate runs.
 - Pixel test catches missing rendering, not just positive geometry dimensions.
   Initial backface culling and custom-shader output color-space defects were caught and fixed before the passing run.
 - Browser tests are automated browser input, not OS/hardware input or a benchmark.

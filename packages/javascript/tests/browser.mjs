@@ -1,4 +1,31 @@
 import {chromium} from 'playwright-core';import assert from 'node:assert/strict';import fs from 'node:fs/promises';
+import path from 'node:path';
+import {verifyBackendLifetime} from './backend-lifetime.mjs';
+
+async function verifyViewerOwnership(page) {
+  const result = await page.evaluate(async () => {
+    const {createViewer} = await import('/src/index.mjs');
+    const host = document.body.appendChild(document.createElement('div'));
+    const viewer = createViewer(host, {...window.fixture, backend: window.patchmapBackend});
+    try {
+      await viewer.ready;
+      const stats = viewer.stats;
+      const query = viewer.structure;
+      viewer.setPlacement('I1', {x: 800});
+      query.object('I1').x = 0;
+      const observedX = query.object('I1').x;
+      const statsProtected = !Reflect.set(stats, 'disposed', true);
+      viewer.core.dispose();
+      return {statsProtected, closed: stats.disposed && viewer.core.disposed,
+        observedX, detached: !viewer.canvas && !viewer.frameCanvas && !host.childElementCount};
+    } finally {
+      viewer.dispose();
+      host.remove();
+    }
+  });
+  assert.deepEqual(result, {statsProtected: true, closed: true, observedX: 800, detached: true});
+  return result;
+}
 async function verifyFramePublication(page) {
   await page.evaluate(async () => {
     const {createViewer} = await import('/src/index.mjs');
@@ -588,6 +615,7 @@ const identity=await (await fetch(new URL('/__patchmap_test_identity',baseURL)))
 const browser=await chromium.launch({channel:'chrome',headless:true,args:['--use-gl=angle','--use-angle=metal']});
 const page=await browser.newPage({viewport:{width:1100,height:800},deviceScaleFactor:1}),errors=[];page.on('pageerror',e=>errors.push(e.message));
 const mode = process.env.PATCHMAP_TEST_BACKEND ?? 'webgl2';
+const artifactDir = process.env.PATCHMAP_TEST_ARTIFACT_DIR ?? 'artifacts';
 assert.ok(['webgpu', 'webgl2', 'auto-no-webgpu'].includes(mode), 'Unsupported backend test mode');
 const requested = mode === 'auto-no-webgpu' ? 'auto' : mode;
 const actual = mode === 'webgpu' ? 'webgpu' : 'webgl2';
@@ -612,7 +640,7 @@ try{
  await page.waitForTimeout(500);
  assert.equal(await page.evaluate(()=>viewer.stats.backend),actual);
  const initial=await page.evaluate(()=>viewer.snapshot());assert.equal(initial.objects.length,4);assert.equal(initial.objects.find(o=>o.id==='G1.0.2').visible,false);
- await fs.mkdir('artifacts',{recursive:true});await page.screenshot({path:'artifacts/small-viewer.png'});
+ await fs.mkdir(artifactDir,{recursive:true});await page.screenshot({path:path.join(artifactDir,'small-viewer.png')});
  await page.click('#update');await page.waitForTimeout(350);let state=await page.evaluate(()=>viewer.snapshot());assert.equal(state.objects.find(o=>o.id==='I1').display.level,.85);
  await page.click('#zero');await page.waitForTimeout(350);state=await page.evaluate(()=>viewer.snapshot());assert.equal(state.objects.find(o=>o.id==='I1').elements.find(e=>e.id==='fill').height,0);
  await page.click('#missing');await page.waitForTimeout(100);state=await page.evaluate(()=>viewer.snapshot());assert.equal(state.objects.find(o=>o.id==='I1').display.level,undefined);assert.equal(state.objects.find(o=>o.id==='I1').elements.find(e=>e.id==='value').text,'데이터 없음');
@@ -629,9 +657,11 @@ try{
  const lifecycle=await verifyLifecycle(page);
  const failures=await verifyBackendFailures(page);
  const queue=await verifyValueQueue(page);
+ const ownership = await verifyViewerOwnership(page);
+ const backendLifetime = await verifyBackendLifetime(page);
  assert.deepEqual(errors,[]);
  const kuchinashi=process.env.PATCHMAP_TEST_SCENE
    ? await verifyLegacySample(page,new URL(process.env.PATCHMAP_TEST_SCENE,baseURL).href) : undefined;
  assert.deepEqual(errors,[]);
- const result={publication,lifecycle,failures,queue,kuchinashi,browser:browser.version(),initial,afterInteraction:state,pixel,colorPixel,disposed:true,pageErrors:errors,scope:'Small viewer correctness and optional actual-map sample', actual, mode};await fs.writeFile('artifacts/browser-result.json',JSON.stringify(result,null,2));console.log(JSON.stringify({pass:true,browser:result.browser,pixel,colorPixel,frames}));
+ const result={publication,lifecycle,failures,queue,ownership,backendLifetime,kuchinashi,browser:browser.version(),initial,afterInteraction:state,pixel,colorPixel,disposed:true,pageErrors:errors,scope:'Small viewer correctness and optional actual-map sample', actual, mode};await fs.writeFile(path.join(artifactDir,'browser-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({pass:true,browser:result.browser,pixel,colorPixel,frames}));
 }finally{await browser.close();}

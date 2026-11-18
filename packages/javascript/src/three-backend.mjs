@@ -11,7 +11,36 @@ const orderedLayer = {
   forceSinglePass: true, toneMapped: false,
 };
 
-export async function openBackend(requested, capture, pixelRatio, onRuntimeFailure) {
+function loseContext(gl) {
+  if (gl && !gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext();
+}
+
+async function releaseRenderer(renderer, suppliedContext) {
+  const backend = renderer.backend;
+  const gl = suppliedContext ?? (backend.isWebGLBackend ? backend.getContext() : null);
+  const device = backend.device;
+  // Reading WebGPUBackend.getContext() would configure an unused canvas during cleanup.
+  const gpuCanvas = backend.isWebGPUBackend ? backend.get(renderer.getCanvasTarget()).context : null;
+  renderer.onDeviceLost = renderer.onError = () => {};
+  if (device) device.onuncapturederror = null;
+  if (backend._onContextLost) renderer.domElement.removeEventListener('webglcontextlost', backend._onContextLost);
+  try {
+    await renderer.dispose();
+  } catch (error) {
+    // Three awaits its own rejected init promise before it reaches backend.dispose().
+    device?.destroy();
+    throw error;
+  } finally {
+    gpuCanvas?.unconfigure();
+    // Three 0.187 leaves a caller-supplied canvas's WebGL context to its owner.
+    loseContext(gl);
+  }
+}
+
+export async function openBackend(requested, capture, pixelRatio, onRuntimeFailure, signal) {
+  // Multiple synchronous mount/dispose pairs must not consume live context slots.
+  await Promise.resolve();
+  signal?.throwIfAborted();
   const canvas = document.createElement('canvas');
   const useWebGL = requested === 'webgl2' || (requested === 'auto' && !navigator.gpu);
   if (requested === 'webgpu' && !navigator.gpu) throw new Error('WEBGPU_UNAVAILABLE');
@@ -20,10 +49,21 @@ export async function openBackend(requested, capture, pixelRatio, onRuntimeFailu
     context = canvas.getContext('webgl2', {alpha: false, depth: false, antialias: true, preserveDrawingBuffer: capture});
     if (!context) throw new Error('WEBGL2_UNAVAILABLE');
   }
-  const renderer = new WebGPURenderer({
-    canvas, alpha: false, depth: false, antialias: true, forceWebGL: useWebGL, context,
-    outputBufferType: UnsignedByteType,
-  });
+  let renderer;
+  try {
+    renderer = new WebGPURenderer({
+      canvas, alpha: false, depth: false, antialias: true, forceWebGL: useWebGL, context,
+      outputBufferType: UnsignedByteType,
+    });
+  } catch (error) {
+    loseContext(context);
+    throw error;
+  }
+  const firstBackend = renderer.backend;
+  let released;
+  function release() {
+    return released ??= releaseRenderer(renderer, context);
+  }
   let initialized = false;
   let initializationFailure;
   function fail(code, info) {
@@ -34,32 +74,32 @@ export async function openBackend(requested, capture, pixelRatio, onRuntimeFailu
   renderer.onDeviceLost = info => fail('RENDERER_DEVICE_LOST', info);
   renderer.onError = info => fail('RENDERER_GPU_ERROR', info);
   try {
-    await renderer.init();
-  } catch (cause) {
-    canvas.remove();
-    // Common Renderer.dispose awaits the rejected initialization promise.
-    await renderer.dispose().catch(() => {});
-    throw new Error('RENDERER_INIT_FAILED', {cause});
+    try {
+      await renderer.init();
+    } catch (cause) {
+      throw new Error('RENDERER_INIT_FAILED', {cause});
+    } finally {
+      // Three may replace a partially initialized WebGPU backend with WebGL2.
+      if (firstBackend !== renderer.backend && firstBackend.device) {
+        firstBackend.device.onuncapturederror = null;
+        firstBackend.device.destroy();
+      }
+    }
+    signal?.throwIfAborted();
+    if (initializationFailure) throw initializationFailure;
+    const actual = renderer.backend.isWebGPUBackend ? 'webgpu'
+      : renderer.backend.isWebGLBackend ? 'webgl2' : undefined;
+    if (!actual || (requested !== 'auto' && requested !== actual)) throw new Error(`BACKEND_UNAVAILABLE:${requested}`);
+    // Pack encoded sRGB so both backends composite transparent layers like the WebGL2 reference.
+    renderer.outputColorSpace = LinearSRGBColorSpace;
+    renderer.setPixelRatio(pixelRatio);
+    renderer.setClearColor(new Color('#edf1f7').convertLinearToSRGB());
+    initialized = true;
+    return {renderer, actual, release};
+  } catch (error) {
+    await release().catch(() => {});
+    throw error;
   }
-
-  if (initializationFailure) {
-    await renderer.dispose();
-    throw initializationFailure;
-  }
-
-  const actual = renderer.backend.isWebGPUBackend ? 'webgpu'
-    : renderer.backend.isWebGLBackend ? 'webgl2' : undefined;
-  if (!actual || (requested !== 'auto' && requested !== actual)) {
-    await renderer.dispose();
-    throw new Error(`BACKEND_UNAVAILABLE:${requested}`);
-  }
-
-  // Pack encoded sRGB so both backends composite transparent layers like the WebGL2 reference.
-  renderer.outputColorSpace = LinearSRGBColorSpace;
-  renderer.setPixelRatio(pixelRatio);
-  renderer.setClearColor(new Color('#edf1f7').convertLinearToSRGB());
-  initialized = true;
-  return {renderer, actual};
 }
 
 export function drawBackend(renderer, scene, camera) {

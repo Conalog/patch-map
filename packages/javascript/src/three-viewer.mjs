@@ -54,6 +54,11 @@ export function createViewer(container, {
   }
 
   const core = createCore(structure, appearance);
+  // The standalone core owns its lifetime. A mounted core closes with its viewer.
+  const releaseCore = core.dispose;
+  core.dispose = () => dispose();
+  Object.freeze(core);
+  const lifetime = new AbortController();
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera(0, 1, 0, 1, -100, 100);
   const plane = new THREE.PlaneGeometry(1, 1);
@@ -69,11 +74,17 @@ export function createViewer(container, {
   const elementDirty = new Set();
   const visibilityDirty = new Set();
   const animations = new Set();
-  const stats = {frames: 0, objectRefreshes: 0, elementRefreshes: 0, textUploads: 0, orderBuilds: 1, backend: null, disposed: false};
+  const stats = {frames: 0, objectRefreshes: 0, elementRefreshes: 0, textUploads: 0, orderBuilds: 1, assetErrors: 0, backend: null, disposed: false};
+  const publicStats = {};
+  for (const key of Object.keys(stats)) {
+    Object.defineProperty(publicStats, key, {enumerable: true, get: () => stats[key]});
+  }
+  Object.freeze(publicStats);
   const pendingView = {x: 20, y: 20, zoom: 1, width: 1, height: 1};
   let published;
   let publishedAt = 0;
   let renderer;
+  let releaseBackend;
   let captured;
   let observer;
   let unsubscribe;
@@ -103,7 +114,9 @@ export function createViewer(container, {
     if (raf !== null) cancelAnimationFrame(raf);
     raf = null;
     unsubscribe?.();
+    unsubscribe = undefined;
     observer?.disconnect();
+    observer = undefined;
     const canvas = renderer?.domElement;
     for (const [name, listener] of Object.entries(listeners)) canvas?.removeEventListener(name, listener);
     scene.traverse(node => node.material?.dispose());
@@ -113,11 +126,15 @@ export function createViewer(container, {
     labels.length = 0;
     batches.dispose();
     plane.dispose();
-    renderer?.dispose().catch(() => {});
+    lifetime.abort();
+    releaseBackend?.().catch(() => {});
+    releaseBackend = undefined;
+    renderer = undefined;
     canvas?.remove();
+    container = null;
     if (captured) captured.width = captured.height = 0;
     captured = undefined;
-    core.dispose();
+    releaseCore();
     scene.clear();
     images.clear();
     nodes.clear();
@@ -149,7 +166,7 @@ export function createViewer(container, {
         }
         image.ready = !failed;
         image.failed = failed;
-        if (failed) stats.assetErrors = (stats.assetErrors ?? 0) + 1;
+        if (failed) stats.assetErrors++;
         for (const id of image.owners) dirty.add(id);
         request();
       }
@@ -663,12 +680,13 @@ export function createViewer(container, {
     throw error;
   }
 
-  openBackend(backend, capture, pixelRatio, dispose).then(({renderer: candidate, actual}) => {
+  openBackend(backend, capture, pixelRatio, dispose, lifetime.signal).then(({renderer: candidate, actual, release}) => {
     if (stats.disposed) {
-      candidate.dispose().catch(() => {});
+      release().catch(() => {});
       return;
     }
     renderer = candidate;
+    releaseBackend = release;
     stats.backend = actual;
     if (capture && (actual === 'webgpu' || !renderer.getContext().getContextAttributes().preserveDrawingBuffer)) {
       captured = document.createElement('canvas');
@@ -684,7 +702,7 @@ export function createViewer(container, {
   }).catch(dispose);
 
   return {
-    core, structure: core.structure, ready, stats,
+    core, structure: core.structure, ready, stats: publicStats,
     get canvas() { return renderer?.domElement ?? null; },
     get frameCanvas() { return captured ?? renderer?.domElement ?? null; },
     setInputs: updates => core.setInputs(updates),
