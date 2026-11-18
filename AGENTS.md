@@ -1,15 +1,23 @@
-# Rebuild branch scope
+# Rebuild branch: current authority
 
-This worktree intentionally removes the old `packages/javascript` implementation.
-Do not restore its architecture or public contract merely to satisfy historical
-routes below. The next task will design and implement the replacement renderer.
-Preserve `packages/flutter`, `shared` assets and Flutter tooling unless explicitly
-requested otherwise. Shared JavaScript tooling is not the removed JS library.
-Root `js:*` commands and the JS npm workspace are intentionally absent.
-Only the JSON fixture used by unchanged Flutter tests remains at its old path.
-Historical combined docs/CI/release checks are not valid scaffold completion gates;
-see README.md. For this preparation, verify base ancestry, Flutter/shared tree
-identity, removed package files, npm lock/workspace consistency and clean commit.
+The old alpha JavaScript implementation was removed in preparation commit
+`c9f0a65c1`. A new small WebGL2 correctness slice now exists in
+`packages/javascript`; it is not the completed performance-qualified library.
+
+For new JavaScript work, read in this order:
+1. `docs/rebuild/SPEC.md` and `DECISIONS.md`: agreed requirements and reversals.
+2. `docs/rebuild/STATUS.md`: current state, limits and next work.
+3. `docs/rebuild/IMPLEMENTATION-PLAN.md`: ownership and change-flow plan.
+4. `packages/javascript/docs/README.md`: actually implemented local APIs and tests.
+`DATA-CONTRACT-DRAFT.md` contains proposals, not a frozen public schema.
+The original conversation excerpts are evidence, not newer implementation commands.
+
+The historical routing below applies to preserved Flutter/shared work and legacy
+reference only; it must not override the rebuild documents or restore alpha APIs.
+Use Node 22 and the standalone JavaScript package commands. Root `js:*` and
+combined historical release/CI checks are not qualification gates for this slice.
+Preserve Flutter/shared assets, the original fixture and lab results. No commits
+or pushes are authorized by this documentation cleanup task.
 
 ---
 
