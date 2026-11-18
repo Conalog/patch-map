@@ -38,6 +38,33 @@ test('structure rejects invalid grid, duplicate ID and missing endpoint', () => 
   }
 });
 
+test('live structural queries use current placements and return detached records', () => {
+  const {structure, appearance} = fixture();
+  const standalone = createStructure(structure);
+  const core = createCore(structure, appearance);
+  const live = core.structure;
+  assert.ok(Object.isFrozen(live));
+  assert.equal(live.object('absent'), undefined);
+  assert.equal(live.grid('absent'), undefined);
+  assert.equal(live.relation('absent'), undefined);
+  assert.deepEqual(live.relatedRelationIds('absent'), []);
+  assert.throws(() => core.object('absent'), /UNKNOWN_OBJECT/);
+
+  core.setPlacement('I1', {x: 900});
+  live.object('I1').x = 10;
+  live.grid('G1').cells[0][2] = 'other';
+  live.relation('R1').links[0].target = 'other';
+  live.relatedRelationIds('I1').pop();
+  assert.equal(live.object('I1').x, 900);
+  assert.equal(standalone.object('I1').x, 180);
+  assert.equal(live.grid('G1').cells[0][2], 'G1.0.2');
+  assert.equal(live.relation('R1').links[0].target, 'I1');
+  assert.deepEqual(live.relatedRelationIds('I1'), ['R1']);
+  core.dispose();
+  for (const query of Object.values(live)) assert.throws(() => query('I1'), /DISPOSED/);
+  assert.equal(standalone.object('I1').x, 180);
+});
+
 test('the actual package core export works with Three imports rejected', () => {
   const script = `
     import assert from 'node:assert/strict';

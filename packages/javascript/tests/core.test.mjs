@@ -46,6 +46,77 @@ test('appearance rejects duplicate scene identities and missing override targets
   }
 });
 
+test('nested writes publish committed revisions to active subscribers in FIFO order', () => {
+  const {structure, appearance} = fixture();
+  const core = createCore(structure, appearance);
+  const received = [];
+  core.subscribe(change => {
+    received.push(['first', change.revision]);
+    if (change.revision === 1) {
+      core.setVisible('I1', false);
+      core.setPlacement('I1', {x: 200});
+    }
+  });
+  core.subscribe(change => received.push(['second', change.revision]));
+  core.setInputs([{objectId: 'I1', inputs: {level: .5}}]);
+  assert.deepEqual(received, [
+    ['first', 1], ['second', 1], ['first', 2], ['second', 2], ['first', 3], ['second', 3],
+  ]);
+});
+
+test('subscription errors do not strand committed notifications or replay them on the next write', () => {
+  const {structure, appearance} = fixture();
+  const core = createCore(structure, appearance);
+  const received = [];
+  const failure = new Error('listener failed');
+  const stop = core.subscribe(change => {
+    if (change.revision === 1) {
+      core.setPlacement('I1', {x: 200});
+      throw failure;
+    }
+  });
+  core.subscribe(change => received.push(change.revision));
+  assert.throws(() => core.setVisible('I1', false), error => error === failure);
+  assert.equal(core.structure.object('I1').x, 200);
+  assert.deepEqual(received, [1, 2]);
+  stop();
+  core.setVisible('I1', true);
+  assert.deepEqual(received, [1, 2, 3]);
+});
+
+test('disposing from a subscription cancels remaining and queued notifications', () => {
+  const {structure, appearance} = fixture();
+  const core = createCore(structure, appearance);
+  const received = [];
+  core.subscribe(change => {
+    received.push(change.revision);
+    core.setPlacement('I1', {x: 200});
+    core.dispose();
+  });
+  core.subscribe(() => assert.fail('disposal must stop delivery'));
+  core.setVisible('I1', false);
+  assert.deepEqual(received, [1]);
+  assert.throws(() => core.setVisible('I1', true), /DISPOSED/);
+});
+
+test('a replaced subscription only receives changes committed after it subscribed', () => {
+  const {structure, appearance} = fixture();
+  const core = createCore(structure, appearance);
+  const received = [];
+  const observer = change => received.push(change.revision);
+  core.subscribe(change => {
+    if (change.revision !== 1) return;
+    core.setPlacement('I1', {x: 200});
+    assert.equal(stop(), true);
+    core.subscribe(observer);
+    assert.equal(stop(), false);
+    core.setPlacement('I1', {x: 300});
+  });
+  const stop = core.subscribe(observer);
+  core.setVisible('I1', false);
+  assert.deepEqual(received, [3]);
+});
+
 test('malformed override bounds and geometry fail admission instead of first render', () => {
   for (const frame of [null, {width: 'invalid'}, {height: 'Infinity%'}, {margin: {bottom: NaN}}]) {
     const f = fixture();
@@ -77,4 +148,40 @@ test('input dependencies share definitions and notify only keys with effective c
   core.setInputs([{objectId: 'I1', inputs: {level: .3, valueText: '3 W'}}]);
   core.setInputs([{objectId: 'I1', inputs: {level: .3, valueText: '4 W'}}]);
   assert.deepEqual(notifications[1].keys.get('I1'), ['valueText']);
+});
+
+test('temporary visibility changes affect picking and paint snapshots while preserving authored data', () => {
+  const source = fixture();
+  const {structure, appearance} = source;
+  structure.grids.push({...structure.grids[0], id: 'empty', cells: []});
+  appearance.scene.push({gridId: 'empty', children: []});
+  appearance.definitions.unused = {elements: []};
+  const authored = structuredClone(source);
+  const core = createCore(structure, appearance);
+  const initial = core.paintPlan();
+  const cell = 'G1.0.2';
+  const point = transformPoint(core.object(cell), 20, 40);
+
+  core.setVisible(cell, true);
+  core.setVisible('I1', false);
+  core.setInputs([{objectId: cell, inputs: {level: .6}}]);
+  core.setPlacement('I1', {x: 500});
+  const snapshot = core.paintPlan();
+  assert.equal(initial.bindings.get(cell).visible, false);
+  assert.equal(snapshot.bindings.get(cell).visible, true);
+  assert.equal(snapshot.bindings.get('I1').visible, false);
+  assert.equal(core.binding('I1').visible, false);
+  assert.equal(core.visible(cell), true);
+  assert.equal(core.hit(point.x, point.y), cell);
+  snapshot.bindings.get(cell).visible = false;
+  snapshot.bindings.get(cell).elements.length = 0;
+  snapshot.sequence.reverse();
+  assert.equal(core.binding(cell).visible, true);
+  assert.ok(core.binding(cell).elements.length > 0);
+
+  core.setVisible(cell, false);
+  core.setVisible('I1', true);
+  assert.deepEqual(core.paintPlan(), initial);
+  assert.notEqual(core.hit(point.x, point.y), cell);
+  assert.deepEqual(source, authored);
 });

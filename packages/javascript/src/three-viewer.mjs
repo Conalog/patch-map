@@ -684,7 +684,7 @@ export function createViewer(container, {
   }).catch(dispose);
 
   return {
-    core, ready, stats,
+    core, structure: core.structure, ready, stats,
     get canvas() { return renderer?.domElement ?? null; },
     get frameCanvas() { return captured ?? renderer?.domElement ?? null; },
     setInputs: updates => core.setInputs(updates),

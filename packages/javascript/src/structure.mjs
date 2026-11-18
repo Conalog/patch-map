@@ -96,12 +96,23 @@ export function admitStructure(structure) {
   return {objects, grids, relations, reverseRelations};
 }
 
-export function createStructure(structure) {
-  const {objects, grids, relations, reverseRelations} = admitStructure(structure);
+export function structureQueries({objects, grids, relations, reverseRelations}, assertActive) {
+  function read(table, id) {
+    assertActive?.();
+    return structuredClone(table.get(id));
+  }
+
   return {
-    object: id => structuredClone(objects.get(id)),
-    grid: id => structuredClone(grids.get(id)),
-    relation: id => structuredClone(relations.get(id)),
-    relatedRelationIds: id => [...(reverseRelations.get(id) ?? [])],
+    object: id => read(objects, id),
+    grid: id => read(grids, id),
+    relation: id => read(relations, id),
+    relatedRelationIds(id) {
+      assertActive?.();
+      return [...(reverseRelations.get(id) ?? [])];
+    },
   };
+}
+
+export function createStructure(structure) {
+  return structureQueries(admitStructure(structure));
 }

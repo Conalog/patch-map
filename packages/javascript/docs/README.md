@@ -32,8 +32,10 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
 - `createStructure(structure)` from `@conalog/patch-map-rebuild/core` admits
   structure without appearance, Three, or the DOM. `object(id)`, `grid(id)`, and
   `relation(id)` return copies or `undefined`. `relatedRelationIds(objectId)`
-  returns a detached array of relation IDs. The viewer reuses the same structure
-  validation and adds appearance bindings and runtime inputs.
+  returns a detached array of relation IDs. This independent analysis retains
+  the admitted placement. Use `viewer.structure` or `core.structure` for the
+  same read-only queries against the running model, including accepted moves.
+  Query methods on a disposed runtime throw `DISPOSED`.
 - Grid cells use explicit IDs, `null` means absent. Hidden objects retain IDs,
   relation endpoints and input state. Cell order does not rewrite IDs.
 - `scene`/grid `children`/definition `elements` array order is hierarchical;
@@ -48,12 +50,21 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
   numeric 0 remains valid. These are local API assumptions, not finalized
   full-replacement semantics. Service chooses no-data text/icon policy.
   Repeated objects merge by key in input order. A rejected batch preserves core
-  values and revision. A sent value with no visible effect schedules no frame.
+  values and revision. Identical inputs and keys without render dependencies
+  do not schedule a frame. Core subscribers receive accepted revisions in
+  order, including changes made by another subscriber. Queries in a listener
+  read the latest accepted state. Listener failures propagate to the outermost
+  setter after the remaining notifications have been delivered.
 - Per-object input slots drive rect height/fill, text and visibility. Shared
   definitions do not share input values. Override is shallow per element in
   this slice, not a general merge language.
 - `setVisible(id, boolean)`, `setPlacement(id, {x?,y?,angle?})`. Placement is
   limited to individual non-grid objects; unknown fields/ID changes reject.
+  Runtime visibility overrides are removed when an object returns to its
+  authored visibility. The service owns the original structure and appearance
+  documents for editing and persistence. `paintPlan()` returns a detached
+  drawing sequence and effective bindings. Flattening consumes grid groups
+  and omits unused definitions.
 - Effective input keys invalidate their dependent elements. The renderer merges
   pending changes per object and processes them in queue order with a 2 ms
   initial value-preparation budget per frame. Placement also marks attached

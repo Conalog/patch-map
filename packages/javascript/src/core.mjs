@@ -1,4 +1,4 @@
-import {admitStructure, finite} from './structure.mjs';
+import {admitStructure, finite, structureQueries} from './structure.mjs';
 export {createStructure, transformPoint} from './structure.mjs';
 
 export function contains(object, x, y) {
@@ -166,10 +166,15 @@ function bindAppearance(appearance, objects, grids, relations) {
 }
 
 export function createCore(structure, appearance) {
-  const {objects, grids, relations, reverseRelations} = admitStructure(structure);
+  const admitted = admitStructure(structure);
+  const {objects, grids, relations, reverseRelations} = admitted;
   const {assets, bindings, sequence} = bindAppearance(appearance, objects, grids, relations);
   const inputs = new Map();
-  const listeners = new Set();
+  const visibilityOverrides = new Map();
+  const queries = Object.freeze(structureQueries(admitted, alive));
+  let subscriptions = [];
+  const notifications = [];
+  let dispatching = false;
   let disposed = false;
   let revision = 0;
   function alive() {
@@ -182,27 +187,75 @@ export function createCore(structure, appearance) {
     return value;
   }
 
+  function isVisible(id, binding) {
+    return binding !== undefined && (visibilityOverrides.get(id) ?? (binding.visible !== false));
+  }
+
   function emit(ids, reason, keys) {
     const change = {ids, reason, revision: ++revision};
     if (keys) change.keys = keys;
-    for (const listener of listeners) listener(change);
+    if (!subscriptions.length) return;
+    // A listener can commit another change while this revision is being delivered.
+    notifications.push({change, recipients: subscriptions});
+    if (dispatching) return;
+    dispatching = true;
+    let failures;
+    try {
+      for (let index = 0; index < notifications.length; index++) {
+        const {change: committed, recipients} = notifications[index];
+        for (const {listener, active} of recipients) {
+          if (!active) continue;
+          try {
+            listener(committed);
+          } catch (error) {
+            (failures ??= []).push(error);
+          }
+        }
+      }
+    } finally {
+      notifications.length = 0;
+      dispatching = false;
+    }
+    if (failures?.length === 1) throw failures[0];
+    if (failures) throw new AggregateError(failures, 'SUBSCRIPTION_ERRORS');
   }
 
   return {
     get revision() { return revision; },
     get disposed() { return disposed; },
+    get structure() { return queries; },
     sequence() { alive(); return structuredClone(sequence); },
-    paintPlan() { alive(); return structuredClone({sequence, bindings}); },
+    paintPlan() {
+      alive();
+      const plan = structuredClone({sequence, bindings});
+      for (const [id, visible] of visibilityOverrides) plan.bindings.get(id).visible = visible;
+      return plan;
+    },
     object(id) { alive(); return {...object(id)}; },
-    binding(id) { alive(); return structuredClone(bindings.get(id)); },
+    binding(id) {
+      alive();
+      const binding = structuredClone(bindings.get(id));
+      const override = visibilityOverrides.get(id);
+      if (override !== undefined) binding.visible = override;
+      return binding;
+    },
     values(id) { alive(); object(id); return {...inputs.get(id)}; },
     assets() { alive(); return structuredClone(assets); },
-    relation(id) { alive(); return structuredClone(relations.get(id)); },
-    visible(id) { alive(); object(id); return bindings.has(id) && bindings.get(id).visible !== false; },
+    relation: queries.relation,
+    visible(id) { alive(); object(id); return isVisible(id, bindings.get(id)); },
     subscribe(listener) {
       alive();
-      listeners.add(listener);
-      return () => listeners.delete(listener);
+      let subscription = subscriptions.find(entry => entry.listener === listener);
+      if (!subscription) {
+        subscription = {listener, active: true};
+        subscriptions = [...subscriptions, subscription];
+      }
+      return () => {
+        if (!subscription.active) return false;
+        subscription.active = false;
+        subscriptions = subscriptions.filter(entry => entry !== subscription);
+        return true;
+      };
     },
     setInputs(updates) {
       alive();
@@ -246,8 +299,9 @@ export function createCore(structure, appearance) {
       object(id);
       const binding = bindings.get(id);
       if (!binding || typeof visible !== 'boolean') throw new Error('INVALID_VISIBILITY');
-      if ((binding.visible !== false) === visible) return;
-      binding.visible = visible;
+      if (isVisible(id, binding) === visible) return;
+      if ((binding.visible !== false) === visible) visibilityOverrides.delete(id);
+      else visibilityOverrides.set(id, visible);
       emit([id], 'visibility');
     },
     setPlacement(id, placement) {
@@ -271,19 +325,22 @@ export function createCore(structure, appearance) {
         const {type, id} = sequence[index];
         if (type !== 'object') continue;
         const binding = bindings.get(id);
-        if (binding.visible !== false && binding.selectable !== false && contains(objects.get(id), x, y)) return id;
+        if (isVisible(id, binding) && binding.selectable !== false && contains(objects.get(id), x, y)) return id;
       }
       return null;
     },
     dispose() {
       if (disposed) return;
       disposed = true;
-      listeners.clear();
+      for (const subscription of subscriptions) subscription.active = false;
+      subscriptions = [];
+      notifications.length = 0;
       objects.clear();
       grids.clear();
       relations.clear();
       bindings.clear();
       inputs.clear();
+      visibilityOverrides.clear();
       reverseRelations.clear();
       sequence.length = 0;
     },
