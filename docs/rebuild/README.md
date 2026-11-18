@@ -17,3 +17,4 @@
 
 - [데이터 계약 초안](DATA-CONTRACT-DRAFT.md): 구체 예제와 아직 미정인 공개 문법.
 - [최소 구현 구조와 변경 흐름](IMPLEMENTATION-PLAN.md): 책임/dirty/수명/정확성 검증과 단계별 실행 계획.
+- [텍스트 LOD 성능 설계 제안](TEXT-LOD-PROPOSAL.md)은 첫 확대와 재진입 지연의 측정 근거, 후보 기법, 채택 기준을 정리한다.

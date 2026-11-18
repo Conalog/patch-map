@@ -187,12 +187,12 @@ export function createViewer(container, {
     dirty.clear();
   }
 
-  function meshFor(material, group) {
+  function meshFor(material, group, kind = 'rect') {
     const mesh = new THREE.Mesh(plane, material);
     mesh.renderOrder = order++;
     mesh.frustumCulled = false;
     group.add(mesh);
-    batches.track(mesh);
+    batches.track(mesh, kind);
     return mesh;
   }
 
@@ -230,7 +230,7 @@ export function createViewer(container, {
           const material = definition.kind === 'rect'
             ? rectMaterial(typeof definition.fill === 'string' ? definition.fill : '#ffffff', definition.radius, definition.opacity, 0, definition.border)
             : new THREE.MeshBasicMaterial({...layer, color: definition.tint ?? '#ffffff'});
-          const mesh = meshFor(material, group);
+          const mesh = meshFor(material, group, definition.kind);
           const image = definition.kind === 'image' ? loadImage(definition.asset, entry.id) : null;
           if (image) mesh.material.map = image.texture;
           return {definition, mesh, image, tint: definition.kind === 'rect' && definition.tint

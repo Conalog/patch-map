@@ -71,10 +71,14 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
   relations. On camera, placement or visibility changes, labels entering the
   viewport consume the object's pending input before the first visible draw.
   A bar already visible continues its current interpolation.
-- Adjacent rectangles use instanced runs within stable painter-order blocks.
-  A visible image or label breaks a run at its position in the order. Stable
-  runs upload changed instance ranges. Repeated text and color share a texture
-  within the viewer, and offscreen labels release it.
+- Each painter-order block uses instanced rectangles. When at least two visible
+  labels share a texture and they form a majority of the block's visible labels,
+  their quads occupy their original positions in the rectangle runs. Visible
+  images and labels with other textures interrupt a run at their paint position.
+  Blocks using the same label texture share one mixed material. Each run stores
+  its five instance attributes in one interleaved buffer and uploads the changed
+  range once. Offscreen labels release their references and
+  the last block to stop using a mixed material releases its texture binding.
 - Three WebGPU and WebGL2 share ordered, transparent, depth-disabled 2D
   materials. Rounded bars clamp the analytic radius to the actual size.
   Eligible 0–1 height slots interpolate on the GPU using the viewer's frame

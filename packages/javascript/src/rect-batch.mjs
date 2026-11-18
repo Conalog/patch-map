@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {rectangleLayer, textureLayer} from './three-backend.mjs';
 
 const names = ['rectBounds', 'rectShape', 'rectFill', 'rectBorder', 'rectTiming'];
+const stride = names.length * 4;
 function place(source, frame) {
   const group = source.parent;
   const angle = group.rotation.z;
@@ -30,42 +31,41 @@ function makeRun(plane, material) {
   mesh.frustumCulled = false;
   let capacity = 0;
   let count = 0;
-  let buffers = [];
+  let buffer;
   let firstChange = Infinity;
   let lastChange = -1;
 
   function write(index, frame, source) {
-    const offset = index * 4;
+    const bounds = index * stride;
+    const shape = bounds + 4;
+    const color = shape + 4;
+    const outline = color + 4;
+    const timing = outline + 4;
     const uniforms = source.material.userData.rectangle;
-    const fill = uniforms.color;
-    const border = uniforms.borderColor;
+    const fill = uniforms ? uniforms.color : source.material.color;
     const motion = source.userData.heightMotion;
     const visible = source.visible && source.parent.visible && frame.width > 0 && (frame.height > 0 || motion?.height > 0);
-    const bound = buffers[0].array;
-    const shape = buffers[1].array;
-    const color = buffers[2].array;
-    const outline = buffers[3].array;
-    const timing = buffers[4].array;
-    bound[offset] = frame.x;
-    bound[offset + 1] = frame.y;
-    bound[offset + 2] = visible ? frame.width : 0;
-    bound[offset + 3] = visible ? frame.height : 0;
-    shape[offset] = frame.sine;
-    shape[offset + 1] = frame.cosine;
-    shape[offset + 2] = uniforms.radius;
-    shape[offset + 3] = uniforms.stroke;
-    color[offset] = fill.r;
-    color[offset + 1] = fill.g;
-    color[offset + 2] = fill.b;
-    color[offset + 3] = uniforms.opacity;
-    outline[offset] = border.r;
-    outline[offset + 1] = border.g;
-    outline[offset + 2] = border.b;
-    outline[offset + 3] = uniforms.borderWidth;
-    timing[offset] = visible && motion ? motion.height : bound[offset + 3];
-    timing[offset + 1] = motion?.shiftY ?? 0;
-    timing[offset + 2] = motion?.start ?? 0;
-    timing[offset + 3] = motion?.end ?? 0;
+    const values = buffer.array;
+    values[bounds] = frame.x;
+    values[bounds + 1] = frame.y;
+    values[bounds + 2] = visible ? frame.width : 0;
+    values[bounds + 3] = visible ? frame.height : 0;
+    values[shape] = frame.sine;
+    values[shape + 1] = frame.cosine;
+    values[shape + 2] = uniforms?.radius ?? 0;
+    values[shape + 3] = uniforms?.stroke ?? -1;
+    values[color] = fill.r;
+    values[color + 1] = fill.g;
+    values[color + 2] = fill.b;
+    values[color + 3] = uniforms?.opacity ?? 1;
+    values[outline] = uniforms?.borderColor.r ?? 0;
+    values[outline + 1] = uniforms?.borderColor.g ?? 0;
+    values[outline + 2] = uniforms?.borderColor.b ?? 0;
+    values[outline + 3] = uniforms?.borderWidth ?? 0;
+    values[timing] = visible && motion ? motion.height : values[bounds + 3];
+    values[timing + 1] = motion?.shiftY ?? 0;
+    values[timing + 2] = motion?.start ?? 0;
+    values[timing + 3] = motion?.end ?? 0;
     firstChange = Math.min(firstChange, index);
     lastChange = Math.max(lastChange, index);
   }
@@ -81,13 +81,12 @@ function makeRun(plane, material) {
       if (count === capacity) {
         capacity = Math.max(16, capacity * 2);
         const geometry = new THREE.InstancedBufferGeometry().copy(plane);
-        buffers = names.map((name, index) => {
-          const values = new Float32Array(capacity * 4);
-          if (buffers[index]) values.set(buffers[index].array);
-          const attribute = new THREE.InstancedBufferAttribute(values, 4).setUsage(THREE.DynamicDrawUsage);
-          geometry.setAttribute(name, attribute);
-          return attribute;
-        });
+        const values = new Float32Array(capacity * stride);
+        if (buffer) values.set(buffer.array);
+        buffer = new THREE.InstancedInterleavedBuffer(values, stride).setUsage(THREE.DynamicDrawUsage);
+        for (const [index, name] of names.entries()) {
+          geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(buffer, 4, index * 4));
+        }
         mesh.geometry.dispose();
         mesh.geometry = geometry;
       }
@@ -99,13 +98,9 @@ function makeRun(plane, material) {
     flush() {
       if (lastChange < firstChange) return;
       mesh.geometry.instanceCount = count;
-      const offset = firstChange * 4;
-      const length = (lastChange - firstChange + 1) * 4;
-      for (const attribute of buffers) {
-        attribute.clearUpdateRanges();
-        attribute.addUpdateRange(offset, length);
-        attribute.needsUpdate = true;
-      }
+      buffer.clearUpdateRanges();
+      buffer.addUpdateRange(firstChange * stride, (lastChange - firstChange + 1) * stride);
+      buffer.needsUpdate = true;
       firstChange = Infinity;
       lastChange = -1;
     },
@@ -114,20 +109,23 @@ function makeRun(plane, material) {
 
 export function createOrderedBatches(plane) {
   const scene = new THREE.Scene();
-  const {material, setTime} = rectangleLayer();
+  const rectangles = rectangleLayer();
   const blocks = [];
   const entries = new WeakMap();
   const pendingBlocks = new Set();
+  const mixedLayers = new Map();
   const frame = {};
 
-  function track(source) {
+  function track(source, kind) {
     let block = blocks.at(-1);
     if (!block || block.entries.length === 512) {
-      block = {entries: [], runs: [], changed: new Set(), rebuild: true};
+      block = {entries: [], runs: [], changed: new Set(), rebuild: true,
+        maps: new Map(), visibleLabels: 0, checkMaps: false, separateLabels: false,
+        labelSlots: false, mixed: null};
       blocks.push(block);
       pendingBlocks.add(block);
     }
-    const entry = {source, block, rectangle: Boolean(source.material.userData.rectangle), active: false, alias: null};
+    const entry = {source, kind, block, map: null, active: false, alias: null, run: null};
     block.entries.push(entry);
     entries.set(source, entry);
   }
@@ -135,7 +133,25 @@ export function createOrderedBatches(plane) {
   function invalidate(source) {
     const entry = entries.get(source);
     const block = entry.block;
-    if (!entry.rectangle && entry.active !== isVisible(source)) block.rebuild = true;
+    if (entry.kind === 'text') {
+      const map = isVisible(source) ? source.material.map : null;
+      if (map !== entry.map) {
+        if (entry.map) {
+          block.visibleLabels--;
+          const count = block.maps.get(entry.map) - 1;
+          if (count) block.maps.set(entry.map, count);
+          else block.maps.delete(entry.map);
+        }
+        if (map) {
+          block.visibleLabels++;
+          block.maps.set(map, (block.maps.get(map) ?? 0) + 1);
+        }
+        entry.map = map;
+        block.checkMaps = true;
+      }
+    } else if (entry.kind === 'image' && entry.active !== isVisible(source)) {
+      block.rebuild = true;
+    }
     block.changed.add(entry);
     pendingBlocks.add(block);
   }
@@ -153,16 +169,70 @@ export function createOrderedBatches(plane) {
     alias.scale.copy(source.scale);
   }
 
+  function dominantMap(block, previous) {
+    const minimum = Math.max(2, Math.floor(block.visibleLabels / 2) + 1);
+    // Even if every duplicate belongs to one map, it cannot reach a majority.
+    if (block.visibleLabels - block.maps.size + 1 < minimum) return null;
+    if (block.maps.get(previous) >= minimum) return previous;
+    for (const [map, count] of block.maps) if (count >= minimum) return map;
+    return null;
+  }
+
+  function updateLabelMaterial(block) {
+    block.checkMaps = false;
+    const previous = block.mixed?.label.value ?? null;
+    const map = dominantMap(block, previous);
+    const separate = block.maps.size > (map ? 1 : 0);
+    // Reserve positions only in blocks that actually use the mixed draw. Keep
+    // those slots through zoom-out; a diverse visible block uses the plain runs.
+    const slots = map !== null || (!block.visibleLabels && block.labelSlots);
+    if (slots !== block.labelSlots) block.rebuild = true;
+    block.labelSlots = slots;
+    if (block.separateLabels || separate) {
+      if (map !== previous) block.rebuild = true;
+      else for (const entry of block.changed) {
+        if (entry.kind === 'text' && Boolean(entry.map && entry.map !== map) !== entry.active) {
+          block.rebuild = true;
+          break;
+        }
+      }
+    }
+    block.separateLabels = separate;
+    if (map === previous) return;
+    if (block.mixed && --block.mixed.blocks === 0) {
+      mixedLayers.delete(previous);
+      block.mixed.label.value = null;
+      block.mixed.material.dispose();
+    }
+    block.mixed = mixedLayers.get(map) ?? null;
+    if (map) {
+      if (!block.mixed) {
+        block.mixed = rectangleLayer(map, rectangles.time);
+        block.mixed.blocks = 0;
+        mixedLayers.set(map, block.mixed);
+      }
+      block.mixed.blocks++;
+    }
+    for (const run of block.runs) run.mesh.material = block.mixed?.material ?? rectangles.material;
+  }
+
   function rebuild(block) {
     let activeRun = null;
     let runIndex = 0;
     for (const run of block.runs) run.mesh.visible = false;
     for (const entry of block.entries) {
       const {source} = entry;
-      if (entry.rectangle) {
+      const labelSlot = entry.kind === 'text' && block.labelSlots && (!entry.map || entry.map === block.mixed?.label.value);
+      if (entry.kind === 'rect' || labelSlot) {
+        entry.active = false;
+        if (entry.alias?.visible) {
+          entry.alias.visible = false;
+          entry.texture.sync(null);
+        }
         if (!activeRun) {
           activeRun = block.runs[runIndex];
           if (!activeRun) {
+            const material = block.mixed?.material ?? rectangles.material;
             activeRun = makeRun(plane, material);
             block.runs[runIndex] = activeRun;
             scene.add(activeRun.mesh);
@@ -173,12 +243,13 @@ export function createOrderedBatches(plane) {
         entry.run = activeRun;
         entry.index = activeRun.push(place(source, frame), source);
       } else {
+        entry.run = null;
         entry.active = isVisible(source);
         if (!entry.active) {
           if (entry.alias?.visible) {
             entry.alias.visible = false;
             // Release the draw material's reference when the source label drops its map.
-            entry.texture.sync();
+            entry.texture.sync(null);
           }
           continue;
         }
@@ -197,13 +268,14 @@ export function createOrderedBatches(plane) {
   }
 
   function prepare(now) {
-    setTime(now);
+    rectangles.time.value = now;
     for (const block of pendingBlocks) {
+      if (block.checkMaps) updateLabelMaterial(block);
       if (block.rebuild) {
         rebuild(block);
       } else {
         for (const entry of block.changed) {
-          if (entry.rectangle) entry.run.write(entry.index, place(entry.source, frame), entry.source);
+          if (entry.run) entry.run.write(entry.index, place(entry.source, frame), entry.source);
           else if (entry.active) placeAlias(entry);
         }
       }
@@ -220,7 +292,9 @@ export function createOrderedBatches(plane) {
         for (const run of block.runs) run.mesh.geometry.dispose();
         for (const entry of block.entries) entry.texture?.material.dispose();
       }
-      material.dispose();
+      for (const layer of mixedLayers.values()) layer.material.dispose();
+      mixedLayers.clear();
+      rectangles.material.dispose();
       scene.clear();
       blocks.length = 0;
       pendingBlocks.clear();

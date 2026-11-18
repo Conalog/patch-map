@@ -1,6 +1,34 @@
 # 진행 상태와 다음 논의
 
-갱신일 2026-11-18. 뷰어 해제와 첫 가시 프레임 수정을 검증했다. [전체 구현 계획](IMPLEMENTATION-PLAN.md)
+갱신일 2026-11-18. 뷰어 해제와 첫 가시 프레임 수정 이후, 텍스트 LOD 전환의 순서 보존 배치를 구현해 측정했다. [전체 구현 계획](IMPLEMENTATION-PLAN.md) · [LOD 최적화 설계](TEXT-LOD-PROPOSAL.md)
+
+## 텍스트 LOD 1단계 결과
+
+9,336패널 맵 중앙에서 줌 0.392 → 0.402로 처음 확대했다. 화면에 들어온 726개 라벨이 같은 문구일 때, 두 백엔드 모두 draw가 **1,572회에서 122회**로 줄어 1단계 기준인 265회 이하를 통과했다. 숨김 상태의 120회를 기준으로 라벨 진입에 추가되던 1,452회 중 1,450회를 없앴다. 블록 안에서 같은 텍스처를 쓰는 라벨이 둘 이상이며 과반이면 사각형과 한 번에 그리고, 이미지나 다른 문구를 만나면 그 자리에서 그리기를 나눈다. 다섯 인스턴스 속성은 하나의 버퍼에 기록한다. 글꼴, 줌 임계값, 첫 화면에 표시하는 문구는 그대로다.
+
+| 첫 확대 조건 | 새 페이지 전후 쌍 | draw 전 → 후 | CPU 준비~그리기 제출 반환, ms | 다음 rAF 간격, ms |
+| --- | ---: | ---: | ---: | ---: |
+| WebGL2 · 문구 1종 | 3 | 1,572 → 122 | 227.5 → 22.3 | 216.6 → 16.6 |
+| WebGPU · 문구 1종 | 3 | 1,572 → 122 | 816.5 → 38.1 | 816.6 → 33.3 |
+| WebGL2 · 문구 521종 | 4 | 1,572 → 1,572 | 804.1 → 989.5 | 791.6 → 983.3 |
+| WebGPU · 문구 521종 | 2 | 1,572 → 1,572 | 1,710.5 → 1,071.3 | 1,699.9 → 1,066.6 |
+
+각 수치는 페이지별 첫 진입 한 번의 중앙값이다. Apple M2 16GB, Chrome 157.0.8103.79, 1280×800 창, DPR 1에서 기준선과 구현본을 교대로 직렬 실행했다. 521종은 같은 seed의 9초 갱신이 끝난 뒤 최초로 중앙 경계를 넘었다. 측정 중 다른 프로세스의 CPU·메모리 부하가 컸다. 같은 문구는 6쌍 모두 빨라졌지만, 521종은 WebGL2 4쌍 중 3쌍이 느려졌고 WebGPU도 쌍별 방향이 달랐다. WebGL2의 기본 장면 ready 중앙값도 356.6 → 416.7ms였다(WebGPU 1,078.4 → 862.9ms). 이 결과로 다양한 문구나 초기화의 비회귀를 확정하기 어렵다. 막대 전용·빈 영역은 각각 백엔드별 한 쌍으로, draw는 전후 각각 102·120회였고 다음 rAF는 16.6–16.7ms였다. [32개 페이지 원자료](../../packages/javascript/artifacts/benchmark/lod-stage1-20261118/packed.json) · [휠 재현 스크립트](../../packages/javascript/artifacts/benchmark/lod-stage1-20261118/probe.mjs)
+
+기본 장면의 첫 확대에서 WebGL2 버퍼 생성 호출은 7,260 → 25회, `bufferSubData`는 3,625 → 264회였다. 첫 표시 후 인스턴스 버퍼 확보량은 5,616,640 → 4,430,080바이트였다. WebGL2에서 센 텍스처 업로드 명령은 같은 문구 전후 1회, 521종 전후 521회였다. 실제 맵의 904×465 캔버스를 비교한 네 조합(백엔드 2개 × 문구 조건 2개) 모두 전체 픽셀 차이가 0이었고 같은 위치에서 패널 `9ASmoMlsZAsAzIS.0.66`이 선택됐다. 별도 합성 장면으로 반투명 겹침, 회전·클리핑, 과반과 예외 문구 전환, 숨김 해제와 첫 재노출도 확인했다. [문구 1종 픽셀·GPU 호출](../../packages/javascript/artifacts/benchmark/lod-stage1-20261118/packed-pixels.json) · [문구 521종](../../packages/javascript/artifacts/benchmark/lod-stage1-20261118/packed-varying-pixels.json) · [WebGL2 브라우저 검증](../../packages/javascript/artifacts/benchmark/lod-stage1-20261118/packed-webgl2/browser-result.json) · [WebGPU 브라우저 검증](../../packages/javascript/artifacts/benchmark/lod-stage1-20261118/packed-webgpu/browser-result.json)
+
+기본 문구 첫 확대는 같은 소스와 입력으로 백엔드별 3쌍씩 재시험했다. 최초 측정을 합친 백엔드별 6쌍, 총 12쌍 모두에서 CPU와 다음 rAF 간격이 줄었다. 전체 첫 진입 중앙값을 ms 단위로 반올림하면 WebGL2는 CPU 297 → 36ms, 다음 rAF 292 → 25ms였고, WebGPU는 각각 540 → 34ms, 533 → 33ms였다. 변경 후 가장 느린 첫 확대의 CPU는 WebGL2 149ms, WebGPU 94ms였다. [기본 문구 재시험 12개 페이지](../../packages/javascript/artifacts/benchmark/lod-stage1-20261118/packed-shared-retry.json)
+
+WebGL2의 521종 첫 진입은 후보를 먼저 실행하는 순서로 3쌍을 추가했다. 페이지 중앙값은 577.1 → 489.0ms였지만, 개별 쌍에서는 3쌍 중 2쌍이 느려졌다. 최초 비교와 합쳐 7쌍 중 5쌍이 느렸고 모든 실행의 draw와 텍스처 수가 같았다. 521종에서는 확대 지연 개선을 확인하지 못했다. [추가 6개 페이지](../../packages/javascript/artifacts/benchmark/lod-stage1-20261118/packed-varying-retry.json)
+
+18,672패널에 300ms 간격으로 막대와 문구를 갱신하는 기존 시험도 같은 실행표로 전후 비교했다. 모든 실행에서 72,844건을 전달했다. 통과 조건은 프레임 콜백 p95 20ms 이하, 예정 입력부터 첫 가시 제출까지 p95 300ms 이하, 가시 미완료율 1% 이하 및 종료 시 값 일치다.
+
+| ×2 혼합 갱신 | 변경 전 통과/실행 | 변경 후 통과/실행 | 관찰 |
+| --- | ---: | ---: | --- |
+| WebGL2 | 0/3 | 1/3 | 첫 비교는 양쪽 모두 2초 대기 후에도 표시 값 불일치가 남았다. 실행 순서를 바꾼 재시험에서는 네 번 모두 최종 값이 일치했다. 재시험 프레임 p95는 변경 전 33.3–50.0ms, 변경 후 16.8–33.3ms였다. |
+| WebGPU | 0/2 | 0/2 | 네 번 모두 프레임 p95가 33.4ms였다. 변경 전 한 번은 최종 값 1,885개가 달랐고 변경 후 두 번은 모두 일치했다. |
+
+×2 혼합 갱신은 기준선도 예산을 재현하지 못했으므로 전체 부하에 대한 채택 판정을 보류한다. [갱신 시험 기준선](../../packages/javascript/artifacts/benchmark/lod-stage1-20261118/cli-baseline/) · [구현본](../../packages/javascript/artifacts/benchmark/lod-stage1-20261118/cli-candidate/) · [실행표](../../packages/javascript/tools/benchmark-protocol.json)
 
 ## 11월 18일 리뷰 수정과 검증
 

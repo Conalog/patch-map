@@ -112,9 +112,8 @@ export function drawBackend(renderer, scene, camera) {
   }
 }
 
-export function rectangleLayer() {
+export function rectangleLayer(labelMap = null, time = uniform(0)) {
   const material = new MeshBasicNodeMaterial(orderedLayer);
-  const time = uniform(0);
   const bounds = attribute('rectBounds', 'vec4');
   const shape = attribute('rectShape', 'vec4');
   const timing = attribute('rectTiming', 'vec4');
@@ -139,9 +138,14 @@ export function rectangleLayer() {
   const stroke = mix(float(1), smoothstep(shapeStyle.y.negate().sub(aa), aa.sub(shapeStyle.y), distance),
     step(.0001, shapeStyle.y));
   const outline = smoothstep(border.a.negate().sub(aa), aa.sub(border.a), distance).mul(step(.0001, border.a));
-  material.colorNode = vec4(sRGBTransferOETF(mix(fill.rgb, border.rgb, outline)), fill.a.mul(coverage).mul(stroke));
-
-  return {material, setTime(now) { time.value = now; }};
+  const rectangle = vec4(sRGBTransferOETF(mix(fill.rgb, border.rgb, outline)), fill.a.mul(coverage).mul(stroke));
+  const label = labelMap ? texture(labelMap, uv()) : null;
+  // Labels use the whole texture and encode their kind in the unused stroke width.
+  // Keep the plain rectangle pipeline free of texture sampling.
+  material.colorNode = label
+    ? mix(vec4(sRGBTransferOETF(label.rgb.mul(fill.rgb)), label.a), rectangle, step(0, shapeStyle.y))
+    : rectangle;
+  return {material, time, label};
 }
 
 export function textureLayer(source) {
@@ -149,5 +153,5 @@ export function textureLayer(source) {
   const image = texture(source.map, uv());
   const tint = uniform(source.color);
   material.colorNode = vec4(sRGBTransferOETF(image.rgb.mul(tint)), image.a);
-  return {material, sync() { image.value = source.map; }};
+  return {material, sync(map = source.map) { image.value = map; }};
 }
