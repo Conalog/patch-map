@@ -26,18 +26,55 @@ function placeMesh(mesh, {x, y, width, height}) {
   mesh.scale.set(width, -height, 1);
 }
 
-function drawLabel(text, color) {
+function placeLabel(mesh, rect, y, height, anchor, fit) {
+  const labelWidth = fit ? rect.width : Math.min(rect.width, 70);
+  const labelHeight = fit ? height : Math.min(height, 32);
+  placeMesh(mesh, {
+    x: rect.x + (rect.width - labelWidth) / 2,
+    y: anchor === 'top' ? y : y + (height - labelHeight) / 2,
+    width: labelWidth, height: labelHeight,
+  });
+}
+
+function drawFittedText(context, lines, width, height) {
+  context.font = '600 64px sans-serif';
+  context.textBaseline = 'alphabetic';
+  const metrics = lines.map(line => context.measureText(line));
+  let inkWidth = 1;
+  let ascent = 0;
+  let descent = 0;
+  for (const m of metrics) {
+    inkWidth = Math.max(inkWidth, m.actualBoundingBoxLeft + m.actualBoundingBoxRight);
+    ascent = Math.max(ascent, m.actualBoundingBoxAscent);
+    descent = Math.max(descent, m.actualBoundingBoxDescent);
+  }
+  const advance = ascent + descent + 10;
+  const inkHeight = Math.max(1, ascent + descent + (lines.length - 1) * advance);
+  const scale = Math.min(width * .96 / inkWidth, height * .96 / inkHeight);
+  context.translate(width / 2, (height - inkHeight * scale) / 2);
+  context.scale(scale, scale);
+  for (const [index, line] of lines.entries()) {
+    const m = metrics[index];
+    context.fillText(line, (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2, ascent + index * advance);
+  }
+}
+
+function drawLabel(text, color, width, height) {
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 128;
+  canvas.width = width ?? 256;
+  canvas.height = height ?? 128;
   const context = canvas.getContext('2d');
   context.fillStyle = color;
-  context.font = '600 28px sans-serif';
   context.textAlign = 'center';
-  context.textBaseline = 'middle';
   const lines = text.split('\n');
-  for (const [index, line] of lines.entries()) {
-    context.fillText(line, 128, 64 + (index - (lines.length - 1) / 2) * 32, 248);
+  if (width !== undefined) {
+    drawFittedText(context, lines, width, height);
+  } else {
+    context.font = '600 28px sans-serif';
+    context.textBaseline = 'middle';
+    for (const [index, line] of lines.entries()) {
+      context.fillText(line, 128, 64 + (index - (lines.length - 1) / 2) * 32, 248);
+    }
   }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -318,11 +355,18 @@ export function createViewer(container, {
   }
 
   function assignLabel(element, text, color) {
-    const key = JSON.stringify([color, text]);
+    let width, height;
+    if (element.definition.fit === 'contain') {
+      const box = element.mesh.scale;
+      const longest = Math.max(box.x, -box.y);
+      width = Math.max(1, Math.round(box.x / longest * 256));
+      height = Math.max(1, Math.round(-box.y / longest * 256));
+    }
+    const key = JSON.stringify(width === undefined ? [color, text] : [color, text, width, height]);
     if (element.labelKey === key) return;
     releaseLabel(element);
     if (!labelTextures.has(key)) {
-      labelTextures.set(key, {texture: drawLabel(text, color), references: 0});
+      labelTextures.set(key, {texture: drawLabel(text, color, width, height), references: 0});
       stats.textUploads++;
     }
     const label = labelTextures.get(key);
@@ -354,13 +398,7 @@ export function createViewer(container, {
       const value = resolve(definition.text, inputs);
       const text = value == null ? '' : String(value);
       const color = resolve(definition.fill, inputs) ?? '#10243b';
-      const labelWidth = Math.min(rect.width, 70);
-      const labelHeight = Math.min(height, 32);
-      placeMesh(mesh, {
-        x: rect.x + (rect.width - labelWidth) / 2,
-        y: definition.frame?.anchor === 'top' ? y : y + (height - labelHeight) / 2,
-        width: labelWidth, height: labelHeight,
-      });
+      placeLabel(mesh, rect, y, height, definition.frame?.anchor, definition.fit === 'contain');
       element.labelBounds = meshBounds(mesh);
       element.inView = Boolean(labelInView(element.labelBounds));
       mesh.visible &&= element.inView && text.length > 0;

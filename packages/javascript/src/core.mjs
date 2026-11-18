@@ -73,6 +73,9 @@ function bindAppearance(appearance, objects, grids, relations) {
     requireArrayOrder(element);
     if (!['rect', 'text', 'image'].includes(element.kind)) throw new Error('UNSUPPORTED_ELEMENT');
     if (element.frame !== undefined) validateFrame(element.frame);
+    if (element.kind === 'text' && element.fit !== undefined && element.fit !== 'contain') {
+      throw new Error('INVALID_TEXT_FIT');
+    }
     if (element.visible !== undefined && typeof element.visible !== 'boolean' && !slot(element.visible)) {
       throw new Error('INVALID_ELEMENT_VISIBILITY');
     }

@@ -94,6 +94,8 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
 - Basic multiline CanvasTexture text and supplied SVG images. Text LOD below
   zoom .4 is a local placeholder. All contents rotate with their object;
   **upright is not implemented or implicitly decided**.
+  A text element can set `fit: 'contain'` to size its existing lines together
+  within the configured frame while preserving glyph proportions.
 - Relation lines connect object centers, including hidden endpoints. Decoration
   lines are not relations. Port/anchor/hidden-endpoint policies are local limits.
 - `setCamera({pan: {x, y}, zoom})` queues a finite pan and positive zoom for
@@ -113,7 +115,7 @@ Live backend switching, general alpha conversion, editing/Undo and grid mutation
 are out of the local scope, along with
 shape-general geometry, overflow/image-alpha precise hit, relation selection,
 full schema validation, shared-definition replacement, SVG editor, font loader,
-text wrapping/autofit, wide-line joins/caps, asset retry policy or long-run leak
+automatic text wrapping, wide-line joins/caps, asset retry policy or long-run leak
 qualification. Structural analysis can import `/core`; root export imports the
 renderer. Package build/export/types/release compatibility remains unfinished.
 
