@@ -78,7 +78,19 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
   Blocks using the same label texture share one mixed material. Each run stores
   its five instance attributes in one interleaved buffer and uploads the changed
   range once. Offscreen labels release their references and
-  the last block to stop using a mixed material releases its texture binding.
+  the last block to stop using a whole-string texture releases its mixed material.
+- Numeric labels can share a viewer-owned 512×512 bitmap glyph page. The atlas
+  uses the existing 600-weight system sans-serif. The renderer measures whole
+  lines, preserves their authored order and writes each glyph into its label's
+  position in the existing instance runs. It admits up to two lines and 32
+  characters, with at most 2,048 active glyphs per 512-element block.
+  Other scripts, unsupported CSS fills, wide default lines, highly magnified or
+  very small glyphs, and labels exceeding the slot budget use the whole-string
+  Canvas path. Hiding a label drops its layout reference. The page is created
+  on demand, reused across zoom changes, and released with the viewer.
+  `stats.glyphPages`, `glyphLabels` and `glyphInstances` count active pages,
+  visible atlas labels and their current glyphs. `textUploads` counts created
+  text textures, including the page.
 - Three WebGPU and WebGL2 share ordered, transparent, depth-disabled 2D
   materials. Rounded bars clamp the analytic radius to the actual size.
   Eligible 0–1 height slots interpolate on the GPU using the viewer's frame
@@ -116,8 +128,9 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
 ## Local qualification and limits
 
 The local renderer keeps one description per element. Hit testing uses the
-published order in a reverse linear scan. Text uses CanvasTexture entries
-for distinct strings and colors. The rebuild status records measured scenarios
+published order in a reverse linear scan. Numeric labels can use the shared
+glyph page. Other labels use CanvasTexture entries keyed by string, color and
+fitted dimensions. The rebuild status records measured scenarios
 and qualification results.
 
 Live backend switching, general alpha conversion, editing/Undo and grid mutation

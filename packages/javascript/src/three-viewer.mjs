@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {contains, createCore, layout, resolve, transformPoint} from './core.mjs';
 import {createOrderedBatches, meshBounds} from './rect-batch.mjs';
+import {createGlyphAtlas} from './glyph-atlas.mjs';
 import {drawBackend, openBackend} from './three-backend.mjs';
 
 const layer = {side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false};
@@ -103,6 +104,8 @@ export function createViewer(container, {
   const assets = core.assets();
   const images = new Map();
   const labelTextures = new Map();
+  const glyphAtlas = createGlyphAtlas();
+  const glyphLayouts = new Map();
   const labels = [];
   const nodes = new Map();
   const pickOrder = [];
@@ -112,7 +115,7 @@ export function createViewer(container, {
   const visibilityDirty = new Set();
   const placementDirty = new Set();
   const animations = new Set();
-  const stats = {frames: 0, objectRefreshes: 0, elementRefreshes: 0, textUploads: 0, orderBuilds: 1, assetErrors: 0, backend: null, disposed: false};
+  const stats = {frames: 0, objectRefreshes: 0, elementRefreshes: 0, textUploads: 0, glyphPages: 0, glyphLabels: 0, glyphInstances: 0, orderBuilds: 1, assetErrors: 0, backend: null, disposed: false};
   const publicStats = {};
   for (const key of Object.keys(stats)) {
     Object.defineProperty(publicStats, key, {enumerable: true, get: () => stats[key]});
@@ -164,6 +167,9 @@ export function createViewer(container, {
     labelTextures.clear();
     labels.length = 0;
     batches.dispose();
+    glyphAtlas.dispose();
+    glyphLayouts.clear();
+    stats.glyphPages = stats.glyphLabels = stats.glyphInstances = 0;
     plane.dispose();
     lifetime.abort();
     releaseBackend?.().catch(() => {});
@@ -365,15 +371,48 @@ export function createViewer(container, {
 
   function releaseLabel(element) {
     if (!element.labelKey) return;
-    const label = labelTextures.get(element.labelKey);
-    if (!--label.references) {
-      label.texture.dispose();
-      label.texture.image = null;
-      labelTextures.delete(element.labelKey);
+    const glyph = element.mesh.userData.glyphLabel;
+    if (glyph) {
+      stats.glyphLabels--;
+      stats.glyphInstances -= glyph.glyphs.length;
+      batches.reserveGlyphs(element.mesh, 0);
+      if (!--glyph.references) glyphLayouts.delete(element.labelKey);
+      element.mesh.userData.glyphLabel = null;
+    } else {
+      const label = labelTextures.get(element.labelKey);
+      if (!--label.references) {
+        label.texture.dispose();
+        label.texture.image = null;
+        labelTextures.delete(element.labelKey);
+      }
     }
     element.mesh.material.map = null;
     element.mesh.material.needsUpdate = true;
     element.labelKey = null;
+  }
+
+  function glyphLayout(key, text, color, width, height) {
+    let layout = glyphLayouts.get(key);
+    if (layout) return layout;
+    // Other CSS color syntaxes use the browser's existing Canvas color parser.
+    if (typeof color !== 'string' || !/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(color)) return null;
+    layout = glyphAtlas.layout(text, width !== undefined, width, height);
+    if (glyphAtlas.texture && !stats.glyphPages) {
+      glyphAtlas.texture.userData.glyphAtlas = true;
+      stats.glyphPages = 1;
+      stats.textUploads++;
+    }
+    if (!layout?.glyphs.length) return null;
+    let hex = color.slice(1);
+    if (hex.length < 5) hex = Array.from(hex, digit => digit + digit).join('');
+    layout.color = new THREE.Color(Number.parseInt(hex.slice(0, 6), 16));
+    layout.opacity = hex.length === 8 ? Number.parseInt(hex.slice(6), 16) / 255 : 1;
+    layout.references = 0;
+    return layout;
+  }
+
+  function glyphScaleOK(element, zoom) {
+    return zoom >= element.glyphMinZoom && zoom <= element.glyphMaxZoom;
   }
 
   function assignLabel(element, text, color) {
@@ -385,8 +424,33 @@ export function createViewer(container, {
       height = Math.max(1, Math.round(-box.y / longest * 256));
     }
     const key = JSON.stringify(width === undefined ? [color, text] : [color, text, width, height]);
-    if (element.labelKey === key) return;
+    // Both the camera and the element's current size affect glyph magnification.
+    // Use the whole-string Canvas when an atlas texel would exceed one device pixel.
+    const sx = pixelRatio * element.mesh.scale.x / (width ?? 256);
+    const sy = -pixelRatio * element.mesh.scale.y / (height ?? 128);
+    const small = Math.min(sx, sy);
+    const large = Math.max(sx, sy);
+    if (element.labelKey === key) {
+      element.glyphMaxZoom = 1 / (large * element.glyphRasterScale);
+      element.glyphMinZoom = 1 / (32 * small * element.glyphRasterScale);
+      if (element.glyphScaleOK === glyphScaleOK(element, pendingView.zoom)) return;
+    }
     releaseLabel(element);
+    const glyph = glyphLayout(key, text, color, width, height);
+    element.glyphRasterScale = glyph?.rasterScale ?? Infinity;
+    element.glyphMaxZoom = 1 / (large * element.glyphRasterScale);
+    element.glyphMinZoom = 1 / (32 * small * element.glyphRasterScale);
+    element.glyphScaleOK = glyphScaleOK(element, pendingView.zoom);
+    if (glyph && element.glyphScaleOK && batches.reserveGlyphs(element.mesh, glyph.glyphs.length)) {
+      if (!glyph.references) glyphLayouts.set(key, glyph);
+      glyph.references++;
+      element.mesh.userData.glyphLabel = glyph;
+      element.mesh.material.map = glyphAtlas.texture;
+      element.labelKey = key;
+      stats.glyphLabels++;
+      stats.glyphInstances += glyph.glyphs.length;
+      return;
+    }
     if (!labelTextures.has(key)) {
       labelTextures.set(key, {texture: drawLabel(text, color, width, height), references: 0});
       stats.textUploads++;
@@ -542,7 +606,8 @@ export function createViewer(container, {
       for (const {node, element, index} of labels) {
         if (!node.visible) continue;
         const inView = Boolean(nextLabelInView(node, element));
-        if (inView !== element.inView) {
+        if (inView !== element.inView || (inView && element.labelKey &&
+            element.glyphScaleOK !== glyphScaleOK(element, zoom))) {
           markElement(node, index);
           if (inView && targetDirty.has(node.id)) visibilityDirty.add(node.id);
         }

@@ -2,7 +2,7 @@ import {
   Color, DoubleSide, LinearSRGBColorSpace, MeshBasicNodeMaterial, UnsignedByteType, WebGPURenderer,
 } from 'three/webgpu';
 import {
-  abs, attribute, float, fwidth, length, max, min, mix, positionGeometry, smoothstep,
+  abs, attribute, dFdx, dFdy, float, fwidth, length, max, min, mix, positionGeometry, smoothstep,
   sRGBTransferOETF, step, texture, uniform, uv, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 
@@ -139,11 +139,17 @@ export function rectangleLayer(labelMap = null, time = uniform(0)) {
     step(.0001, shapeStyle.y));
   const outline = smoothstep(border.a.negate().sub(aa), aa.sub(border.a), distance).mul(step(.0001, border.a));
   const rectangle = vec4(sRGBTransferOETF(mix(fill.rgb, border.rgb, outline)), fill.a.mul(coverage).mul(stroke));
-  const label = labelMap ? texture(labelMap, uv()) : null;
+  const labelUV = uv().mul(border.zw).add(border.xy);
+  let label = labelMap ? texture(labelMap, labelUV) : null;
+  if (labelMap?.userData.glyphAtlas) {
+    // Eight padded texels per glyph protect samples through the third mip.
+    const footprint = max(length(dFdx(labelUV)), length(dFdy(labelUV))).mul(labelMap.image.width);
+    label = label.level(max(footprint, 1).log2().min(3));
+  }
   // Labels use the whole texture and encode their kind in the unused stroke width.
   // Keep the plain rectangle pipeline free of texture sampling.
   material.colorNode = label
-    ? mix(vec4(sRGBTransferOETF(label.rgb.mul(fill.rgb)), label.a), rectangle, step(0, shapeStyle.y))
+    ? mix(vec4(sRGBTransferOETF(label.rgb.mul(fill.rgb)), label.a.mul(fill.a)), rectangle, step(0, shapeStyle.y))
     : rectangle;
   return {material, time, label};
 }

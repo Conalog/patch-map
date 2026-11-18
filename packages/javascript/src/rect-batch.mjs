@@ -35,7 +35,7 @@ function makeRun(plane, material) {
   let firstChange = Infinity;
   let lastChange = -1;
 
-  function write(index, frame, source) {
+  function write(index, frame, source, glyph) {
     const bounds = index * stride;
     const shape = bounds + 4;
     const color = shape + 4;
@@ -46,22 +46,25 @@ function makeRun(plane, material) {
     const motion = source.userData.heightMotion;
     const visible = source.visible && source.parent.visible && frame.width > 0 && (frame.height > 0 || motion?.height > 0);
     const values = buffer.array;
-    values[bounds] = frame.x;
-    values[bounds + 1] = frame.y;
-    values[bounds + 2] = visible ? frame.width : 0;
-    values[bounds + 3] = visible ? frame.height : 0;
+    const label = glyph && source.userData.glyphLabel;
+    const x = glyph ? (glyph.x - .5) * frame.width : 0;
+    const y = glyph ? (glyph.y - .5) * frame.height : 0;
+    values[bounds] = frame.x + x * frame.cosine - y * frame.sine;
+    values[bounds + 1] = frame.y + x * frame.sine + y * frame.cosine;
+    values[bounds + 2] = visible ? frame.width * (glyph?.width ?? 1) : 0;
+    values[bounds + 3] = visible ? frame.height * (glyph?.height ?? 1) : 0;
     values[shape] = frame.sine;
     values[shape + 1] = frame.cosine;
     values[shape + 2] = uniforms?.radius ?? 0;
     values[shape + 3] = uniforms?.stroke ?? -1;
-    values[color] = fill.r;
-    values[color + 1] = fill.g;
-    values[color + 2] = fill.b;
-    values[color + 3] = uniforms?.opacity ?? 1;
-    values[outline] = uniforms?.borderColor.r ?? 0;
-    values[outline + 1] = uniforms?.borderColor.g ?? 0;
-    values[outline + 2] = uniforms?.borderColor.b ?? 0;
-    values[outline + 3] = uniforms?.borderWidth ?? 0;
+    values[color] = fill.r * (label?.color.r ?? 1);
+    values[color + 1] = fill.g * (label?.color.g ?? 1);
+    values[color + 2] = fill.b * (label?.color.b ?? 1);
+    values[color + 3] = uniforms?.opacity ?? label?.opacity ?? 1;
+    values[outline] = uniforms?.borderColor.r ?? glyph?.u ?? 0;
+    values[outline + 1] = uniforms?.borderColor.g ?? glyph?.v ?? 0;
+    values[outline + 2] = uniforms?.borderColor.b ?? glyph?.du ?? 1;
+    values[outline + 3] = uniforms?.borderWidth ?? glyph?.dv ?? 1;
     values[timing] = visible && motion ? motion.height : values[bounds + 3];
     values[timing + 1] = motion?.shiftY ?? 0;
     values[timing + 2] = motion?.start ?? 0;
@@ -77,7 +80,7 @@ function makeRun(plane, material) {
       mesh.renderOrder = order;
       mesh.visible = true;
     },
-    push(frame, source) {
+    push(frame, source, glyph) {
       if (count === capacity) {
         capacity = Math.max(16, capacity * 2);
         const geometry = new THREE.InstancedBufferGeometry().copy(plane);
@@ -91,7 +94,7 @@ function makeRun(plane, material) {
         mesh.geometry = geometry;
       }
       const index = count++;
-      write(index, frame, source);
+      write(index, frame, source, glyph);
       return index;
     },
     write,
@@ -114,6 +117,7 @@ export function createOrderedBatches(plane) {
   const entries = new WeakMap();
   const pendingBlocks = new Set();
   const mixedLayers = new Map();
+  let atlasLayer;
   const frame = {};
 
   function track(source, kind) {
@@ -121,19 +125,34 @@ export function createOrderedBatches(plane) {
     if (!block || block.entries.length === 512) {
       block = {entries: [], runs: [], changed: new Set(), rebuild: true,
         maps: new Map(), visibleLabels: 0, checkMaps: false, separateLabels: false,
-        labelSlots: false, mixed: null};
+        labelSlots: false, mixed: null, reservedGlyphs: 0};
       blocks.push(block);
       pendingBlocks.add(block);
     }
-    const entry = {source, kind, block, map: null, active: false, alias: null, run: null};
+    const entry = {source, kind, block, map: null, reserved: 0, glyphCount: 0, active: false, alias: null, run: null};
     block.entries.push(entry);
     entries.set(source, entry);
+  }
+
+  // Only live glyph ranges count against a block. An overflow label is drawn
+  // with its ordinary whole-string texture at the same painter position.
+  function reserveGlyphs(source, needed) {
+    const entry = entries.get(source);
+    const total = entry.block.reservedGlyphs - entry.reserved + needed;
+    if (total > 2048) return false;
+    entry.block.reservedGlyphs = total;
+    entry.reserved = needed;
+    return true;
   }
 
   function invalidate(source) {
     const entry = entries.get(source);
     const block = entry.block;
     if (entry.kind === 'text') {
+      if (entry.glyphCount !== entry.reserved) {
+        entry.glyphCount = entry.reserved;
+        block.rebuild = true;
+      }
       const map = isVisible(source) ? source.material.map : null;
       if (map !== entry.map) {
         if (entry.map) {
@@ -191,7 +210,7 @@ export function createOrderedBatches(plane) {
     if (block.separateLabels || separate) {
       if (map !== previous) block.rebuild = true;
       else for (const entry of block.changed) {
-        if (entry.kind === 'text' && Boolean(entry.map && entry.map !== map) !== entry.active) {
+        if (entry.kind === 'text' && Boolean(!entry.glyphCount && entry.map && entry.map !== map) !== entry.active) {
           block.rebuild = true;
           break;
         }
@@ -199,13 +218,17 @@ export function createOrderedBatches(plane) {
     }
     block.separateLabels = separate;
     if (map === previous) return;
-    if (block.mixed && --block.mixed.blocks === 0) {
+    if (block.mixed && block.mixed !== atlasLayer && --block.mixed.blocks === 0) {
       mixedLayers.delete(previous);
       block.mixed.label.value = null;
       block.mixed.material.dispose();
     }
-    block.mixed = mixedLayers.get(map) ?? null;
-    if (map) {
+    block.mixed = null;
+    if (map?.userData.glyphAtlas) {
+      atlasLayer ??= rectangleLayer(map, rectangles.time);
+      block.mixed = atlasLayer;
+    } else if (map) {
+      block.mixed = mixedLayers.get(map);
       if (!block.mixed) {
         block.mixed = rectangleLayer(map, rectangles.time);
         block.mixed.blocks = 0;
@@ -216,6 +239,23 @@ export function createOrderedBatches(plane) {
     for (const run of block.runs) run.mesh.material = block.mixed?.material ?? rectangles.material;
   }
 
+  function writeEntry(entry, append) {
+    const {run, source} = entry;
+    place(source, frame);
+    const glyphs = source.userData.glyphLabel?.glyphs;
+    if (!glyphs) {
+      if (append) entry.index = run.push(frame, source);
+      else run.write(entry.index, frame, source);
+      return;
+    }
+    for (let i = 0; i < glyphs.length; i++) {
+      if (append) {
+        const slot = run.push(frame, source, glyphs[i]);
+        if (!i) entry.index = slot;
+      } else run.write(entry.index + i, frame, source, glyphs[i]);
+    }
+  }
+
   function rebuild(block) {
     let activeRun = null;
     let runIndex = 0;
@@ -223,25 +263,30 @@ export function createOrderedBatches(plane) {
     for (const entry of block.entries) {
       const {source} = entry;
       const labelSlot = entry.kind === 'text' && block.labelSlots && (!entry.map || entry.map === block.mixed?.label.value);
-      if (entry.kind === 'rect' || labelSlot) {
+      if (entry.kind === 'rect' || labelSlot || entry.glyphCount) {
         entry.active = false;
         if (entry.alias?.visible) {
           entry.alias.visible = false;
           entry.texture.sync(null);
         }
-        if (!activeRun) {
+        let material = block.mixed?.material ?? rectangles.material;
+        if (entry.glyphCount) {
+          atlasLayer ??= rectangleLayer(entry.map, rectangles.time);
+          material = atlasLayer.material;
+        }
+        if (!activeRun || activeRun.mesh.material !== material) {
           activeRun = block.runs[runIndex];
           if (!activeRun) {
-            const material = block.mixed?.material ?? rectangles.material;
             activeRun = makeRun(plane, material);
             block.runs[runIndex] = activeRun;
             scene.add(activeRun.mesh);
           }
           runIndex++;
+          activeRun.mesh.material = material;
           activeRun.begin(source.renderOrder);
         }
         entry.run = activeRun;
-        entry.index = activeRun.push(place(source, frame), source);
+        writeEntry(entry, true);
       } else {
         entry.run = null;
         entry.active = isVisible(source);
@@ -275,7 +320,7 @@ export function createOrderedBatches(plane) {
         rebuild(block);
       } else {
         for (const entry of block.changed) {
-          if (entry.run) entry.run.write(entry.index, place(entry.source, frame), entry.source);
+          if (entry.run) writeEntry(entry, false);
           else if (entry.active) placeAlias(entry);
         }
       }
@@ -286,7 +331,7 @@ export function createOrderedBatches(plane) {
   }
 
   return {
-    scene, prepare, track, invalidate,
+    scene, prepare, track, invalidate, reserveGlyphs,
     dispose() {
       for (const block of blocks) {
         for (const run of block.runs) run.mesh.geometry.dispose();
@@ -294,6 +339,11 @@ export function createOrderedBatches(plane) {
       }
       for (const layer of mixedLayers.values()) layer.material.dispose();
       mixedLayers.clear();
+      if (atlasLayer) {
+        atlasLayer.label.value = null;
+        atlasLayer.material.dispose();
+        atlasLayer = undefined;
+      }
       rectangles.material.dispose();
       scene.clear();
       blocks.length = 0;

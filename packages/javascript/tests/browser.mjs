@@ -4,6 +4,8 @@ import {verifyBackendLifetime} from './backend-lifetime.mjs';
 import {verifyFrameReentry} from './frame-reentry.mjs';
 import {verifyOffscreenRetention} from './offscreen.mjs';
 import {verifyOrderedLabels} from './ordered-labels.mjs';
+import {verifyGlyphLabels} from './glyph-labels.mjs';
+import {verifyGlyphResources} from './glyph-resources.mjs';
 
 async function verifyViewerOwnership(page) {
   const result = await page.evaluate(async () => {
@@ -665,9 +667,11 @@ try{
  const reentry = await verifyFrameReentry(page);
  const offscreen = await verifyOffscreenRetention(page);
  const orderedLabels = await verifyOrderedLabels(page);
+ const glyphResources = await verifyGlyphResources(page);
+ const glyphLabels = await verifyGlyphLabels(page);
  assert.deepEqual(errors,[]);
  const kuchinashi=process.env.PATCHMAP_TEST_SCENE
    ? await verifyLegacySample(page,new URL(process.env.PATCHMAP_TEST_SCENE,baseURL).href) : undefined;
  assert.deepEqual(errors,[]);
- const result={publication,lifecycle,failures,queue,ownership,backendLifetime,reentry,offscreen,orderedLabels,kuchinashi,browser:browser.version(),initial,afterInteraction:state,pixel,colorPixel,disposed:true,pageErrors:errors,scope:'Small viewer correctness and optional actual-map sample', actual, mode};await fs.writeFile(path.join(artifactDir,'browser-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({pass:true,browser:result.browser,pixel,colorPixel,frames}));
+ const result={publication,lifecycle,failures,queue,ownership,backendLifetime,reentry,offscreen,orderedLabels,glyphLabels,glyphResources,kuchinashi,browser:browser.version(),initial,afterInteraction:state,pixel,colorPixel,disposed:true,pageErrors:errors,scope:'Small viewer correctness and optional actual-map sample', actual, mode};await fs.writeFile(path.join(artifactDir,'browser-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({pass:true,browser:result.browser,pixel,colorPixel,frames}));
 }finally{await browser.close();}
