@@ -1,11 +1,11 @@
 # Rebuild branch: current authority
 
 The old alpha JavaScript implementation was removed in preparation commit
-`c9f0a65c1`. A new small WebGL2 correctness slice now exists in
+`c9f0a65c1`. A local Three.js WebGL2/WebGPU viewer and v1 document reader now exist in
 `packages/javascript`; it is not the completed performance-qualified library.
 
 For new JavaScript work, read in this order:
-1. `docs/rebuild/SPEC.md` and `DECISIONS.md`: agreed requirements and reversals.
+1. `docs/rebuild/SPEC.md`, `docs/rebuild/STORAGE-V1.md` and `docs/rebuild/DECISIONS.md`: agreed requirements, stored document and reversals.
 2. `docs/rebuild/STATUS.md`: current state, limits and next work.
 3. `docs/rebuild/IMPLEMENTATION-PLAN.md`: ownership and change-flow plan.
 4. `packages/javascript/docs/README.md`: actually implemented local APIs and tests.

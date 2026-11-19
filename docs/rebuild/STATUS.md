@@ -1,14 +1,28 @@
 # 진행 상태와 다음 논의
 
-갱신일 2026-11-19. 직사각형 격자의 점유 입력을 D33으로 확정했다. 현재 코어는 명시적 셀 ID와 `null` 배열을 읽으며 D33 입력 지원은 구현 대기다. [격자 명세](SPEC.md#직사각형-격자-입력-d33) · [크기 비교](GRID-OCCUPANCY-REVIEW.md) · [전체 구현 계획](IMPLEMENTATION-PLAN.md)
+갱신일 2026-11-19. 단일 v1 저장 문서에서 구조 단독 분석, 배치도와 자동 결선 트리 렌더, 공통 셀 ID 선택을 구현했다. D33–35의 격자 점유·모양 예외·초기 시야도 문서 경로에서 사용할 수 있다. 이전 PoC fixture와 비교 벤치는 명시형 경로로 계속 실행할 수 있다. [저장 계약](STORAGE-V1.md) · [실행 예제](../../packages/javascript/examples/storage-v1.html) · [검증 명령](../../packages/javascript/docs/README.md)
 
-격자 기본 모양과 셀별 예외도 D34로 확정했다. 현재 코어는 `children` 명시형을 지원하고, 격자 기본 `definition`과 `cellOverrides` 입력은 구현 대기다. [격자 표현 명세](SPEC.md#격자-기본-모양과-셀별-예외-d34) · [기본 모양과 예외 검토](VIEWER-COMPARISON.md#격자-기본-모양과-셀별-예외-검토)
+기준 도면 원본을 로컬 변환해 40개 격자·9,336개 패널·389개 결선·8,947개 링크와 인버터 부모 26개를 확인했다. 격자 경계를 넘는 스트링은 15개다. WebGL2와 WebGPU에서 INV01 → STR01의 같은 셀을 배치와 트리에서 실제 클릭하고, 숨기기 전후 픽셀과 원래 구조 좌표를 대조했다. 불투명 round 선을 사용하는 이 원본의 변환 손실 보고는 0건이다. 원본·이미지·측정 산출물은 로컬에 둔다.
 
-맵을 열 때의 첫 화면은 D35로 확정했다. 현재 뷰어는 고정 배율로 시작하며, 전체 도면 맞춤은 벤치 페이지가 계산한다. 첫 화면 규칙은 구현 대기다. [확정 명세](SPEC.md#맵을-열-때의-첫-화면-d35) · [뷰어 초기값](../../packages/javascript/src/three-viewer.mjs#L124) · [벤치의 전체 맞춤](../../packages/javascript/examples/benchmark.mjs#L42)
+선택은 기존 시야를 유지한다. 공개 편집 API와 트리 초기 펼침, 정밀 hit는 후속 범위다. 지도 좌표 변환은 호스트 경계로 남아 있다. 장시간 사용과 모든 부하·기기 조합의 성능 인증은 별도다.
 
-**선택과 카메라는 alpha.12의 기존 동작을 호환 기준으로 삼는다.** 선택은 시야를 유지한다. 서비스가 `focus`를 요청하면 배율을 유지해 대상을 중앙에 놓고, `fit`을 요청하면 대상 범위에 위치와 배율을 맞춘다. D35의 초기 시야 우선순위도 alpha와 일치한다. Three.js에서 아직 제공하지 않는 동작은 구현·검증 항목으로 추적한다. [alpha 선택 계약](https://github.com/Conalog/patch-map/blob/js-v1.0.0-alpha.12/packages/javascript/docs/api/pointer-and-selection.md) · [alpha 카메라 계약](https://github.com/Conalog/patch-map/blob/js-v1.0.0-alpha.12/packages/javascript/docs/api/viewport-and-transform.md)
+## 저장 경로 검증 (D36)
 
-**다음 논의는 구조 조회의 범위다.** 현재 코어는 패널 ID에서 스트링 관계를 찾을 수 있다. 관계 리뷰는 첫 뷰어에서 서비스가 기존 토폴로지와 연결해 상위 설비까지 조회하는 방식을 권했다. 도면에 좌표가 없는 상위 설비까지 PatchMap 코어만으로 조회해야 하는 사용 사례가 있는지가 판단 기준이다. [관계 설계 리뷰](RELATION-MODEL-REVIEW.md)
+Node 22의 전체 단위 테스트 67개가 실제 원본을 포함해 통과했다. 1조 행에 두 셀만 있는 희소 격자, 미배치·고립 설비, 분기와 순환, 방향이 뒤섞인 직렬 링크, 요소별 예외 병합을 포함한다. 합성·원본을 각각 두 뷰에서 렌더해 패널을 클릭했다. Chrome 158의 WebGL2와 WebGPU에서 기존 브라우저 회귀 검사도 통과했다. 45°·135°·반사 조건의 본체·막대·텍스트는 기대 렌더와 픽셀 차이 0이었다. 비대칭 이미지 반사와 확장 hit도 확인했다. alpha.12의 실제 geometry 함수와 비교한 24개 경우 최대 좌표·축 오차는 `2.85e-14` 미만이었다. [코드와 재현 명령](../../packages/javascript/docs/README.md)
+
+기준 도면 9,336패널, 1280×800, DPR 1, WebGL2, 200ms 애니메이션, 기존 mixed 프로토콜에서 각 조건을 두 번 측정했다. 각 열은 실행별 p95의 범위다. 콜백 간격 예산은 20ms, 가시 갱신 제출 지연은 300ms다.
+
+| 입력과 구현 | 프레임 콜백 간격 | 프레임 준비 CPU | 가시 갱신 제출 지연 |
+|---|---:|---:|---:|
+| 변경 전 PoC | 16.7–16.8ms | 4.3–5.2ms | 66.0–188.9ms |
+| 변경 후 기존 PoC 입력 | 16.7–16.8ms | 3.7–4.1ms | 123.8–125.8ms |
+| 변경 후 v1 입력 | 16.8ms | 3.9–4.2ms | 122.2–123.5ms |
+
+세 조건 모두 결과 불일치 0, 미완료 비율 0, 최대 draw call 149였다. ×2에서는 입력 순서·값·패널 기하·링크의 동등성을 검사했다. 위 표는 ×1 배치도의 정상 동작 중 측정치다. 트리의 장시간 성능이나 전 부하 매트릭스에는 적용하지 않는다. [기준선](../../packages/javascript/artifacts/benchmark/2026-11-19T10-19-22.792Z.json) · [기존 입력](../../packages/javascript/artifacts/benchmark/2026-11-19T10-39-36.087Z.json) · [v1 입력](../../packages/javascript/artifacts/benchmark/2026-11-19T10-40-13.332Z.json)
+
+전 패널을 200ms마다 갱신하는 v1 `full` 부하도 2회 통과했다. 9,336셀 모두 보이는 상태에서 콜백 p95 16.8ms, 가시 제출 p95 196.9–199.5ms, 불일치와 미완료 0이었다. [full 결과](../../packages/javascript/artifacts/benchmark/2026-11-19T10-41-13.305Z.json)
+
+초기 해석 비용은 별도로 측정했다. 실제 JSON을 이미 읽은 상태에서 Node 22의 동일 프로세스에서 순서를 바꿔가며 워밍업 1회 후 7회 측정한 중앙값이다. 기존 입력의 코어 생성은 17.4ms, v1 배치도 26.3ms, v1 트리 40.7ms였다. GC 후 코어가 추가로 보유한 JS 힙은 각각 약 6.7, 9.0, 10.7MiB였다. 두 뷰를 동시에 열면 뷰마다 구조를 읽는다. JSON 파싱·GPU 초기화·첫 화면 시간은 이 숫자에 포함되지 않는다. [코어 생성 측정](../../packages/javascript/artifacts/schema-v1/admission.json)
 
 ## 텍스트 LOD 2단계 결과
 
@@ -107,9 +121,9 @@ Apple M2, Chrome 157 헤드리스에서 원본 9,336패널과 두 복사본 18,6
 
 입력 누락, 가시 미완료와 최종 값 불일치는 모두 0건이었다. 같은 카메라에서 가시 패널·막대·텍스트 수, 픽셀과 실제 클릭 ID를 대조했다. 별도 브라우저 확인에서 원본 링크 8,947개와 ×2 링크 17,894개의 제출 좌표와 순서를 원본 끝점과 대조했고, 각 카메라에서 화면과 겹치는 링크 경계 수가 백엔드 간 일치했다.
 
-로컬 결과는 [WebGL2](../../packages/javascript/artifacts/benchmark/2026-11-16T10-53-34.533Z.json), [WebGPU](../../packages/javascript/artifacts/benchmark/2026-11-16T10-56-53.174Z.json), [링크 대조](../../packages/javascript/artifacts/benchmark/relation-checkpoints.json) 및 `packages/javascript/artifacts/backend/`에 있다. 19개 Node 집중 테스트도 최종 소스에서 통과했다. 시간 계측은 그리기 제출 반환까지다. 공개 JSON/API 확정과 배포 자격 검증은 후속이다.
+로컬 결과는 [WebGL2](../../packages/javascript/artifacts/benchmark/2026-11-16T10-53-34.533Z.json), [WebGPU](../../packages/javascript/artifacts/benchmark/2026-11-16T10-56-53.174Z.json), [링크 대조](../../packages/javascript/artifacts/benchmark/relation-checkpoints.json) 및 `packages/javascript/artifacts/backend/`에 있다. 19개 Node 집중 테스트도 최종 소스에서 통과했다. 시간 계측은 그리기 제출 반환까지다. 당시 후속이었던 저장 JSON은 D36에서 확정했다. 공개 SDK와 배포 자격은 후속이다.
 
-## 실제 확인한 상태
+## 이전 구현 단계에서 확인한 상태
 
 - 기준 release/1.0 `3ec7687feb00c9dafb0437683fdcd4c721e85d33`, 준비 커밋 `c9f0a65c1`.
 - 이번 구현 착수 전 README와 Git 상태에서 기존 JS 구현 제거 및 새 렌더러 미구현 상태를 확인했다. 현재 작은 슬라이스 상태는 아래를 따른다. Flutter/shared 보존과 JSON fixture 한 개 예외는 README에 명시돼 있다.
@@ -162,12 +176,12 @@ Apple M2, Chrome 157 헤드리스에서 원본 9,336패널과 두 복사본 18,6
 ### 상위 설계에 영향을 주어 구현 전 구체화할 일
 
 - 두 데이터 영역→코어 실행 상태→렌더러 파생 데이터의 큰 흐름은 D23으로 확정됐다. 구체적 자원 수명·복사·변경 전달 설계는 남았으며 영구 저장 주체나 실행 상태 소유를 다시 선택하게 하지 않는다.
-- 첫 표현 능력 목록은 D24로 승인됐다. 실제 맵 대입 시 누락된 필수 표현이 있는지 검토하되 구체 공간형상/표현 문법과 공개 타입은 아직 미정이다.
+- D36에 따라 현재 저장 가능한 표현과 구조 bounds가 정해졌다. 추가 공간형상과 공개 SDK 타입은 후속이다.
 - 변경 영향 범위 처리 원칙은 D25로 승인됐다. 구체 무효화·인덱스·캐시·GPU 업로드 전략은 구현 설계에서 검증하며 영구 스키마와 렌더 내부 버퍼를 구별한다.
 
 ### 구현하며 상세화할 일
 
-공개 API 이름/정확한 배치, schema 필드, validation/에러/트랜잭션, 부분·전체 교체 세부, 표현 매핑/override 우선순위, 필수 공간형상, hit 경계, 순서 목록의 구체 문법, import/build, 인덱스/캐시/dirty 범위/버퍼/셰이더/atlas/자원 정리와 계측.
+공개 SDK·편집 트랜잭션 서명, 세부 오류, overrides null 처리, 정밀 hit, 초기 트리 펼침, 패키지 빌드와 릴리스, 렌더 버퍼·자원 수명·추가 계측. 저장 필드, 요소 ID 병합과 두 뷰의 표현 순서는 D36을 따른다.
 
 ### 명시 보류
 
@@ -190,7 +204,7 @@ D29까지 반영했다. 구체 데이터 계약 초안을 작성했고 D29 순�
 
 [구체 데이터 계약 초안 (제안·미결 포함)](DATA-CONTRACT-DRAFT.md)
 
-## D29 이후 확인할 사항
+## D29 당시의 검증 계획
 
 초안은 중복 숫자 order를 제거하고 표현의 공통 scene 목록과 격자 children 예시로 정정했다. 필드명은 제안이다. alpha zIndex 사용은 실제 맵 전체에서 미확인하므로 변환 전 조사하며, Three 불투명/투명 정렬·반투명 겹침·최상위 선택의 정합성은 실제 구현에서 검증한다. 기존 실험의 제한된 gate를 전체 제품 보장으로 확대하지 않는다.
 

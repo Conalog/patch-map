@@ -2,8 +2,8 @@
 
 This branch starts from `release/1.0` at `3ec7687feb00c9dafb0437683fdcd4c721e85d33`.
 The previous JavaScript package (`1.0.0-alpha.12`) has been removed to prepare
-for a new Three.js-based renderer. A small WebGL2 viewer slice now lives in
-`packages/javascript`; it is not the completed or performance-qualified SDK.
+for a new Three.js-based renderer. The private Three.js PoC in `packages/javascript` reads v1 documents and renders
+layout and connection-tree views with WebGL2 or WebGPU.
 The original implementation remains available in the base branch and Git history.
 
 - `packages/flutter/`: preserved unchanged (`conalog_patch_map` alpha.3).
@@ -14,7 +14,7 @@ The original implementation remains available in the base branch and Git history
 - `packages/javascript/`: the new private local viewer slice, with its own package
   commands and focused checks. The preserved `tests/fixtures/large-grid-scene.json`
   remains at its original path for unchanged Flutter tests.
-- `docs/rebuild/`: current authority for new JS work. Start with [SPEC](docs/rebuild/SPEC.md), [STATUS](docs/rebuild/STATUS.md), then [implementation plan](docs/rebuild/IMPLEMENTATION-PLAN.md) and [actual local APIs/tests](packages/javascript/docs/README.md). Draft fields are not final API contracts.
+- `docs/rebuild/`: current authority for new JS work. Start with [SPEC](docs/rebuild/SPEC.md), [v1 storage contract](docs/rebuild/STORAGE-V1.md), [STATUS](docs/rebuild/STATUS.md), then [implementation plan](docs/rebuild/IMPLEMENTATION-PLAN.md) and [actual local APIs/tests](packages/javascript/docs/README.md). Draft fields are not final API contracts.
 
 Use Node.js 22. `npm ci` installs the retained private verification workspace.
 `npm run assets:prepare` prepares Flutter assets only. Flutter package source and

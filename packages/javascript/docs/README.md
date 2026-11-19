@@ -1,9 +1,29 @@
 # Local viewer vertical slice
 
-**Unreleased, private implementation experiment.** `0.0.0-local` and the JSON
-fields are local assumptions, not an approved public SDK or migration format.
-The rebuild specification in `docs/rebuild/SPEC.md` owns the product
-requirements. This page describes the implemented package behavior.
+The private Three.js PoC reads the agreed [v1 stored document](../../../docs/rebuild/STORAGE-V1.md).
+The local JavaScript calls below describe this checkout. Public SDK signatures and package release qualification remain open.
+
+## Open a stored document
+
+```js
+import {createStructure, createViewer} from '@conalog/patch-map-rebuild';
+
+const doc = await fetch('/examples/storage-v1.json').then(response => response.json());
+const graph = createStructure(doc); // No DOM or GPU is needed for analysis.
+const members = graph.connection('string').serialMembers;
+const views = ['layoutView', 'treeView'].map(view => createViewer(
+  document.getElementById(view), {document: doc, view, onSelect: ({objectId}) => console.log(objectId)}
+));
+await Promise.all(views.map(v => v.ready));
+for (const v of views) v.setInputs([{objectId:members[1], inputs:{output:0.64}}]);
+// When the host unmounts, call dispose() on each viewer.
+```
+
+Give each host a nonzero size. The storage path takes an optional runtime
+`initialCamera: {pan:{x,y}, zoom}`; omitting it fits that view on the first measurable
+mount. Input patches and panel clicks preserve the camera. Tree node coordinates
+and size belong to the projected view. `viewer.structure` continues to query the
+source graph. The [interactive example](../examples/storage-v1.html) opens both views.
 
 ## Run
 
@@ -14,6 +34,8 @@ npm ci --ignore-scripts
 npm test
 npm run serve
 # open http://127.0.0.1:4319/examples/index.html
+npm run test:storage-browser
+node tests/alpha-orientation.mjs   # optional comparison with the local alpha.12 Git tag
 npm run test:browser   # server running; installed Google Chrome required
 ```
 
@@ -36,19 +58,25 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
   the admitted placement. Use `viewer.structure` or `core.structure` for the
   same read-only queries against the running model, including accepted moves.
   Query methods on a disposed runtime throw `DISPOSED`.
-- Grid cells use explicit IDs, `null` means absent. Hidden objects retain IDs,
-  relation endpoints and input state. Cell order does not rewrite IDs.
+- Stored grids generate cell IDs from their zero-based positions. The existing
+  PoC input with separate `structure.objects/grids/relations` and explicit cells
+  remains available to legacy fixtures and benchmarks. A v1 document uses the
+  versioned reader. Hidden cells retain their IDs, connections and input state.
+- The graph supports `connection(id)`, `hierarchy(id)`, `parent(id)` and `children(id)`.
+  A connection can have a directed serial path, a branch, or a cycle. The tree
+  derives members only for a directed serial path.
 - `scene`/grid `children`/definition `elements` array order is hierarchical;
   numeric `order`/`zIndex` input is rejected rather than silently ignored.
 - One logical object is a paint unit. Only bound, visible, selectable objects
-  participate in structural-rectangle hit testing; last paint owner wins.
+  participate in pointer selection. The owner bounds supply the default area.
+  A visible element with `extendHitArea: true` can extend its owner’s area.
   Pointer selection uses the placement, visibility, order and camera submitted
   by the last successful frame. The diagnostic `core.hit` reads current core state.
-  Repeated scene IDs, including relation and decoration collisions, are rejected.
+  The current PoC checks repeated scene entries during admission. The public policy for multiple bindings of one ref is open.
 - `setInputs([{objectId, inputs}])`: validate whole batch before changing state;
   omitted input keys retain prior values; **null explicitly clears a key**;
-  numeric 0 remains valid. These are local API assumptions, not finalized
-  full-replacement semantics. Service chooses no-data text/icon policy.
+  numeric 0 remains valid. An absent height input hides only that bar. The
+  service chooses how to display missing labels and icons.
   Repeated objects merge by key in input order. A rejected batch preserves core
   values and revision. Identical inputs and keys without render dependencies
   do not schedule a frame. Core subscribers receive accepted revisions in
@@ -56,8 +84,9 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
   read the latest accepted state. Listener failures propagate to the outermost
   setter after the remaining notifications have been delivered.
 - Per-object input slots drive rect height/fill, text and visibility. Shared
-  definitions do not share input values. Override is shallow per element in
-  this slice, not a general merge language.
+  definitions share dependencies and keep independent input values. Stored
+  `overrides.elements` matches by element ID, merges partial nested fields and
+  preserves element order. The older PoC fixture adapter accepts shallow `elementOverrides`.
 - `setVisible(id, boolean)`, `setPlacement(id, {x?,y?,angle?})`. Placement is
   limited to individual non-grid objects; unknown fields/ID changes reject.
   Runtime visibility overrides are removed when an object returns to its
@@ -113,12 +142,12 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
   offscreen-only revision per object since the previous frame. These updates
   do not request an extra draw.
 - Basic multiline CanvasTexture text and supplied SVG images. Text LOD below
-  zoom .4 is a local placeholder. All contents rotate with their object;
-  **upright is not implemented or implicitly decided**.
+  zoom .4 is a local threshold. Stored elements follow the object by default.
+  `orientation: "readable"` keeps the authored slope with half-turn correction.
   A text element can set `fit: 'contain'` to size its existing lines together
   within the configured frame while preserving glyph proportions.
 - Relation lines connect object centers, including hidden endpoints. Decoration
-  lines are not relations. Port/anchor/hidden-endpoint policies are local limits.
+  lines are not relations. An unplaced endpoint omits its segment. Ports and custom endpoint anchors remain open.
 - `setCamera({pan: {x, y}, zoom})` queues a finite pan and positive zoom for
   the same frame publication used by pointer and wheel input. Rectangles accept
   `border: {width, color}` and converted links can use `cap: 'round'`.
@@ -136,8 +165,8 @@ and qualification results.
 Live backend switching, general alpha conversion, editing/Undo and grid mutation
 are out of the local scope, along with
 shape-general geometry, overflow/image-alpha precise hit, relation selection,
-full schema validation, shared-definition replacement, SVG editor, font loader,
-automatic text wrapping, wide-line joins/caps, asset retry policy or long-run leak
+public editor transactions, shared-definition replacement, SVG editor, font loader,
+automatic text wrapping, general miter/bevel joins, asset retry policy or long-run leak
 qualification. Structural analysis can import `/core`; root export imports the
 renderer. Package build/export/types/release compatibility remains unfinished.
 
@@ -156,7 +185,20 @@ node tools/benchmark-viewer.mjs --protocol tools/benchmark-protocol.json \
   --input artifacts/kuchinashi/full.json --backend webgl2 --case mixed --factor 2
 ```
 
-Run the local server for the last two commands. Results are written under
+For the same input as a versioned document, the converter writes
+`full-v1.json`, `sample-v1.json`, corresponding `*-v1-initial.json` runtime
+arrays, and a `manifest-v1.json` containing inventories and conversion losses.
+The sample, customer assets, private resource mappings and captures belong in
+the ignored local artifacts directory. After conversion open the [기준 도면 two-view example](http://127.0.0.1:4319/examples/storage-v1.html?fixture=kuchinashi). Its panel button centers the representative cell in each view using its local geometry.
+
+```sh
+PATCHMAP_TEST_FULL_V1=/artifacts/kuchinashi/full-v1.json npm run test:storage-browser
+node tools/benchmark-viewer.mjs --protocol tools/benchmark-protocol.json \
+  --input artifacts/kuchinashi/full-v1.json --initial artifacts/kuchinashi/full-v1-initial.json \
+  --backend webgl2 --case mixed --factor 1
+```
+
+Run the local server for the browser and benchmark commands. Results are written under
 `artifacts/benchmark/`. Omit the case and factor filters for the full matrix.
 Use `--backend webgpu` to compare the native backend. A budget failure produces
 a nonzero exit and preserves the result.
@@ -186,6 +228,8 @@ does not expose the CPU frame and draw-call metrics displayed for Three.js.
 
 ## Evidence
 
+- `tests/storage-structure.test.mjs`, `stored-views.test.mjs` and `schema-geometry.test.mjs` cover stored graph, view projection and transforms.
+- `tests/stored-views-browser.mjs` compares actual panel clicks, camera and pixels in both views. `tests/schema-geometry-browser.mjs` covers 45°, 135°, reflection, unplaced segments and extended hit on a submitted frame.
 - `tests/core.test.mjs`: focused state/ID/binding/order/change/disposal assertions.
 - `tests/browser.mjs`: headless installed Chrome WebGPU and WebGL2, interaction,
   zero/missing, visibility, selected owner, alpha-composite pixel, sRGB fill color pixel, dispose.
