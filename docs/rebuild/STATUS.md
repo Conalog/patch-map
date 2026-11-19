@@ -8,6 +8,8 @@
 
 **선택과 카메라는 alpha.12의 기존 동작을 호환 기준으로 삼는다.** 선택은 시야를 유지한다. 서비스가 `focus`를 요청하면 배율을 유지해 대상을 중앙에 놓고, `fit`을 요청하면 대상 범위에 위치와 배율을 맞춘다. D35의 초기 시야 우선순위도 alpha와 일치한다. Three.js에서 아직 제공하지 않는 동작은 구현·검증 항목으로 추적한다. [alpha 선택 계약](https://github.com/Conalog/patch-map/blob/js-v1.0.0-alpha.12/packages/javascript/docs/api/pointer-and-selection.md) · [alpha 카메라 계약](https://github.com/Conalog/patch-map/blob/js-v1.0.0-alpha.12/packages/javascript/docs/api/viewport-and-transform.md)
 
+**다음 논의는 구조 조회의 범위다.** 현재 코어는 패널 ID에서 스트링 관계를 찾을 수 있다. 관계 리뷰는 첫 뷰어에서 서비스가 기존 토폴로지와 연결해 상위 설비까지 조회하는 방식을 권했다. 도면에 좌표가 없는 상위 설비까지 PatchMap 코어만으로 조회해야 하는 사용 사례가 있는지가 판단 기준이다. [관계 설계 리뷰](RELATION-MODEL-REVIEW.md)
+
 ## 텍스트 LOD 2단계 결과
 
 기준선은 1단계 커밋 `c010bf42d`다. 숫자 라벨이 처음 보일 때 시스템 글꼴에서 글자를 한 번 그려 뷰어당 512×512 RGBA 페이지를 만들고, 이후 숫자·단위가 바뀌면 원래 표시 순서에서 글자의 위치와 UV를 갱신한다. 숫자가 포함된 한두 줄 문구, 최대 32자, 512요소 블록당 현재 글리프 2,048개까지 적용한다. 한글과 지원하지 않는 색·레이아웃, 압축이 필요한 기본 문자열, 글리프의 확대·축소가 화질 한도를 벗어난 경우에는 같은 프레임에 기존 Canvas로 그린다. 구조 조회와 마지막 제출 프레임을 읽는 선택 경로는 기존 구현을 사용한다.
