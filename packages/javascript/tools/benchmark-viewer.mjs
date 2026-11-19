@@ -7,17 +7,24 @@ import {duplicateScene} from './benchmark-scene.mjs';
 
 const {values: args} = parseArgs({options: {
   protocol: {type: 'string'}, input: {type: 'string'}, backend: {type: 'string', default: 'webgl2'},
-  case: {type: 'string'}, factor: {type: 'string'}, diagnostic: {type: 'boolean'},
+  case: {type: 'string'}, factor: {type: 'string'}, diagnostic: {type: 'boolean'}, initial: {type: 'string'},
 }});
 if (!args.protocol || !args.input || (args.case && !['bar', 'text', 'mixed', 'full'].includes(args.case)) ||
     (args.factor && !['1', '2'].includes(args.factor)) || !['webgl2', 'webgpu'].includes(args.backend)) {
-  throw new Error('Required: --protocol FILE --input FILE [--backend webgl2|webgpu] [--case bar|text|mixed|full] [--factor 1|2]');
+  throw new Error('Required: --protocol FILE --input FILE [--initial FILE] [--backend webgl2|webgpu] [--case bar|text|mixed|full] [--factor 1|2]');
 }
 
 const protocolBytes = await readFile(args.protocol);
 const inputBytes = await readFile(args.input);
 const protocol = JSON.parse(protocolBytes);
-const input = JSON.parse(inputBytes);
+const parsedInput = JSON.parse(inputBytes);
+const initialBytes = args.initial ? await readFile(args.initial) : undefined;
+if (Object.hasOwn(parsedInput, 'schemaVersion') && (!initialBytes || parsedInput.schemaVersion !== 1)) {
+  throw new Error('Stored benchmark input requires schemaVersion 1 and --initial FILE with an external update array');
+}
+if (initialBytes && !Array.isArray(JSON.parse(initialBytes))) throw new Error('External initial input must be an update array');
+if (initialBytes && !Object.hasOwn(parsedInput, 'schemaVersion')) throw new Error('--initial applies only to the stored document benchmark');
+const input = Object.hasOwn(parsedInput, 'schemaVersion') ? {document: parsedInput, initial: JSON.parse(initialBytes)} : parsedInput;
 const base = process.env.PATCHMAP_TEST_URL ?? `http://127.0.0.1:${process.env.PORT ?? 4319}`;
 const identity = await (await fetch(new URL('/__patchmap_test_identity', base))).json();
 if (identity.root !== await realpath(new URL('..', import.meta.url))) throw new Error('Wrong worktree server');
@@ -81,7 +88,7 @@ async function measure(page, fixture, mode) {
     }
 
     const viewer = createViewer(host, {
-      ...fixture, backend: requestedBackend, pixelRatio: protocol.dpr, animationMs: protocol.animationMs,
+      ...(fixture.document ? {document: fixture.document} : fixture), backend: requestedBackend, pixelRatio: protocol.dpr, animationMs: protocol.animationMs,
       onSelect(event) { selected = event.objectId; },
       onFrame(frame) {
         view = frame.view;
@@ -150,7 +157,7 @@ async function measure(page, fixture, mode) {
     if (viewer.stats.backend !== requestedBackend || panelIds.length < 9336) throw new Error('Benchmark backend or inventory mismatch');
 
     const firstPanel = bounds[0];
-    const probeTint = fixture.appearance.definitions[fixture.appearance.scene.find(entry => entry.gridId).children[0].definition].elements[1].tint;
+    const probeTint = viewer.core.binding(firstPanel.id).elements[1].tint;
     const expectedProbe = usesBar
       ? [...probeTint.slice(1).matchAll(/../g)].map(([byte]) => Number.parseInt(byte, 16)).concat(255)
       : [255, 255, 255, 255];
@@ -316,9 +323,11 @@ const record = {
   hashes: {
     protocol: createHash('sha256').update(protocolBytes).digest('hex'),
     scene: createHash('sha256').update(inputBytes).digest('hex'),
+    ...(initialBytes ? {initial: createHash('sha256').update(initialBytes).digest('hex')} : {}),
   },
 };
-for (const file of ['core.mjs', 'structure.mjs', 'three-viewer.mjs', 'rect-batch.mjs', 'three-backend.mjs']) {
+for (const file of ['core.mjs', 'structure.mjs', 'stored-appearance.mjs', 'tree-view.mjs', 'view-bounds.mjs', 'element-geometry.mjs', 'geometry-reader.mjs',
+  'three-viewer.mjs', 'rect-batch.mjs', 'three-backend.mjs', 'glyph-atlas.mjs']) {
   record.hashes[file] = createHash('sha256').update(await readFile(new URL(`../src/${file}`, import.meta.url))).digest('hex');
 }
 const output = new URL(`${id}.json`, resultDir);
