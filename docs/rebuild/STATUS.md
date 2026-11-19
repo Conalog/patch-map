@@ -4,6 +4,10 @@
 
 격자 기본 모양과 셀별 예외도 D34로 확정했다. 현재 코어는 `children` 명시형을 지원하고, 격자 기본 `definition`과 `cellOverrides` 입력은 구현 대기다. [격자 표현 명세](SPEC.md#격자-기본-모양과-셀별-예외-d34) · [기본 모양과 예외 검토](VIEWER-COMPARISON.md#격자-기본-모양과-셀별-예외-검토)
 
+맵을 열 때의 첫 화면은 D35로 확정했다. 현재 뷰어는 고정 배율로 시작하며, 전체 도면 맞춤은 벤치 페이지가 계산한다. 첫 화면 규칙은 구현 대기다. [확정 명세](SPEC.md#맵을-열-때의-첫-화면-d35) · [뷰어 초기값](../../packages/javascript/src/three-viewer.mjs#L124) · [벤치의 전체 맞춤](../../packages/javascript/examples/benchmark.mjs#L42)
+
+**선택과 카메라는 alpha.12의 기존 동작을 호환 기준으로 삼는다.** 선택은 시야를 유지한다. 서비스가 `focus`를 요청하면 배율을 유지해 대상을 중앙에 놓고, `fit`을 요청하면 대상 범위에 위치와 배율을 맞춘다. D35의 초기 시야 우선순위도 alpha와 일치한다. Three.js에서 아직 제공하지 않는 동작은 구현·검증 항목으로 추적한다. [alpha 선택 계약](https://github.com/Conalog/patch-map/blob/js-v1.0.0-alpha.12/packages/javascript/docs/api/pointer-and-selection.md) · [alpha 카메라 계약](https://github.com/Conalog/patch-map/blob/js-v1.0.0-alpha.12/packages/javascript/docs/api/viewport-and-transform.md)
+
 ## 텍스트 LOD 2단계 결과
 
 기준선은 1단계 커밋 `c010bf42d`다. 숫자 라벨이 처음 보일 때 시스템 글꼴에서 글자를 한 번 그려 뷰어당 512×512 RGBA 페이지를 만들고, 이후 숫자·단위가 바뀌면 원래 표시 순서에서 글자의 위치와 UV를 갱신한다. 숫자가 포함된 한두 줄 문구, 최대 32자, 512요소 블록당 현재 글리프 2,048개까지 적용한다. 한글과 지원하지 않는 색·레이아웃, 압축이 필요한 기본 문자열, 글리프의 확대·축소가 화질 한도를 벗어난 경우에는 같은 프레임에 기존 Canvas로 그린다. 구조 조회와 마지막 제출 프레임을 읽는 선택 경로는 기존 구현을 사용한다.
