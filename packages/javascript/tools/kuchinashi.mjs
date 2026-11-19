@@ -3,8 +3,10 @@ import {copyFile, mkdir, readFile, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createCore} from '../src/core.mjs';
+import {convertKuchinashiV1} from './kuchinashi-v1.mjs';
 
 export {duplicateScene} from './benchmark-scene.mjs';
+export {convertKuchinashiV1} from './kuchinashi-v1.mjs';
 
 const sampleIds = ['HXuYYJMgaZG2xy9', 'ib4yQzD9I1HYrVN', 'C29ZwIFD7KB7VO9'];
 const sides = ['top', 'right', 'bottom', 'left'];
@@ -212,6 +214,8 @@ async function main([sourceFlag, sourcePath, resourceFlag, resourcePath, outFlag
   const sample = convertKuchinashi(records, resources, {only: sampleIds});
   const outputAssets = path.join(output, 'assets');
   const assetPrefix = `/${path.relative(process.cwd(), outputAssets).split(path.sep).join('/')}/`;
+  const fullV1 = convertKuchinashiV1(records, resources, {assetPrefix});
+  const sampleV1 = convertKuchinashiV1(records, resources, {only: sampleIds, assetPrefix});
   const assets = [];
   for (const [url, asset] of full.resources) {
     const file = path.resolve(path.dirname(resourcePath), resources.images[url]);
@@ -221,6 +225,10 @@ async function main([sourceFlag, sourcePath, resourceFlag, resourcePath, outFlag
     full.scene.appearance.assets[asset].source = assetPrefix + asset;
     const sampleAsset = sample.resources.get(url);
     if (sampleAsset) sample.scene.appearance.assets[sampleAsset].source = assetPrefix + asset;
+    for (const result of [fullV1, sampleV1]) {
+      const key = result.resources.get(url);
+      if (key) result.document.appearance.assets[key].source = assetPrefix + asset;
+    }
   }
   await mkdir(outputAssets, {recursive: true});
   for (const {file, asset} of assets) await copyFile(file, path.join(outputAssets, asset));
@@ -228,7 +236,11 @@ async function main([sourceFlag, sourcePath, resourceFlag, resourcePath, outFlag
     source: path.resolve(sourcePath), sha256: createHash('sha256').update(input).digest('hex'),
     palette: resources.colors, assets, full: full.inventory, sample: sample.inventory,
   };
-  for (const [name, data] of [['sample', sample.scene], ['full', full.scene], ['manifest', manifest]]) {
+  const manifestV1 = {source: manifest.source, sha256: manifest.sha256,
+    full: fullV1.inventory, sample: sampleV1.inventory, losses: {full: fullV1.losses, sample: sampleV1.losses}};
+  for (const [name, data] of [['sample', sample.scene], ['full', full.scene], ['manifest', manifest],
+    ['full-v1', fullV1.document], ['sample-v1', sampleV1.document], ['manifest-v1', manifestV1],
+    ['full-v1-initial', fullV1.initial], ['sample-v1-initial', sampleV1.initial]]) {
     await writeFile(path.join(output, `${name}.json`), JSON.stringify(data));
   }
   console.log(JSON.stringify({

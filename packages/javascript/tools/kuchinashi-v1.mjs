@@ -1,0 +1,259 @@
+import {createDocumentCore} from '../src/core.mjs';
+
+const sides = ['top', 'right', 'bottom', 'left'];
+
+function fail(id, field, message) {
+  throw new Error(`${id}.${field}: ${message}`);
+}
+
+function number(value, id, field, minimum = -Infinity) {
+  if (!Number.isFinite(value) || value < minimum) fail(id, field, 'invalid number');
+  return value;
+}
+
+function spacing(value = {}, id, field) {
+  return Object.fromEntries(sides.map(side => [side, number(value[side] ?? 0, id, `${field}.${side}`, 0)]));
+}
+
+function dimension(value, id, field) {
+  if (typeof value === 'number') return number(value, id, field, 0);
+  const amount = number(value?.value, id, field, 0);
+  if (value.unit === 'px') return amount;
+  if (value.unit === '%') return `${amount}%`;
+  fail(id, field, 'expected px or %');
+}
+
+function cssColor(value, colors, id, field) {
+  if (Number.isInteger(value) && value >= 0 && value <= 0xffffff) return `#${value.toString(16).padStart(6, '0')}`;
+  if (typeof value === 'string' && Object.hasOwn(colors, value)) value = colors[value];
+  if (typeof value === 'string' && (value === 'white' || value === 'black' || value === 'transparent' || /^#[\da-f]{3,8}$/i.test(value) || /^hsl\([\d.,% -]+\)$/.test(value))) return value;
+  fail(id, field, `unsupported color ${value}`);
+}
+
+function authoredOrder(values) {
+  return values.map((value, index) => ({value, index})).sort((a, b) =>
+    (a.value.attrs?.zIndex ?? a.value.zIndex ?? 0) - (b.value.attrs?.zIndex ?? b.value.zIndex ?? 0) || a.index - b.index).map(entry => entry.value);
+}
+
+/** Explicit legacy import boundary. Returned initial values are kept outside the stored document. */
+export function convertKuchinashiV1(records, resources = {}, {only = null, assetPrefix = '/artifacts/kuchinashi/assets/'} = {}) {
+  if (!Array.isArray(records)) throw new Error('Expected a legacy record array');
+  const subset = only === null ? null : new Set(only);
+  const source = records.filter(record => !subset || subset.has(record.id));
+  const colors = resources.colors ?? {};
+  const images = resources.images ?? {};
+  const document = {schemaVersion: 1, structure: [], appearance: {
+    assets: Object.create(null), definitions: Object.create(null), layoutView: {scene: []},
+    treeView: {direction: 'left-to-right', defaultNode: {definition: 'treeNode', size: {width: 112, height: 48}}, roots: [], nodes: []},
+  }};
+  const {appearance} = document;
+  const urls = new Map();
+  const sceneEntries = new Map();
+  const occupied = new Set();
+  const cellsById = new Set();
+  const inputIds = new Set();
+  const excludedConnections = new Set();
+  const losses = [];
+  const initial = [];
+  const linksReport = [];
+  const sourceById = new Map(source.map(record => [record.id, record]));
+  if (sourceById.size !== source.length) throw new Error('Repeated legacy record ID');
+  for (const record of source) {
+    if (typeof record.id !== 'string' || !record.id) fail(record.id, 'id', 'nonempty ID required');
+    inputIds.add(record.id);
+  }
+  function loss(id, field, reason) { losses.push({id, field, reason}); }
+  function imageAsset(url, id, field) {
+    if (typeof url !== 'string' || !Object.hasOwn(images, url)) fail(id, field, 'missing local image mapping');
+    if (!urls.has(url)) {
+      const asset = `image-${urls.size + 1}.svg`;
+      urls.set(url, asset);
+      appearance.assets[asset] = {source: assetPrefix + asset};
+    }
+    return urls.get(url);
+  }
+  for (const record of source) {
+    if (record.type === 'relations') continue;
+    if (!['grid', 'item'].includes(record.type)) fail(record.id, 'type', 'unsupported legacy record type');
+    const {id, attrs = {}} = record;
+    const item = record.type === 'grid' ? record.item : record;
+    if (record.type === 'grid' && Object.entries(item.attrs ?? {}).some(([key,value]) =>
+      ['x','y','angle'].includes(key) ? value !== 0 : ['scaleX','scaleY'].includes(key) && value !== 1)) {
+      fail(id,'item.attrs','per-cell template transforms require explicit conversion');
+    }
+    const upright = item.contentOrientation !== 'follow-item';
+    if (![undefined, 'upright', 'follow-item'].includes(item.contentOrientation)) fail(id, 'contentOrientation', 'unsupported orientation');
+    const placement = attrs.x === null && attrs.y === null ? null : {
+      x: number(attrs.x ?? 0, id, 'attrs.x'), y: number(attrs.y ?? 0, id, 'attrs.y'), angle: number(attrs.angle ?? 0, id, 'attrs.angle'),
+      ...(attrs.scaleX === undefined ? {} : {scaleX: number(attrs.scaleX, id, 'attrs.scaleX')}),
+      ...(attrs.scaleY === undefined ? {} : {scaleY: number(attrs.scaleY, id, 'attrs.scaleY')}),
+    };
+    const bounds = {width: number(item.size?.width, id, 'size.width', Number.MIN_VALUE), height: number(item.size?.height, id, 'size.height', Number.MIN_VALUE)};
+    const padding = spacing(item.padding, id, 'padding');
+    let hasBar = false;
+    let barVisible = false;
+    const elements = authoredOrder(item.components ?? []).map((component, index) => {
+      const field = `components.${index}`;
+      const frame = {
+        width: dimension(component.size?.width ?? {unit:'%',value:100}, id, `${field}.size.width`),
+        height: dimension(component.size?.height ?? {unit:'%',value:100}, id, `${field}.size.height`),
+        inset: component.type === 'background' ? 0 : padding,
+        margin: spacing(component.margin, id, `${field}.margin`), anchor: component.placement ?? 'center',
+      };
+      if (!['top','center','bottom'].includes(frame.anchor)) fail(id, `${field}.placement`, 'unsupported anchor');
+      const attrs = component.attrs ?? {};
+      if (attrs.x !== undefined) frame.x = number(attrs.x, id, `${field}.attrs.x`);
+      if (attrs.y !== undefined) frame.y = number(attrs.y, id, `${field}.attrs.y`);
+      if ((attrs.angle ?? 0) !== 0 || (attrs.scaleX ?? 1) !== 1 || (attrs.scaleY ?? 1) !== 1) {
+        fail(id, `${field}.attrs`, 'component rotation and reflection require explicit conversion');
+      }
+      const opacity = number(record.attrs?.alpha ?? 1,id,'attrs.alpha',0) * number(attrs.alpha ?? 1,id,`${field}.attrs.alpha`,0);
+      if (opacity > 1) fail(id,field,'opacity must be at most 1');
+      const base = {id: component.id, frame, visible: component.show !== false,
+        ...(upright && component.type !== 'background' ? {orientation:'readable'} : {}),
+        ...(opacity === 1 ? {} : {opacity})};
+      if (component.type === 'icon') {
+        if (opacity !== 1) loss(id,`${field}.opacity`,'Stored image opacity is ignored by the current image renderer');
+        return {...base, kind:'image',
+          asset:imageAsset(component.source?.src,id,`${field}.source.src`),
+          tint:cssColor(component.tint ?? 0xffffff,colors,id,`${field}.tint`)};
+      }
+      if (component.type === 'text') {
+        const style = component.style ?? {};
+        loss(id,field,'Legacy text font metrics and wrapping require authored layout verification');
+        if (opacity !== 1) loss(id,`${field}.opacity`,'Stored text opacity is ignored by the current text renderer');
+        return {...base,kind:'text',text:component.text ?? '',fill:cssColor(component.tint ?? style.fill ?? '#000000',colors,id,`${field}.style.fill`),
+          fontSize:number(style.fontSize ?? 14,id,`${field}.style.fontSize`,Number.MIN_VALUE), fit:'contain'};
+      }
+      if (!['background','bar'].includes(component.type) || ![undefined,'rect'].includes(component.source?.type)) fail(id,field,'unsupported legacy component');
+      const source = component.source ?? {};
+      const element = {...base,kind:'rect',fill:cssColor(source.fill ?? '#ffffff',colors,id,`${field}.source.fill`),
+        tint:cssColor(component.tint ?? 0xffffff,colors,id,`${field}.tint`),radius:number(source.radius ?? 0,id,`${field}.source.radius`,0)};
+      if ((source.borderWidth ?? 0) > 0) {
+        element.border = {width:number(source.borderWidth,id,`${field}.source.borderWidth`,0),
+          color:cssColor(source.borderColor,colors,id,`${field}.source.borderColor`)};
+      }
+      if (component.type === 'bar') {
+        if (hasBar) fail(id,field,'multiple bars require distinct runtime input names');
+        hasBar = true;
+        barVisible = component.show !== false;
+        element.frame.heightFraction = {input:'level'};
+        element.visible = {input:'barVisible'};
+      }
+      return element;
+    });
+    appearance.definitions[id] = {elements};
+    const attributes = structuredClone(attrs);
+    for (const key of ['x','y','angle','scaleX','scaleY','zIndex','alpha']) delete attributes[key];
+    if (record.label !== undefined) attributes.label = record.label;
+    const row = {kind:record.type === 'grid' ? 'grid':'object',id,placement,...(Object.keys(attributes).length ? {attributes}: {})};
+    function addCell(cellId) {
+      if (occupied.has(cellId) || inputIds.has(cellId)) fail(id,'cells','duplicate generated ID');
+      occupied.add(cellId); cellsById.add(cellId);
+      if (hasBar) initial.push({objectId:cellId,inputs:{level:1,barVisible}});
+    }
+    if (record.type === 'grid') {
+      if (!Array.isArray(record.cells) || !record.cells.length) fail(id,'cells','nonempty rectangular grid required');
+      const columns = Math.max(...record.cells.map(values=>values.length));
+      if (!columns) fail(id,'cells','positive column count required');
+      const emptyCells = [], filledCells = [], hiddenCells = [];
+      for (let r = 0; r < record.cells.length; r++) {
+        for (let c = 0; c < columns; c++) {
+          const value = record.cells[r][c];
+          if (![undefined,null,0,1].includes(value)) fail(id,`cells.${r}.${c}`,'legacy string cell data requires explicit service mapping');
+          const present = value === 1 || (value === 0 && record.inactiveCellStrategy === 'hide');
+          (present ? filledCells : emptyCells).push([r,c]);
+          if (present) {
+            addCell(`${id}.${r}.${c}`);
+            if (value === 0) hiddenCells.push({cell:[r,c],visible:false});
+          }
+        }
+      }
+      Object.assign(row,{rows:record.cells.length,columns,cellBounds:bounds,gap:{x:number(record.gap?.x ?? 0,id,'gap.x'),y:number(record.gap?.y ?? 0,id,'gap.y')}});
+      if (emptyCells.length) row[filledCells.length < emptyCells.length ? 'filledCells':'emptyCells'] = filledCells.length < emptyCells.length ? filledCells : emptyCells;
+      document.structure.push(row);
+      const entry = {ref:id,definition:id,visible:record.show !== false};
+      if (hiddenCells.length) entry.cellOverrides = hiddenCells;
+      sceneEntries.set(id,entry);
+    } else {
+      if (occupied.has(id)) fail(id,'id','duplicate object');
+      occupied.add(id);
+      document.structure.push({...row,bounds});
+      sceneEntries.set(id,{ref:id,definition:id,visible:record.show !== false});
+      if (hasBar) initial.push({objectId:id,inputs:{level:1,barVisible}});
+    }
+  }
+  for (const record of source.filter(record=>record.type === 'relations')) {
+    const {id,style = {}} = record;
+    const links = [];
+    for (const [index,link] of (record.links ?? []).entries()) {
+      if (!occupied.has(link.source) || !occupied.has(link.target)) {
+        if (subset) continue;
+        fail(id,`links.${index}`,'unknown endpoint');
+      }
+      links.push({source:link.source,target:link.target});
+    }
+    const singleton = links.length === 1 && links[0].source === links[0].target && cellsById.has(links[0].source) && record.attrs?.display === 'string';
+    if (singleton || links.length === 0) {
+      if (!singleton && !subset) fail(id,'links','empty connection requires explicit service mapping');
+      excludedConnections.add(id);
+      loss(id,'links',singleton ? 'Removed the legacy single-panel self-connected string and its hierarchy reference; panel retained' : 'No retained links in the selected sample');
+      continue;
+    }
+    document.structure.push({kind:'connection',id,links});
+    linksReport.push({id,total:record.links.length,included:links.length,excluded:record.links.length-links.length});
+    const definition = {kind:'line',color:cssColor(style.color ?? '#808080',colors,id,'style.color'),
+      width:number(style.width ?? 1,id,'style.width',Number.MIN_VALUE),
+      cap:style.cap ?? 'butt',join:style.join ?? 'miter'};
+    if (!['round','butt','square'].includes(definition.cap) || !['round','miter','bevel'].includes(definition.join)) fail(id,'style','unsupported cap/join');
+    if (style.alpha !== undefined && style.opacity !== undefined) fail(id,'style','alpha and opacity conflict');
+    const opacity = style.opacity ?? style.alpha;
+    if (opacity !== undefined) definition.opacity = number(opacity,id,'style.opacity',0);
+    if ((opacity ?? 1) > 1) fail(id,'style.opacity','expected opacity at most 1');
+    if (definition.join !== 'round') loss(id,'style.join',`Stored ${definition.join} join; current renderer draws independent segments without that join geometry`);
+    if (definition.join === 'round' && definition.cap !== 'round' && links.length > 1) {
+      loss(id,'style.join','Stored round joins with non-round caps can differ because the current renderer draws separate capped segments');
+    }
+    if ((opacity ?? 1) < 1) loss(id,'style.opacity','Translucent segments overlap at joints and can composite darker than a single legacy joined path');
+    sceneEntries.set(id,{ref:id,definition,visible:record.show !== false});
+  }
+  const allIds = new Set([...inputIds,...occupied]);
+  const childIds = new Set();
+  for (const connection of document.structure.filter(row=>row.kind === 'connection')) {
+    const legacy = sourceById.get(connection.id);
+    const parent = legacy.attrs?.metadata?.parent;
+    if (parent !== undefined && occupied.has(parent)) {
+      let id = `${connection.id}:parent`, suffix = 1;
+      while (allIds.has(id)) id = `${connection.id}:parent:${suffix++}`;
+      allIds.add(id); childIds.add(connection.id);
+      document.structure.push({kind:'hierarchy',id,source:parent,target:connection.id});
+    } else if (parent !== undefined && !subset) {
+      loss(connection.id,'attrs.metadata.parent',`Parent ${parent} is absent; connection retained as a root`);
+    }
+  }
+  appearance.layoutView.scene = authoredOrder(source).flatMap(record=>sceneEntries.has(record.id) ? [sceneEntries.get(record.id)] : []);
+  let treeDefinition = 'treeNode';
+  while (Object.hasOwn(appearance.definitions, treeDefinition)) treeDefinition += ':tree';
+  appearance.treeView.defaultNode.definition = treeDefinition;
+  appearance.definitions[treeDefinition] = {elements:[
+    {id:'body',kind:'rect',fill:'#e6edf5',radius:5},
+    {id:'label',kind:'text',text:'Panel',fill:'#1f2937',fontSize:14,fit:'contain',frame:{inset:5}},
+  ]};
+  const treeRefs = new Set();
+  for (const row of document.structure.filter(row=>row.kind === 'hierarchy')) treeRefs.add(row.source);
+  for (const row of document.structure.filter(row=>row.kind === 'connection')) if (!childIds.has(row.id)) treeRefs.add(row.id);
+  appearance.treeView.roots = [...treeRefs];
+  for (const ref of [...treeRefs,...document.structure.filter(row=>row.kind === 'connection').map(row=>row.id)]) {
+    if (appearance.treeView.nodes.some(node=>node.ref === ref)) continue;
+    appearance.treeView.nodes.push({ref,overrides:{elements:[{id:'label',text:sourceById.get(ref)?.label ?? ref}]}});
+  }
+  for (const view of ['layoutView','treeView']) createDocumentCore(document,view).dispose();
+  return {document,initial,resources:urls,losses,inventory:{
+    grids:document.structure.filter(row=>row.kind === 'grid').length,objects:document.structure.filter(row=>row.kind === 'object').length,
+    panels:cellsById.size,connections:document.structure.filter(row=>row.kind === 'connection').length,
+    hierarchy:document.structure.filter(row=>row.kind === 'hierarchy').length,
+    parents:new Set(document.structure.filter(row=>row.kind === 'hierarchy').map(row=>row.source)).size,
+    links:linksReport.reduce((sum,row)=>sum+row.included,0),linksReport,
+    removedConnections:[...excludedConnections],
+  }};
+}
