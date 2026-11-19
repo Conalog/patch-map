@@ -16,6 +16,6 @@
 
 
 - [데이터 계약 초안](DATA-CONTRACT-DRAFT.md): 구체 예제와 아직 미정인 공개 문법.
-- [alpha.12와 Three.js 뷰어 기능 비교](VIEWER-COMPARISON.md)에서 서비스 사용 시나리오별 차이를 확인할 수 있다.
+- [alpha.12와 Three.js 뷰어 기능 비교](VIEWER-COMPARISON.md)에서 서비스 사용 시나리오별 차이를 확인할 수 있다. [격자 점유 형식 비교](GRID-OCCUPANCY-REVIEW.md)에 D33의 선택 근거와 적용 범위를 기록했다.
 - [최소 구현 구조와 변경 흐름](IMPLEMENTATION-PLAN.md): 책임/dirty/수명/정확성 검증과 단계별 실행 계획.
 - [텍스트 LOD 성능 설계 제안](TEXT-LOD-PROPOSAL.md)은 첫 확대와 재진입 지연의 측정 근거, 후보 기법, 채택 기준을 정리한다.
