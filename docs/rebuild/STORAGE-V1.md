@@ -41,7 +41,9 @@ const definitions = {panel, wire:{kind:'line', color:'#276fa1', width:3, cap:'ro
 
 `scene`과 `elements`는 뒤 항목이 앞 항목 위에 그려진다. `overrides`는 필요한 객체 필드만 병합하며, `elements`는 기존 element ID로 찾아 순서와 나머지 필드를 보존한다. 요소 추가·삭제·재정렬·종류 교체는 새 정의로 표현한다. 격자에서 순서나 표시 대상을 직접 정하려면 공통 정의 대신 `{ref:'roof', children:[{ref:'roof.0.2',definition:'panel'}]}`를 쓴다.
 
-배치 도면 장식은 자체 `id`를 가진 `rect/text/image`와 `placement, bounds`, 또는 `polyline`과 로컬 좌표 `points`로 저장한다. `line` 정의는 결선과 좌표 선에서 이름이나 인라인으로 재사용할 수 있다. 결선은 양 끝점이 모두 배치된 선분만 그린다. 가운데 설비에 좌표가 없으면 그 앞뒤를 건너 이어 그리지 않는다. `visible`은 각 뷰의 표현에 속한다. 숨긴 설비의 결선, 구조 분석, 다른 뷰의 노드는 각각 유지된다.
+구역명·배경·범례 같은 독립 장식은 `{id, placement, bounds, definition}`으로 배치한다. 예를 들어 `definition: 'zoneTitle'`로 이름 있는 정의를 재사용하거나 `definition: {elements: [{id:'bg', kind:'rect', fill:'#ccc'}, {id:'label', kind:'text', text:'A 구역'}]}`로 배경 위에 구역명을 그릴 수 있다. 장식의 `overrides`도 기존 요소 ID를 기준으로 적용한다. 장식 자체는 선택 대상에서 제외된다.
+
+단일 장식은 `rect/text/image`를 직접 지정할 수 있고, 좌표 선은 `kind:'polyline'`과 로컬 좌표 `points`로 저장한다. `line` 정의는 결선과 좌표 선에서 이름이나 인라인으로 재사용할 수 있다. 결선은 양 끝점이 모두 배치된 선분만 그린다. 가운데 설비에 좌표가 없으면 그 앞뒤를 건너 이어 그리지 않는다. `visible`은 각 뷰의 표현에 속한다. 숨긴 설비의 결선, 구조 분석, 다른 뷰의 노드는 각각 유지된다.
 
 `treeView.direction`은 `left-to-right` 또는 `top-to-bottom`이다. `defaultNode: {definition, size:{width,height}}`가 공통 모양과 표시 크기를 주고 `nodes: [{ref, …}]`에서 개별 요소·크기 일부를 바꾼다. 계층에 속한 루트는 자동으로 나오며 독립 설비는 `roots`로 명시해 포함한다. 트리 좌표는 렌더할 때 사용할 파생 기하다. 결선의 링크가 단일 방향 직렬 경로면 끝점을 따라 구성원 자식을 파생한다. 분기·비선형 결선에서는 결선 노드까지만 자동으로 만든다. 구성원 목록이나 패널별 hierarchy를 저장할 필요가 없다. 클릭한 패널은 어느 뷰에서나 같은 구조 ID를 돌려준다. PoC는 파생 자식을 그려서 검증하며 제품의 초기 펼침 정책은 열려 있다.
 

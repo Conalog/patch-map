@@ -60,6 +60,42 @@ test('overrides cannot create, duplicate, remove, or replace element kinds', () 
   }
 });
 
+test('independent decorations reuse named definitions and compile inline element lists in order', () => {
+  const placement = {x:20,y:16}, bounds = {width:100,height:24};
+  const title = {elements:[
+    {id:'bg',kind:'rect',fill:'#ccc'},
+    {id:'label',kind:'text',text:'A 구역',frame:{width:80,height:16}},
+  ]};
+  const doc = {schemaVersion:1,structure:[],appearance:{
+    definitions:{zoneTitle:title},
+    layoutView:{scene:[
+      {id:'zone-title',placement,bounds,definition:'zoneTitle'},
+      {id:'inline-title',placement,bounds,definition:{elements:title.elements}},
+      {id:'legend',placement,bounds,definition:'zoneTitle',overrides:{
+        elements:[{id:'label',text:'범례',frame:{width:70}}],
+      }},
+    ]},
+  }};
+  const core = createDocumentCore(doc);
+  try {
+    assert.deepEqual(ids(core), ['zone-title','inline-title','legend']);
+    const named = core.binding('zone-title');
+    assert.equal(named.definition, 'zoneTitle');
+    assert.deepEqual(named.elements, title.elements);
+    assert.deepEqual(core.binding('inline-title').elements, named.elements);
+    assert.deepEqual(core.binding('legend').elements, [
+      title.elements[0], {...title.elements[1],text:'범례',frame:{width:70,height:16}},
+    ]);
+    for (const id of ids(core)) {
+      assert.equal(core.binding(id).selectable, false);
+      assert.equal(core.structure.object(id), undefined);
+    }
+    assert.equal(core.hit(30,22), null);
+  } finally {
+    core.dispose();
+  }
+});
+
 test('layout and tree have independent visibility, placement, membership and sizing', () => {
   const d=fixture(), scene=d.appearance.layoutView.scene;
   scene[0]={ref:'roof',children:[{ref:'roof.0.2',definition:'panel',visible:false},{ref:'roof.0.0',definition:'panel'}]};

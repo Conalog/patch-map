@@ -175,10 +175,16 @@ export function compileStoredAppearance(input, graph, selectedView) {
     check(record(placement) && Number.isFinite(placement.x) && Number.isFinite(placement.y) &&
       Number.isFinite(placement.angle ?? 0) && record(bounds) && Number.isFinite(bounds.width) && bounds.width>0 &&
       Number.isFinite(bounds.height) && bounds.height>0, 'INVALID_DECORATION_GEOMETRY');
-    check(['rect','text','image'].includes(element.kind), 'INVALID_DECORATION_KIND');
-    const style = binding({definition:{elements:[{...element,id:'content'}]},visible,selectable:false});
+    let style;
+    if (Object.hasOwn(entry, 'definition')) {
+      allowed(entry, ['id','placement','bounds','definition','overrides','visible'], 'INVALID_DECORATION_FIELDS');
+      style = binding(entry);
+    } else {
+      check(['rect','text','image'].includes(element.kind), 'INVALID_DECORATION_KIND');
+      style = binding({definition:{elements:[{...element,id:'content'}]},visible});
+    }
     decorations.set(name, {id:name, ...placement, angle:placement.angle ?? 0, ...bounds});
-    layoutScene.push({objectId:name,...style});
+    layoutScene.push({objectId:name,...style,selectable:false});
   }
   if (appearance.layoutView !== undefined) {
     allowed(appearance.layoutView, ['scene'], 'INVALID_LAYOUT_VIEW');
