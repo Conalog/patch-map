@@ -1,7 +1,7 @@
 <!doctype html><html lang="ko"><meta charset="utf-8"><title>PatchMap local vertical slice</title>
 <style>body{font:15px system-ui;margin:0;background:#eef2f8;color:#152b40}header{padding:16px}button{padding:8px;margin:4px}#map{height:65vh;border-block:1px solid #acb7c8}pre{padding:16px;white-space:pre-wrap}</style>
 <script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/webgpu":"/node_modules/three/build/three.webgpu.js","three/tsl":"/node_modules/three/build/three.tsl.js"}}</script>
-<header><b>PatchMap · 로컬 뷰어 세로 경로</b><div>드래그 이동·휠 확대·클릭 선택.</div>
+<header><b>PatchMap · 로컬 뷰어 세로 경로</b> · <a href="./storage-v1.html">v1 배치와 결선 트리</a><div>드래그 이동·휠 확대·클릭 선택.</div>
 <button id="update">값 갱신</button><button id="zero">실제 0</button><button id="missing">결측</button><button id="show">숨긴 셀 토글</button><button id="move">인버터 이동</button><button id="dispose">해제</button></header><div id="map"></div><pre id="info">준비 중</pre>
 <script type="module">
 import {createViewer} from '../src/index.mjs';

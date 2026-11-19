@@ -6,6 +6,7 @@ import {verifyOffscreenRetention} from './offscreen.mjs';
 import {verifyOrderedLabels} from './ordered-labels.mjs';
 import {verifyGlyphLabels} from './glyph-labels.mjs';
 import {verifyGlyphResources} from './glyph-resources.mjs';
+import {verifySchemaGeometry, verifySchemaPublishedHit, verifySchemaImageReflection} from './schema-geometry-browser.mjs';
 
 async function verifyViewerOwnership(page) {
   const result = await page.evaluate(async () => {
@@ -669,9 +670,12 @@ try{
  const orderedLabels = await verifyOrderedLabels(page);
  const glyphResources = await verifyGlyphResources(page);
  const glyphLabels = await verifyGlyphLabels(page);
+ const schemaGeometry = await verifySchemaGeometry(page);
+ const schemaHit = await verifySchemaPublishedHit(page);
+ const schemaImages = await verifySchemaImageReflection(page);
  assert.deepEqual(errors,[]);
  const kuchinashi=process.env.PATCHMAP_TEST_SCENE
    ? await verifyLegacySample(page,new URL(process.env.PATCHMAP_TEST_SCENE,baseURL).href) : undefined;
  assert.deepEqual(errors,[]);
- const result={publication,lifecycle,failures,queue,ownership,backendLifetime,reentry,offscreen,orderedLabels,glyphLabels,glyphResources,kuchinashi,browser:browser.version(),initial,afterInteraction:state,pixel,colorPixel,disposed:true,pageErrors:errors,scope:'Small viewer correctness and optional actual-map sample', actual, mode};await fs.writeFile(path.join(artifactDir,'browser-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({pass:true,browser:result.browser,pixel,colorPixel,frames}));
+ const result={publication,lifecycle,failures,queue,ownership,backendLifetime,reentry,offscreen,orderedLabels,glyphLabels,glyphResources,schemaGeometry,schemaHit,schemaImages,kuchinashi,browser:browser.version(),initial,afterInteraction:state,pixel,colorPixel,disposed:true,pageErrors:errors,scope:'Small viewer correctness and optional actual-map sample', actual, mode};await fs.writeFile(path.join(artifactDir,'browser-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({pass:true,browser:result.browser,pixel,colorPixel,frames}));
 }finally{await browser.close();}

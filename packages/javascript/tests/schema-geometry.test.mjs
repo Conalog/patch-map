@@ -1,0 +1,96 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {contains, createCore, layout, transformPoint} from '../src/core.mjs';
+import {containsElement, projectElement} from '../src/element-geometry.mjs';
+
+function close(actual, expected) {
+  assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} differs from ${expected}`);
+}
+
+for (const angle of [45, 135]) {
+  for (const scaleX of [1, -1]) {
+    test(`readable text keeps its authored center at ${angle} degrees, scaleX ${scaleX}`, () => {
+      const object = {x: 30, y: 40, angle, width: 80, height: 100, scaleX, scaleY: 1};
+      const box = {x: 7, y: 9, width: 36, height: 18};
+      const follow = projectElement(object, {orientation: 'follow'}, box);
+      const readable = projectElement(object, {orientation: 'readable'}, box);
+      close(follow.x, readable.x);
+      close(follow.y, readable.y);
+      const radians = angle * Math.PI / 180 + readable.angle;
+      assert.ok(Math.cos(radians) > 0);
+      close(readable.width, 36);
+      close(readable.height, 18);
+      close(Math.abs(follow.width), 36);
+      assert.equal(Math.sign(follow.width), scaleX);
+      const center = transformPoint(object, 25, 18);
+      assert.ok(containsElement(object, {orientation: 'readable'}, box, center.x, center.y));
+    });
+
+    test(`readable bar preserves bottom anchor at ${angle} degrees, scaleX ${scaleX}`, () => {
+      const object = {x: 30, y: 40, angle, width: 80, height: 100, scaleX, scaleY: 1};
+      const definition = {orientation: 'readable', frame: {inset: 10, anchor: 'bottom', heightFraction: {input: 'level'}}};
+      const box = layout(definition.frame, object, {level: .25});
+      const projection = projectElement(object, definition, box);
+      const direction = Math.cos(projection.angle);
+      close(projection.x, 40 * scaleX);
+      close((projection.y - 50) * direction, 30);
+      close(projection.height, 20);
+      close(box.height, 20);
+      close(layout(definition.frame, object, {level: .5}).height, 40);
+      close(layout(definition.frame, object, {level: .25}).height, 20);
+    });
+  }
+}
+
+test('reflected structural bounds and extended element hit retain the owner ID', () => {
+  const structure = {objects: [{id: 'panel', placement: {x: 100, y: 100, angle: 135, scaleX: -1}, bounds: {width: 20, height: 30}}]};
+  const appearance = {definitions: {panel: {elements: [
+    {id: 'body', kind: 'rect', fill: '#2563eb'},
+    {id: 'name', kind: 'text', text: 'label', orientation: 'readable', extendHitArea: true,
+      fit: 'contain', frame: {x: 50, width: 40, height: 20}},
+  ]}}, scene: [{objectId: 'panel', definition: 'panel'}]};
+  const core = createCore(structure, appearance);
+  try {
+    const object = core.object('panel');
+    const inside = transformPoint(object, 10, 15);
+    assert.ok(contains(object, inside.x, inside.y));
+    assert.equal(core.hit(inside.x, inside.y), 'panel');
+    const outside = transformPoint(object, 60, 15);
+    assert.ok(!contains(object, outside.x, outside.y));
+    assert.equal(core.hit(outside.x, outside.y), 'panel');
+    core.setVisible('panel', false);
+    assert.equal(core.hit(outside.x, outside.y), null);
+    assert.equal(core.object('panel').width, 20);
+  } finally {
+    core.dispose();
+  }
+});
+
+test('missing and cleared bar values leave the body and name independently available', () => {
+  const object = {width: 30, height: 80};
+  const frame = {heightFraction: {input: 'level'}, anchor: 'bottom'};
+  assert.equal(layout(frame, object).height, 0);
+  assert.equal(layout(frame, object, {level: 0}).height, 0);
+  assert.equal(layout(frame, object, {level: .5}).height, 40);
+  assert.equal(layout({}, object).height, 80);
+});
+
+test('public object reads detach nested attributes and placement from live geometry', () => {
+  const document = {schemaVersion: 1, structure: [{kind: 'object', id: 'P',
+    placement: {x: 20, y: 30}, bounds: {width: 40, height: 50}, attributes: {model: {label: 'original'}}}],
+    appearance: {definitions: {panel: {elements: [{id: 'body', kind: 'rect', fill: '#2563eb'}]}},
+      layoutView: {scene: [{ref: 'P', definition: 'panel'}]}}};
+  const core = createCore(document);
+  try {
+    const snapshot = core.object('P');
+    snapshot.attributes.model.label = 'changed';
+    snapshot.placement.x = 999;
+    snapshot.bounds.width = 999;
+    assert.equal(core.object('P').attributes.model.label, 'original');
+    assert.equal(core.object('P').placement.x, 20);
+    assert.equal(core.object('P').width, 40);
+    assert.equal(core.hit(30,40), 'P');
+  } finally {
+    core.dispose();
+  }
+});

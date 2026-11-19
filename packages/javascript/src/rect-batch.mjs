@@ -20,8 +20,8 @@ function place(source, frame) {
 
 export function meshBounds(mesh) {
   const frame = place(mesh, {});
-  const halfWidth = (Math.abs(frame.cosine) * frame.width + Math.abs(frame.sine) * frame.height) / 2;
-  const halfHeight = (Math.abs(frame.sine) * frame.width + Math.abs(frame.cosine) * frame.height) / 2;
+  const halfWidth = (Math.abs(frame.cosine * frame.width) + Math.abs(frame.sine * frame.height)) / 2;
+  const halfHeight = (Math.abs(frame.sine * frame.width) + Math.abs(frame.cosine * frame.height)) / 2;
   return {left: frame.x - halfWidth, right: frame.x + halfWidth,
     top: frame.y - halfHeight, bottom: frame.y + halfHeight};
 }
@@ -44,7 +44,7 @@ function makeRun(plane, material) {
     const uniforms = source.material.userData.rectangle;
     const fill = uniforms ? uniforms.color : source.material.color;
     const motion = source.userData.heightMotion;
-    const visible = source.visible && source.parent.visible && frame.width > 0 && (frame.height > 0 || motion?.height > 0);
+    const visible = source.visible && source.parent.visible && frame.width !== 0 && (frame.height !== 0 || motion?.height);
     const values = buffer.array;
     const label = glyph && source.userData.glyphLabel;
     const x = glyph ? (glyph.x - .5) * frame.width : 0;
@@ -176,7 +176,7 @@ export function createOrderedBatches(plane) {
   }
 
   function isVisible(source) {
-    return source.visible && source.parent.visible && source.scale.x > 0 && source.scale.y < 0;
+    return source.visible && source.parent.visible && source.scale.x !== 0 && source.scale.y !== 0;
   }
 
   function placeAlias(entry) {

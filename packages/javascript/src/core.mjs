@@ -1,14 +1,19 @@
+import {geometryReaders} from './geometry-reader.mjs';
+import {viewBounds} from './view-bounds.mjs';
+import {compileStoredAppearance} from './stored-appearance.mjs';
 import {admitStructure, finite, structureQueries} from './structure.mjs';
+import {containsElement, labelRectangle} from './element-geometry.mjs';
 export {createStructure, transformPoint} from './structure.mjs';
 
 export function contains(object, x, y) {
+  if (object.placement === null) return false;
   const radians = (object.angle ?? 0) * Math.PI / 180;
   const cosine = Math.cos(radians);
   const sine = Math.sin(radians);
   const dx = x - object.x;
   const dy = y - object.y;
-  const u = dx * cosine + dy * sine;
-  const v = -dx * sine + dy * cosine;
+  const u = (dx * cosine + dy * sine) / (object.scaleX ?? 1);
+  const v = (-dx * sine + dy * cosine) / (object.scaleY ?? 1);
   return u >= 0 && v >= 0 && u <= object.width && v <= object.height;
 }
 
@@ -60,9 +65,9 @@ function validateFrame(frame) {
   }
 }
 
-function bindAppearance(appearance, objects, grids, relations) {
+function bindAppearance(appearance, objects, grids, relations, stored) {
   if (!record(appearance)) throw new Error('APPEARANCE_OBJECT_REQUIRED');
-  const {assets = {}, definitions = {}, scene = []} = structuredClone(appearance);
+  const {assets = {}, definitions = {}, scene = []} = stored ? appearance : structuredClone(appearance);
   const bindings = new Map();
   const sequence = [];
   const seen = new Set();
@@ -72,7 +77,12 @@ function bindAppearance(appearance, objects, grids, relations) {
     if (!record(element) || typeof element.id !== 'string' || !element.id) throw new Error('INVALID_ELEMENT_ID');
     requireArrayOrder(element);
     if (!['rect', 'text', 'image'].includes(element.kind)) throw new Error('UNSUPPORTED_ELEMENT');
-    if (element.frame !== undefined) validateFrame(element.frame);
+    if (element.orientation !== undefined && !['follow', 'readable'].includes(element.orientation)) throw new Error('INVALID_ORIENTATION');
+    if (element.extendHitArea !== undefined && typeof element.extendHitArea !== 'boolean') throw new Error('INVALID_EXTENDED_HIT');
+    if (element.frame !== undefined) {
+      validateFrame(element.frame);
+      for (const axis of ['x','y']) if (element.frame[axis] !== undefined) finite(element.frame[axis], 'frame.' + axis);
+    }
     if (element.kind === 'text' && element.fit !== undefined && element.fit !== 'contain') {
       throw new Error('INVALID_TEXT_FIT');
     }
@@ -120,7 +130,7 @@ function bindAppearance(appearance, objects, grids, relations) {
         const object = objects.get(node.objectId);
         const definition = elementsByDefinition.get(node.definition);
         if (!object || !definition) throw new Error('INVALID_BINDING');
-        if (object.group !== parent) throw new Error('GRID_MEMBERSHIP_MISMATCH');
+        if (!stored && object.group !== parent) throw new Error('GRID_MEMBERSHIP_MISMATCH');
         reserve(object.id);
         let {elements, dependencies} = definition;
         if (node.elementOverrides !== undefined) {
@@ -168,10 +178,31 @@ function bindAppearance(appearance, objects, grids, relations) {
   return {assets, bindings, sequence};
 }
 
+// Explicit boundary for checked-in PoC fixtures and the benchmark harness.
 export function createCore(structure, appearance) {
-  const admitted = admitStructure(structure);
-  const {objects, grids, relations, reverseRelations} = admitted;
-  const {assets, bindings, sequence} = bindAppearance(appearance, objects, grids, relations);
+  if (structure && Object.hasOwn(structure, 'schemaVersion')) return createDocumentCore(structure, appearance);
+  return runtimeCore(admitStructure(structure), appearance);
+}
+
+export function createDocumentCore(document, view = 'layoutView') {
+  if (document?.schemaVersion !== 1) throw new Error('UNSUPPORTED_SCHEMA_VERSION');
+  if (!record(document) || Object.keys(document).some(key => !['schemaVersion','structure','appearance','metadata'].includes(key))) {
+    throw new Error('INVALID_STORED_DOCUMENT_FIELDS');
+  }
+  if (document.metadata !== undefined && !record(document.metadata)) throw new Error('INVALID_DOCUMENT_METADATA');
+  const admitted = admitStructure(document);
+  const projection = compileStoredAppearance(document.appearance, admitted, view);
+  return runtimeCore(admitted, projection.appearance, projection, view);
+}
+
+function runtimeCore(admitted, appearance, projection, view) {
+  const {grids, relations, reverseRelations} = admitted;
+  const objects = projection?.objects ?? admitted.objects;
+  const separateObjects = objects !== admitted.objects;
+  const aliases = projection?.aliases;
+  const duplicates = projection?.duplicates;
+  const selectedRef = id => aliases?.get(id) ?? id;
+  const {assets, bindings, sequence} = bindAppearance(appearance, objects, grids, relations, !!projection);
   const inputs = new Map();
   const visibilityOverrides = new Map();
   const queries = Object.freeze(structureQueries(admitted, alive));
@@ -185,13 +216,19 @@ export function createCore(structure, appearance) {
   }
 
   function object(id) {
-    const value = objects.get(id);
+    const value = objects.get(id) ?? admitted.objects.get(id);
     if (!value) throw new Error(`UNKNOWN_OBJECT:${id}`);
     return value;
   }
 
   function isVisible(id, binding) {
     return binding !== undefined && (visibilityOverrides.get(id) ?? (binding.visible !== false));
+  }
+
+  function inputOwner(id) {
+    const ref = selectedRef(id);
+    if (!admitted.objects.has(ref) && !objects.has(ref) && !relations.has(ref) && !grids.has(ref)) throw new Error('UNKNOWN_OBJECT:' + id);
+    return ref;
   }
 
   function emit(ids, reason, keys) {
@@ -223,10 +260,12 @@ export function createCore(structure, appearance) {
     if (failures) throw new AggregateError(failures, 'SUBSCRIPTION_ERRORS');
   }
 
-  return {
+  const runtime = {
     get revision() { return revision; },
     get disposed() { return disposed; },
     get structure() { return queries; },
+    selectionId: selectedRef,
+    viewBounds() { alive(); return viewBounds(sequence, objects, relations); },
     sequence() { alive(); return structuredClone(sequence); },
     paintPlan() {
       alive();
@@ -234,7 +273,7 @@ export function createCore(structure, appearance) {
       for (const [id, visible] of visibilityOverrides) plan.bindings.get(id).visible = visible;
       return plan;
     },
-    object(id) { alive(); return {...object(id)}; },
+    object(id) { alive(); return structuredClone(object(id)); },
     binding(id) {
       alive();
       const binding = structuredClone(bindings.get(id));
@@ -242,7 +281,7 @@ export function createCore(structure, appearance) {
       if (override !== undefined) binding.visible = override;
       return binding;
     },
-    values(id) { alive(); object(id); return {...inputs.get(id)}; },
+    values(id) { alive(); return {...inputs.get(inputOwner(id))}; },
     assets() { alive(); return structuredClone(assets); },
     relation: queries.relation,
     visible(id) { alive(); object(id); return isVisible(id, bindings.get(id)); },
@@ -264,8 +303,9 @@ export function createCore(structure, appearance) {
       alive();
       if (!Array.isArray(updates)) throw new Error('UPDATES_ARRAY_REQUIRED');
       const pending = new Map();
-      for (const {objectId, inputs: patch} of updates) {
-        object(objectId);
+      for (const update of updates) {
+        const objectId = inputOwner(update.objectId);
+        const patch = update.inputs;
         if (!record(patch)) throw new Error('INPUTS_OBJECT_REQUIRED');
         const entries = Object.entries(patch);
         for (const [, value] of entries) {
@@ -295,6 +335,11 @@ export function createCore(structure, appearance) {
         inputs.set(id, current);
         changed.set(id, keys);
       }
+      if (duplicates?.size) {
+        for (const [id, keys] of changed) {
+          for (const displayId of duplicates.get(id) ?? []) changed.set(displayId, keys);
+        }
+      }
       emit([...changed.keys()], 'values', changed);
     },
     setVisible(id, visible) {
@@ -302,10 +347,13 @@ export function createCore(structure, appearance) {
       object(id);
       const binding = bindings.get(id);
       if (!binding || typeof visible !== 'boolean') throw new Error('INVALID_VISIBILITY');
-      if (isVisible(id, binding) === visible) return;
-      if ((binding.visible !== false) === visible) visibilityOverrides.delete(id);
-      else visibilityOverrides.set(id, visible);
-      emit([id], 'visibility');
+      const ids = duplicates?.get(id) ?? [id];
+      if (ids.every(key => isVisible(key, bindings.get(key)) === visible)) return;
+      for (const key of ids) {
+        if ((bindings.get(key).visible !== false) === visible) visibilityOverrides.delete(key);
+        else visibilityOverrides.set(key, visible);
+      }
+      emit(ids, 'visibility');
     },
     setPlacement(id, placement) {
       alive();
@@ -313,11 +361,14 @@ export function createCore(structure, appearance) {
       if (Object.keys(placement).some(key => !['x', 'y', 'angle'].includes(key))) {
         throw new Error('PLACEMENT_FIELD_UNSUPPORTED');
       }
+      if (view === 'treeView' || current.placement === null) throw new Error('VIEW_PLACEMENT_UNSUPPORTED');
       if (current.group) throw new Error('CELL_PLACEMENT_UNSUPPORTED');
       const next = {...current, ...placement};
       for (const key of ['x', 'y', 'angle']) finite(next[key], key);
       if (next.x === current.x && next.y === current.y && next.angle === current.angle) return;
+      if (current.placement) next.placement = {...current.placement, ...placement};
       objects.set(id, next);
+      if (separateObjects && admitted.objects.has(id)) admitted.objects.set(id, next);
       emit([id, ...(reverseRelations.get(id) ?? [])], 'placement');
     },
     hit(x, y) {
@@ -328,26 +379,47 @@ export function createCore(structure, appearance) {
         const {type, id} = sequence[index];
         if (type !== 'object') continue;
         const binding = bindings.get(id);
-        if (isVisible(id, binding) && binding.selectable !== false && contains(objects.get(id), x, y)) return id;
+        if (!isVisible(id, binding) || binding.selectable === false) continue;
+        const object = objects.get(id);
+        if (contains(object, x, y)) return selectedRef(id);
+        if (object.placement === null) continue;
+        const values = inputs.get(selectedRef(id)) ?? {};
+        for (const element of binding.elements) {
+          if (!element.extendHitArea || resolve(element.visible, values) === false ||
+              (element.kind === 'text' && !String(resolve(element.text, values) ?? '').length)) continue;
+          let rectangle = layout(element.frame, object, values);
+          if (element.kind === 'text') rectangle = labelRectangle(rectangle, element.frame?.anchor, element.fit === 'contain');
+          if (rectangle.width > 0 && rectangle.height > 0 && containsElement(object, element, rectangle, x, y)) return selectedRef(id);
+        }
       }
       return null;
     },
     dispose() {
       if (disposed) return;
       disposed = true;
+      geometryReaders.delete(runtime);
       for (const subscription of subscriptions) subscription.active = false;
       subscriptions = [];
       notifications.length = 0;
       objects.clear();
+      if (objects !== admitted.objects) admitted.objects.clear();
+      admitted.parents?.clear();
+      admitted.children?.clear();
+      admitted.hierarchies?.clear();
+      aliases?.clear();
+      duplicates?.clear();
       grids.clear();
       relations.clear();
       bindings.clear();
+      for (const key of Object.keys(assets)) delete assets[key];
       inputs.clear();
       visibilityOverrides.clear();
       reverseRelations.clear();
       sequence.length = 0;
     },
   };
+  geometryReaders.set(runtime, id => { alive(); return object(id); });
+  return runtime;
 }
 
 export function resolve(value, inputs) {
@@ -359,10 +431,12 @@ export function layout(frame = {}, object, inputs = {}) {
   const raw = frame.inset ?? 0;
   const inset = typeof raw === 'number' ? {top: raw, right: raw, bottom: raw, left: raw} : raw;
   const margin = frame.margin ?? {};
-  const x = (inset.left ?? 0) + (margin.left ?? 0);
-  const y = (inset.top ?? 0) + (margin.top ?? 0);
-  const contentWidth = Math.max(0, object.width - x - (inset.right ?? 0) - (margin.right ?? 0));
-  const contentHeight = Math.max(0, object.height - y - (inset.bottom ?? 0) - (margin.bottom ?? 0));
+  const left = (inset.left ?? 0) + (margin.left ?? 0);
+  const top = (inset.top ?? 0) + (margin.top ?? 0);
+  const x = left + (frame.x ?? 0);
+  const y = top + (frame.y ?? 0);
+  const contentWidth = Math.max(0, object.width - left - (inset.right ?? 0) - (margin.right ?? 0));
+  const contentHeight = Math.max(0, object.height - top - (inset.bottom ?? 0) - (margin.bottom ?? 0));
   const size = (value, total) => {
     if (value === undefined) return total;
     return typeof value === 'string' && value.endsWith('%') ? parseFloat(value) / 100 * total : value;

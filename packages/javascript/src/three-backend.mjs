@@ -126,7 +126,7 @@ export function rectangleLayer(labelMap = null, time = uniform(0)) {
     x.mul(shape.x).add(y.mul(shape.y)),
   )), 0);
 
-  const size = varying(vec2(bounds.z, height));
+  const size = varying(abs(vec2(bounds.z, height)));
   const shapeStyle = varying(shape.zw);
   const fill = varying(attribute('rectFill', 'vec4'));
   const border = varying(attribute('rectBorder', 'vec4'));

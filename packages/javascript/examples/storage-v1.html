@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PatchMap 배치와 트리</title>
+<style>
+  body { margin: 20px; color: #17324c; font: 16px system-ui; }
+  header { display: flex; gap: 1em; align-items: center; }
+  h1 { font-size: 20px; } h2 { font-size: 16px; }
+  main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px),1fr)); gap: 16px; }
+  .view { height: 52vh; background: #edf2f7; }
+</style>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/webgpu":"/node_modules/three/build/three.webgpu.js","three/tsl":"/node_modules/three/build/three.tsl.js"}}</script>
+<header><h1>PatchMap</h1><button id="focus" type="button" disabled>대표 패널 보기</button><output id="selection" aria-live="polite">선택한 설비 없음</output></header>
+<main>
+ <section><h2>배치</h2><div class="view" id="layoutView"></div></section>
+ <section><h2>결선 트리</h2><div class="view" id="treeView"></div></section>
+</main>
+<script type="module">
+import {createViewer} from '../src/index.mjs';
+const real = new URL(location.href).searchParams.get('fixture') === 'kuchinashi';
+const panel = real ? 'HXuYYJMgaZG2xy9.0.5' : 'roof.0.2';
+const focus = document.querySelector('#focus');
+async function load(path) {
+  const response = await fetch(path);
+  if (!response.ok) throw new Error(path + ' 파일을 열 수 없습니다.');
+  return response.json();
+}
+const selection = document.querySelector('#selection');
+const viewers = [];
+try {
+  const doc = await load(real ? '/artifacts/kuchinashi/full-v1.json' : './storage-v1.json');
+  const inputs = real ? await load('/artifacts/kuchinashi/full-v1-initial.json') : [{objectId:panel,inputs:{output:0.64}}];
+  for (const view of ['layoutView','treeView']) {
+    const viewer = createViewer(document.getElementById(view), {
+      document: doc, view,
+      onSelect: ({objectId}) => { selection.textContent = objectId ?? '선택한 설비 없음'; },
+    });
+    viewers.push(viewer);
+    viewer.setInputs(inputs);
+    await viewer.ready;
+  }
+  focus.disabled = false;
+  focus.onclick = () => {
+    for (const v of viewers) {
+      const {x,y,width,height} = v.core.object(panel);
+      const host = v.canvas.parentElement;
+      const zoom = Math.min(3, host.clientWidth/(width*2), host.clientHeight/(height*2));
+      v.setCamera({zoom,pan:{x:host.clientWidth/2-(x+width/2)*zoom,y:host.clientHeight/2-(y+height/2)*zoom}});
+    }
+  };
+} catch (error) {
+  viewers.forEach(viewer => viewer.dispose());
+  selection.textContent = error.message;
+}
+addEventListener('pagehide', () => viewers.forEach(viewer => viewer.dispose()), {once:true});
+</script></html>

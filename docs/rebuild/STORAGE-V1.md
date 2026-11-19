@@ -1,0 +1,58 @@
+# PatchMap 저장 문서 v1
+
+2026-11-19 D36에서 확정한 1차 저장 계약이다. 저장할 때 하나의 JSON 문서에 정수 `schemaVersion: 1`, `structure` 배열, `appearance` 객체를 넣는다. 호환되지 않는 해석 변경이 생길 때만 정수 버전을 올린다. npm 버전과 서비스의 데이터 revision은 별도로 관리한다. 지원하지 않는 버전은 로딩 단계에서 거절한다. 운영 blueprint는 서비스 또는 명시적 변환기를 거쳐 읽는다. [실행 가능한 전체 예제](../../packages/javascript/examples/storage-v1.json) · [두 뷰를 여는 예제](../../packages/javascript/examples/storage-v1.html)
+
+## 구조를 저장하는 방법
+
+| `kind` | 필드 | 의미 |
+|---|---|---|
+| `object` | `id, placement, bounds?, attributes?` | 배치된 객체에는 양수 `width, height`가 필요하다. 좌표 없는 설비는 `placement: null`로 저장하고 구조 분석이나 트리에서 참조한다. |
+| `grid` | `id, placement, rows, columns, cellBounds, gap, attributes?` | 양의 정수 행·열 수와 셀 크기를 저장한다. `emptyCells` 또는 `filledCells` 중 하나를 쓸 수 있다. 둘 다 생략하면 전체를 채운다. |
+| `connection` | `id, links: [{source, target}, …]` | 실제 객체·셀 끝점을 잇는 하나의 연결 성분이다. 분기와 일반 결선의 순환을 표현할 수 있다. |
+| `hierarchy` | `id, source, target` | 부모에서 자식으로 향한다. 한 자식에 부모 하나, 여러 루트 허용, 순환 금지. 결선 ID 자체도 노드가 될 수 있다. |
+
+모든 구조 ID와 생성 셀 ID는 같은 이름 공간에서 유일하다. 참조는 구조 배열에 뒤이어 나오는 행을 가리킬 수 있다. 좌표는 로컬 단위이며 x는 오른쪽, y는 아래쪽이다. `placement: {x,y,angle}`의 기준은 회전 전 좌상단이고 양의 각도는 시계방향 도다. PoC는 원본 미러링을 위해 부호 있는 `scaleX, scaleY`도 읽는다. 구조의 `bounds`와 자동 트리의 박스 크기는 각각 독립이다.
+
+예를 들어 `{kind:'grid', id:'roof', rows:2, columns:3, emptyCells:[[0,1]], …}`에서 첫 행의 패널은 `roof.0.0`과 `roof.0.2`다. 셀을 구조에 별도로 나열할 필요가 없다. 좌표는 0부터 시작하며 빈칸을 참조하면 오류다. `filledCells`는 명시한 좌표만 생성한다. `attributes`는 객체나 격자 소유의 불투명 서비스 데이터다. 격자의 `tiltDeg` 등을 셀에 복사하거나 렌더 입력으로 사용하지 않는다. 패널 모델은 서비스 레지스트리가 소유한다.
+
+결선의 링크는 실제 배선을 저장한다. 순서를 모르는 소속만 확인됐을 때 배선을 만들어 넣지 않는다. MPPT가 실제 설비라면 미배치 객체가 될 수 있고, 스트링 S1은 결선 행 하나로 충분하다. 단일 패널 스트링의 과거 자기 연결은 이관 시 해당 스트링과 관련 참조만 제거할 수 있다. 다른 결선 및 패널은 유지한다.
+
+## 두 뷰의 표현
+
+`appearance` 바로 아래에 `assets`, `definitions`, `layoutView`, `treeView`를 둔다. 표현은 구조 ID를 `ref`로 참조한다. `definition`은 정의 이름이나 인라인 객체를 받는다. 객체 정의는 순서 있는 `elements`에 `rect`, `text`, `image`를 조합한다. 몸체와 값 막대 모두 `rect`를 사용한다. 자산은 이름을 통해 `assets[name].source`를 참조한다.
+
+```js
+const panel = {elements: [
+  {id:'body', kind:'rect', fill:'#d6e4ef'},
+  {id:'bar', kind:'rect', fill:'#138476', orientation:'readable',
+   frame:{inset:3, anchor:'bottom', heightFraction:{input:'output'}}},
+  {id:'name', kind:'text', text:'PV', orientation:'readable'},
+]};
+
+const layoutView = {scene: [
+  {ref:'roof', definition:'panel', cellOverrides:[
+    {cell:[0,2], overrides:{elements:[{id:'body', fill:'#e6bd67'}]}},
+  ]},
+  {ref:'S1', definition:'wire'},
+]};
+// 함께 저장하는 definitions
+const definitions = {panel, wire:{kind:'line', color:'#276fa1', width:3, cap:'round', join:'round'}};
+```
+
+`scene`과 `elements`는 뒤 항목이 앞 항목 위에 그려진다. `overrides`는 필요한 객체 필드만 병합하며, `elements`는 기존 element ID로 찾아 순서와 나머지 필드를 보존한다. 요소 추가·삭제·재정렬·종류 교체는 새 정의로 표현한다. 격자에서 순서나 표시 대상을 직접 정하려면 공통 정의 대신 `{ref:'roof', children:[{ref:'roof.0.2',definition:'panel'}]}`를 쓴다.
+
+배치 도면 장식은 자체 `id`를 가진 `rect/text/image`와 `placement, bounds`, 또는 `polyline`과 로컬 좌표 `points`로 저장한다. `line` 정의는 결선과 좌표 선에서 이름이나 인라인으로 재사용할 수 있다. 결선은 양 끝점이 모두 배치된 선분만 그린다. 가운데 설비에 좌표가 없으면 그 앞뒤를 건너 이어 그리지 않는다. `visible`은 각 뷰의 표현에 속한다. 숨긴 설비의 결선, 구조 분석, 다른 뷰의 노드는 각각 유지된다.
+
+`treeView.direction`은 `left-to-right` 또는 `top-to-bottom`이다. `defaultNode: {definition, size:{width,height}}`가 공통 모양과 표시 크기를 주고 `nodes: [{ref, …}]`에서 개별 요소·크기 일부를 바꾼다. 계층에 속한 루트는 자동으로 나오며 독립 설비는 `roots`로 명시해 포함한다. 트리 좌표는 렌더할 때 사용할 파생 기하다. 결선의 링크가 단일 방향 직렬 경로면 끝점을 따라 구성원 자식을 파생한다. 분기·비선형 결선에서는 결선 노드까지만 자동으로 만든다. 구성원 목록이나 패널별 hierarchy를 저장할 필요가 없다. 클릭한 패널은 어느 뷰에서나 같은 구조 ID를 돌려준다. PoC는 파생 자식을 그려서 검증하며 제품의 초기 펼침 정책은 열려 있다.
+
+## 좌표, 선택, 실시간 입력
+
+요소별 `orientation`은 생략 시 `follow`다. `readable`은 기울기를 유지하면서 뒤집혀 보일 때 반 바퀴 보정한다. alpha.12의 기본 upright 아이템을 옮길 때 몸체는 배치를 따르고 텍스트·아이콘·막대는 보정을 받는다. 텍스트의 작성 중심, 반사된 배치와 막대 하단 anchor를 호환 검증에 사용한다. 선택의 기본 도형은 구조 bounds다. 요소의 `extendHitArea:true`는 그 소유 객체의 선택 영역을 확장한다. 실제 포인터는 마지막으로 제출한 프레임의 카메라와 표시 상태를 읽는다.
+
+실시간 값은 문서 밖에서 서비스가 구조 ID별로 전달한다. 예시 `output`은 작성자가 정한 입력 이름이다. 막대 높이는 정의에서 계산한 최대 높이 × 비율이다. patch에서 키를 생략하면 유지, `null`이면 지우기, `0`이면 실제 0이다. 비율이 없으면 그 막대만 숨긴다. 정의별 입력 의존성은 공유하고 바뀐 ID와 키에 종속된 요소만 갱신한다.
+
+지도 통합 시 문서 차원의 서비스 `metadata.georeference` 두 앵커를 사용할 수 있다. 도면 로컬 ↔ 지도 좌표 변환과 화면 고정 UI는 호스트 책임이다. 지도 어댑터는 그리기와 선택에 같은 변환을 사용해야 한다. 현재 PoC에서 위성지도는 렌더하지 않는다.
+
+## 적용 범위
+
+추후 구조·표현 편집은 두 영역을 원자적으로 검증하고 끊어진 참조가 남으면 전체 변경을 거절하는 방향이다. add는 새 ID, replace는 기존 행 전체 교체, 삭제는 명시한다. scene은 기본 끝 추가와 필요한 위치 삽입을 고려한다. 임시 편집과 영구 저장은 별개다. 1차 산출물은 저장·읽기·표시·분석 경로다. 공개 편집 API, draft/export 수명, 동일 scene ref의 중복 사용, overrides의 null 의미, 정밀 hit와 겹침, 초기 펼침과 바의 후속 성능 정책은 미확정이다.

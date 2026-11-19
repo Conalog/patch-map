@@ -1,5 +1,7 @@
+import {readObjectGeometry} from './geometry-reader.mjs';
 import * as THREE from 'three';
-import {contains, createCore, layout, resolve, transformPoint} from './core.mjs';
+import {contains, createCore, createDocumentCore, layout, resolve, transformPoint} from './core.mjs';
+import {containsProjection, labelRectangle, projectElement} from './element-geometry.mjs';
 import {createOrderedBatches, meshBounds} from './rect-batch.mjs';
 import {createGlyphAtlas} from './glyph-atlas.mjs';
 import {drawBackend, openBackend} from './three-backend.mjs';
@@ -28,13 +30,7 @@ function placeMesh(mesh, {x, y, width, height}) {
 }
 
 function placeLabel(mesh, rect, y, height, anchor, fit) {
-  const labelWidth = fit ? rect.width : Math.min(rect.width, 70);
-  const labelHeight = fit ? height : Math.min(height, 32);
-  placeMesh(mesh, {
-    x: rect.x + (rect.width - labelWidth) / 2,
-    y: anchor === 'top' ? y : y + (height - labelHeight) / 2,
-    width: labelWidth, height: labelHeight,
-  });
+  placeMesh(mesh, labelRectangle(rect, anchor, fit, y, height));
 }
 
 function drawFittedText(context, lines, width, height) {
@@ -82,16 +78,28 @@ function drawLabel(text, color, width, height) {
   return texture;
 }
 
-export function createViewer(container, {
+export function createViewer(container, options = {}) {
+  const {
   structure, appearance, onSelect = () => {}, animationMs = 0,
   pixelRatio = Math.min(devicePixelRatio, 2), capture = false, onFrame, backend = 'auto',
-} = {}) {
+  } = options;
   if (!container?.appendChild || !Number.isFinite(animationMs) || animationMs < 0 ||
       !Number.isFinite(pixelRatio) || pixelRatio <= 0 || !['auto', 'webgpu', 'webgl2'].includes(backend)) {
     throw new Error('INVALID_VIEWER_OPTIONS');
   }
 
-  const core = createCore(structure, appearance);
+  const storedDocument = Object.hasOwn(options, 'document') ? options.document : (Object.hasOwn(options, 'schemaVersion') ? {
+    schemaVersion: options.schemaVersion, structure, appearance,
+    ...(Object.hasOwn(options, 'metadata') ? {metadata: options.metadata} : {}),
+  } : undefined);
+  const versioned = Object.hasOwn(options, 'document') || Object.hasOwn(options, 'schemaVersion');
+  const initialCamera = options.initialCamera;
+  if (initialCamera !== undefined && (!Number.isFinite(initialCamera?.pan?.x) ||
+      !Number.isFinite(initialCamera.pan?.y) || !Number.isFinite(initialCamera.zoom) || initialCamera.zoom <= 0)) {
+    throw new Error('INVALID_INITIAL_CAMERA');
+  }
+  const core = !versioned ? createCore(structure, appearance)
+    : createDocumentCore(storedDocument, options.view ?? 'layoutView');
   // The standalone core owns its lifetime. A mounted core closes with its viewer.
   const releaseCore = core.dispose;
   core.dispose = () => dispose();
@@ -122,6 +130,15 @@ export function createViewer(container, {
   }
   Object.freeze(publicStats);
   const pendingView = {x: 20, y: 20, zoom: 1, width: 1, height: 1};
+  if (initialCamera) Object.assign(pendingView, {x: initialCamera.pan.x, y: initialCamera.pan.y, zoom: initialCamera.zoom});
+  // A fitted large drawing can start well below the usual interactive zoom range.
+  let minWheelZoom = Math.min(.1, pendingView.zoom);
+  let maxWheelZoom = Math.max(8, pendingView.zoom);
+  function includeCameraZoom(zoom) {
+    minWheelZoom = Math.min(minWheelZoom, zoom);
+    maxWheelZoom = Math.max(maxWheelZoom, zoom);
+  }
+  let fitPending = versioned && initialCamera === undefined;
   let published;
   let publishedAt = 0;
   let renderer;
@@ -252,6 +269,7 @@ export function createViewer(container, {
           })) gpuHeightKeys.add(key);
         }
         const node = {...entry, group, elements, highlight, selectable: binding.selectable !== false,
+          selectionId: core.selectionId?.(entry.id) ?? entry.id,
           dependencies: binding.dependencies, gpuHeightKeys, visible: false, placement: null,
           display: Object.create(null), target: {}, tweens: new Map(), dirtyElements: new Set()};
         nodes.set(entry.id, node);
@@ -264,7 +282,7 @@ export function createViewer(container, {
           ? core.relation(entry.id).links
           : entry.style.points.slice(1).map((point, i) => ({a: entry.style.points[i], b: point}));
         const radius = entry.style.cap === 'round' ? (entry.style.width ?? 1) / 2 : 0;
-        const meshes = lines.map(() => meshFor(rectMaterial(entry.style.color, radius), group));
+        const meshes = lines.map(() => meshFor(rectMaterial(entry.style.color, radius, entry.style.opacity ?? 1), group));
         nodes.set(entry.id, {...entry, group, lines, meshes});
       }
       dirty.add(entry.id);
@@ -363,6 +381,7 @@ export function createViewer(container, {
     const rect = layout(frame, node.placement, core.values(node.id));
     labelProbe ??= new THREE.Object3D();
     placeLabel(labelProbe, rect, rect.y, rect.height, frame.anchor, element.definition.fit === 'contain');
+    orientMesh(labelProbe, node.placement, element.definition);
     labelProbe.parent = node.group;
     const bounds = meshBounds(labelProbe);
     labelProbe.parent = null;
@@ -419,15 +438,15 @@ export function createViewer(container, {
     let width, height;
     if (element.definition.fit === 'contain') {
       const box = element.mesh.scale;
-      const longest = Math.max(box.x, -box.y);
-      width = Math.max(1, Math.round(box.x / longest * 256));
-      height = Math.max(1, Math.round(-box.y / longest * 256));
+      const longest = Math.max(Math.abs(box.x), Math.abs(box.y));
+      width = Math.max(1, Math.round(Math.abs(box.x) / longest * 256));
+      height = Math.max(1, Math.round(Math.abs(box.y) / longest * 256));
     }
     const key = JSON.stringify(width === undefined ? [color, text] : [color, text, width, height]);
     // Both the camera and the element's current size affect glyph magnification.
     // Use the whole-string Canvas when an atlas texel would exceed one device pixel.
-    const sx = pixelRatio * element.mesh.scale.x / (width ?? 256);
-    const sy = -pixelRatio * element.mesh.scale.y / (height ?? 128);
+    const sx = pixelRatio * Math.abs(element.mesh.scale.x) / (width ?? 256);
+    const sy = pixelRatio * Math.abs(element.mesh.scale.y) / (height ?? 128);
     const small = Math.min(sx, sy);
     const large = Math.max(sx, sy);
     if (element.labelKey === key) {
@@ -462,6 +481,20 @@ export function createViewer(container, {
     element.mesh.material.needsUpdate = true;
   }
 
+  function orientMesh(mesh, object, definition) {
+    if ((object.scaleX ?? 1) === 1 && (object.scaleY ?? 1) === 1 &&
+        (definition.orientation !== 'readable' || (object.angle ?? 0) === 0)) {
+      mesh.rotation.z = 0;
+      return;
+    }
+    const rectangle = {x: mesh.position.x - mesh.scale.x / 2, y: mesh.position.y + mesh.scale.y / 2,
+      width: mesh.scale.x, height: -mesh.scale.y};
+    const projected = projectElement(object, definition, rectangle);
+    mesh.position.set(projected.x, projected.y, 0);
+    mesh.rotation.z = projected.angle;
+    mesh.scale.set(projected.width, -projected.height, 1);
+  }
+
   function refreshElement(node, element) {
     stats.elementRefreshes++;
     const {definition, mesh, image, tint} = element;
@@ -485,6 +518,7 @@ export function createViewer(container, {
       const text = value == null ? '' : String(value);
       const color = resolve(definition.fill, inputs) ?? '#10243b';
       placeLabel(mesh, rect, y, height, definition.frame?.anchor, definition.fit === 'contain');
+      orientMesh(mesh, node.placement, definition);
       element.labelBounds = meshBounds(mesh);
       element.inView = Boolean(labelInView(element.labelBounds));
       mesh.visible &&= element.inView && text.length > 0;
@@ -494,8 +528,10 @@ export function createViewer(container, {
     } else {
       mesh.position.set(rect.x + rect.width / 2, y + height / 2, 0);
       mesh.scale.set(rect.width, -height, 1);
+      orientMesh(mesh, node.placement, definition);
       const alignment = definition.frame?.anchor === 'bottom' ? -.5 : definition.frame?.anchor === 'top' ? .5 : 0;
-      mesh.userData.heightMotion = gpuMotion ? {height: targetHeight, shiftY: (targetHeight - height) * alignment,
+      const yScale = definition.orientation === 'readable' ? Math.abs(node.placement.scaleY ?? 1) : node.placement.scaleY ?? 1;
+      mesh.userData.heightMotion = gpuMotion ? {height: targetHeight * yScale, shiftY: (targetHeight - height) * alignment * yScale,
         start: gpuMotion.start, end: gpuMotion.start + animationMs} : null;
       if (image) mesh.visible &&= image.ready;
       if (definition.kind === 'rect') {
@@ -513,10 +549,10 @@ export function createViewer(container, {
   }
 
   function applyPlacement(node) {
-    const object = core.object(node.id);
+    const object = readObjectGeometry(core, node.id);
     node.placement = object;
-    node.group.position.set(object.x, object.y, 0);
-    node.group.rotation.z = object.angle * Math.PI / 180;
+    node.group.position.set(object.x ?? 0, object.y ?? 0, 0);
+    node.group.rotation.z = (object.angle ?? 0) * Math.PI / 180;
   }
 
   function refreshObject(node, partial = false) {
@@ -529,7 +565,7 @@ export function createViewer(container, {
     }
     if (!node.placement) applyPlacement(node);
     const object = node.placement;
-    node.visible = core.visible(node.id);
+    node.visible = object.placement !== null && core.visible(node.id);
     node.group.visible = node.visible;
     if (!node.visible) {
       node.tweens.clear();
@@ -542,6 +578,7 @@ export function createViewer(container, {
       for (const element of node.elements) refreshElement(node, element);
     }
     placeMesh(node.highlight, {x: 0, y: 0, width: object.width, height: object.height});
+    orientMesh(node.highlight, object, {});
     node.highlight.visible = node.id === selected;
     batches.invalidate(node.highlight);
   }
@@ -571,7 +608,8 @@ export function createViewer(container, {
   }
 
   function center(id) {
-    const object = core.object(id);
+    const object = readObjectGeometry(core, id);
+    if (object.placement === null) return null;
     return transformPoint(object, object.width / 2, object.height / 2);
   }
 
@@ -580,12 +618,17 @@ export function createViewer(container, {
     for (const [index, line] of node.lines.entries()) {
       const a = line.source ? center(line.source) : {x: line.a[0], y: line.a[1]};
       const b = line.target ? center(line.target) : {x: line.b[0], y: line.b[1]};
+      const mesh = node.meshes[index];
+      mesh.visible = Boolean(a && b);
+      if (!mesh.visible) {
+        batches.invalidate(mesh);
+        continue;
+      }
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const length = Math.hypot(dx, dy);
       const width = node.style.width ?? 1;
-      const renderedLength = node.style.cap === 'round' ? length + width : length;
-      const mesh = node.meshes[index];
+      const renderedLength = node.style.cap === 'round' || node.style.cap === 'square' ? length + width : length;
       mesh.position.set((a.x + b.x) / 2, (a.y + b.y) / 2, 0);
       mesh.rotation.z = Math.atan2(dy, dx);
       mesh.scale.set(renderedLength, -width, 1);
@@ -719,6 +762,18 @@ export function createViewer(container, {
     const height = Math.max(1, container.clientHeight);
     if (width === pendingView.width && height === pendingView.height && published) return;
     Object.assign(pendingView, {width, height});
+    if (fitPending && container.clientWidth > 0 && container.clientHeight > 0) {
+      const bounds = core.viewBounds();
+      if (bounds) {
+        const zoom = Math.min(Math.max(1, width - 48) / Math.max(1, bounds.right - bounds.left),
+          Math.max(1, height - 48) / Math.max(1, bounds.bottom - bounds.top));
+        includeCameraZoom(zoom);
+        Object.assign(pendingView, {zoom,
+          x: width / 2 - (bounds.left + bounds.right) * zoom / 2,
+          y: height / 2 - (bounds.top + bounds.bottom) * zoom / 2});
+      }
+      fitPending = false;
+    }
     viewDirty = true;
     request();
   }
@@ -735,7 +790,23 @@ export function createViewer(container, {
   function hit(x, y) {
     for (let index = pickOrder.length - 1; index >= 0; index--) {
       const node = pickOrder[index];
-      if (node.visible && node.selectable && contains(node.placement, x, y)) return node.id;
+      if (!node.visible || !node.selectable) continue;
+      if (contains(node.placement, x, y)) return node.id;
+      for (const element of node.elements) {
+        if (!element.definition.extendHitArea || !element.mesh.visible) continue;
+        const {mesh} = element;
+        const projection = {x: mesh.position.x, y: mesh.position.y, angle: mesh.rotation.z,
+          width: mesh.scale.x, height: -mesh.scale.y};
+        const motion = mesh.userData.heightMotion;
+        if (motion) {
+          const progress = Math.max(0, Math.min(1, (publishedAt - motion.start) / animationMs));
+          projection.height += (motion.height - projection.height) * progress;
+          const shift = motion.shiftY * progress;
+          projection.x -= Math.sin(projection.angle) * shift;
+          projection.y += Math.cos(projection.angle) * shift;
+        }
+        if (containsProjection(node.placement, projection, x, y)) return node.id;
+      }
     }
     return null;
   }
@@ -773,7 +844,7 @@ export function createViewer(container, {
         selected = id;
         request();
       }
-      onSelect({objectId: id});
+      onSelect({objectId: id === null ? null : nodes.get(id).selectionId});
     },
     pointercancel(event) {
       if (drag?.pointerId === event.pointerId) drag = null;
@@ -782,7 +853,7 @@ export function createViewer(container, {
       const p = point(event, pendingView);
       if (!p) return;
       event.preventDefault();
-      const zoom = Math.max(.1, Math.min(8, pendingView.zoom * Math.exp(-event.deltaY * .001)));
+      const zoom = Math.max(minWheelZoom, Math.min(maxWheelZoom, pendingView.zoom * Math.exp(-event.deltaY * .001)));
       const factor = zoom / pendingView.zoom;
       if (factor === 1) return;
       pendingView.x = p.x - (p.x - pendingView.x) * factor;
@@ -800,6 +871,7 @@ export function createViewer(container, {
         const node = nodes.get(id);
         if (!node) continue;
         if (change.reason === 'values') {
+          if (node.type !== 'object') continue;
           const keys = change.keys.get(id);
           if (updateOffscreenLabels(node, keys, change.revision)) continue;
           let pending = targetDirty.get(id);
@@ -858,14 +930,16 @@ export function createViewer(container, {
       if (!Number.isFinite(pan?.x) || !Number.isFinite(pan?.y) || !Number.isFinite(zoom) || zoom <= 0) {
         throw new Error('INVALID_CAMERA');
       }
+      if (versioned) includeCameraZoom(zoom);
       Object.assign(pendingView, {x: pan.x, y: pan.y, zoom});
+      fitPending = false;
       viewDirty = true;
       request();
     },
     snapshot() {
       const view = published ?? pendingView;
       return {
-        stats: {...stats}, selected,
+        stats: {...stats}, selected: selected === null ? null : nodes.get(selected).selectionId,
         camera: {zoom: view.zoom, pan: {x: view.x, y: view.y}},
         renderer: {...renderer?.info.memory},
         assets: [...images].map(([id, image]) => ({id, ready: image.ready, failed: image.failed})),
@@ -877,7 +951,7 @@ export function createViewer(container, {
           return {id: node.id, display, visible: node.visible, elements: node.elements.map(({definition, mesh, text}) => {
             const motion = mesh.userData.heightMotion;
             const from = Math.abs(mesh.scale.y);
-            const height = motion ? interpolate({from, to: motion.height, start: motion.start}, publishedAt, animationMs) : from;
+            const height = motion ? interpolate({from, to: Math.abs(motion.height), start: motion.start}, publishedAt, animationMs) : from;
             const visible = node.visible && mesh.visible && height > 0;
             const value = !visible && definition.kind === 'text' ? resolve(definition.text, node.target) : text;
             return {id: definition.id, visible, width: mesh.scale.x, height, text: value == null ? value : String(value)};
