@@ -302,8 +302,11 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
   A bar already visible continues its current interpolation.
 - Each painter-order block uses instanced rectangles. When at least two visible
   labels share a texture and they form a majority of the block's visible labels,
-  their quads occupy their original positions in the rectangle runs. Visible
-  images and labels with other textures interrupt a run at their paint position.
+  their quads occupy their original positions in the rectangle runs. A block can
+  also draw up to two ready image textures used by multiple elements in that
+  block. Each instance keeps its original paint position, tint and highlight.
+  Toggling a repeated icon updates its instance slot. Other visible images
+  and labels with separate textures interrupt the run at their paint position.
   Blocks using the same label texture share one mixed material. Each run stores
   its five instance attributes in one interleaved buffer and uploads the changed
   range once. Offscreen labels release their references and

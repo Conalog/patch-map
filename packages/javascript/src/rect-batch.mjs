@@ -58,7 +58,7 @@ function makeRun(plane, material) {
     values[shape] = frame.sine;
     values[shape + 1] = frame.cosine;
     values[shape + 2] = uniforms?.radius ?? 0;
-    values[shape + 3] = uniforms?.selectionStrokeCssPx ?? -1;
+    values[shape + 3] = uniforms?.selectionStrokeCssPx ?? (entry.imageSlot === undefined ? -1 : -2 - entry.imageSlot);
     values[color] = fill.r * (label?.color.r ?? 1);
     values[color + 1] = fill.g * (label?.color.g ?? 1);
     values[color + 2] = fill.b * (label?.color.b ?? 1);
@@ -130,6 +130,7 @@ export function createOrderedBatches(plane) {
   const entries = new WeakMap();
   const pendingBlocks = new Set();
   const mixedLayers = new Map();
+  const imageLayers = new Map();
   let atlasLayer;
   const frame = {};
 
@@ -138,7 +139,8 @@ export function createOrderedBatches(plane) {
     if (!block || block.entries.length === 512) {
       block = {entries: [], runs: [], changed: new Set(), rebuild: true,
         maps: new Map(), visibleLabels: 0, checkMaps: false, separateLabels: false,
-        labelSlots: false, mixed: null, reservedGlyphs: 0};
+        labelSlots: false, mixed: null, reservedGlyphs: 0,
+        imageMaps: new Map(), imagePalette: [], imageLayers: new Map(), checkImages: false};
       blocks.push(block);
       pendingBlocks.add(block);
     }
@@ -181,8 +183,25 @@ export function createOrderedBatches(plane) {
         entry.map = map;
         block.checkMaps = true;
       }
-    } else if (entry.kind === 'image' && entry.active !== isVisible(source)) {
-      block.rebuild = true;
+    } else if (entry.kind === 'image') {
+      // Count authored references, including hidden switch alternatives. Their
+      // visibility can change without reshuffling the two sampler slots.
+      const map = source.material.map ?? null;
+      if (map !== entry.map) {
+        if (entry.map) {
+          const count = block.imageMaps.get(entry.map) - 1;
+          if (count) block.imageMaps.set(entry.map, count);
+          else block.imageMaps.delete(entry.map);
+        }
+        if (map) block.imageMaps.set(map, (block.imageMaps.get(map) ?? 0) + 1);
+        entry.map = map;
+        block.checkImages = true;
+        block.rebuild = true;
+      } else if (block.imagePalette.length < 2 && readyImage(map) && !block.imagePalette.includes(map)) {
+        // TextureLoader keeps its map identity while the image becomes ready.
+        block.checkImages = true;
+      }
+      if (!entry.run && entry.active !== isVisible(source)) block.rebuild = true;
     }
     block.changed.add(entry);
     pendingBlocks.add(block);
@@ -220,6 +239,54 @@ export function createOrderedBatches(plane) {
     alias.scale.copy(source.scale);
   }
 
+  function readyImage(map) {
+    return map?.image?.width > 0 && map.image.height > 0;
+  }
+
+  function releaseImageLayers(block) {
+    for (const layer of block.imageLayers.values()) {
+      if (--layer.blocks) continue;
+      imageLayers.delete(layer.key);
+      if (layer.label) layer.label.value = null;
+      for (const image of layer.images) image.value = null;
+      layer.material.dispose();
+    }
+    block.imageLayers.clear();
+  }
+
+  function updateImagePalette(block) {
+    block.checkImages = false;
+    const repeated = map => block.imageMaps.get(map) >= 2 && readyImage(map);
+    const palette = block.imagePalette.filter(repeated);
+    for (const map of block.imageMaps.keys()) {
+      if (palette.length === 2) break;
+      if (!palette.includes(map) && repeated(map)) palette.push(map);
+    }
+    if (palette.length === block.imagePalette.length && palette.every((map, i) => map === block.imagePalette[i])) return;
+    releaseImageLayers(block);
+    block.imagePalette = palette;
+    block.rebuild = true;
+  }
+
+  function imageMaterial(block, base) {
+    if (!block.imagePalette.length) return base.material;
+    let layer = block.imageLayers.get(base);
+    if (!layer) {
+      const map = base.label?.value ?? null;
+      const key = `${map?.id ?? -1}:${block.imagePalette.map(image => image.id).join(':')}`;
+      layer = imageLayers.get(key);
+      if (!layer) {
+        layer = rectangleLayer(map, rectangles, block.imagePalette);
+        layer.key = key;
+        layer.blocks = 0;
+        imageLayers.set(key, layer);
+      }
+      layer.blocks++;
+      block.imageLayers.set(base, layer);
+    }
+    return layer.material;
+  }
+
   function dominantMap(block, previous) {
     const minimum = Math.max(2, Math.floor(block.visibleLabels / 2) + 1);
     // Even if every duplicate belongs to one map, it cannot reach a majority.
@@ -250,6 +317,10 @@ export function createOrderedBatches(plane) {
     }
     block.separateLabels = separate;
     if (map === previous) return;
+    // Mixed image variants also hold the label texture. Drop them before the
+    // ordinary label layer releases its last reference to that texture.
+    releaseImageLayers(block);
+    if (block.imagePalette.length) block.rebuild = true;
     if (block.mixed && block.mixed !== atlasLayer && --block.mixed.blocks === 0) {
       mixedLayers.delete(previous);
       block.mixed.label.value = null;
@@ -294,18 +365,21 @@ export function createOrderedBatches(plane) {
     for (const run of block.runs) run.mesh.visible = false;
     for (const entry of block.entries) {
       const {source} = entry;
+      const imageSlot = entry.kind === 'image' ? block.imagePalette.indexOf(entry.map) : -1;
+      entry.imageSlot = imageSlot < 0 ? undefined : imageSlot;
       const labelSlot = entry.kind === 'text' && block.labelSlots && (!entry.map || entry.map === block.mixed?.label.value);
-      if (entry.kind === 'rect' || labelSlot || entry.glyphCount) {
+      if (entry.kind === 'rect' || labelSlot || entry.glyphCount || imageSlot >= 0) {
         entry.active = false;
         if (entry.alias?.visible) {
           entry.alias.visible = false;
           entry.texture.sync(null);
         }
-        let material = block.mixed?.material ?? rectangles.material;
+        let base = block.mixed ?? rectangles;
         if (entry.glyphCount) {
           atlasLayer ??= rectangleLayer(entry.map, rectangles);
-          material = atlasLayer.material;
+          base = atlasLayer;
         }
+        const material = imageMaterial(block, base);
         if (!activeRun || activeRun.mesh.material !== material) {
           activeRun = block.runs[runIndex];
           if (!activeRun) {
@@ -348,6 +422,7 @@ export function createOrderedBatches(plane) {
     rectangles.time.value = now;
     rectangles.zoom.value = zoom;
     for (const block of pendingBlocks) {
+      if (block.checkImages) updateImagePalette(block);
       if (block.checkMaps) updateLabelMaterial(block);
       if (block.rebuild) {
         rebuild(block);
@@ -368,6 +443,7 @@ export function createOrderedBatches(plane) {
     setDimMultiplier(value) { rectangles.dimMultiplier.value = value; },
     dispose() {
       for (const block of blocks) {
+        releaseImageLayers(block);
         for (const run of block.runs) run.mesh.geometry.dispose();
         for (const entry of block.entries) entry.texture?.material.dispose();
       }

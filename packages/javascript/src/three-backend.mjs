@@ -112,7 +112,7 @@ export function drawBackend(renderer, scene, camera) {
   }
 }
 
-export function rectangleLayer(labelMap = null, {time = uniform(0), zoom = uniform(1), dimMultiplier = uniform(1)} = {}) {
+export function rectangleLayer(labelMap = null, {time = uniform(0), zoom = uniform(1), dimMultiplier = uniform(1)} = {}, imageMaps = []) {
   const material = new MeshBasicNodeMaterial(orderedLayer);
   const bounds = attribute('rectBounds', 'vec4');
   const shape = attribute('rectShape', 'vec4');
@@ -127,7 +127,7 @@ export function rectangleLayer(labelMap = null, {time = uniform(0), zoom = unifo
   )), 0);
 
   // Positive widths mark selection outlines. Measure their edge distance in CSS pixels.
-  // Filled rectangles (0) and texture slots (-1) keep their original size and tag.
+  // Filled rectangles (0), labels (-1), and image slots (-2/-3) retain their tags.
   const units = shape.w.greaterThan(0).select(zoom, 1);
   const size = varying(abs(vec2(bounds.z, height)).mul(units));
   const strokeWidth = min(shape.w, max(2, shape.w.mul(zoom)));
@@ -156,7 +156,16 @@ export function rectangleLayer(labelMap = null, {time = uniform(0), zoom = unifo
   material.colorNode = label
     ? mix(vec4(sRGBTransferOETF(label.rgb.mul(fill.rgb)), label.a.mul(alpha)), rectangle, step(0, shapeStyle.y))
     : rectangle;
-  return {material, time, zoom, dimMultiplier, label};
+  const images = imageMaps.map((map, index) => {
+    const image = texture(map, labelUV);
+    const color = vec4(sRGBTransferOETF(image.rgb.mul(fill.rgb)), image.a.mul(alpha));
+    // Arithmetic selection keeps implicit texture derivatives out of divergent
+    // control flow. Only ready maps enter this palette; the plain shader above
+    // has no image sampling when this block has no repeated image assets.
+    material.colorNode = mix(material.colorNode, color, float(shapeStyle.y.equal(-2 - index)));
+    return image;
+  });
+  return {material, time, zoom, dimMultiplier, label, images};
 }
 
 export function textureLayer(source, dimMultiplier) {
