@@ -3,7 +3,6 @@ import {createViewBounds} from './view-bounds.mjs';
 import {compileStoredAppearance} from './stored-appearance.mjs';
 import {admitStoredStructure, contains, finite, readBounds, structureQueries} from './structure.mjs';
 import {containsElement, labelRectangle, layout, resolve} from './element-geometry.mjs';
-export {createStructure} from './structure.mjs';
 
 function record(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);

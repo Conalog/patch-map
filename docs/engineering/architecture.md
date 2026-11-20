@@ -21,8 +21,9 @@ has its own [architecture](flutter-runtime/architecture.md).
 
 Production code never imports tests, verification or performance tooling. Tests
 and tools may import product code and explicitly owned fixtures. The JavaScript
-`/core` entry must work without DOM or Three.js; the root viewer entry owns renderer
-loading. Flutter and shared assets retain their existing owners.
+`/headless` entry exposes read-only structure queries and runs without the DOM,
+Three.js or view compilation. The root viewer entry owns renderer loading and
+uses the internal document core for object updates. Flutter and shared assets retain their existing owners.
 
 ## State, publication and resources
 

@@ -9,14 +9,14 @@
 | 경계 | 입력과 소유권 | 결과 |
 | --- | --- | --- |
 | 구조 해석 | `src/structure.mjs`에서 v1 객체·격자·결선·계층과 객체→결선 역참조를 한 번 구성한다. 좌표·크기·회전·ID·끝점의 유효성을 검사한다. | 구조 내 ID는 문자열이며 서로 유일하다. 빈 셀은 레코드가 없고 표현에서 숨긴 셀은 구조에 남는다. 관계의 ID와 끝점 배열 순서를 보존한다. |
-| 구조 단독 사용 | 패키지 `/core`의 `createStructure(document)`가 같은 해석을 호출한다. | `get(id)`로 구조를 읽고 `cellsOf`, `connectionsOf`, `serialMembersOf`, `parentOf`, `childrenOf`로 관계를 조회한다. 없는 ID는 종류별 조회에서 `undefined`, 관계 ID 조회에서 빈 배열을 반환한다. 반환 레코드·배열은 내부 자료를 변경할 수 없다. |
-| 뷰어 초기화 | `createDocumentCore(document, view)`가 같은 구조 해석 결과를 실행 상태로 소유한다. 표현만 별도로 검증해 구조 ID와 연결한다. `createViewer`는 이 코어로 시작한다. | 구조 해석과 표현 바인딩이 완료된 뒤 캔버스와 렌더 자원을 생성한다. 한 뷰어 안에 분석용 구조 복제본을 별도로 만들지 않는다. |
+| 구조 단독 사용 | 패키지 `/headless`의 `createStructure(document)`가 같은 해석을 호출한다. | `get(id)`로 구조를 읽고 `cellsOf`, `connectionsOf`, `serialMembersOf`, `parentOf`, `childrenOf`로 관계를 조회한다. 없는 ID는 종류별 조회에서 `undefined`, 관계 ID 조회에서 빈 배열을 반환한다. 반환 레코드·배열은 내부 자료를 변경할 수 없다. |
+| 뷰어 초기화 | 내부 함수 `createDocumentCore(document, view)`가 같은 구조 해석 결과를 실행 상태로 소유한다. 표현만 별도로 검증해 구조 ID와 연결한다. `createViewer`는 이 코어로 시작한다. | 구조 해석과 표현 바인딩이 완료된 뒤 캔버스와 렌더 자원을 생성한다. 한 뷰어 안에 분석용 구조 복제본을 별도로 만들지 않는다. |
 | 렌더와 선택 | `src/three-viewer.mjs`는 코어 변경을 구독하고 실제 표시 자원·보간값과 선택에 필요한 표시 경계만 보관한다. | 우선 순위는 코어의 표현 배열에서 한 번 만든다. 뷰어가 같은 순위를 이용해 그리고 선택한다. 서비스는 조회·업무 계산·영구 저장을 담당한다. |
 
 - 구조 표는 정규화한 레코드를 소유한다. 중첩된 격자 셀·관계 끝점도 호출자와 분리한다. 기존 객체/격자 좌상단, 로컬 양의 y 아래, 각도 도 단위 및 회전 행렬을 유지한다.
 - `stored-appearance.mjs`와 `tree-view.mjs`가 뷰별 표현을 투영하고 코어가 바인딩을 소유한다. 표현 정의는 정의마다 한 번 검증한다. 바인딩은 해당 정의와 예외를 참조한다. 예외는 기존 요소 ID에 따라 필요한 중첩 필드를 병합하고, 바뀐 요소의 자산 및 지원 속성을 검증한다. 예외가 없는 요소 자료는 공유하고 객체별 목표값은 따로 둔다.
 - 배치도 scene의 중복 참조와 장식 ID 충돌은 거부한다. 결선 하나의 여러 링크는 순서대로 그린다. 트리에서는 같은 논리 ID가 여러 곳에 나타날 수 있고, `tree-view.mjs`가 화면 노드와 논리 ID의 대응을 관리한다. 구조 조회와 선택 이벤트는 원래 논리 ID를 유지한다. 표현 없는 구조 객체도 분석할 수 있다.
-- `/core` 패키지 진입점의 Three 미로딩과 `appearance` 없이 구조를 조회하는 동작은 별도 합격 조건이다. 뷰어는 본 패키지의 루트 진입점에서 계속 제공한다.
+- `/headless`는 Node에서 Three.js·뷰 상태·표현 모듈을 로드하지 않고, 입력에 `appearance`가 있어도 구조 필드만 읽는다. 뷰어는 루트 진입점에서 제공한다.
 
 ## 2. 변경 수락과 같은 프레임의 표시·선택
 
@@ -57,7 +57,7 @@
 | 운영 원본의 명시적 v1 변환 | `tools/kuchinashi.mjs`, `tools/kuchinashi-v1.mjs` | `node --test tests/kuchinashi.test.mjs tests/kuchinashi-v1.test.mjs`와 원본 변환 손실 보고 |
 | 대형 갱신과 성능 계측 | `tools/benchmark-viewer.mjs`, `tools/benchmark-input-worker.mjs`, `tools/benchmark-protocol.json` | 아래 실행표와 패키지 문서의 실제 맵 명령 |
 
-`/core`의 Three 미로딩과 구조 단독 사용은 구조 테스트가 검사한다. 초기화 실패·초기화 중 해제·자동 WebGL2 대체는 브라우저 검증 대상이다. 화면과 hit가 바뀌면 WebGL2와 WebGPU에서 제출 전후 픽셀·포인터를 대조한다. 구체 변경 위험에 맞는 검사만 선택한다.
+`tests/structure.test.mjs`가 공개 진입점과 구조 단독 조회의 모듈 의존성을 검사한다. 초기화 실패·초기화 중 해제·자동 WebGL2 대체는 브라우저 검증 대상이다. 화면과 hit가 바뀌면 WebGL2와 WebGPU에서 제출 전후 픽셀·포인터를 대조한다. 구체 변경 위험에 맞는 검사만 선택한다.
 
 변환기와 벤치는 `tools/`에 두고 제품 모듈은 이를 import하지 않는다. Flutter·공용 자산·보존 fixture는 이 뷰어 구현의 변경 범위 밖이다.
 

@@ -1,18 +1,18 @@
 # Local viewer vertical slice
 
 The private Three.js PoC reads the agreed [v1 stored document](../../../docs/rebuild/STORAGE-V1.md).
-The package root exports `createViewer`, `createStructure` and `createDocumentCore`. The `/core` entry point exports both headless functions. The [viewer contract](../../../docs/rebuild/VIEWER-API-PROPOSAL.md) defines the service interface. Package release qualification is pending.
+Use `createViewer` from the package root to open a view. For read-only structural queries in Node or the browser, import `createStructure` from `@conalog/patch-map-rebuild/headless`. The [viewer contract](../../../docs/rebuild/VIEWER-API-PROPOSAL.md) defines the service interface. Package release qualification is pending.
 
 ## Open a stored document
 
 ```js
-import {createStructure, createViewer} from '@conalog/patch-map-rebuild';
+import {createViewer} from '@conalog/patch-map-rebuild';
 
 const doc = await fetch('/examples/storage-v1.json').then(response => response.json());
-const members = createStructure(doc).serialMembersOf('string');
 const viewer = createViewer(document.getElementById('map'), {
   document: doc, view: 'layoutView', ariaLabel: 'Panel layout',
 });
+const members = viewer.structure.serialMembersOf('string');
 viewer.on('click', ({objectId}) => console.log(objectId, viewer.objects.get(objectId)));
 viewer.on('error', reportError);
 viewer.objects.update(members[1], {inputs: {output: 0.64}});
@@ -21,6 +21,20 @@ await viewer.ready;
 ```
 
 Give each host a nonzero size. Use `view: 'treeView'` for a second, independently controlled tree. Each viewer returns `objects`, `structure`, `camera`, `selection`, `interaction`, `highlight`, `on`, `ready` and `dispose`. [Interactive layout example](../examples/storage-v1.html)
+
+## Headless structure queries
+
+`createStructure(doc)` validates the v1 structure once and returns a read-only query object. Pass a full document or just its `schemaVersion` and `structure`. It reads no appearance and loads no renderer.
+
+```js
+import {createStructure} from '@conalog/patch-map-rebuild/headless';
+
+const structure = createStructure({schemaVersion: 1, structure: rows});
+const panel = structure.get(panelId);
+const orderedPanelIds = structure.serialMembersOf(stringId);
+```
+
+Each result is detached. The standalone structure keeps the data it was created from. Use `viewer.structure` to query the state of an open view after `viewer.objects.update()`.
 
 ## Reading objects and connections
 
@@ -65,7 +79,7 @@ stop();
 Use `viewer.objects.update(objectId, patch)` for one logical ID. Use
 `updateMany(ids, patch)` to apply the same change to a list of IDs, or
 `updateMany(rows)` when each object has its own changes. Each row is
-`{objectId, ...patch}`. The standalone core exposes the same `objects` methods.
+`{objectId, ...patch}`.
 
 ```js
 viewer.objects.update('roof.0.2', {inputs: {output: 0.64}});
@@ -246,8 +260,8 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
 
 ## Implemented local contract
 
-- `createStructure(document)` admits a flat v1 structure without reading appearance or loading Three or the DOM. Its detached structural queries preserve the admitted coordinates. A viewer or headless document core exposes the same queries on its running model, including accepted moves. A disposed model rejects queries with `DISPOSED`.
-- The viewer and document core require the selected appearance view. Grids generate IDs from zero-based positions. Hidden cells retain their IDs, connections and input state.
+- A viewer's structural queries reflect accepted moves. A disposed viewer rejects queries with `DISPOSED`.
+- The viewer requires the selected appearance view. Grids generate IDs from zero-based positions. Hidden cells retain their IDs, connections and input state.
 - `scene`/grid `children`/definition `elements` array order is hierarchical;
   numeric `order`/`zIndex` input is rejected rather than silently ignored.
 - One logical object is a paint unit. Only bound, visible, selectable objects
@@ -347,8 +361,7 @@ are out of the local scope, along with
 shape-general geometry, overflow/image-alpha precise hit, relation selection,
 public editor transactions, shared-definition replacement, SVG editor, font loader,
 automatic text wrapping, general miter/bevel joins, asset retry policy or long-run leak
-qualification. Structural analysis can import `/core`; root export imports the
-renderer. Package build/export/types/release compatibility remains unfinished.
+qualification. Package build/export/types/release compatibility remains unfinished.
 
 ## Real-map checks
 

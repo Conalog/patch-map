@@ -1,5 +1,5 @@
 import {createDiagnosticViewer} from '../src/diagnostics.mjs';
-import {createStructure} from '../src/structure.mjs';
+import {createStructure} from '../src/headless.mjs';
 import {decodeBenchmarkInputs, duplicateScene, prepareBenchmarkScene} from '../tools/benchmark-scene.mjs';
 
 const byId = id => document.getElementById(id);
