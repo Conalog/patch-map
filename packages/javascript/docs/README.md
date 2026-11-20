@@ -93,7 +93,9 @@ release();
   `show/move/hide/pin` with `pinned`. Both include the logical `objectId`,
   canvas-local CSS `screen`, map `world`, `pointerId`, `pointerType` and
   `modifiers`. Set `hoverDuringPress: true` to receive hover while dragging
-  and `pinOnContextMenu: true` for right-click pinning. A subsequent point
+  and `pinOnContextMenu: true` for right-click pinning. On mouse or pen drag release,
+  hover and the unpinned tooltip reflect the release position. A different pointer
+  leaving the canvas preserves those observations. A subsequent point
   interaction releases the pin. The host renders the tooltip. Set
   `wheelZoom: false` to leave wheel scrolling to the host. Each subscription
   returns a release function.

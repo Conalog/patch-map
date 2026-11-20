@@ -214,10 +214,12 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
       try { moveActive(g, event); } catch (error) { abortFailedGesture(g, error); }
       if (disposed || !g.policy.hoverDuringPress) return;
     }
-    if (event.isPrimary !== false && observation.hasSubscribers()) {
-      const sample = observationSample(event);
-      if (sample) observation.move(sample);
-    }
+    observePosition(event);
+  }
+  function observePosition(event) {
+    if (disposed || event.isPrimary === false || !observation.hasSubscribers()) return;
+    const sample = observationSample(event);
+    if (sample) observation.move(sample);
   }
   function resolveClick(g, event) {
     const state = view(), p = screenAt(event, g.rect);
@@ -274,14 +276,17 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
         if (!click) previousClick = null;
         else if (click.ids === undefined) click.report();
         else selection.commit(click.ids, click.operation, 'point', click.report);
-      } else if (ids) {
-        selection.commit(ids, g.operation, g.drag, () => { if (!disposed) notify(g, 'end', ids); });
+      } else {
+        const refreshHover = () => { if (!active && g.pointerType !== 'touch') observePosition(event); };
+        if (g.drag === 'pan') refreshHover();
+        else selection.commit(ids, g.operation, g.drag, () => deliverNotifications(
+          () => { if (!disposed) notify(g, 'end', ids); }, refreshHover));
       }
     } catch (error) { abortFailedGesture(g, error); }
   }
   function pointercancel(event) {
     if (event.pointerId !== active?.pointerId) return;
-    try { cancel(); } finally { if (!disposed) observation.leave(); }
+    try { cancel(); } finally { if (!disposed) observation.leave(event.pointerId); }
   }
   function lostpointercapture(event) {
     const g = active;
@@ -312,7 +317,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     try { cancel(); } finally { if (!disposed) observation.leave(); }
   }
   const listeners = {pointerdown, pointermove, pointerup, pointercancel, lostpointercapture,
-    pointerleave: () => observation.leave(), contextmenu};
+    pointerleave: event => observation.leave(event.pointerId), contextmenu};
 
   return {
     api: observation.api,

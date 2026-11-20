@@ -130,11 +130,16 @@ export function createPointerObservation() {
       if (!pinned) updateTooltip(current);
       dispatch();
     },
-    leave() {
+    leave(pointerId) {
       alive();
-      if (hovered) emit(hovered, 'leave', 'hover');
-      hovered = null;
-      if (!pinned && tooltip) { emit(tooltip, 'hide', 'tooltip'); tooltip = null; }
+      if (hovered && (pointerId === undefined || hovered.pointerId === pointerId)) {
+        emit(hovered, 'leave', 'hover');
+        hovered = null;
+      }
+      if (!pinned && tooltip && (pointerId === undefined || tooltip.pointerId === pointerId)) {
+        emit(tooltip, 'hide', 'tooltip');
+        tooltip = null;
+      }
       dispatch();
     },
     pin(sample) {

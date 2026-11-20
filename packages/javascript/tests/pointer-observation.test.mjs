@@ -55,6 +55,22 @@ test('unpinned tooltip follows object and coordinate changes, blanks and canvas 
   ]);
 });
 
+test('pointer leave clears only observations belonging to that pointer', () => {
+  const observation = createPointerObservation(), hover = [], tooltips = [];
+  observation.api.onHover(e => hover.push([e.phase, e.pointerId]));
+  observation.api.onTooltip(e => tooltips.push([e.phase, e.pointerId]));
+  observation.move(sample());
+  observation.leave(22);
+  assert.deepEqual(hover, [['hover', 1]]);
+  assert.deepEqual(tooltips, [['show', 1]]);
+  observation.point({...sample('B'), pointerId: 22, pointerType: 'pen'});
+  observation.leave(1);
+  assert.deepEqual(hover.at(-1), ['leave', 1]);
+  assert.deepEqual(tooltips.at(-1), ['show', 22]);
+  observation.leave(22);
+  assert.deepEqual(tooltips.at(-1), ['hide', 22]);
+});
+
 test('pin requires tooltip subscriber and object; move/leave retain pin while point replaces or hides', () => {
   const observation = createPointerObservation(), hover = [], tooltip = [];
   observation.api.onHover(event => hover.push(event));

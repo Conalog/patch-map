@@ -488,8 +488,19 @@ export async function verifySelectionGestures(page) {
     assert.equal(state.gestures.at(-1).operation, 'add');
     result.operationResolver = true;
 
-    for (const hoverDuringPress of [false, true]) {
-      await reset([], {drag: 'box', hoverDuringPress});
+    await reset();
+    await page.mouse.move(25, 45);
+    await page.evaluate(() => {
+      selectionTest.resetEvents();
+      selectionTest.viewer.canvas.dispatchEvent(new PointerEvent('pointerleave',
+        {pointerId: 22, pointerType: 'touch', isPrimary: false}));
+    });
+    state = await read();
+    assert.deepEqual(state.hover, []);
+    assert.deepEqual(state.tooltips, []);
+
+    for (const mode of ['box', 'paint', 'pan']) for (const hoverDuringPress of [false, true]) {
+      await reset([], {drag: mode, hoverDuringPress});
       await page.mouse.move(25, 45); await page.mouse.down();
       await page.evaluate(() => selectionTest.resetEvents());
       await page.mouse.move(105, 45);
@@ -501,7 +512,12 @@ export async function verifySelectionGestures(page) {
         assert.deepEqual(state.hover, []); assert.deepEqual(state.tooltips, []);
       }
       await page.mouse.up();
+      state = await read();
+      assert.equal(state.hover.at(-1)?.objectId, 'roof.0.2', mode);
+      assert.equal(state.tooltips.at(-1)?.objectId, 'roof.0.2', mode);
+      assert.equal(state.hover.filter(e => e.objectId === 'roof.0.2').length, 1);
     }
+    result.releaseHover = true;
     await reset([], {wheelZoom: false});
     const wheel = await page.evaluate(() => {
       const {viewer} = selectionTest;
