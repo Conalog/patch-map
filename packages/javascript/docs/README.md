@@ -61,7 +61,9 @@ release();
   containment. Paint visits owners in first-contact order along continuous
   segments, including between pointer events. `paintRadius` is in CSS pixels
   and defaults to 0. Box and paint preview during the drag and commit once on
-  release. Cancellation, lost capture and window blur discard the preview.
+  release. If the canvas moves or the camera changes during a box drag, the
+  screen rectangle selects the objects underneath it in the last submitted
+  frame at release. Cancellation, lost capture and window blur discard the preview.
 - `pointer.onGesture(fn)` reports `gesture` (box or paint), `phase`
   (`start/update/end/cancel`), `objectId` at press, `operation`, press
   `modifiers`, pointer identity, and `screen/world` coordinates. An update’s

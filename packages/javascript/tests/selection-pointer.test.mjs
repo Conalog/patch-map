@@ -17,7 +17,7 @@ test('invalid interaction patches leave the captured policy intact', () => {
 test('a failing selection subscriber still ends the committed gesture and releases capture', () => {
   const listeners = new Map();
   let captured = false, removed = false;
-  const context = {setLineDash() {}, clearRect() {}, strokeRect() {}, fillRect() {}};
+  const context = {setTransform() {}, setLineDash() {}, clearRect() {}, strokeRect() {}, fillRect() {}};
   const overlay = {style: {}, setAttribute() {}, getContext: () => context, remove() { removed = true; }};
   const canvas = {
     ownerDocument: {defaultView: new EventTarget(), body: {appendChild() {}}, createElement: () => overlay},

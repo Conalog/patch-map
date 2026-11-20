@@ -256,6 +256,45 @@ export async function verifySelectionGestures(page) {
     event(state.changes[0], {selected: ['roof.1.0'], added: [], removed: ['roof.0.0', 'roof.0.2'], source: 'pointer', gesture: 'box'});
     result.box = true;
 
+    // The marquee overlaps just 1 CSS pixel of each of two disjoint panels.
+    const both = ['roof.0.0', 'roof.0.2'];
+    for (const [change, expected] of [
+      ['wheel', both], ['queued pan', both], ['published pan', ['roof.0.2']],
+      ['surface moved', ['roof.0.2']], ['surface scaled', ['roof.0.0']], ['outside surface', []],
+    ]) {
+      await reset(['roof.1.3'], {drag: 'box', partialIntersection: true});
+      await page.mouse.move(49, 40); await page.mouse.down(); await page.mouse.move(101, 50);
+      assert.deepEqual((await read()).gestures.at(-1).ids, both);
+      if (change === 'wheel') {
+        await page.mouse.wheel(0, 1);
+        await page.waitForFunction(() => {
+          selectionTest.advance();
+          return selectionTest.viewer.snapshot().camera.zoom < 1;
+        }, null, {polling: 10});
+      } else {
+        await page.evaluate(change => {
+          const {viewer, host} = selectionTest;
+          if (change === 'surface moved') host.style.left = '-4px';
+          else if (change === 'outside surface') host.style.left = '110px';
+          else if (change === 'surface scaled') {
+            host.style.transformOrigin = '0 0';
+            host.style.transform = 'scale(1.1)';
+          } else viewer.setCamera({pan: {x: -4, y: 0}, zoom: 1});
+          if (change === 'published pan') selectionTest.advance();
+        }, change);
+      }
+      await page.mouse.up();
+      state = await selected(expected);
+      assert.equal(state.gestures.at(-1).phase, 'end', change);
+      assert.deepEqual(state.gestures.at(-1).ids, expected, change);
+      assert.equal(state.changes.length, 1, change);
+      await page.evaluate(() => {
+        selectionTest.host.style.left = '0px';
+        selectionTest.host.style.transform = '';
+      });
+    }
+    result.partialBoxOnChangingView = true;
+
     await reset(['roof.1.1'], {drag: 'paint', operation: 'toggle', paintRadius: 2});
     await page.mouse.move(25, 95); await page.mouse.down();
     await page.mouse.move(165, 95); // One event spans all four cells.

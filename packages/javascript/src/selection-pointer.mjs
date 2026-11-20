@@ -21,7 +21,6 @@ export function selectionInteraction(patch = {}, previous = defaults) {
 }
 
 function withinSlop(a, b) { return Math.abs(a.x - b.x) <= 4 && Math.abs(a.y - b.y) <= 4; }
-function clamp(value, max) { return Math.max(0, Math.min(value, max)); }
 function screenAt(event, rect) { return {x: event.clientX - rect.left, y: event.clientY - rect.top}; }
 function inside(p, rect) { return p.x >= 0 && p.x < rect.width && p.y >= 0 && p.y < rect.height; }
 function world(p, rect, view) {
@@ -34,6 +33,9 @@ function modifiers(event) {
 }
 function sameView(a, b) {
   return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height && a.zoom === b.zoom;
+}
+function sameSurface(a, b) {
+  return a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height;
 }
 
 // Capture delivers positions beyond the canvas. Clip each segment separately:
@@ -108,14 +110,35 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
   }
 
   function boxIds(g) {
-    const b = {x: clamp(g.last.x, g.rect.width), y: clamp(g.last.y, g.rect.height)};
-    return picker.box(world(g.start, g.rect, g.view), world(b, g.rect, g.view),
+    const {start, last, rect} = g;
+    const left = Math.max(0, Math.min(start.x, last.x));
+    const top = Math.max(0, Math.min(start.y, last.y));
+    const right = Math.min(rect.width, Math.max(start.x, last.x));
+    const bottom = Math.min(rect.height, Math.max(start.y, last.y));
+    if (left > right || top > bottom) return [];
+    return picker.box(world({x: left, y: top}, rect, g.view), world({x: right, y: bottom}, rect, g.view),
       g.policy.partialIntersection, g.policy.isSelectable);
   }
   function step(g, event) {
     const rect = canvas.getBoundingClientRect();
-    if (rect.width !== g.rect.width || rect.height !== g.rect.height || rect.left !== g.rect.left ||
-        rect.top !== g.rect.top || (g.mode !== 'pan' && !sameView(g.view, view()))) { cancel(); return; }
+    const state = view();
+    if (!state || !rect.width || !rect.height) { cancel(); return; }
+    const surfaceChanged = !sameSurface(g.rect, rect);
+    const changed = surfaceChanged || (g.mode !== 'pan' && !sameView(g.view, state));
+    if (changed) {
+      if (g.mode !== 'box') { cancel(); return; }
+      // Keep the marquee at its client coordinates. On release it selects the
+      // portion of the last submitted frame underneath the visible rectangle.
+      if (surfaceChanged) {
+        const dx = g.rect.left - rect.left, dy = g.rect.top - rect.top;
+        g.start = {x: g.start.x + dx, y: g.start.y + dy};
+        g.last = {x: g.last.x + dx, y: g.last.y + dy};
+        g.preview?.setBounds(rect);
+        g.rect = rect;
+      }
+      g.view = state;
+      g.clickInvalidated = true;
+    }
     const next = screenAt(event, rect);
     if (!g.moved) {
       if (withinSlop(g.start, next)) return;
@@ -129,7 +152,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
       }
     }
     const last = g.last;
-    if (last.x === next.x && last.y === next.y) return;
+    if (!changed && last.x === next.x && last.y === next.y) return;
     g.last = next;
     if (g.mode === 'pan') {
       pan((next.x - last.x) * g.view.width / rect.width, (next.y - last.y) * g.view.height / rect.height);
@@ -219,7 +242,8 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     if (active !== g) return;
     detach(g);
     if (!g.moved) {
-      if (g.button === 0) pointClick(g, event);
+      if (g.clickInvalidated) previousClick = null;
+      else if (g.button === 0) pointClick(g, event);
       return;
     }
     if (g.mode === 'pan') return;
