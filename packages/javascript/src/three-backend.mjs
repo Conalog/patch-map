@@ -112,7 +112,7 @@ export function drawBackend(renderer, scene, camera) {
   }
 }
 
-export function rectangleLayer(labelMap = null, time = uniform(0)) {
+export function rectangleLayer(labelMap = null, {time = uniform(0), zoom = uniform(1)} = {}) {
   const material = new MeshBasicNodeMaterial(orderedLayer);
   const bounds = attribute('rectBounds', 'vec4');
   const shape = attribute('rectShape', 'vec4');
@@ -126,8 +126,12 @@ export function rectangleLayer(labelMap = null, time = uniform(0)) {
     x.mul(shape.x).add(y.mul(shape.y)),
   )), 0);
 
-  const size = varying(abs(vec2(bounds.z, height)));
-  const shapeStyle = varying(shape.zw);
+  // Positive widths mark selection outlines. Measure their edge distance in CSS pixels.
+  // Filled rectangles (0) and texture slots (-1) keep their original size and tag.
+  const units = shape.w.greaterThan(0).select(zoom, 1);
+  const size = varying(abs(vec2(bounds.z, height)).mul(units));
+  const strokeWidth = min(shape.w, max(1, shape.w.mul(zoom)));
+  const shapeStyle = varying(vec2(shape.z, strokeWidth));
   const fill = varying(attribute('rectFill', 'vec4'));
   const border = varying(attribute('rectBorder', 'vec4'));
   const radius = min(shapeStyle.x, min(size.x, size.y).mul(.5));
@@ -151,7 +155,7 @@ export function rectangleLayer(labelMap = null, time = uniform(0)) {
   material.colorNode = label
     ? mix(vec4(sRGBTransferOETF(label.rgb.mul(fill.rgb)), label.a.mul(fill.a)), rectangle, step(0, shapeStyle.y))
     : rectangle;
-  return {material, time, label};
+  return {material, time, zoom, label};
 }
 
 export function textureLayer(source) {

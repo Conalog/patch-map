@@ -20,9 +20,9 @@ function normalized(value) {
   return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
 }
 
-function rectMaterial(color = '#ffffff', radius = 0, opacity = 1, stroke = 0, border = {}) {
+function rectMaterial(color = '#ffffff', radius = 0, opacity = 1, selectionStrokeCssPx = 0, border = {}) {
   const material = new THREE.MeshBasicMaterial(layer);
-  material.userData.rectangle = {radius, color: new THREE.Color(color), opacity, stroke,
+  material.userData.rectangle = {radius, color: new THREE.Color(color), opacity, selectionStrokeCssPx,
     borderColor: new THREE.Color(border.color ?? '#ffffff'), borderWidth: border.width ?? 0};
   return material;
 }
@@ -292,7 +292,7 @@ export function createViewer(container, options = {}) {
           return {definition, mesh, image, tint: definition.kind === 'rect' && definition.tint
             ? new THREE.Color(definition.tint) : null, text: undefined, textColor: undefined};
         });
-        const highlight = meshFor(rectMaterial('#ef6c00', 0, 1, 2), group);
+        const highlight = meshFor(rectMaterial('#ef6c00', 0, 1, 3), group);
         highlight.visible = false;
         const gpuHeightKeys = new Set();
         for (const [key, indices] of binding.dependencies) {
@@ -767,7 +767,7 @@ export function createViewer(container, options = {}) {
       highlightDirty.clear();
       dirty.clear();
       const refreshEnd = onFrame ? performance.now() : 0;
-      batches.prepare(now);
+      batches.prepare(now, pendingView.zoom);
       const drawStart = onFrame ? performance.now() : 0;
       const draws = drawBackend(renderer, batches.scene, camera);
       if (captured) {

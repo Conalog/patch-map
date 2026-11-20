@@ -56,7 +56,7 @@ function makeRun(plane, material) {
     values[shape] = frame.sine;
     values[shape + 1] = frame.cosine;
     values[shape + 2] = uniforms?.radius ?? 0;
-    values[shape + 3] = uniforms?.stroke ?? -1;
+    values[shape + 3] = uniforms?.selectionStrokeCssPx ?? -1;
     values[color] = fill.r * (label?.color.r ?? 1);
     values[color + 1] = fill.g * (label?.color.g ?? 1);
     values[color + 2] = fill.b * (label?.color.b ?? 1);
@@ -225,12 +225,12 @@ export function createOrderedBatches(plane) {
     }
     block.mixed = null;
     if (map?.userData.glyphAtlas) {
-      atlasLayer ??= rectangleLayer(map, rectangles.time);
+      atlasLayer ??= rectangleLayer(map, rectangles);
       block.mixed = atlasLayer;
     } else if (map) {
       block.mixed = mixedLayers.get(map);
       if (!block.mixed) {
-        block.mixed = rectangleLayer(map, rectangles.time);
+        block.mixed = rectangleLayer(map, rectangles);
         block.mixed.blocks = 0;
         mixedLayers.set(map, block.mixed);
       }
@@ -271,7 +271,7 @@ export function createOrderedBatches(plane) {
         }
         let material = block.mixed?.material ?? rectangles.material;
         if (entry.glyphCount) {
-          atlasLayer ??= rectangleLayer(entry.map, rectangles.time);
+          atlasLayer ??= rectangleLayer(entry.map, rectangles);
           material = atlasLayer.material;
         }
         if (!activeRun || activeRun.mesh.material !== material) {
@@ -312,8 +312,9 @@ export function createOrderedBatches(plane) {
     block.rebuild = false;
   }
 
-  function prepare(now) {
+  function prepare(now, zoom) {
     rectangles.time.value = now;
+    rectangles.zoom.value = zoom;
     for (const block of pendingBlocks) {
       if (block.checkMaps) updateLabelMaterial(block);
       if (block.rebuild) {

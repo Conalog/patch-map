@@ -1,5 +1,52 @@
 import assert from 'node:assert/strict';
 
+export async function verifySelectionStroke(page) {
+  const samples = await page.evaluate(async () => {
+    const {createViewer} = await import('/src/index.mjs');
+    const host = document.body.appendChild(document.createElement('div'));
+    host.style.cssText = 'width:160px;height:120px';
+    const documentV1 = {schemaVersion: 1, structure: [
+      {kind: 'grid', id: 'grid', rows: 1, columns: 2, placement: {x: 0, y: 0},
+        cellBounds: {width: 80, height: 40}, gap: {x: 4, y: 0}},
+    ], appearance: {definitions: {panel: {elements: [
+      {id: 'body', kind: 'rect', fill: '#000000'},
+      {id: 'label', kind: 'text', text: 'Panel', frame: {x: 20, y: 5, width: 40, height: 12}},
+    ]}}, layoutView: {scene: [{ref: 'grid', definition: 'panel'}]}}};
+    const pan = {x: 8, y: 8};
+    const sampleCanvas = document.createElement('canvas');
+    const context = sampleCanvas.getContext('2d', {willReadFrequently: true});
+    const samples = [];
+    try {
+      for (const pixelRatio of [1, 2]) {
+        const viewer = createViewer(host, {document: documentV1, backend: window.patchmapBackend,
+          capture: true, pixelRatio, initialCamera: {pan, zoom: 1}});
+        try {
+          await viewer.ready;
+          viewer.selection.set(['grid.0.0']);
+          for (const zoom of [.25, 2 / 3, 1, 4, .5]) {
+            viewer.setCamera({pan, zoom});
+            await new Promise(requestAnimationFrame);
+            const x = pan.x * pixelRatio, y = (pan.y + 20 * zoom) * pixelRatio;
+            context.drawImage(viewer.frameCanvas, x, y, 8 * pixelRatio, 1, 0, 0, 8 * pixelRatio, 1);
+            const row = context.getImageData(0, 0, 8 * pixelRatio, 1).data;
+            // Locate the inner edge halfway between the black body and orange stroke.
+            let width = 0;
+            while (width < row.length / 4 && row[width * 4] >= 120) width++;
+            samples.push({pixelRatio, zoom, width});
+          }
+        } finally {viewer.dispose();}
+      }
+    } finally {host.remove();}
+    return samples;
+  });
+  for (const {pixelRatio, zoom, width} of samples) {
+    const expected = Math.min(3, Math.max(1, zoom * 3)) * pixelRatio;
+    assert.ok(Math.abs(width - expected) <= .5,
+      `selection at zoom ${zoom}, DPR ${pixelRatio}: measured ${width}, expected ${expected} physical pixels`);
+  }
+  return samples;
+}
+
 // Called by browser.mjs so this uses its Chrome, backend, page-error collection
 // and worktree-identity check. Only frame submission is controlled by the test.
 export async function verifySelectionGestures(page) {

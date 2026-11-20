@@ -1,6 +1,6 @@
 import {chromium} from 'playwright-core';import assert from 'node:assert/strict';import fs from 'node:fs/promises';
 import path from 'node:path';
-import {verifySelectionGestures} from './selection-browser.mjs';
+import {verifySelectionGestures, verifySelectionStroke} from './selection-browser.mjs';
 import {verifyBackendLifetime} from './backend-lifetime.mjs';
 import {verifyFrameReentry} from './frame-reentry.mjs';
 import {verifyOffscreenRetention} from './offscreen.mjs';
@@ -675,6 +675,7 @@ try{
  const schemaHit = await verifySchemaPublishedHit(page);
  const schemaImages = await verifySchemaImageReflection(page);
  const selectionGestures = await verifySelectionGestures(page);
+ selectionGestures.strokeWidths = await verifySelectionStroke(page);
  assert.deepEqual(errors,[]);
  const kuchinashi=process.env.PATCHMAP_TEST_SCENE
    ? await verifyLegacySample(page,new URL(process.env.PATCHMAP_TEST_SCENE,baseURL).href) : undefined;
