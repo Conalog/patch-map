@@ -163,7 +163,7 @@ test('focus and fit consume rotated bounds, preserve rotation, and use explicit 
   close(model.pending.x, 141); close(model.pending.y, 16);
   assert.equal(rotation.value, 90);
   assert.equal(calls.at(-1).angle, 90);
-  assert.deepEqual(api.reset(), {status: 'applied', changed: false});
+  assert.deepEqual(api.fit(), {status: 'applied', changed: false});
   api.fit({padding: [8, 4]});
   close(model.pending.zoom, 1.24);
 });
@@ -619,7 +619,7 @@ test('an off-center panel stays in view throughout selection fit and the return 
     ({targets}) => targets ? panel : overview);
   const initialZoom = model.pending.zoom, fittedZoom = (600 - 32) / 40;
   for (const [returning, start] of [[false, 0], [true, 500]]) {
-    if (returning) api.reset();
+    if (returning) api.fit();
     else api.fit({targets: 'panel'});
     for (const elapsed of [0, 16, 100, 200, 300, 399, 400]) {
       model.advance(start + elapsed); publish();
@@ -729,7 +729,6 @@ test('per-command animation overrides cover every navigation entry point and zoo
   const actions = [
     view => view.api.focus({animation: false}),
     view => view.api.fit({animation: false}),
-    view => view.api.reset({animation: false}),
     view => view.api.panBy([10, 20], {animation: false}),
     view => view.api.zoomBy(2, {animation: false}),
     view => view.api.zoomBy(2, [100, 100], {animation: false}),
@@ -898,15 +897,15 @@ test('resizing during anchored zoom preserves current center and shifts the reta
   close(model.pending.zoom, 2);
 });
 
-test('rotation value assignment uses the default and immediate animateTo override still waits for publication', async t => {
+test('rotation.set uses the default animation and immediate animateTo override still waits for publication', async t => {
   const {model, api, rotation, publish} = smooth(t);
-  rotation.value = 90;
+  rotation.set(90);
   assert.equal(rotation.value, 0); assert.equal(model.animating, true);
   const handle = rotation.animateTo(180, {animation: false});
   assert.equal(rotation.value, 180); assert.equal(model.animating, true);
   publish(); assert.deepEqual(await handle.finished, {status: 'completed', angle: 180});
   api.animation = false;
-  rotation.value = 0;
+  rotation.set(0);
   assert.equal(rotation.value, 0); assert.equal(model.animating, false);
 });
 

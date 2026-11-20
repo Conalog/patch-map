@@ -400,7 +400,6 @@ export function createViewport(options = {}, {bounds, request, alive}) {
     },
     focus: input => focus(input, false),
     fit: input => focus(input, true),
-    reset: input => focus(input, true),
     panBy: (delta, input) => panBy(delta, input),
     zoomBy: (factor, anchor, input) => zoomBy(factor, anchor, input),
     snapshot() { check(); return snapshot(submitted ?? pending); },
@@ -425,7 +424,6 @@ export function createViewport(options = {}, {bounds, request, alive}) {
   });
   const rotation = {
     get value() { check(); return pending.angle; },
-    set value(angle) { check(); setRotation(angle); },
     set(angle, input) { check(); setRotation(angle, input); return angle; },
     rotateBy(delta, input) { check(); finite(delta, 'ROTATION'); const angle = finite(destination().angle + delta, 'ROTATION'); setRotation(angle, input); return angle; },
     reset(input) { check(); setRotation(0, input); return 0; },
@@ -506,7 +504,7 @@ export function createViewport(options = {}, {bounds, request, alive}) {
           !Number.isFinite(value?.zoom) || value.zoom <= 0) throw new Error('INVALID_CAMERA');
       const zoom = configuredLimits ? clamp(value.zoom) : value.zoom;
       const {changed} = launch({x: value.pan.x, y: value.pan.y, zoom}, animationChoice(value));
-      // Legacy setCamera supplies an absolute screen translation, including
+      // An explicit camera supplies an absolute screen translation, including
       // before measuring the host. Even an identical call overrides auto fit.
       deferredFit = null;
       if (!sized) preserveFirstCenter = false;

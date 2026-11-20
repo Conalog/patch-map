@@ -1,4 +1,4 @@
-import {layout} from '../src/core.mjs';
+import {layout} from '../src/element-geometry.mjs';
 
 async function loadAlphaPackage() {
   try {

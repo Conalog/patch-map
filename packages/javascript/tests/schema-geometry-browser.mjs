@@ -64,7 +64,7 @@ export async function verifySchemaGeometry(page) {
       });
     }
     try {
-      actual.setInputs(structure.map(o=>({objectId:o.id,inputs:{level:.5}})));
+      actual.objects.updateMany(structure.map(o=>({objectId:o.id,inputs:{level:.5}})));
       await Promise.all([actual.ready,expected.ready]);
       const canvas=document.createElement('canvas');canvas.width=880;canvas.height=360;
       const ctx=canvas.getContext('2d',{willReadFrequently:true});
@@ -75,7 +75,7 @@ export async function verifySchemaGeometry(page) {
         if(d>3)different++;maximum=Math.max(maximum,d);
       }
       const before=actual.snapshot();
-      const done=nextFrame(actual);actual.setInputs([{objectId:'P0',inputs:{level:null}}]);await done;
+      const done=nextFrame(actual);actual.objects.updateMany([{objectId:'P0',inputs:{level:null}}]);await done;
       const after=actual.snapshot();
       return {different,maximum,backend:actual.stats.backend,
         visibleBefore:before.objects[0].elements.map(x=>x.visible),
@@ -110,7 +110,7 @@ export async function verifySchemaPublishedHit(page) {
     const viewer=createViewer(host,{document:doc,backend:window.patchmapBackend,pixelRatio:1,capture:true,
       initialCamera:{pan:{x:0,y:0},zoom:1},onSelect:e=>picks.push(e.objectId)});
     await viewer.ready;
-    viewer.setInputs([{objectId:'missing',inputs:{label:'Connection status'}}]);
+    viewer.objects.updateMany([{objectId:'missing',inputs:{label:'Connection status'}}]);
     const canvas=document.createElement('canvas');canvas.width=300;canvas.height=150;
     const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(viewer.frameCanvas,0,0);
     const pixel=Array.from(ctx.getImageData(100,40,1,1).data);

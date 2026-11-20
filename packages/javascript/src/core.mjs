@@ -1,21 +1,9 @@
 import {geometryReaders} from './geometry-reader.mjs';
 import {createViewBounds} from './view-bounds.mjs';
 import {compileStoredAppearance} from './stored-appearance.mjs';
-import {admitStoredStructure, finite, readBounds, structureQueries} from './structure.mjs';
-import {containsElement, labelRectangle} from './element-geometry.mjs';
-export {createStructure, transformPoint} from './structure.mjs';
-
-export function contains(object, x, y) {
-  if (object.placement === null) return false;
-  const radians = (object.angle ?? 0) * Math.PI / 180;
-  const cosine = Math.cos(radians);
-  const sine = Math.sin(radians);
-  const dx = x - object.x;
-  const dy = y - object.y;
-  const u = (dx * cosine + dy * sine) / (object.scaleX ?? 1);
-  const v = (-dx * sine + dy * cosine) / (object.scaleY ?? 1);
-  return u >= 0 && v >= 0 && u <= object.width && v <= object.height;
-}
+import {admitStoredStructure, contains, finite, readBounds, structureQueries} from './structure.mjs';
+import {containsElement, labelRectangle, layout, resolve} from './element-geometry.mjs';
+export {createStructure} from './structure.mjs';
 
 function record(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -295,7 +283,7 @@ function runtimeCore(admitted, projection, view) {
     for (const key of duplicates?.get(id) ?? [id]) pending.set(key, visible);
   }
 
-  function commitVisibility(pending, includeUnchanged = false) {
+  function commitVisibility(pending) {
     let changed;
     for (const [id, visible] of pending ?? []) {
       if (isVisible(id, bindings.get(id)) === visible) continue;
@@ -303,7 +291,7 @@ function runtimeCore(admitted, projection, view) {
       else visibilityOverrides.set(id, visible);
       (changed ??= new Set()).add(id);
     }
-    return changed && includeUnchanged ? new Set(pending.keys()) : changed;
+    return changed;
   }
 
   function commitObjects(pendingInputs, pendingGeometry, pendingVisibility, publishValues) {
@@ -368,7 +356,9 @@ function runtimeCore(admitted, projection, view) {
         publishValues = true;
       }
       if (Object.hasOwn(change, 'placement') || Object.hasOwn(change, 'bounds')) {
-        const current = pendingGeometry?.get(id) ?? admitted.objects.get(id);
+        const decoration = bindings.get(id)?.decoration;
+        if (decoration && Object.hasOwn(change, 'bounds')) throw new Error('DECORATION_BOUNDS_UNSUPPORTED');
+        const current = pendingGeometry?.get(id) ?? admitted.objects.get(id) ?? (decoration ? objects.get(id) : undefined);
         if (!current) throw new Error(`UNKNOWN_OBJECT:${id}`);
         const next = prepareGeometry(current, change, sharedGeometry);
         (pendingGeometry ??= new Map()).set(id, next);
@@ -407,7 +397,6 @@ function runtimeCore(admitted, projection, view) {
     },
     values(id) { alive(); return {...inputs.get(inputOwner(id))}; },
     assets() { alive(); return structuredClone(assets); },
-    relation: queries.relation,
     visible(id) { alive(); object(id); return isVisible(id, bindings.get(id)); },
     subscribe(listener) {
       alive();
@@ -422,39 +411,6 @@ function runtimeCore(admitted, projection, view) {
         subscriptions = subscriptions.filter(entry => entry !== subscription);
         return true;
       };
-    },
-    setInputs(updates) {
-      alive();
-      if (!Array.isArray(updates)) throw new Error('UPDATES_ARRAY_REQUIRED');
-      const pending = new Map();
-      for (const update of updates) {
-        const objectId = inputOwner(update.objectId);
-        prepareInputs(pending, objectId, readInputs(update.inputs));
-      }
-      const changed = commitInputs(pending);
-      emit([...changed.keys()], 'values', changed);
-    },
-    setVisible(id, visible) {
-      alive();
-      const pending = new Map();
-      prepareVisibility(pending, id, visible);
-      const ids = commitVisibility(pending, true);
-      if (ids) emit([...ids], 'visibility');
-    },
-    setPlacement(id, placement) {
-      alive();
-      const next = prepareGeometry(object(id), {placement});
-      commitObjects(new Map(), new Map([[id, next]]), undefined, false);
-    },
-    setGeometry(id, patch) {
-      alive();
-      const current = admitted.objects.get(id);
-      if (!current) throw new Error(`UNKNOWN_OBJECT:${id}`);
-      if (!record(patch) || Object.keys(patch).some(key => key !== 'placement' && key !== 'bounds')) {
-        throw new Error('INVALID_GEOMETRY_PATCH');
-      }
-      const next = prepareGeometry(current, patch);
-      commitObjects(new Map(), new Map([[id, next]]), undefined, false);
     },
     hit(x, y) {
       alive();
@@ -506,35 +462,4 @@ function runtimeCore(admitted, projection, view) {
   };
   geometryReaders.set(runtime, id => { alive(); return object(id); });
   return runtime;
-}
-
-export function resolve(value, inputs) {
-  if (!record(value) || !Object.hasOwn(value, 'input')) return value;
-  return Object.hasOwn(inputs, value.input) ? inputs[value.input] : undefined;
-}
-
-export function layout(frame = {}, object, inputs = {}) {
-  const raw = frame.inset ?? 0;
-  const inset = typeof raw === 'number' ? {top: raw, right: raw, bottom: raw, left: raw} : raw;
-  const margin = frame.margin ?? {};
-  const left = (inset.left ?? 0) + (margin.left ?? 0);
-  const top = (inset.top ?? 0) + (margin.top ?? 0);
-  const x = left + (frame.x ?? 0);
-  const y = top + (frame.y ?? 0);
-  const contentWidth = Math.max(0, object.width - left - (inset.right ?? 0) - (margin.right ?? 0));
-  const contentHeight = Math.max(0, object.height - top - (inset.bottom ?? 0) - (margin.bottom ?? 0));
-  const size = (value, total) => {
-    if (value === undefined) return total;
-    return typeof value === 'string' && value.endsWith('%') ? parseFloat(value) / 100 * total : value;
-  };
-  const width = size(frame.width, contentWidth);
-  const fraction = resolve(frame.heightFraction, inputs);
-  const fullHeight = size(frame.height, contentHeight);
-  const height = frame.heightFraction === undefined
-    ? fullHeight
-    : fullHeight * (Number.isFinite(fraction) ? Math.max(0, Math.min(1, fraction)) : 0);
-  const positionY = frame.anchor === 'bottom'
-    ? y + contentHeight - height
-    : frame.anchor === 'top' ? y : y + (contentHeight - height) / 2;
-  return {x: x + (contentWidth - width) / 2, y: positionY, width, height};
 }

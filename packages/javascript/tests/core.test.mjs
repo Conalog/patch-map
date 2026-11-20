@@ -1,20 +1,22 @@
-import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import {createDocumentCore,layout,transformPoint} from '../src/core.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import {createDocumentCore} from '../src/core.mjs';
+import {layout} from '../src/element-geometry.mjs';
+import {transformPoint} from '../src/structure.mjs';
 const fixture=()=>JSON.parse(fs.readFileSync(new URL('../examples/small.json',import.meta.url),'utf8'));
-test('core imports in Node without DOM or Three; immutable admission, empty/hidden distinction',()=>{const f=fixture(),c=createDocumentCore(f);f.structure[0].placement.x=999;assert.equal(c.object('I1').x,180);assert.throws(()=>c.object('G1.0.1'),/UNKNOWN/);assert.ok(c.object('G1.0.2'));assert.equal(c.visible('G1.0.2'),false);assert.equal(c.relation('R1').links.length,3);const o=c.object('G1.0.2'),p=transformPoint(o,20,40);assert.notEqual(c.hit(p.x,p.y),'G1.0.2');c.setVisible('G1.0.2',true);assert.equal(c.hit(p.x,p.y),'G1.0.2');});
-test('batch validation atomic; independent input state; explicit null clears but zero persists',()=>{const f=fixture(),c=createDocumentCore(f);assert.throws(()=>c.setInputs([{objectId:'I1',inputs:{level:.8}},{objectId:'missing',inputs:{}}]));assert.deepEqual(c.values('I1'),{});c.setInputs([{objectId:'I1',inputs:{level:0,valueText:'0'}}]);assert.equal(c.values('I1').level,0);assert.deepEqual(c.values('E1'),{});c.setInputs([{objectId:'I1',inputs:{level:null}}]);assert.equal(c.values('I1').level,undefined);assert.equal(c.values('I1').valueText,'0');});
-test('value dirty excludes other objects; placement includes related relation; IDs stable',()=>{const f=fixture(),c=createDocumentCore(f),changes=[];c.subscribe(x=>changes.push(x));c.setInputs([{objectId:'I1',inputs:{level:.4}}]);assert.deepEqual(changes.at(-1).ids,['I1']);c.setPlacement('I1',{x:200});assert.deepEqual(changes.at(-1).ids,['I1','R1']);assert.equal(c.object('G1.0.2').id,'G1.0.2');});
-test('display-array order drives topmost object; hidden preserves slot; reversed inputs do not alter sequence',()=>{const f=fixture();f.structure[1].placement=f.structure[0].placement;const c=createDocumentCore(f);assert.equal(c.hit(190,30),'E1');c.setVisible('E1',false);assert.equal(c.hit(190,30),'I1');c.setVisible('E1',true);assert.equal(c.hit(190,30),'E1');assert.deepEqual(c.sequence().map(x=>x.id),['R1','G1.0.0','G1.0.2','I1','E1','divider']);});
+test('core imports in Node without DOM or Three; immutable admission, empty/hidden distinction',()=>{const f=fixture(),c=createDocumentCore(f);f.structure[0].placement.x=999;assert.equal(c.object('I1').x,180);assert.throws(()=>c.object('G1.0.1'),/UNKNOWN/);assert.ok(c.object('G1.0.2'));assert.equal(c.visible('G1.0.2'),false);assert.equal(c.structure.connection('R1').links.length,3);const o=c.object('G1.0.2'),p=transformPoint(o,20,40);assert.notEqual(c.hit(p.x,p.y),'G1.0.2');c.objects.update('G1.0.2', {visible: true});assert.equal(c.hit(p.x,p.y),'G1.0.2');});
+test('batch validation atomic; independent input state; explicit null clears but zero persists',()=>{const f=fixture(),c=createDocumentCore(f);assert.throws(()=>c.objects.updateMany([{objectId:'I1',inputs:{level:.8}},{objectId:'missing',inputs:{}}]));assert.deepEqual(c.values('I1'),{});c.objects.updateMany([{objectId:'I1',inputs:{level:0,valueText:'0'}}]);assert.equal(c.values('I1').level,0);assert.deepEqual(c.values('E1'),{});c.objects.updateMany([{objectId:'I1',inputs:{level:null}}]);assert.equal(c.values('I1').level,undefined);assert.equal(c.values('I1').valueText,'0');});
+test('value dirty excludes other objects; placement includes related relation; IDs stable',()=>{const f=fixture(),c=createDocumentCore(f),changes=[];c.subscribe(x=>changes.push(x));c.objects.updateMany([{objectId:'I1',inputs:{level:.4}}]);assert.deepEqual(changes.at(-1).ids,['I1']);c.objects.update('I1', {placement: {x:200}});assert.deepEqual(changes.at(-1).ids,['I1','R1']);assert.equal(c.object('G1.0.2').id,'G1.0.2');});
+test('display-array order drives topmost object; hidden preserves slot; reversed inputs do not alter sequence',()=>{const f=fixture();f.structure[1].placement=f.structure[0].placement;const c=createDocumentCore(f);assert.equal(c.hit(190,30),'E1');c.objects.update('E1', {visible: false});assert.equal(c.hit(190,30),'I1');c.objects.update('E1', {visible: true});assert.equal(c.hit(190,30),'E1');assert.deepEqual(c.sequence().map(x=>x.id),['R1','G1.0.0','G1.0.2','I1','E1','divider']);});
 test('rounded bar uses resolved size; 0 and missing are zero geometry, layout does not mutate structure',()=>{const o={width:40,height:70};assert.equal(layout({inset:4,anchor:'bottom',heightFraction:{input:'level'}},o,{level:.5}).height,31);assert.equal(layout({heightFraction:{input:'level'}},o,{level:0}).height,0);assert.equal(layout({heightFraction:{input:'level'}},o,{}).height,0);assert.equal(o.height,70);});
 test('bad endpoints, duplicate IDs, numeric order, grid mismatch fail admission; dispose idempotent',()=>{for(const mutate of [f=>f.structure.find(row=>row.kind==='connection').links[0].target='absent',f=>f.structure[1].id='I1',f=>f.appearance.layoutView.scene[2].order=1,f=>f.appearance.layoutView.scene[1].children[0].ref='I1']){const f=fixture();mutate(f);assert.throws(()=>createDocumentCore(f));}const f=fixture(),c=createDocumentCore(f);c.dispose();c.dispose();assert.throws(()=>c.values('I1'),/DISPOSED/);});
 
-test('placement cannot alter IDs or shape; selectable=false is respected',()=>{const f=fixture();f.appearance.layoutView.scene[2].selectable=false;const c=createDocumentCore(f);assert.throws(()=>c.setPlacement('I1',{id:'renamed'}),/PLACEMENT_FIELD/);assert.equal(c.object('I1').id,'I1');assert.equal(c.hit(190,30),null);});
+test('placement cannot alter IDs or shape; selectable=false is respected',()=>{const f=fixture();f.appearance.layoutView.scene[2].selectable=false;const c=createDocumentCore(f);assert.throws(()=>c.objects.update('I1', {placement: {id:'renamed'}}),/PLACEMENT_FIELD/);assert.equal(c.object('I1').id,'I1');assert.equal(c.hit(190,30),null);});
 
 test('valid input batches publish once while rejected batches leave values, revision and notifications intact', () => {
   const f = fixture();
   const core = createDocumentCore(f);
   const changes = [];
   core.subscribe(change => changes.push(change));
-  core.setInputs([
+  core.objects.updateMany([
     {objectId: 'I1', inputs: {level: .4, warningVisible: false}},
     {objectId: 'I1', inputs: {valueText: '40 W'}},
     {objectId: 'I1', inputs: {level: 0}},
@@ -22,14 +24,14 @@ test('valid input batches publish once while rejected batches leave values, revi
   assert.deepEqual(core.values('I1'), {level: 0, warningVisible: false, valueText: '40 W'});
   assert.deepEqual(changes.map(change => change.ids), [['I1']]);
   assert.equal(core.revision, 1);
-  assert.throws(() => core.setInputs([
+  assert.throws(() => core.objects.updateMany([
     {objectId: 'I1', inputs: {level: .7}},
     {objectId: 'missing', inputs: {level: 0}},
   ]), /UNKNOWN_OBJECT/);
   assert.equal(core.revision, 1);
   assert.equal(changes.length, 1);
   assert.equal(core.values('I1').level, 0);
-  core.setInputs([{objectId: 'I1', inputs: {level: null}}]);
+  core.objects.updateMany([{objectId: 'I1', inputs: {level: null}}]);
   assert.deepEqual(core.values('I1'), {warningVisible: false, valueText: '40 W'});
 });
 
@@ -52,12 +54,12 @@ test('nested writes publish committed revisions to active subscribers in FIFO or
   core.subscribe(change => {
     received.push(['first', change.revision]);
     if (change.revision === 1) {
-      core.setVisible('I1', false);
-      core.setPlacement('I1', {x: 200});
+      core.objects.update('I1', {visible: false});
+      core.objects.update('I1', {placement: {x: 200}});
     }
   });
   core.subscribe(change => received.push(['second', change.revision]));
-  core.setInputs([{objectId: 'I1', inputs: {level: .5}}]);
+  core.objects.updateMany([{objectId: 'I1', inputs: {level: .5}}]);
   assert.deepEqual(received, [
     ['first', 1], ['second', 1], ['first', 2], ['second', 2], ['first', 3], ['second', 3],
   ]);
@@ -69,16 +71,16 @@ test('subscription errors do not strand committed notifications or replay them o
   const failure = new Error('listener failed');
   const stop = core.subscribe(change => {
     if (change.revision === 1) {
-      core.setPlacement('I1', {x: 200});
+      core.objects.update('I1', {placement: {x: 200}});
       throw failure;
     }
   });
   core.subscribe(change => received.push(change.revision));
-  assert.throws(() => core.setVisible('I1', false), error => error === failure);
+  assert.throws(() => core.objects.update('I1', {visible: false}), error => error === failure);
   assert.equal(core.structure.object('I1').x, 200);
   assert.deepEqual(received, [1, 2]);
   stop();
-  core.setVisible('I1', true);
+  core.objects.update('I1', {visible: true});
   assert.deepEqual(received, [1, 2, 3]);
 });
 
@@ -87,13 +89,13 @@ test('disposing from a subscription cancels remaining and queued notifications',
   const received = [];
   core.subscribe(change => {
     received.push(change.revision);
-    core.setPlacement('I1', {x: 200});
+    core.objects.update('I1', {placement: {x: 200}});
     core.dispose();
   });
   core.subscribe(() => assert.fail('disposal must stop delivery'));
-  core.setVisible('I1', false);
+  core.objects.update('I1', {visible: false});
   assert.deepEqual(received, [1]);
-  assert.throws(() => core.setVisible('I1', true), /DISPOSED/);
+  assert.throws(() => core.objects.update('I1', {visible: true}), /DISPOSED/);
 });
 
 test('a replaced subscription only receives changes committed after it subscribed', () => {
@@ -102,14 +104,14 @@ test('a replaced subscription only receives changes committed after it subscribe
   const observer = change => received.push(change.revision);
   core.subscribe(change => {
     if (change.revision !== 1) return;
-    core.setPlacement('I1', {x: 200});
+    core.objects.update('I1', {placement: {x: 200}});
     assert.equal(stop(), true);
     core.subscribe(observer);
     assert.equal(stop(), false);
-    core.setPlacement('I1', {x: 300});
+    core.objects.update('I1', {placement: {x: 300}});
   });
   const stop = core.subscribe(observer);
-  core.setVisible('I1', false);
+  core.objects.update('I1', {visible: false});
   assert.deepEqual(received, [3]);
 });
 
@@ -141,8 +143,8 @@ test('input dependencies share definitions and notify only keys with effective c
   assert.deepEqual([...indices].map(index => bindings.get('I1').elements[index].id), ['fill']);
   const notifications = [];
   core.subscribe(change => notifications.push(change));
-  core.setInputs([{objectId: 'I1', inputs: {level: .3, valueText: '3 W'}}]);
-  core.setInputs([{objectId: 'I1', inputs: {level: .3, valueText: '4 W'}}]);
+  core.objects.updateMany([{objectId: 'I1', inputs: {level: .3, valueText: '3 W'}}]);
+  core.objects.updateMany([{objectId: 'I1', inputs: {level: .3, valueText: '4 W'}}]);
   assert.deepEqual(notifications[1].keys.get('I1'), ['valueText']);
 });
 
@@ -158,10 +160,10 @@ test('temporary visibility changes affect picking and paint snapshots while pres
   const cell = 'G1.0.2';
   const point = transformPoint(core.object(cell), 20, 40);
 
-  core.setVisible(cell, true);
-  core.setVisible('I1', false);
-  core.setInputs([{objectId: cell, inputs: {level: .6}}]);
-  core.setPlacement('I1', {x: 500});
+  core.objects.update(cell, {visible: true});
+  core.objects.update('I1', {visible: false});
+  core.objects.updateMany([{objectId: cell, inputs: {level: .6}}]);
+  core.objects.update('I1', {placement: {x: 500}});
   const snapshot = core.paintPlan();
   assert.equal(initial.bindings.get(cell).visible, false);
   assert.equal(snapshot.bindings.get(cell).visible, true);
@@ -175,8 +177,8 @@ test('temporary visibility changes affect picking and paint snapshots while pres
   assert.equal(core.binding(cell).visible, true);
   assert.ok(core.binding(cell).elements.length > 0);
 
-  core.setVisible(cell, false);
-  core.setVisible('I1', true);
+  core.objects.update(cell, {visible: false});
+  core.objects.update('I1', {visible: true});
   assert.deepEqual(core.paintPlan(), initial);
   assert.notEqual(core.hit(point.x, point.y), cell);
   assert.deepEqual(source, authored);

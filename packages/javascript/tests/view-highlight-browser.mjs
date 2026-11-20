@@ -105,7 +105,7 @@ export async function verifyViewHighlight(page) {
       viewer.pointer.onHover(event => hovers.push(event.objectId));
       viewer.selection.onChange(event => selections.push(event.source));
       const reference = mount({document: {schemaVersion: 1, structure, appearance: appearance({B: .32, C: .32, D: .32})}});
-      for (const v of [viewer, reference]) v.setInputs(changes);
+      for (const v of [viewer, reference]) v.objects.updateMany(changes);
       const input = ['A'];
       viewer.highlight.set(input, {dimMultiplier: .32});
       input.push('B'); // Caller mutation must not change the queued target set.
@@ -171,27 +171,27 @@ export async function verifyViewHighlight(page) {
       viewer.selection.clear(); advance();
 
       // Visibility, LOD and latest runtime values must survive highlight rehydration.
-      viewer.setVisible('C', false);
+      viewer.objects.update('C', {visible: false});
       viewer.highlight.set(['A'], {dimMultiplier: .32});
-      viewer.setInputs([{objectId: 'C', inputs: {level: .25, color: '#0000ff', number: '98.7', korean: '최신값'}}]); advance();
+      viewer.objects.updateMany([{objectId: 'C', inputs: {level: .25, color: '#0000ff', number: '98.7', korean: '최신값'}}]); advance();
       equal(pixel(viewer, 202, 90), clear, 'highlight must not reveal hidden nodes');
-      viewer.setVisible('C', true); advance();
+      viewer.objects.update('C', {visible: true}); advance();
       const changed = viewer.snapshot().objects.find(node => node.id === 'C');
       equal(changed.display.level, .25, 'rehydration must consume latest input');
       equal(changed.elements.find(element => element.id === 'korean').text, '최신값', 'rehydrated Korean label');
       viewer.setCamera({pan: {x: 0, y: 0}, zoom: .2, animation: false}); advance();
       check(!viewer.snapshot().objects.find(node => node.id === 'C').elements.find(e => e.id === 'number').visible, 'numeric LOD exit');
-      viewer.setInputs([{objectId: 'C', inputs: {number: '77.7', korean: '재진입'}}]); advance();
+      viewer.objects.updateMany([{objectId: 'C', inputs: {number: '77.7', korean: '재진입'}}]); advance();
       viewer.setCamera({pan: {x: 0, y: 0}, zoom: 1, animation: false}); advance();
       const returned = viewer.snapshot().objects.find(node => node.id === 'C');
       equal(returned.elements.find(e => e.id === 'number').text, '77.7', 'LOD return must use latest numeric label');
       equal(returned.elements.find(e => e.id === 'korean').text, '재진입', 'LOD return must use latest canvas label');
       const latest = [{objectId: 'C', inputs: {level: .25, color: '#0000ff', number: '77.7', korean: '재진입'}}];
-      reference.setInputs(latest); advance();
+      reference.objects.updateMany(latest); advance();
       compare(viewer, reference, 'visibility and LOD reentry must retain current alpha');
       viewer.highlight.clear();
       const undimmed = mount({document: {schemaVersion: 1, structure, appearance: appearance({})}});
-      undimmed.setInputs([...changes, ...latest]);
+      undimmed.objects.updateMany([...changes, ...latest]);
       await initialize(undimmed); advance();
       // All instances use the already resolved image source, but await its independent load.
       while (!undimmed.snapshot().assets.every(asset => asset.ready)) await new Promise(resolve => setTimeout(resolve, 10));

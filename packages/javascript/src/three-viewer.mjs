@@ -2,8 +2,9 @@ import {createViewport} from './viewport.mjs';
 import {intersectsLabelWindow, labelWindow} from './camera-geometry.mjs';
 import {readObjectGeometry} from './geometry-reader.mjs';
 import * as THREE from 'three';
-import {createDocumentCore, layout, resolve, transformPoint} from './core.mjs';
-import {labelRectangle, projectElement} from './element-geometry.mjs';
+import {createDocumentCore} from './core.mjs';
+import {transformPoint} from './structure.mjs';
+import {layout, resolve, labelRectangle, projectElement} from './element-geometry.mjs';
 import {createOrderedBatches, meshBounds} from './rect-batch.mjs';
 import {createGlyphAtlas} from './glyph-atlas.mjs';
 import {drawBackend, openBackend} from './three-backend.mjs';
@@ -98,12 +99,8 @@ export function createViewer(container, options = {}) {
   if (typeof selectionOutlineColor === 'string') outlineColor.setStyle(selectionOutlineColor.trim());
   if (!Number.isFinite(outlineColor.r)) throw new Error('INVALID_SELECTION_OUTLINE_COLOR');
 
-  const storedDocument = Object.hasOwn(options, 'document') ? options.document : {
-    schemaVersion: options.schemaVersion, structure: options.structure, appearance: options.appearance,
-    ...(Object.hasOwn(options, 'metadata') ? {metadata: options.metadata} : {}),
-  };
   const interaction = selectionInteraction(options.selectionInteraction);
-  const core = createDocumentCore(storedDocument, options.view ?? 'layoutView');
+  const core = createDocumentCore(options.document, options.view ?? 'layoutView');
   let viewDirty = true;
   let viewport;
   try {
@@ -340,7 +337,7 @@ export function createViewer(container, options = {}) {
         }
       } else {
         const lines = entry.type === 'relation'
-          ? core.relation(entry.id).links
+          ? core.structure.connection(entry.id).links
           : entry.style.points.slice(1).map((point, i) => ({a: entry.style.points[i], b: point}));
         const radius = entry.style.cap === 'round' ? (entry.style.width ?? 1) / 2 : 0;
         const meshes = lines.map(() => meshFor(rectMaterial(entry.style.color, radius, entry.style.opacity ?? 1), group));
@@ -927,10 +924,6 @@ export function createViewer(container, options = {}) {
     cancelGesture: pointer.cancel,
     get canvas() { return renderer?.domElement ?? null; },
     get frameCanvas() { return captured ?? renderer?.domElement ?? null; },
-    setInputs: updates => core.setInputs(updates),
-    setVisible: (id, visible) => core.setVisible(id, visible),
-    setPlacement: (id, placement) => core.setPlacement(id, placement),
-    setGeometry: (id, patch) => core.setGeometry(id, patch),
     viewport: viewport.api, rotation: viewport.rotation, setCamera: viewport.setCamera,
     snapshot() {
       const view = published ?? pendingView;

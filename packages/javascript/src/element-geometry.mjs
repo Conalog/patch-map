@@ -54,3 +54,34 @@ export function containsProjection(object, projection, x, y) {
   return Math.abs(localX) <= Math.abs(projection.width) / 2 &&
     Math.abs(localY) <= Math.abs(projection.height) / 2;
 }
+
+export function resolve(value, inputs) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, 'input')) return value;
+  return Object.hasOwn(inputs, value.input) ? inputs[value.input] : undefined;
+}
+
+export function layout(frame = {}, object, inputs = {}) {
+  const raw = frame.inset ?? 0;
+  const inset = typeof raw === 'number' ? {top: raw, right: raw, bottom: raw, left: raw} : raw;
+  const margin = frame.margin ?? {};
+  const left = (inset.left ?? 0) + (margin.left ?? 0);
+  const top = (inset.top ?? 0) + (margin.top ?? 0);
+  const x = left + (frame.x ?? 0);
+  const y = top + (frame.y ?? 0);
+  const contentWidth = Math.max(0, object.width - left - (inset.right ?? 0) - (margin.right ?? 0));
+  const contentHeight = Math.max(0, object.height - top - (inset.bottom ?? 0) - (margin.bottom ?? 0));
+  const size = (value, total) => {
+    if (value === undefined) return total;
+    return typeof value === 'string' && value.endsWith('%') ? parseFloat(value) / 100 * total : value;
+  };
+  const width = size(frame.width, contentWidth);
+  const fraction = resolve(frame.heightFraction, inputs);
+  const fullHeight = size(frame.height, contentHeight);
+  const height = frame.heightFraction === undefined
+    ? fullHeight
+    : fullHeight * (Number.isFinite(fraction) ? Math.max(0, Math.min(1, fraction)) : 0);
+  const positionY = frame.anchor === 'bottom'
+    ? y + contentHeight - height
+    : frame.anchor === 'top' ? y : y + (contentHeight - height) / 2;
+  return {x: x + (contentWidth - width) / 2, y: positionY, width, height};
+}

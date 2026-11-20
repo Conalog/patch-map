@@ -42,10 +42,10 @@ test('shared definitions, stable element order, nested partial overrides and ind
   assert.equal(c.hit(304,304),null);
   assert.equal(c.structure.object('tile'),undefined);
   assert.equal(c.sequence().find(n=>n.id==='string').style.visible,false);
-  c.setInputs([{objectId:'roof.0.2',inputs:{output:0,caption:'A'}}]);
-  c.setInputs([{objectId:'roof.0.2',inputs:{caption:'B'}}]);
+  c.objects.updateMany([{objectId:'roof.0.2',inputs:{output:0,caption:'A'}}]);
+  c.objects.updateMany([{objectId:'roof.0.2',inputs:{caption:'B'}}]);
   assert.deepEqual(c.values('roof.0.2'),{output:0,caption:'B'});
-  c.setInputs([{objectId:'roof.0.2',inputs:{output:null}}]);
+  c.objects.updateMany([{objectId:'roof.0.2',inputs:{output:null}}]);
   assert.deepEqual(c.values('roof.0.2'),{caption:'B'});
   assert.deepEqual(c.values('roof.0.0'),{});
   d.appearance.definitions.panel.elements[1].frame.inset=100;
@@ -105,7 +105,7 @@ test('layout and tree have independent visibility, placement, membership and siz
   assert.deepEqual(ids(c).slice(0,2),['roof.0.2','roof.0.0']);
   assert.equal(c.visible('roof.0.2'),false);
   assert.equal(t.visible('roof.0.2'),true);
-  assert.equal(c.relation('string').links.length,2);
+  assert.equal(c.structure.connection('string').links.length,2);
   assert.equal(t.structure.object('mppt').placement,null);
   assert.equal(t.structure.object('string'),undefined);
   assert.deepEqual(t.structure.connection('string').serialMembers,['roof.0.0','roof.0.2','roof.1.2']);
@@ -134,7 +134,7 @@ test('branch connections remain nodes, directed members preserve original IDs ac
   assert.ok(displayed.includes('branch') && !displayed.includes('roof.1.1'));
   const copies=displayed.filter(id=>c.selectionId(id)==='roof.0.2');
   assert.equal(copies.length,2);
-  c.setInputs([{objectId:'roof.0.2',inputs:{power:7}}]);
+  c.objects.updateMany([{objectId:'roof.0.2',inputs:{power:7}}]);
   for(const id of copies) {
     assert.deepEqual(c.values(id),{power:7});
     const o=c.object(id); assert.equal(c.hit(o.x+1,o.y+1),'roof.0.2');
@@ -157,7 +157,7 @@ test('tree node flags follow its chosen definition and node-specific overrides',
 
 test('an accepted layout move updates flat and stored coordinate queries', () => {
   const c = createDocumentCore(fixture());
-  c.setPlacement('inv',{x:450,angle:45});
+  c.objects.update('inv', {placement: {x:450,angle:45}});
   assert.equal(c.structure.object('inv').placement.x,450);
   assert.equal(c.object('inv').placement.angle,45);
   c.dispose();
@@ -171,9 +171,9 @@ test('geometry commits position and bounds together, updating only the object an
   const changes = [];
   core.subscribe(change => changes.push(change));
   const patch = {placement: {x: 300}, bounds: {width: 60, height: 70}};
-  core.setGeometry('inv', patch);
+  core.objects.update('inv', patch);
   assert.deepEqual(changes, [{ids: ['inv', 'wire'], reason: 'geometry', revision: 1}]);
-  core.setGeometry('inv', patch);
+  core.objects.update('inv', patch);
   patch.bounds.width = 1;
   patch.placement.x = -1;
   const inv = core.object('inv');
@@ -187,30 +187,30 @@ test('geometry commits position and bounds together, updating only the object an
 
   for (const bounds of [null, {}, {width: 60}, {width: 0, height: 70}, {width: 60, height: Infinity},
     {width: 60, height: 70, x: 10}]) {
-    assert.throws(() => core.setGeometry('inv', {placement: {y: 200}, bounds}));
+    assert.throws(() => core.objects.update('inv', {placement: {y: 200}, bounds}));
   }
   for (const placement of [null, {x: NaN}, {width: 20}]) {
-    assert.throws(() => core.setGeometry('inv', {placement, bounds: {width: 5, height: 5}}));
+    assert.throws(() => core.objects.update('inv', {placement, bounds: {width: 5, height: 5}}));
   }
-  assert.throws(() => core.setGeometry('inv', {id: 'replacement'}));
+  assert.throws(() => core.objects.update('inv', {id: 'replacement'}));
   for (const id of ['roof', 'roof.0.0', 'mppt', 'wire', 'note', 'missing']) {
-    assert.throws(() => core.setGeometry(id, {bounds: inv.bounds}));
+    assert.throws(() => core.objects.update(id, {bounds: inv.bounds}));
   }
   const tree = createDocumentCore(doc, 'treeView');
-  assert.throws(() => tree.setGeometry('inv', {bounds: inv.bounds}), /VIEW_PLACEMENT_UNSUPPORTED/);
+  assert.throws(() => tree.objects.update('inv', {bounds: inv.bounds}), /VIEW_PLACEMENT_UNSUPPORTED/);
   assert.equal(changes.length, 1);
   assert.equal(core.revision, 1);
   assert.deepEqual(core.object('inv'), inv);
   assert.deepEqual(doc, authored);
   tree.dispose();
   core.dispose();
-  assert.throws(() => core.setGeometry('inv', {}), /DISPOSED/);
+  assert.throws(() => core.objects.update('inv', {}), /DISPOSED/);
 });
 
 test('connection input slots can be shared across hosts rendering different views', () => {
   for (const view of ['layoutView','treeView']) {
     const c=createDocumentCore(fixture(),view);
-    c.setInputs([{objectId:'string', inputs:{caption:'18A'}}]);
+    c.objects.updateMany([{objectId:'string', inputs:{caption:'18A'}}]);
     assert.deepEqual(c.values('string'),{caption:'18A'});
     c.dispose();
   }

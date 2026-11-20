@@ -1,7 +1,7 @@
 # Local viewer vertical slice
 
 The private Three.js PoC reads the agreed [v1 stored document](../../../docs/rebuild/STORAGE-V1.md).
-The package root exports `createViewer`, `createStructure`, and `createDocumentCore`. The calls below describe this checkout. The [approved viewer interface](../../../docs/rebuild/VIEWER-API-PROPOSAL.md) defines the target for the next implementation. Package release qualification is pending.
+The package root exports `createViewer`, `createStructure`, and `createDocumentCore`. The `/core` entry point exports the two headless functions. The calls below describe this checkout. The [approved viewer interface](../../../docs/rebuild/VIEWER-API-PROPOSAL.md) defines the target for the next implementation. Package release qualification is pending.
 
 ## Open a stored document
 
@@ -32,7 +32,7 @@ A service can connect toolbar buttons, search results or its keyboard shortcuts 
 ```js
 viewer.viewport.focus({targets: 'roof.0.2'});                 // Center, keep zoom.
 viewer.viewport.fit({targets: viewer.selection.get(), padding: [24, 16]});
-viewer.viewport.reset();                                     // Fit the whole current view.
+viewer.viewport.fit();                                       // Fit the whole current view.
 viewer.viewport.panBy([40, 0]);                              // Canvas-local screen units.
 viewer.viewport.zoomBy(1.25);                                // Anchor defaults to the center.
 viewer.viewport.zoomBy(1.25, [120, 80]);                     // Canvas-local cursor anchor.
@@ -54,7 +54,7 @@ viewer.viewport.zoomBy(1.25, [120, 80], {animation: false});
 viewer.rotation.rotateBy(90, {animation: true});
 ```
 
-- `focus`, `fit`, `reset` and `setCamera` take `animation` in their input object.
+- `focus`, `fit` and `setCamera` take `animation` in their input object.
   `panBy`, `restore`, `rotation.set` and `rotateBy` take a trailing options object.
   `zoomBy` accepts options with or without an anchor. `rotation.reset({animation: false})`
   returns to zero immediately. Setting `viewport.animation = false` during a transition
@@ -64,7 +64,7 @@ viewer.rotation.rotateBy(90, {animation: true});
   the current camera and apply incoming deltas on the next frame, keeping the point
   under the cursor fixed. A drag also follows the pointer directly. Initial
   framing and reduced-motion preferences use the final pose immediately.
-- `fit` and `viewport.reset` use smoothstep for both movement and zoom. A scale
+- `fit` uses smoothstep for both movement and zoom. A scale
   change of up to 2× in either direction takes 320 ms. Each further doubling adds
   20 ms, up to 400 ms at 32×. Other camera commands use a 250 ms cubic ease-out by default.
 - During an animated fit, the selected bounds' center moves straight toward the screen center
@@ -89,8 +89,8 @@ viewer.rotation.rotateBy(90, {animation: true});
   Fit padding is in CSS pixels per side, with 16 by default or separate `[x, y]`.
 - On the first measurable mount, a stored document fits the view with 24 px padding.
   Supply `viewport: {initial: {centerWorld: [x, y], scale}}` to open a saved view.
-  This takes precedence over the existing `initialCamera: {pan: {x, y}, zoom}`.
-  Subsequent host resizes preserve center, scale and rotation. The existing
+  This takes precedence over `initialCamera: {pan: {x, y}, zoom}`.
+  Subsequent host resizes preserve center, scale and rotation.
   `setCamera({pan, zoom})` accepts an absolute screen translation.
 - Set `zoomLimits: [min, max]` to constrain scale. The default interactive range is
   0.1–8 and accommodates scales established by stored-document fitting. Wheel zoom
@@ -136,8 +136,8 @@ viewer.objects.update('inv', {
 |---|---|
 | `inputs` | Values keyed by names chosen in the appearance definition. Accepts finite numbers, strings, booleans and `null`. Omitted keys retain their values, `null` clears a key, and 0 sets a numeric zero. A definition can bind an individual element's visibility or height. Unknown input names are kept until cleared. |
 | `visible` | Boolean controlling the object's entire bound representation in this view, including repeated occurrences of its logical ID in the tree. Hiding a layout object preserves its values and its connections. |
-| `placement` | A partial `{x, y, angle}` for a placed individual layout object. Each supplied coordinate must be finite. |
-| `bounds` | Both `width` and `height` in diagram units, finite and positive. Resizing uses the object's existing top-left pivot. Cells, unplaced equipment and tree nodes retain their authored or projected geometry. |
+| `placement` | A partial `{x, y, angle}` for a placed layout object or a standalone decoration with placement. Each supplied coordinate must be finite. |
+| `bounds` | Both `width` and `height` in diagram units, finite and positive. Resizing uses the object's existing top-left pivot. Cells, decorations, unplaced equipment and tree nodes retain their authored or projected geometry. |
 
 Each call validates every field and ID before committing. On a validation error
 all prior values and the revision remain intact. Repeated rows for the same ID
@@ -184,7 +184,7 @@ release();
   occurrences share one ID and selection outline. A membership change emits
   `{selected, added, removed, source, gesture}`. `onChange` receives all changes,
   `onPointerChange` only pointer commits. Both return an unsubscribe function.
-  A repeated click still calls the original `onSelect({objectId})` even when
+  A repeated click calls `onSelect({objectId})` even when
   membership stays the same. Once a click commits, selection and tooltip subscriber
   errors are reported after the remaining click notifications have run. `snapshot().selectedIds` lists the selection and
   `selected` gives its last ID or `null`.
@@ -297,9 +297,9 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
 ## Implemented local contract
 
 - `createStructure(document)` from `@conalog/patch-map-rebuild/core` reads the
-  structure of a v1 document without inspecting appearance or loading Three or the DOM. `object(id)`, `grid(id)`, and
-  `relation(id)` return copies or `undefined`. `relatedRelationIds(objectId)`
-  returns a detached array of relation IDs. This independent analysis retains
+  structure of a v1 document without inspecting appearance or loading Three or the DOM.
+  `object(id)`, `grid(id)`, `connection(id)` and `hierarchy(id)` return copies or
+  `undefined`. `connectionsOf(objectId)` returns a detached array of connection IDs. This independent analysis retains
   the admitted placement. Use `viewer.structure` or `core.structure` for the
   same read-only queries against the running model, including accepted moves.
   Query methods on a disposed runtime throw `DISPOSED`.
@@ -307,7 +307,7 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
   `structure` array. The viewer and document core also require the selected
   appearance view. Grids generate cell IDs from their zero-based positions.
   Hidden cells retain their IDs, connections and input state.
-- The graph supports `connection(id)`, `hierarchy(id)`, `parent(id)` and `children(id)`.
+- Use `parent(id)` and `children(id)` to traverse the hierarchy.
   A connection can have a directed serial path, a branch, or a cycle. The tree
   derives members only for a directed serial path.
 - `scene`/grid `children`/definition `elements` array order is hierarchical;
@@ -332,11 +332,7 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
   definitions share dependencies and keep independent input values. Stored
   `overrides.elements` matches by element ID, merges partial nested fields and
   preserves element order.
-- Existing PoC callers of `setInputs`, `setVisible`, `setPlacement` and `setGeometry`
-  remain supported. New integrations use [`objects.update` and `updateMany`](#updating-objects).
-  The older `setPlacement` also supports positioned standalone decorations.
-  Geometry edits apply to placed layout objects. Unknown fields reject the update.
-  Runtime visibility overrides are removed when an object returns to its
+- Runtime visibility overrides are removed when an object returns to its
   authored visibility. The service owns the original structure and appearance
   documents for editing and persistence. `paintPlan()` returns a detached
   drawing sequence and effective bindings. Flattening consumes grid groups

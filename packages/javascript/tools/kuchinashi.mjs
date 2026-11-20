@@ -4,13 +4,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {convertKuchinashiV1} from './kuchinashi-v1.mjs';
 
-export {convertKuchinashiV1} from './kuchinashi-v1.mjs';
-
 const sampleIds = ['HXuYYJMgaZG2xy9', 'ib4yQzD9I1HYrVN', 'C29ZwIFD7KB7VO9'];
-
-export function representative(records) {
-  return records.filter(record => sampleIds.includes(record.id));
-}
 
 async function main([sourceFlag, sourcePath, resourceFlag, resourcePath, outFlag, output, ...extra]) {
   if (sourceFlag !== '--source' || resourceFlag !== '--resources' || outFlag !== '--out' || !output || extra.length) {
@@ -19,7 +13,9 @@ async function main([sourceFlag, sourcePath, resourceFlag, resourcePath, outFlag
   const input = await readFile(sourcePath);
   const records = JSON.parse(input);
   const resources = JSON.parse(await readFile(resourcePath, 'utf8'));
-  if (representative(records).length !== sampleIds.length) throw new Error('Representative records are missing');
+  if (!sampleIds.every(id => records.some(record => record.id === id))) {
+    throw new Error('Representative records are missing');
+  }
   const outputAssets = path.join(output, 'assets');
   const assetPrefix = `/${path.relative(process.cwd(), outputAssets).split(path.sep).join('/')}/`;
   const fullV1 = convertKuchinashiV1(records, resources, {assetPrefix});

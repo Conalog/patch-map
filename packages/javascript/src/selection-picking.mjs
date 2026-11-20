@@ -1,4 +1,4 @@
-import {contains} from './core.mjs';
+import {contains} from './structure.mjs';
 import {containsProjection} from './element-geometry.mjs';
 import {worldRectangle, cameraAngle, cameraRectangle, worldQueryBounds, rectangleContainedByBox, rectangleIntersectsBox, rectangleSegmentEntry} from './selection-region.mjs';
 

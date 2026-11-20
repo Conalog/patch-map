@@ -51,12 +51,12 @@ export async function verifyFrameReentry(page) {
     }
     const label = () => pixels(100, 20, 40, 18);
     const equal = (a, b) => a.every((channel, i) => channel === b[i]);
-    const update = (objectId, inputs) => viewer.setInputs([{objectId, inputs}]);
+    const update = (objectId, inputs) => viewer.objects.updateMany([{objectId, inputs}]);
     const readC = () => viewer.snapshot().objects.find(o => o.id === 'C');
     const camera = (x = 20, zoom = 1) => viewer.setCamera({animation: false, pan: {x, y: 20}, zoom});
     const result = {};
     try {
-      viewer.setInputs(ids.map(objectId => ({objectId, inputs: {
+      viewer.objects.updateMany(ids.map(objectId => ({objectId, inputs: {
         level: .25, color: '#ff0000', title: 'NEW', titleSize: 1,
       }})));
       await window.waitForCanvas(viewer);
@@ -66,26 +66,26 @@ export async function verifyFrameReentry(page) {
       Object.defineProperty(performance, 'now', {value: () => budget += 3, configurable: true});
 
       for (const mode of ['placement', 'camera', 'placementAndCamera', 'show']) {
-        viewer.setPlacement('C', {x: 80});
+        viewer.objects.update('C', {placement: {x: 80}});
         camera();
         update('C', {level: .25, color: '#ff0000', title: 'OLD'});
         step();
         step(200);
         const distinguishesTitles = !equal(label(), latest);
-        if (mode === 'show') viewer.setVisible('C', false);
+        if (mode === 'show') viewer.objects.update('C', {visible: false});
         else if (mode === 'camera') camera(140);
-        else viewer.setPlacement('C', {x: 500});
+        else viewer.objects.update('C', {placement: {x: 500}});
         step();
 
         // With the test clock only the head of the regular value queue fits in a frame.
-        viewer.setInputs(ids.map(objectId => ({objectId, inputs: {
+        viewer.objects.updateMany(ids.map(objectId => ({objectId, inputs: {
           level: .75, color: '#00ff00', title: 'NEW',
         }})));
-        if (mode === 'show') viewer.setVisible('C', true);
-        if (mode === 'placement') viewer.setPlacement('C', {x: 80});
+        if (mode === 'show') viewer.objects.update('C', {visible: true});
+        if (mode === 'placement') viewer.objects.update('C', {placement: {x: 80}});
         if (mode === 'camera') camera();
         if (mode === 'placementAndCamera') {
-          viewer.setPlacement('C', {x: 300});
+          viewer.objects.update('C', {placement: {x: 300}});
           camera(-200);
         }
         step();
@@ -96,27 +96,27 @@ export async function verifyFrameReentry(page) {
         step();
         result[mode].second = frames.at(-1);
         step(200);
-        viewer.setInputs(ids.map(objectId => ({objectId, inputs: {level: .25, color: '#ff0000', title: 'OLD'}})));
+        viewer.objects.updateMany(ids.map(objectId => ({objectId, inputs: {level: .25, color: '#ff0000', title: 'OLD'}})));
         for (let i = 0; i < ids.length; i++) step();
         step(200);
       }
 
       // A visible-to-visible move follows normal queue order. Moving again during
       // interpolation must preserve the submitted start value and elapsed time.
-      viewer.setInputs(ids.map(objectId => ({objectId, inputs: {level: 1, title: 'NEW'}})));
-      viewer.setPlacement('C', {x: 82});
+      viewer.objects.updateMany(ids.map(objectId => ({objectId, inputs: {level: 1, title: 'NEW'}})));
+      viewer.objects.update('C', {placement: {x: 82}});
       step();
       result.visibleMove = {first: frames.at(-1), title: readC().elements[1].text};
       step();
       step();
       step(50);
       result.visibleMove.quarter = readC().display.level;
-      viewer.setPlacement('C', {x: 80});
+      viewer.objects.update('C', {placement: {x: 80}});
       step(50);
       result.visibleMove.half = readC().display.level;
       camera(20, .3);
       step(10);
-      viewer.setInputs(ids.map(objectId => ({objectId, inputs: {color: '#0000ff', title: 'OLD'}})));
+      viewer.objects.updateMany(ids.map(objectId => ({objectId, inputs: {color: '#0000ff', title: 'OLD'}})));
       camera();
       step(10);
       result.lod = {title: readC().elements[1].text, level: readC().display.level,
@@ -124,19 +124,19 @@ export async function verifyFrameReentry(page) {
 
       // Only the expanded label crosses the top edge. The former zero-height label
       // lies above the viewport even after the placement is applied.
-      viewer.setPlacement('C', {x: 80, y: -27});
+      viewer.objects.update('C', {placement: {x: 80, y: -27}});
       update('C', {title: 'NEW'});
       step();
       step(200);
       const strip = () => pixels(100, 0, 40, 11);
       const expanded = strip();
-      viewer.setPlacement('C', {x: 500});
+      viewer.objects.update('C', {placement: {x: 500}});
       update('C', {titleSize: 0, title: 'OLD'});
       step();
       step(200);
       const empty = strip();
-      viewer.setInputs(ids.map(objectId => ({objectId, inputs: {titleSize: 1, title: 'NEW', color: '#ffff00'}})));
-      viewer.setPlacement('C', {x: 80});
+      viewer.objects.updateMany(ids.map(objectId => ({objectId, inputs: {titleSize: 1, title: 'NEW', color: '#ffff00'}})));
+      viewer.objects.update('C', {placement: {x: 80}});
       step();
       result.expandedLabel = {hasInk: !equal(empty, expanded), latest: equal(strip(), expanded)};
 
@@ -146,21 +146,21 @@ export async function verifyFrameReentry(page) {
         step();
         step(200);
         const hadInk = equal(strip(), expanded);
-        viewer.setPlacement('C', {x: 500});
+        viewer.objects.update('C', {placement: {x: 500}});
         step();
-        viewer.setInputs(ids.map(objectId => ({objectId, inputs: {
+        viewer.objects.updateMany(ids.map(objectId => ({objectId, inputs: {
           titleSize, title: mode === 'delete' ? null : 'OLD', color,
         }})));
-        viewer.setPlacement('C', {x: 80});
+        viewer.objects.update('C', {placement: {x: 80}});
         step();
         result[mode] = {hadInk, firstFrameEmpty: equal(strip(), empty)};
       }
-      viewer.setPlacement('C', {x: -110, y: 0});
+      viewer.objects.update('C', {placement: {x: -110, y: 0}});
       update('C', {titleSize: 1, title: 'OLD'});
       for (let i = 0; i < ids.length; i++) step();
       const wasClipped = !readC().elements[1].visible;
-      viewer.setInputs(ids.map(objectId => ({objectId, inputs: {title: 'FRESH', color: '#ffeecc'}})));
-      viewer.setGeometry('C', {bounds: {width: 230, height: 40}});
+      viewer.objects.updateMany(ids.map(objectId => ({objectId, inputs: {title: 'FRESH', color: '#ffeecc'}})));
+      viewer.objects.update('C', {bounds: {width: 230, height: 40}});
       step();
       const resizedLabel = readC().elements[1];
       result.resize = {wasClipped, visible: resizedLabel.visible, text: resizedLabel.text, applied: frames.at(-1).toSorted()};

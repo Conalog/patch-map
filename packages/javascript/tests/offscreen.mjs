@@ -38,13 +38,13 @@ export async function verifyOffscreenRetention(page) {
         initialCamera: {pan: {x: 20, y: 20}, zoom: 1},
         onFrame(frame) { logical = frame.logical; },
       });
-      viewer.setInputs(['a', 'b'].map(objectId => ({objectId, inputs: {title: 'shared'}})));
+      viewer.objects.updateMany(['a', 'b'].map(objectId => ({objectId, inputs: {title: 'shared'}})));
       await viewer.ready;
       const textures = submittedLabelTextures();
       const [texture] = textures;
       let releases = 0;
       texture.addEventListener('dispose', () => releases++);
-      viewer.setVisible('a', false);
+      viewer.objects.update('a', {visible: false});
       await afterFrame();
       const stillShared = releases === 0 && submittedLabelTextures().has(texture);
       viewer.setCamera({animation: false, pan: {x: 2000, y: 2000}, zoom: 1});
@@ -52,7 +52,7 @@ export async function verifyOffscreenRetention(page) {
       const retained = submittedLabelTextures().has(texture);
       const before = viewer.stats.frames;
       for (let i = 0; i < 1000; i++) {
-        viewer.setInputs([{objectId: 'b', inputs: {title: String(i)}}]);
+        viewer.objects.updateMany([{objectId: 'b', inputs: {title: String(i)}}]);
       }
       const revision = viewer.core.revision;
       await afterFrame();

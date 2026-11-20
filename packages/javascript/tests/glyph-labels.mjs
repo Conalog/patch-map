@@ -144,7 +144,7 @@ export async function verifyGlyphLabels(page) {
           label: words[index], background: i ? '#2244cc' : '#d12d38', overlap,
           ...Object.fromEntries(words.map((_, j) => [`show${j}`, index === j])),
         }}));
-        viewer.setInputs(changes); reference.setInputs(changes);
+        viewer.objects.updateMany(changes); reference.objects.updateMany(changes);
       }
       function camera(zoom, clipped = false) {
         for (const unit of [viewer, reference]) unit.setCamera({animation: false, zoom,
@@ -167,7 +167,7 @@ export async function verifyGlyphLabels(page) {
         reference = createViewer(hosts[1], {...options, document: {schemaVersion: 1, structure, appearance: {assets,
           definitions: {label: {elements: [base, ...words.map((_, i) => ({id: `image${i}`, kind: 'image',
             asset: String(i), tint, frame, visible: {input: `show${i}`}})), tail]}}, layoutView: {scene}}}});
-        for (const unit of [viewer, reference]) unit.setVisible('B', false);
+        for (const unit of [viewer, reference]) unit.objects.update('B', {visible: false});
         update(0); camera(1);
         await Promise.all([window.waitForCanvas(viewer), window.waitForCanvas(reference)]);
         const deadline = Date.now() + 10000;
@@ -224,7 +224,7 @@ export async function verifyGlyphLabels(page) {
         update(1); step(); camera(1); step();
         cases.push({zoom: 1, text: words[1], lodReentry: true, ...measure(pixels(viewer), pixels(reference))});
         update(2, true); camera(1);
-        for (const unit of [viewer, reference]) unit.setVisible('B', true);
+        for (const unit of [viewer, reference]) unit.objects.update('B', {visible: true});
         step();
         function overlapPixel(unit, x = 208, y = 128) {
           const data = pixels(unit), offset = ((y * pixelRatio) * reader.width + x * pixelRatio) * 4;

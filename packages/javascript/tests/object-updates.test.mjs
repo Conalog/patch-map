@@ -98,10 +98,9 @@ test('actual categories control event reasons and no-op input revisions remain o
   assert.equal(core.revision, 4);
   core.objects.update('I1', {inputs: {level: .5}});
   core.objects.updateMany([]);
-  core.setInputs([]);
-  assert.equal(core.revision, 7);
+  assert.equal(core.revision, 6);
   assert.deepEqual(changes.slice(4).map(({reason, ids, keys}) => ({reason, ids, keys})),
-    Array.from({length: 3}, () => ({reason: 'values', ids: [], keys: new Map()})));
+    Array.from({length: 2}, () => ({reason: 'values', ids: [], keys: new Map()})));
 });
 
 test('moving an owner with identical supplied inputs retains the signal to consume its queued values', () => {
@@ -139,10 +138,10 @@ test('tree occurrences share logical inputs and visibility, and notifications ca
   core.objects.update('roof.0.2', {visible: true});
   for (const id of copies) assert.equal(core.visible(id), true);
   const alias = copies.find(id => id !== 'roof.0.2');
-  core.setVisible(alias, false);
+  core.objects.update(alias, {visible: false});
   core.subscribe(change => changes.push(change));
-  core.setVisible('roof.0.2', true);
-  assert.deepEqual(changes.at(-1).ids, copies);
+  core.objects.update('roof.0.2', {visible: true});
+  assert.deepEqual(changes.at(-1).ids, [alias]);
   assert.throws(() => core.objects.update('inv', {inputs: {power: 9}, placement: {x: 1}}), /VIEW_PLACEMENT_UNSUPPORTED/);
   assert.deepEqual(core.values('inv'), {});
 });
@@ -172,12 +171,14 @@ test('subscribers receive independent containers while nested writes retain FIFO
   core.objects.update('E1', {inputs: {level: 1}});
 });
 
-test('stored geometry restrictions, decoration placement compatibility and disposal apply to objects API', () => {
+test('stored geometry restrictions and disposal apply to single and batched objects updates', () => {
   const core = createDocumentCore(fixture('storage-v1'));
-  core.setPlacement('note', {x: 100});
-  assert.equal(core.object('note').x, 100);
-  for (const id of ['roof', 'roof.0.0', 'mppt', 'string', 'note']) {
+  const original = core.object('inv');
+  for (const id of ['roof', 'roof.0.0', 'mppt', 'string']) {
     assert.throws(() => core.objects.update(id, {placement: {x: 1}}));
+    assert.throws(() => core.objects.updateMany(['inv', id], {placement: {x: 1}}));
+    assert.deepEqual(core.object('inv'), original);
+    assert.equal(core.revision, 0);
   }
   core.objects.update('inv', {placement: {x: 300}, bounds: {width: 60, height: 70}});
   assert.equal(core.structure.object('inv').placement.x, 300);
@@ -185,4 +186,41 @@ test('stored geometry restrictions, decoration placement compatibility and dispo
   core.dispose();
   assert.throws(() => core.objects.update('inv', {}), /DISPOSED/);
   assert.throws(() => core.objects.updateMany([]), /DISPOSED/);
+});
+
+test('positioned layout decorations move through objects updates while resizing rejects the whole batch', () => {
+  const doc = fixture('storage-v1'), authored = structuredClone(doc);
+  const core = createDocumentCore(doc), changes = [];
+  const original = core.object('note');
+  core.subscribe(change => changes.push(change));
+  core.objects.update('note', {placement: {x: 100, angle: 45}});
+  assert.deepEqual(core.object('note'), {...original, x: 100, angle: 45});
+  assert.equal(core.structure.object('note'), undefined);
+  assert.deepEqual(changes[0], {reason: 'placement', revision: 1, ids: ['note']});
+  core.objects.updateMany([
+    {objectId: 'note', placement: {x: 200}},
+    {objectId: 'note', placement: {y: 300}},
+  ]);
+  const moved = core.object('note'), inv = core.object('inv');
+  assert.deepEqual(moved, {...original, x: 200, y: 300, angle: 45});
+  for (const change of [
+    () => core.objects.update('note', {placement: {x: 1}, bounds: {width: 20, height: 30}}),
+    () => core.objects.updateMany(['inv', 'note'], {bounds: {width: 20, height: 30}}),
+    () => core.objects.updateMany([{objectId: 'inv', visible: false, inputs: {label: 'pending'}},
+      {objectId: 'note', bounds: {width: 20, height: 30}}]),
+    () => core.objects.updateMany(['note', 'missing'], {placement: {x: 1}}),
+  ]) {
+    assert.throws(change);
+    assert.deepEqual(core.object('note'), moved);
+    assert.deepEqual(core.object('inv'), inv);
+    assert.deepEqual(core.values('inv'), {});
+    assert.equal(core.visible('inv'), true);
+    assert.equal(core.revision, 2);
+    assert.equal(changes.length, 2);
+  }
+  const tree = createDocumentCore(doc, 'treeView'), treeInv = tree.object('inv');
+  assert.throws(() => tree.objects.updateMany(['inv', 'roof.0.0'], {placement: {x: 1}}), /VIEW_PLACEMENT_UNSUPPORTED/);
+  assert.deepEqual(tree.object('inv'), treeInv);
+  assert.equal(tree.revision, 0);
+  assert.deepEqual(doc, authored);
 });

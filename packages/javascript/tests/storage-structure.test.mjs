@@ -108,7 +108,7 @@ test('connected branching graphs and cycles remain distinct from directed serial
   assert.deepEqual(map.connection('serial').links, [{source: 'B', target: 'C'},
     {source: 'A', target: 'B'}, {source: 'C', target: 'D'}]);
   for (const id of ['branch', 'merge', 'cycle', 'self']) assert.equal(map.connection(id).serialMembers, null);
-  assert.deepEqual(map.relatedRelationIds('A'), ['serial', 'branch', 'merge', 'cycle', 'self']);
+  assert.deepEqual(map.connectionsOf('A'), ['serial', 'branch', 'merge', 'cycle', 'self']);
   for (const [links, error] of [
     [[], /CONNECTION_LINKS_REQUIRED/],
     [[['A', 'B'], ['C', 'D']], /DISCONNECTED_CONNECTION/],

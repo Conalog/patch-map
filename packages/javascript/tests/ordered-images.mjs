@@ -57,13 +57,13 @@ export async function verifyOrderedImages(page) {
       }
       for (const step of [0, 1, 2, 3]) {
         for (const {viewer} of units) {
-          viewer.setInputs(objects.map(({id}, i) => ({objectId: id, inputs: {
+          viewer.objects.updateMany(objects.map(({id}, i) => ({objectId: id, inputs: {
             first: step === 0 || (step !== 2 && (i + step) % 2 === 0),
             second: step !== 2 && (step !== 1 || i % 2 === 0),
             word: step === 1 ? '단자' : step === 3 ? String(i + 101) : null,
           }})));
           viewer.highlight.set(step === 3 ? ['o3', 'o4'] : [], {dimMultiplier: .32});
-          viewer.setVisible('o5', step !== 2);
+          viewer.objects.update('o5', {visible: step !== 2});
           viewer.selection.set(['o3']);
         }
         await next();

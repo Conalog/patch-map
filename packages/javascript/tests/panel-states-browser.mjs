@@ -39,7 +39,7 @@ try {
         onFrame: frame => { pending = frame.pending; }});
       const camera = () => JSON.stringify([viewer.viewport.snapshot(), viewer.rotation.value]);
       viewer.selection.onPointerChange(event => events.push(event.selected));
-      viewer.setInputs(state.initial);
+      viewer.objects.updateMany(state.initial);
       await viewer.ready;
       const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
       async function settle(afterFrame) {
@@ -52,7 +52,7 @@ try {
       }
       await settle(0);
       const id = state.panelIds[0];
-      const connected = viewer.structure.relatedRelationIds(id).flatMap(ref => viewer.structure.connection(ref)?.serialMembers ?? []);
+      const connected = viewer.structure.connectionsOf(id).flatMap(ref => viewer.structure.connection(ref)?.serialMembers ?? []);
       viewer.highlight.set(connected, {dimMultiplier: .32});
       window.monitor = {id, viewer, state, events, camera, initialCamera: camera(), panelStateUpdates, settle};
       return {backend: viewer.stats.backend, panels: state.panelIds.length, id, connected: connected.length,
@@ -67,7 +67,7 @@ try {
       const result = await page.evaluate(async tick => {
         const {id, viewer, state, events, camera, initialCamera, panelStateUpdates, settle} = window.monitor;
         const before = viewer.stats.frames;
-        if (tick) viewer.setInputs(panelStateUpdates(state.panelIds, tick));
+        if (tick) viewer.objects.updateMany(panelStateUpdates(state.panelIds, tick));
         await settle(tick ? before : 0);
         const byId = new Map(viewer.snapshot().objects.map(node => [node.id, node]));
         const elements = byId.get(id).elements;

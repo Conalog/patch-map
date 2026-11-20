@@ -92,8 +92,8 @@ export async function verifyOrderedLabels(page) {
     }
     function update(texts) {
       const changes = ids.map((objectId, index) => ({objectId, inputs: textInputs(texts[index])}));
-      viewer.setInputs(changes);
-      reference.setInputs(changes);
+      viewer.objects.updateMany(changes);
+      reference.objects.updateMany(changes);
     }
     function camera(zoom) {
       for (const unit of [viewer, reference]) unit.setCamera({animation: false, pan: {x: 20, y: 20}, zoom});
@@ -132,7 +132,7 @@ export async function verifyOrderedLabels(page) {
             visible: {input: `show${word}`}})), trailing]}}, layoutView: {scene}}},
       });
       const colors = ['#d12d38', '#2244cc', '#188843'];
-      for (const unit of [viewer, reference]) unit.setInputs(ids.map((objectId, i) =>
+      for (const unit of [viewer, reference]) unit.objects.updateMany(ids.map((objectId, i) =>
         ({objectId, inputs: {...textInputs('MMMM'), background: colors[i]}})));
       await Promise.all([window.waitForCanvas(viewer), window.waitForCanvas(reference)]);
       const deadline = Date.now() + 10000;
@@ -148,7 +148,7 @@ export async function verifyOrderedLabels(page) {
       // An overlap pixel in transparent glyph padding still contains both backgrounds.
       const overlap = Array.from(expected.slice((45 * 240 + 70) * 4, (45 * 240 + 70) * 4 + 4));
       // Hide only oracle glyphs: the full comparison must contain real colored ink.
-      reference.setInputs(ids.map(objectId => ({objectId, inputs: textInputs('')})));
+      reference.objects.updateMany(ids.map(objectId => ({objectId, inputs: textInputs('')})));
       step();
       const empty = pixels(reference);
       let ink = 0;
@@ -195,7 +195,7 @@ export async function verifyOrderedLabels(page) {
       test.camera(.3);
       test.step();
       // Oracle images do not implement text LOD, so hide them explicitly.
-      test.reference.setInputs(['A', 'B', 'C'].map(objectId => ({objectId, inputs: {
+      test.reference.objects.updateMany(['A', 'B', 'C'].map(objectId => ({objectId, inputs: {
         showMMMM: false, showWWWW: false, showIIII: false,
       }})));
       test.step();
@@ -205,13 +205,13 @@ export async function verifyOrderedLabels(page) {
       test.camera(1);
       test.step();
       result.lodReentry = test.compare();
-      test.viewer.setVisible('B', false);
-      test.reference.setVisible('B', false);
+      test.viewer.objects.update('B', {visible: false});
+      test.reference.objects.update('B', {visible: false});
       test.step();
       result.hidden = test.compare();
       test.update(['IIII', 'IIII', 'IIII']);
-      test.viewer.setVisible('B', true);
-      test.reference.setVisible('B', true);
+      test.viewer.objects.update('B', {visible: true});
+      test.reference.objects.update('B', {visible: true});
       test.step();
       result.showCurrent = test.compare();
       return result;

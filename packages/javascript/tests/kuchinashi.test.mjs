@@ -7,7 +7,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import test from 'node:test';
 import {createStructure} from '../src/structure.mjs';
-import {convertKuchinashiV1} from '../tools/kuchinashi.mjs';
+import {convertKuchinashiV1} from '../tools/kuchinashi-v1.mjs';
 import {duplicateScene} from '../tools/benchmark-scene.mjs';
 
 const px = value => ({unit: 'px', value});
@@ -39,7 +39,7 @@ test('conversion preserves identity, source and element order, sizes, and link e
   assert.equal(parsed.object('cells.0.0'), undefined);
   assert.equal(parsed.object('cells.0.1').x, 59);
   assert.equal(parsed.object('cells.0.2').x, 103);
-  assert.deepEqual(parsed.relation('link').links, [{source: 'cells.0.1', target: 'device'}]);
+  assert.deepEqual(parsed.connection('link').links, [{source: 'cells.0.1', target: 'device'}]);
   assert.deepEqual(document.appearance.layoutView.scene.map(entry=>entry.ref), ['link', 'cells', 'device']);
   assert.deepEqual(document.appearance.definitions.cells.elements.map(element => element.id), ['base', 'bar']);
   const bar = document.appearance.definitions.cells.elements[1];
@@ -98,7 +98,7 @@ test('the second benchmark copy shifts the v1 map and namespaces cells and conne
   const result=createStructure(doubled.document);
   assert.deepEqual(result.object('cells.0.1'),createStructure(document).object('cells.0.1'));
   assert.ok(result.object('copy2/cells.0.1').x>result.object('device').x);
-  assert.deepEqual(result.relation('copy2/link').links,[{source:'copy2/cells.0.1',target:'copy2/device'}]);
+  assert.deepEqual(result.connection('copy2/link').links,[{source:'copy2/cells.0.1',target:'copy2/device'}]);
   assert.equal(doubled.initial.at(-1).objectId,'copy2/cells.0.2');
   assert.equal(doubled.document.appearance.layoutView.scene[4].definition,'cells');
 });

@@ -21,7 +21,7 @@ async function verifyViewerOwnership(page) {
       await viewer.ready;
       const stats = viewer.stats;
       const query = viewer.structure;
-      viewer.setPlacement('I1', {x: 800});
+      viewer.objects.update('I1', {placement: {x: 800}});
       query.object('I1').x = 0;
       const observedX = query.object('I1').x;
       const statsProtected = !Reflect.set(stats, 'disposed', true);
@@ -110,7 +110,7 @@ async function verifyFramePublication(page) {
         delete window.frameTest;
       },
     };
-    state.viewer.setInputs([{objectId: 'A', inputs: {level: 0, title: 'TEST'}}]);
+    state.viewer.objects.updateMany([{objectId: 'A', inputs: {level: 0, title: 'TEST'}}]);
     window.frameTest = state;
     await window.waitForCanvas(state.viewer);
   });
@@ -172,7 +172,7 @@ async function verifyFramePublication(page) {
   await sample(73, 82, [237, 241, 247, 255]);
   await sample(65, 57, [0, 255, 0, 255]);
 
-  await page.evaluate(() => frameTest.viewer.setVisible('B', false));
+  await page.evaluate(() => frameTest.viewer.objects.update('B', {visible: false}));
   assert.equal(await pick(30, 33), 'B');
   await sample(28, 32, [128, 0, 127, 255]);
   await page.evaluate(() => frameTest.advance());
@@ -180,9 +180,9 @@ async function verifyFramePublication(page) {
   await sample(28, 32, [255, 0, 0, 255]);
 
   await page.evaluate(() => {
-    frameTest.viewer.setVisible('B', true);
+    frameTest.viewer.objects.update('B', {visible: true});
     frameTest.advance();
-    frameTest.viewer.setPlacement('B', {x: 35});
+    frameTest.viewer.objects.update('B', {placement: {x: 35}});
   });
   assert.equal(await pick(30, 33), 'B');
   await sample(68, 59, [0, 255, 0, 255]);
@@ -208,7 +208,7 @@ async function verifyFramePublication(page) {
   const changes = await page.evaluate(() => {
     const {viewer: v} = frameTest;
     const read = () => v.snapshot().objects.find(o => o.id === 'A');
-    const updates = inputs => v.setInputs([{objectId: 'A', inputs}]);
+    const updates = inputs => v.objects.updateMany([{objectId: 'A', inputs}]);
     const before = v.stats.orderBuilds;
     updates({level: .4});
     updates({title: '40 W'});
@@ -231,11 +231,11 @@ async function verifyFramePublication(page) {
     updates({level: null, title: '데이터 없음'});
     frameTest.advance();
     const missing = read();
-    v.setVisible('A', false);
+    v.objects.update('A', {visible: false});
     frameTest.advance();
     updates({level: .8, title: '정상'});
     frameTest.advance();
-    v.setVisible('A', true);
+    v.objects.update('A', {visible: true});
     frameTest.advance();
     const restored = read();
     return {before, after: v.stats.orderBuilds, halfway, continued, restarted, full, zero, missing, restored};
@@ -257,7 +257,7 @@ async function verifyFramePublication(page) {
   await page.mouse.wheel(0, 2500);
   await page.evaluate(() => {
     frameTest.advance();
-    frameTest.viewer.setInputs([{objectId: 'A', inputs: {title: 'latest'}}]);
+    frameTest.viewer.objects.updateMany([{objectId: 'A', inputs: {title: 'latest'}}]);
     frameTest.advance();
   });
   assert.equal(await page.evaluate(() => frameTest.viewer.snapshot().objects[0].elements[2].visible), false);
@@ -278,14 +278,14 @@ async function verifyFramePublication(page) {
     frameTest.viewer.dispose();
     frameTest.host.style.width = '100px';
     frameTest.viewer = frameTest.setup(frameTest.appearance);
-    frameTest.viewer.setVisible('B', false);
-    frameTest.viewer.setInputs([{objectId: 'A', inputs: {level: 0}}]);
+    frameTest.viewer.objects.update('B', {visible: false});
+    frameTest.viewer.objects.updateMany([{objectId: 'A', inputs: {level: 0}}]);
     await window.waitForCanvas(frameTest.viewer);
     frameTest.advance();
   });
   await page.waitForFunction(() => frameTest.viewer.snapshot().assets[0]?.ready, undefined, {polling: 50});
   const geometryUpdates = await page.evaluate(() => {
-    frameTest.viewer.setInputs([{objectId: 'A', inputs: {level: 1}}]);
+    frameTest.viewer.objects.updateMany([{objectId: 'A', inputs: {level: 1}}]);
     frameTest.advance();
     return frameTest.viewer.stats.elementRefreshes;
   });
@@ -461,9 +461,9 @@ async function verifyConvertedSample(page, url) {
     const x = (960 - width * zoom) / 2 - left * zoom;
     const y = (660 - height * zoom) / 2 - top * zoom;
     viewer.setCamera({pan: {x, y}, zoom});
-    viewer.setInputs(initial);
+    viewer.objects.updateMany(initial);
     const [cell] = bounds;
-    viewer.setInputs([{objectId: cell.id, inputs: {barVisible: true, level: .5}}]);
+    viewer.objects.updateMany([{objectId: cell.id, inputs: {barVisible: true, level: .5}}]);
     const device = bounds.at(-1);
     function focus(object, u, v) {
       const zoom = 2;
@@ -562,18 +562,18 @@ async function verifyValueQueue(page) {
       }
     }
     try {
-      viewer.setInputs(ids.map(objectId => ({objectId, inputs: {level: .1, label: 'old'}})));
+      viewer.objects.updateMany(ids.map(objectId => ({objectId, inputs: {level: .1, label: 'old'}})));
       await window.waitForCanvas(viewer);
       step();
       frames.length = 0;
       let budgetTime = performance.now();
       Object.defineProperty(performance, 'now', {value: () => budgetTime += 3, configurable: true});
       const start = viewer.stats.elementRefreshes;
-      viewer.setInputs(ids.map(objectId => ({objectId, inputs: {level: .5, label: 'pending'}})));
+      viewer.objects.updateMany(ids.map(objectId => ({objectId, inputs: {level: .5, label: 'pending'}})));
       step();
       const first = viewer.snapshot().objects;
       const elementUpdates = viewer.stats.elementRefreshes - start;
-      viewer.setInputs([{objectId: 'B', inputs: {level: .8}}, {objectId: 'A', inputs: {level: .7}}]);
+      viewer.objects.updateMany([{objectId: 'B', inputs: {level: .8}}, {objectId: 'A', inputs: {level: .7}}]);
       step();
       const second = viewer.snapshot().objects;
       step();

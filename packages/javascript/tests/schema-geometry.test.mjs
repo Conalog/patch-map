@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {contains, createDocumentCore, layout, transformPoint} from '../src/core.mjs';
-import {containsElement, projectElement} from '../src/element-geometry.mjs';
+import {createDocumentCore} from '../src/core.mjs';
+import {contains, transformPoint} from '../src/structure.mjs';
+import {containsElement, layout, projectElement} from '../src/element-geometry.mjs';
 
 function close(actual, expected) {
   assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} differs from ${expected}`);
@@ -58,7 +59,7 @@ test('reflected structural bounds and extended element hit retain the owner ID',
     const outside = transformPoint(object, 60, 15);
     assert.ok(!contains(object, outside.x, outside.y));
     assert.equal(core.hit(outside.x, outside.y), 'panel');
-    core.setVisible('panel', false);
+    core.objects.update('panel', {visible: false});
     assert.equal(core.hit(outside.x, outside.y), null);
     assert.equal(core.object('panel').width, 20);
   } finally {

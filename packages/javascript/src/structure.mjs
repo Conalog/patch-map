@@ -21,6 +21,18 @@ export function transformPoint(object, x, y) {
   };
 }
 
+export function contains(object, x, y) {
+  if (object.placement === null) return false;
+  const radians = (object.angle ?? 0) * Math.PI / 180;
+  const cosine = Math.cos(radians);
+  const sine = Math.sin(radians);
+  const dx = x - object.x;
+  const dy = y - object.y;
+  const u = (dx * cosine + dy * sine) / (object.scaleX ?? 1);
+  const v = (-dx * sine + dy * cosine) / (object.scaleY ?? 1);
+  return u >= 0 && v >= 0 && u <= object.width && v <= object.height;
+}
+
 function placement(value = {}) {
   const result = {
     x: finite(value.x, 'x'),
@@ -52,7 +64,6 @@ export function structureQueries({objects, grids, relations, reverseRelations, h
   return {
     object: id => read(objects, id),
     grid: id => read(grids, id),
-    relation: id => read(relations, id),
     connection: id => read(relations, id),
     hierarchy: id => read(hierarchies, id),
     parent(id) {
@@ -63,7 +74,7 @@ export function structureQueries({objects, grids, relations, reverseRelations, h
       assertActive?.();
       return [...(children.get(id) ?? [])];
     },
-    relatedRelationIds(id) {
+    connectionsOf(id) {
       assertActive?.();
       return [...(reverseRelations.get(id) ?? [])];
     },

@@ -14,8 +14,8 @@ test('structure alone preserves cell positions, connection links and inverse loo
   assert.deepEqual(map.object('G1.0.2'), view.object('G1.0.2'));
   assert.deepEqual(map.grid('G1').cells, {0: {0: 'G1.0.0', 2: 'G1.0.2'}});
   assert.deepEqual(map.connection('R1').links, document.structure.find(row => row.kind === 'connection').links);
-  assert.deepEqual(map.relatedRelationIds('G1.0.2'), ['R1']);
-  assert.deepEqual(map.relatedRelationIds('missing'), []);
+  assert.deepEqual(map.connectionsOf('G1.0.2'), ['R1']);
+  assert.deepEqual(map.connectionsOf('missing'), []);
   assert.equal(map.grid('missing'), undefined);
   assert.equal(map.connection('missing'), undefined);
   document.structure.find(row => row.kind === 'grid').emptyCells.push([0, 2]);
@@ -47,19 +47,19 @@ test('live structural queries use current placements and return detached records
   assert.equal(live.object('absent'), undefined);
   assert.equal(live.grid('absent'), undefined);
   assert.equal(live.connection('absent'), undefined);
-  assert.deepEqual(live.relatedRelationIds('absent'), []);
+  assert.deepEqual(live.connectionsOf('absent'), []);
   assert.throws(() => core.object('absent'), /UNKNOWN_OBJECT/);
 
-  core.setPlacement('I1', {x: 900});
+  core.objects.update('I1', {placement: {x: 900}});
   live.object('I1').x = 10;
   live.grid('G1').cells[0][2] = 'other';
   live.connection('R1').links[0].target = 'other';
-  live.relatedRelationIds('I1').pop();
+  live.connectionsOf('I1').pop();
   assert.equal(live.object('I1').x, 900);
   assert.equal(standalone.object('I1').x, 180);
   assert.equal(live.grid('G1').cells[0][2], 'G1.0.2');
   assert.equal(live.connection('R1').links[0].target, 'I1');
-  assert.deepEqual(live.relatedRelationIds('I1'), ['R1']);
+  assert.deepEqual(live.connectionsOf('I1'), ['R1']);
   core.dispose();
   for (const query of Object.values(live)) assert.throws(() => query('I1'), /DISPOSED/);
   assert.equal(standalone.object('I1').x, 180);
@@ -71,14 +71,14 @@ test('package root and core subpath expose the same v1-only creators', async () 
   assert.equal(root.createDocumentCore, core.createDocumentCore);
   assert.equal(root.createStructure, core.createStructure);
   assert.equal(typeof root.createViewer, 'function');
-  assert.equal(Object.hasOwn(root, 'createCore'), false);
-  assert.equal(Object.hasOwn(core, 'createCore'), false);
+  assert.deepEqual(Object.keys(root), ['createDocumentCore', 'createStructure', 'createViewer']);
+  assert.deepEqual(Object.keys(core), ['createDocumentCore', 'createStructure']);
   const host = {appendChild: () => assert.fail('a rejected document mounted a canvas')};
   const unversioned = {structure: {objects: []}, appearance: {scene: []}};
-  for (const options of [unversioned, {document: unversioned}, {document: {...unversioned, schemaVersion: 2}}]) {
+  const document = fixture();
+  for (const options of [document, unversioned, {document: unversioned}, {document: {...unversioned, schemaVersion: 2}}]) {
     assert.throws(() => root.createViewer(host, {...options, pixelRatio: 1}), /UNSUPPORTED_SCHEMA_VERSION/);
   }
-  const document = fixture();
   for (const entry of [root, core]) {
     const admitted = entry.createDocumentCore(document);
     assert.equal(admitted.object('I1').x, 180);

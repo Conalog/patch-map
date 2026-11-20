@@ -642,7 +642,7 @@ export async function verifySelectionGestures(page) {
     // The last group contains the distant grid and one movable object. Its
     // cached bounds exclude the new location until the new placement is drawn.
     const oldSpot = {x: 30, y: 145}, newSpot = {x: 4, y: 118};
-    const moveOwner = spot => page.evaluate(spot => selectionTest.viewer.setPlacement('moving', spot), spot);
+    const moveOwner = spot => page.evaluate(spot => selectionTest.viewer.objects.update('moving', {placement: spot}), spot);
     const cross = ({x, y}) => drag([x - 2, y + 2], [x + 6, y + 6]);
     for (const mode of ['box', 'paint']) {
       await moveOwner(oldSpot);
@@ -659,11 +659,11 @@ export async function verifySelectionGestures(page) {
 
     // Current core mutations must not affect a pointer until a frame publishes them.
     await reset();
-    await page.evaluate(() => selectionTest.viewer.setVisible('top', false));
+    await page.evaluate(() => selectionTest.viewer.objects.update('top', {visible: false}));
     await page.mouse.click(225, 45); await selected(['top']);
     await page.evaluate(() => selectionTest.advance());
     await page.mouse.click(225, 45); await selected(['bottom']);
-    await page.evaluate(() => selectionTest.viewer.setPlacement('bottom', {x: 250}));
+    await page.evaluate(() => selectionTest.viewer.objects.update('bottom', {placement: {x: 250}}));
     await page.mouse.click(225, 45); await selected(['bottom']);
     await page.evaluate(() => selectionTest.advance());
     await page.mouse.click(225, 45); await selected([]);

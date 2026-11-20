@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {transformPoint} from '../src/core.mjs';
+import {transformPoint} from '../src/structure.mjs';
 import {projectElement} from '../src/element-geometry.mjs';
 import {createSelectionPicker} from '../src/selection-picking.mjs';
 import {worldRectangle, rectangleContainedByBox, rectangleIntersectsBox, rectangleSegmentEntry} from '../src/selection-region.mjs';

@@ -24,7 +24,7 @@ function union(objects) {
 test('whole-scene defaults preserve stored document extents, including hidden geometry', () => {
   const core = createDocumentCore(fixture());
   assert.deepEqual(core.viewBounds(), {left: 15, top: 18, right: 242, bottom: 162});
-  core.setVisible('inv', false);
+  core.objects.update('inv', {visible: false});
   assert.deepEqual(core.viewBounds(), {left: 15, top: 18, right: 242, bottom: 162});
   core.dispose();
   const small = JSON.parse(readFileSync(new URL('../examples/small.json', import.meta.url)));
@@ -46,7 +46,7 @@ test('object targets support ID/ref/list forms, partial unknowns, empty results 
   }
   for (const targets of [[], 'absent', ['absent'], 'mppt']) assert.equal(core.viewBounds({targets}), null);
   assert.equal(core.viewBounds({filter: () => false}), null);
-  core.setPlacement('inv', {x: 200, y: 50});
+  core.objects.update('inv', {placement: {x: 200, y: 50}});
   assert.deepEqual(core.viewBounds({targets: 'inv'}), {left: 200, top: 50, right: 256, bottom: 120});
   core.dispose();
   assert.throws(() => core.viewBounds(), /DISPOSED/);
@@ -60,7 +60,7 @@ test('bounds transform actual structural corners through reflection, placement a
   close(core.viewBounds({targets: 'mirror'}), {left: 6, top: 16, right: 10, bottom: 20});
   close(core.viewBounds({targets: 'mirror'}, 90), {left: -20, top: 6, right: -16, bottom: 10});
   close(core.viewBounds({targets: 'mirror'}, 360_000_090), {left: -20, top: 6, right: -16, bottom: 10});
-  core.setGeometry('mirror', {placement: {x: 12}, bounds: {width: 8, height: 3}});
+  core.objects.update('mirror', {placement: {x: 12}, bounds: {width: 8, height: 3}});
   close(core.viewBounds({targets: 'mirror'}), {left: 6, top: 12, right: 12, bottom: 20});
   assert.equal(core.hit(7, 13), 'mirror');
   close(core.viewBounds({targets: 'diagonal'}, -45), {left: 0, top: 0, right: 10, bottom: 20});
@@ -99,7 +99,7 @@ test('explicit connection targets use all placed endpoint rectangles even with a
   onePlaced.structure[1] = {kind: 'object', id: 'b', placement: null};
   const other = createDocumentCore(onePlaced);
   assert.deepEqual(other.viewBounds({targets: 'wire'}), {left: 0, top: 0, right: 10, bottom: 20});
-  core.setPlacement('a', {x: -40});
+  core.objects.update('a', {placement: {x: -40}});
   assert.deepEqual(core.viewBounds({targets: 'wire'}), {left: -40, top: 0, right: 120, bottom: 110});
   core.dispose(); other.dispose();
 });
@@ -144,7 +144,7 @@ test('filter receives current logical visibility without depending on selectable
   const filter = candidate => { candidates.push(candidate); return candidate.visible; };
   assert.ok(core.viewBounds({targets: ['inv', 'inv'], filter}));
   assert.deepEqual(candidates, [{id: 'inv', kind: 'object', visible: true}]);
-  core.setVisible('inv', false);
+  core.objects.update('inv', {visible: false});
   assert.equal(core.viewBounds({targets: 'inv', filter}), null);
   assert.deepEqual(candidates.at(-1), {id: 'inv', kind: 'object', visible: false});
   assert.ok(core.viewBounds({targets: 'inv'}));
@@ -181,7 +181,7 @@ test('repeated tree occurrences aggregate by logical ref and invoke a filter onc
   const allCalls = [];
   core.viewBounds({filter: candidate => { allCalls.push(candidate.id); return true; }});
   assert.equal(allCalls.filter(id => id === 'roof.0.2').length, 1);
-  core.setVisible('roof.0.2', false);
+  core.objects.update('roof.0.2', {visible: false});
   assert.equal(core.viewBounds({targets: 'roof.0.2', filter: candidate => candidate.visible}), null);
   assert.deepEqual(core.viewBounds({targets: 'roof.0.2'}), expected);
   core.dispose();

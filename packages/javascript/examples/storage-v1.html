@@ -149,7 +149,7 @@ try {
     const targets = new Set(selected);
     const connections = new Set();
     for (const id of selected) {
-      for (const ref of viewer.structure.relatedRelationIds(id)) connections.add(ref);
+      for (const ref of viewer.structure.connectionsOf(id)) connections.add(ref);
     }
     for (const ref of connections) {
       for (const {source, target} of viewer.structure.connection(ref).links) {
@@ -184,7 +184,7 @@ try {
     animation.addEventListener('change', () => { viewport.animation = animation.checked; }, {signal});
     focus.addEventListener('click', () => viewport.focus({targets: panel}), {signal});
     fitSelection.addEventListener('click', () => viewport.fit({targets: viewer.selection.get()}), {signal});
-    document.querySelector('#fit-all').addEventListener('click', () => viewport.reset(), {signal});
+    document.querySelector('#fit-all').addEventListener('click', () => viewport.fit(), {signal});
     document.querySelector('#zoom-in').addEventListener('click', () => viewport.zoomBy(1.25), {signal});
     document.querySelector('#zoom-out').addEventListener('click', () => viewport.zoomBy(1 / 1.25), {signal});
     document.querySelector('#rotate').addEventListener('click', () => rotation.rotateBy(90), {signal});
