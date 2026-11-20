@@ -10,7 +10,7 @@
 
 `focus`는 대상 중앙으로 현재 배율을 유지하며 이동하고, `fit`은 대상을 화면 여백 안에 맞춘다. 실제 기준 도면 스트링을 기준으로 배치도에서는 24개 패널의 외곽, 트리에서는 스트링 노드의 외곽과 카메라 결과를 대조했다. Chrome 158의 WebGL2·WebGPU에서 회전된 본체 픽셀, 라벨의 화면 진입·이탈, 모서리 범위 선택, 페인트 방문 순서가 일치했다. [카메라 사용법](../../packages/javascript/docs/README.md#camera-and-viewport) · [회전 브라우저 검사](../../packages/javascript/tests/camera-browser.mjs)
 
-카메라 이동·맞춤·줌·회전은 기본 250ms로 전환하며 뷰별 또는 호출별로 끌 수 있다. 드래그는 표시 중인 위치에서 즉시 이어지고, 휠은 전환 중에도 커서 아래의 도면 좌표를 유지한다. 두 백엔드에서 전환 중 픽셀과 선택, 동작 줄이기 설정을 검증했다. 9,336패널의 WebGL2 배치도에서 격자 맞춤, 0.68배 줌, 이동, 회전, 패널 중앙 이동을 3회 반복했을 때 동작별 프레임 간격 p95는 16.7–16.8ms였다. 종료 시 패널 라벨은 233개였으며 이후 180ms 동안 추가 그리기는 0회였다. [조작별 측정](../../packages/javascript/artifacts/camera-motion/motion-final.json)
+API로 실행하는 이동·맞춤·줌·회전은 기본 250ms로 전환하며 뷰별 또는 호출별로 끌 수 있다. 드래그와 휠은 표시 중인 카메라에서 이어진다. 마우스 휠과 트랙패드 줌은 커서 아래의 도면 좌표를 고정하고 입력량을 다음 프레임에 바로 반영한다. 두 백엔드에서 전환 중 픽셀과 선택, 동작 줄이기 설정을 검증했다. 9,336패널의 WebGL2 배치도에서 격자 맞춤, 0.68배 줌, 이동, 회전, 패널 중앙 이동을 3회 반복했을 때 동작별 프레임 간격 p95는 16.7–16.8ms였다. 종료 시 패널 라벨은 233개였으며 이후 180ms 동안 추가 그리기는 0회였다. [조작별 측정](../../packages/javascript/artifacts/camera-motion/motion-final.json)
 
 같은 도면에서 고정 카메라 경로의 기존 mixed 부하도 대조했다. 직전 커밋 `f965b6fb5` 2회와 변경 후 4회에서 프레임 간격 p95는 16.7–16.8ms였고 가시 미완료와 최종 값 불일치는 0건이었다. 가시 갱신 제출 p95는 직전 69.0–84.4ms, 변경 후 88.5–222.3ms였으며 변경 후 재측정 두 회는 88.5ms와 96.7ms였다. 모든 실행이 300ms 예산을 통과했다. [직전 커밋](../../packages/javascript/artifacts/camera-motion/reference.log) · [변경 후](../../packages/javascript/artifacts/camera-motion/mixed-final.log) · [재측정](../../packages/javascript/artifacts/camera-motion/mixed-repeat.log)
 

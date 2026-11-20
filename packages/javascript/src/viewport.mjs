@@ -354,16 +354,16 @@ export function createViewport(options = {}, {bounds, request, alive}) {
       if (input !== undefined) throw new TypeError('INVALID_ZOOM_ANCHOR');
       input = anchor; anchor = undefined;
     }
-    const enabled = animationChoice(input);
+    const enabled = wheel ? false : animationChoice(input);
     const point = anchor === undefined ? [pending.width / 2, pending.height / 2] : pair(anchor, 'ZOOM_ANCHOR');
-    const view = destination();
+    const view = wheel ? pending : destination();
     const zoom = clamp(view.zoom * factor);
     if (zoom === view.zoom) return false;
-    const world = worldAt(wheel ? pending : view, point);
+    const world = worldAt(view, point);
     const next = anchored(view, world, point, zoom, view.angle);
-    const {changed} = launch(next, enabled, {anchor: point});
-    if (changed) { deferredFit = null; preserveFirstCenter = true; firstRawBasis = null; }
-    return changed;
+    launch(next, enabled, {anchor: point});
+    deferredFit = null; preserveFirstCenter = true; firstRawBasis = null;
+    return true;
   }
   function visibilityChanged() {
     const now = globalThis.performance.now();

@@ -43,7 +43,7 @@ const stop = viewer.viewport.onSettled(({centerWorld, scale, screenBounds}) => {
 stop();                                                      // Unsubscribe.
 ```
 
-Camera commands and wheel zoom ease out over 250 ms by default. Set the default at mount,
+Programmatic camera commands ease out over 250 ms by default. Set the default at mount,
 change it while the viewer is open, or override it for one command.
 
 ```js
@@ -60,9 +60,10 @@ viewer.rotation.rotateBy(90, {animation: true});
   returns to zero immediately. Setting `viewport.animation = false` during a transition
   brings the camera to its destination on the next submitted frame.
 - Repeated relative commands accumulate their destinations. The viewer starts the
-  next transition where the last one was displayed. Wheel zoom keeps the point under
-  the cursor fixed. A drag takes over the current camera and follows the pointer
-  directly. Initial framing and reduced-motion preferences use the final pose immediately.
+  next transition where the last one was displayed. Wheel and trackpad zoom take over
+  the current camera and apply incoming deltas on the next frame, keeping the point
+  under the cursor fixed. A drag also follows the pointer directly. Initial
+  framing and reduced-motion preferences use the final pose immediately.
 - During an animated fit, the selected bounds' center moves straight toward the screen center
   as the view zooms in. Scale changes by equal ratios for equal progress along that path.
   Fitting back out to the overview carries the previous center to its place in the overview.

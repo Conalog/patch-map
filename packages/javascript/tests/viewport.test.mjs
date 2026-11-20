@@ -640,24 +640,50 @@ test('animated zoom retains the same cursor world point at every intermediate sc
   for (const now of [0, 16, 50, 125, 200, 250]) {
     model.advance(now);
     world(model.pending, cursor).forEach((coordinate, index) => close(coordinate, anchor[index]));
+    if (now > 0 && now < 250) assert.ok(model.pending.zoom > 1 && model.pending.zoom < 4);
   }
   publish(); close(model.pending.zoom, 4);
 });
 
-test('wheel bursts keep advancing and pin the visible world point at each new cursor', t => {
-  const {model, publish} = smooth(t);
-  model.advance(0);
-  for (let index = 0; index < 15; index++) {
-    const cursor = [100 + index * 11, 170 - index * 3];
-    const anchor = world(model.pending, cursor), zoom = model.pending.zoom;
-    model.wheelZoomBy(1.05, cursor);
-    model.advance((index + 1) * 16);
+test('wheel deltas accumulate at each cursor before the next frame, without an animation tail', t => {
+  const {model, api, rotation, publish} = smooth(t);
+  rotation.set(37, {animation: false}); publish();
+  const initial = api.snapshot();
+  let zoom = initial.scale;
+  for (const [factor, cursor] of [[1.05, [110, 170]], [1.02, [120, 175]], [.96, [127, 180]]]) {
+    const anchor = world(model.pending, cursor);
+    assert.equal(model.wheelZoomBy(factor, cursor), true);
+    zoom *= factor;
+    close(model.pending.zoom, zoom);
     world(model.pending, cursor).forEach((coordinate, axis) => close(coordinate, anchor[axis]));
-    if (index > 0) assert.ok(model.pending.zoom > zoom, 'retargeting must advance on every subsequent frame');
-    publish();
   }
-  model.advance(1000); publish();
-  close(model.pending.zoom, 1.05 ** 15);
+  assert.deepEqual(api.snapshot(), initial);
+  publish(); close(api.snapshot().scale, zoom);
+  assert.equal(model.animating, false);
+  assert.equal(model.advance(500), false);
+});
+
+test('wheel takes over the displayed scale and rotation during a camera transition', async t => {
+  const {model, api, rotation, publish} = smooth(t);
+  api.restore({centerWorld: [200, 100], scale: 4});
+  const handle = rotation.animateTo(90);
+  model.advance(0); model.advance(50); publish();
+  const before = {...model.pending}, cursor = [140, 210], anchor = world(before, cursor);
+  assert.equal(model.wheelZoomBy(.98, cursor), true);
+  assert.equal(model.animating, false);
+  close(model.pending.zoom, before.zoom * .98);
+  close(model.pending.angle, before.angle);
+  world(model.pending, cursor).forEach((coordinate, axis) => close(coordinate, anchor[axis]));
+  assert.deepEqual(await handle.finished, {status: 'cancelled', angle: before.angle});
+});
+
+test('wheel consumes a delta that reaches the queued zoom before the command starts', t => {
+  const {model, api} = smooth(t);
+  const cursor = [110, 170];
+  api.zoomBy(2, cursor);
+  assert.equal(model.wheelZoomBy(2, cursor), true);
+  close(model.pending.zoom, 2);
+  assert.equal(model.animating, false);
 });
 
 test('an idle frame timestamp does not instantly finish a later navigation command', t => {

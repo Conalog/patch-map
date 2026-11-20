@@ -112,20 +112,23 @@ export async function verifyCamera(page) {
       return {focus,fit,distances,
         focusIntermediate:focusing.some(view => view.y < 100 && view.y > 48),
         fitIntermediate:fitting.some(view => view.zoom > 2 && view.zoom < 4),
-        wheelIntermediate:wheeling.some(view => view.zoom < 4 && view.zoom > anchor.scale),
+        wheelScales:wheeling.map(view => view.zoom),
         anchorError:Math.max(...wheeling.map(view => Math.abs((200 - view.x)/view.zoom - 10))),
         wheel:[ignored,atLimit,accepted],anchor,resized,selected:v.selection.get(),
         cancelled:await interrupted.finished};
     });
     const near = (values,expected) => values.every((v,i) => Math.abs(v - expected[i]) < 1e-8);
-    assert.ok(controls.focusIntermediate && controls.fitIntermediate && controls.wheelIntermediate);
+    assert.ok(controls.focusIntermediate && controls.fitIntermediate);
+    assert.ok(controls.wheelScales.length > 0);
+    assert.ok(controls.wheelScales.every(zoom => Math.abs(zoom - 4 * Math.exp(-.2)) < 1e-8),
+      'wheel zoom reaches its target on the first submitted frame and stays there');
     let previous = Math.hypot(66,40) * .2;
     for (const d of controls.distances) {
       assert.ok(d <= previous + 1e-7, 'fit must move the off-center panel toward the center on each submitted frame');
       previous = d;
     }
     assert.ok(previous < 1e-7);
-    assert.ok(controls.anchorError < 1e-8, 'the point under the wheel cursor stays fixed throughout the animation');
+    assert.ok(controls.anchorError < 1e-8, 'the point under the wheel cursor stays fixed');
     assert.ok(near(controls.focus.centerWorld,[26,0]));
     assert.equal(controls.focus.scale,2);
     assert.equal(controls.fit.scale,4);
