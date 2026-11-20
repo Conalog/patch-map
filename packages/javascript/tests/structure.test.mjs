@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {createStructure} from '@conalog/patch-map-rebuild/headless';
+import {createStructure} from '@conalog/patch-map/headless';
 import {createDocumentCore} from '../src/core.mjs';
 
 const fixture = () => JSON.parse(readFileSync(new URL('../examples/small.json', import.meta.url), 'utf8'));
@@ -64,11 +64,11 @@ test('live structural queries use current placements and return detached records
 });
 
 test('viewer and headless package entries expose their v1 factories', async () => {
-  const root = await import('@conalog/patch-map-rebuild');
-  const headless = await import('@conalog/patch-map-rebuild/headless');
+  const root = await import('@conalog/patch-map');
+  const headless = await import('@conalog/patch-map/headless');
   assert.deepEqual(Object.keys(root), ['createViewer']);
   assert.deepEqual(Object.keys(headless), ['createStructure']);
-  await assert.rejects(import('@conalog/patch-map-rebuild/core'), {code: 'ERR_PACKAGE_PATH_NOT_EXPORTED'});
+  await assert.rejects(import('@conalog/patch-map/core'), {code: 'ERR_PACKAGE_PATH_NOT_EXPORTED'});
   const host = {appendChild: () => assert.fail('a rejected document mounted a canvas')};
   const unversioned = {structure: {objects: []}, appearance: {scene: []}};
   const document = fixture();
@@ -96,7 +96,7 @@ test('headless reads structure without DOM, Three.js, a view runtime or appearan
       return result;
     }});
     assert.equal(typeof document, 'undefined');
-    const {createStructure} = await import('@conalog/patch-map-rebuild/headless');
+    const {createStructure} = await import('@conalog/patch-map/headless');
     const stored = {schemaVersion: 1, structure: [{kind: 'object', id: 'P',
       placement: {x: 3, y: 4}, bounds: {width: 10, height: 20}}]};
     assert.equal(createStructure(stored).get('P').placement.x, 3);

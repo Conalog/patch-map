@@ -1,6 +1,6 @@
 # PatchMap alpha.12와 Three.js 뷰어 기능 비교
 
-2026-11-21 D37 뷰어 인터페이스 반영. 배포본 `@conalog/patch-map@1.0.0-alpha.12`와 현재 워크트리 `0.0.0-local`의 뷰어 동작을 비교했다. 마지막 열은 제품 요구와 설계 후보를 구별한다. [alpha API 안내](https://github.com/Conalog/patch-map/blob/js-v1.0.0-alpha.12/packages/javascript/docs/README.md) · [Three.js 구현 범위](../../packages/javascript/docs/README.md) · [첫 제품 범위](SPEC.md#1-목적과-첫-범위)
+2026-11-21 D37 뷰어 인터페이스 반영. 같은 패키지명과 버전(`@conalog/patch-map@1.0.0-alpha.12`)을 쓰는 PixiJS 배포본과 현재 워크트리의 Three.js 구현을 비교한다. 마지막 열은 제품 요구와 설계 후보를 구별한다. [alpha API 안내](https://github.com/Conalog/patch-map/blob/js-v1.0.0-alpha.12/packages/javascript/docs/README.md) · [Three.js 구현 범위](../../packages/javascript/docs/README.md) · [첫 제품 범위](SPEC.md#1-목적과-첫-범위)
 
 | 사용 시나리오 | 기존 alpha.12 | 현재 Three.js | 서비스 필요성 · 남은 설계 |
 |---|---|---|---|
@@ -31,7 +31,7 @@
 다음 예제는 셀 ID를 생성하거나 나열할 필요 없이 셋째 열만 다른 색으로 그린다. 크기가 지정된 `#map` 요소에 연결한다.
 
 ```js
-import {createViewer} from '@conalog/patch-map-rebuild';
+import {createViewer} from '@conalog/patch-map';
 
 const viewer = createViewer(document.querySelector('#map'), {
   document: {

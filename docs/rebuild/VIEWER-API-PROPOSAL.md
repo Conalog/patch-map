@@ -51,7 +51,7 @@ Chrome WebGL2에서 기본 v1 문서를 두 뷰로 열어 확인했다. 최상�
 아래는 기본 v1 예제 문서, 크기가 지정된 컨테이너, 선택 맞춤 버튼을 받는 화면 컴포넌트다. 마운트 직후에도 정리 함수를 사용할 수 있다.
 
 ```js
-import {createViewer} from '@conalog/patch-map-rebuild';
+import {createViewer} from '@conalog/patch-map';
 
 export function mountLayout(host, doc, fitButton, showDetails, reportError) {
   const viewer = createViewer(host, {document: doc, view: 'layoutView'});

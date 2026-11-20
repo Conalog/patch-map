@@ -1,12 +1,12 @@
 # Local viewer vertical slice
 
-The private Three.js PoC reads the agreed [v1 stored document](../../../docs/rebuild/STORAGE-V1.md).
-Use `createViewer` from the package root to open a view. For read-only structural queries in Node or the browser, import `createStructure` from `@conalog/patch-map-rebuild/headless`. The [viewer contract](../../../docs/rebuild/VIEWER-API-PROPOSAL.md) defines the service interface. Package release qualification is pending.
+This worktree contains the private Three.js implementation of `@conalog/patch-map@1.0.0-alpha.12`. It reads the agreed [v1 stored document](../../../docs/rebuild/STORAGE-V1.md). The registry release at the same version uses PixiJS.
+Use `createViewer` from the package root to open a view. For read-only structural queries in Node or the browser, import `createStructure` from `@conalog/patch-map/headless`. The [viewer contract](../../../docs/rebuild/VIEWER-API-PROPOSAL.md) defines the service interface. Package release qualification is pending.
 
 ## Open a stored document
 
 ```js
-import {createViewer} from '@conalog/patch-map-rebuild';
+import {createViewer} from '@conalog/patch-map';
 
 const doc = await fetch('/examples/storage-v1.json').then(response => response.json());
 const viewer = createViewer(document.getElementById('map'), {
@@ -27,7 +27,7 @@ Give each host a nonzero size. Use `view: 'treeView'` for a second, independentl
 `createStructure(doc)` validates the v1 structure once and returns a read-only query object. Pass a full document or just its `schemaVersion` and `structure`. It reads no appearance and loads no renderer.
 
 ```js
-import {createStructure} from '@conalog/patch-map-rebuild/headless';
+import {createStructure} from '@conalog/patch-map/headless';
 
 const structure = createStructure({schemaVersion: 1, structure: rows});
 const panel = structure.get(panelId);
@@ -336,7 +336,7 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
   An interrupted animation begins from the last rendered number. A hidden
   object's first visible frame and text returning from LOD use the latest value.
   Failed images are omitted and reported by asset ID in `diagnostics.snapshot().assets`.
-- Benchmarks import `createDiagnosticViewer` from `@conalog/patch-map-rebuild/diagnostics`. It returns the same service handle with an additional `diagnostics` property providing live read-only stats, the mounted canvas, captured frame, core inspection and `snapshot()`. Set `capture` or pass `onFrame` to that factory to enable readback or frame instrumentation. With an `onFrame` observer, `logical` reports the latest
+- Benchmarks import `createDiagnosticViewer` from `@conalog/patch-map/diagnostics`. It returns the same service handle with an additional `diagnostics` property providing live read-only stats, the mounted canvas, captured frame, core inspection and `snapshot()`. Set `capture` or pass `onFrame` to that factory to enable readback or frame instrumentation. With an `onFrame` observer, `logical` reports the latest
   offscreen-only revision per object since the previous frame. These updates
   do not request an extra draw.
 - Basic multiline CanvasTexture text and supplied SVG images. Text LOD below
@@ -410,7 +410,7 @@ comparison.
 
 To enable the PixiJS comparison after `npm ci --ignore-scripts`, run
 `npm run build:benchmark-alpha` in this package. The page loads the npm
-`@conalog/patch-map@1.0.0-alpha.12` release with PixiJS 8.22.0 when selected.
+`@conalog/patch-map@1.0.0-alpha.12` release with PixiJS 8.22.0 when selected. The benchmark installs that release under the dev dependency alias `@conalog/patch-map-pixi`.
 Both engines read the same v1 document and initial input array. A benchmark-only adapter
 projects that document into the comparison release’s records. The panel IDs, links, scale, input seed and period are shared. **장면 적용** loads a static view. **부하 실행** uses the selected
 scenario's schedule. **전체 패널 부하 실행** updates every panel on every tick,

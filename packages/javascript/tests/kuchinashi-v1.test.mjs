@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import test from 'node:test';
-import {createStructure} from '@conalog/patch-map-rebuild/headless';
+import {createStructure} from '@conalog/patch-map/headless';
 import {convertKuchinashiV1} from '../tools/kuchinashi-v1.mjs';
 
 const percent = value => ({unit:'%',value});
