@@ -6,7 +6,7 @@
 
 `patch-service`의 Pixi 위젯은 선택 ID와 여러 필터의 결과를 합친다. 연관 강조 옵션을 켜면 서비스가 배치도 또는 결선 트리의 대응 설비를 찾아 최종 ID 집합을 만든다. 선택한 패널에 따라 같은 스트링의 패널, 인버터, 접속함이 들어갈 수 있다. 원본에서 작성한 item과 생성된 격자 셀에 각각 같은 배율을 적용한다. 집합 안은 1, 밖은 0.32다. 집합이 비면 효과를 지운다. 배치도의 결선 선은 이 범위 밖에 있다.
 
-근거는 서비스 체크아웃 `217eca0ec`의 `src/lib/dashboard/widgets/plant-map-pixi/focus-presentation.js` 및 인접 테스트, `src/lib/features/plantmap/runtime/physical-highlight.js`다. 기존 alpha.12는 여러 키를 곱하는 범용 레이어도 지원했다. 서비스의 이 두 키는 하나의 강조 결과를 서로 다른 대상 종류에 전달하는 데 쓰인다. [뷰어 기능 비교](VIEWER-COMPARISON.md)
+근거는 `patch-service@217eca0ec:src/lib/dashboard/widgets/plant-map-pixi/focus-presentation.js` 및 인접 테스트, `patch-service@217eca0ec:src/lib/features/plantmap/runtime/physical-highlight.js`다. 기존 alpha.12는 여러 키를 곱하는 범용 레이어도 지원했다. 서비스의 이 두 키는 하나의 강조 결과를 서로 다른 대상 종류에 전달하는 데 쓰인다. [뷰어 기능 비교](VIEWER-COMPARISON.md)
 
 서비스의 기존 결선 화면은 화면용 ID를 새로 만든다. 예를 들어 원래 셀 `pg-1.0.1`이 `wm-panels-str-1.0.1`로, 결선 `str-1`이 `wm-node-str-1`로 표시된다. v1 트리는 원래 ID를 사용한다. 서비스 어댑터는 연관 대상을 계산한 뒤 원래 ID를 전달한다. 기존 결선 화면의 결과를 재사용할 때는 서비스의 투영 대응표로 역변환한다. 새 뷰어가 예전 ID 접두어를 해석하거나 원본에 없는 설비를 생성할 필요가 없다. 서비스의 `wiring-view-blueprint.test.js`에 이 두 대응 사례가 있다. [v1 저장 계약](STORAGE-V1.md)
 
@@ -34,7 +34,7 @@ layoutViewer.highlight.clear();
 
 기존 뷰어의 프레임 요청과 그리기 순서를 사용한다. 연달아 들어온 강조 변경은 다음 제출 프레임에서 마지막 상태를 한 번 반영한다. 서비스가 동일한 집합과 배율을 재전달해도 화면 작업을 추가하지 않는다. 카메라 이동, 막대 보간, 라벨 LOD 재진입, 늦게 로드된 이미지가 현재 강조 배율을 사용해야 한다. 선택 테두리는 별도로 그린다. [뷰어](../../packages/javascript/src/three-viewer.mjs) · [배치 렌더링](../../packages/javascript/src/rect-batch.mjs) · [이미지와 글자 재질](../../packages/javascript/src/three-backend.mjs)
 
-강조 중 대상만 A에서 B로 바뀌면 구성원이 달라진 노드의 표현만 갱신하는 것을 목표로 한다. 켜기·끄기나 배율 변경은 배경 전체에 영향을 주므로 따로 측정한다. 이를 위해 전 패널의 `setInputs`를 재호출하거나 선택·공간 인덱스·라벨 atlas를 다시 만들 필요는 없다. 배율을 전달할 GPU 자료구조는 기존 배칭 경로와의 비교 측정 후 결정한다.
+강조 중 대상만 A에서 B로 바뀌면 구성원이 달라진 노드의 표현만 갱신하는 것을 목표로 한다. 켜기·끄기나 배율 변경은 배경 전체에 영향을 주므로 따로 측정한다. 이를 위해 전 패널의 실시간 입력을 재전달하거나 선택·공간 인덱스·라벨 atlas를 다시 만들 필요는 없다. 배율을 전달할 GPU 자료구조는 기존 배칭 경로와의 비교 측정 후 결정한다.
 
 ## 구현 시 통과 기준
 

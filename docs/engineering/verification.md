@@ -1,75 +1,43 @@
 # Verification policy
 
-Choose checks from changed behavior and resources. Tests verify product
-semantics directly; release tooling verifies the package and current browser
-resource lifecycle.
+Choose checks from changed behavior and resources. JavaScript uses Node 22 and
+standalone commands in `packages/javascript/`; the
+[implementation plan](../rebuild/IMPLEMENTATION-PLAN.md) and
+[package documentation](../../packages/javascript/docs/README.md#evidence) identify
+focused tests. The removed alpha TypeScript/PixiJS checks and root `js:*` commands
+are not rebuild gates. Flutter checks remain in the
+[development environment](flutter-package.md) and [runtime qualification](flutter-runtime/coverage.md).
 
-## Default loop
-
-```bash
-cd packages/javascript
-npx vitest run tests/<owner>/<focused>.test.ts --maxWorkers=2
-```
-
-Start with the focused test owned by the changed boundary. Add `npm run
-typecheck` and `npm run lint` when TypeScript, imports, or linted configuration
-changes. Do not repeatedly run broad suites while editing: pull-request CI owns
-the complete gate matrix. Use `npm test` locally only when behavior crosses
-several owners or a focused witness cannot cover the changed contract.
-
-Run these forwarding commands from the repository root for runtime or release risk:
-
-```bash
-npm run js:build
-npm run verify:docs
-npm run js:verify:package -- --require-audit
-npm run js:performance:smoke
-npm run js:verify:memory
-```
-
-## Risk routing
-
-| Changed risk | Evidence |
-| --- | --- |
-| Internal engineering documentation only | owning page review and `npm run verify:docs` |
-| Packaged public documentation or license assets | owning page review, `npm run verify:docs`, and package verification |
-| Types, exports, examples, public API | focused API tests, typecheck, build, package verification |
-| Semantic state, ordering, failure meaning | focused product tests; full unit only when shared ordering crosses owners |
-| Import or ownership boundary | architecture boundary tests, typecheck, lint, and build |
-| PixiJS, canvas, frame scheduling, renderer loss | focused rendering tests; benchmark smoke or memory only for the affected hot path or resource lifecycle |
-| Asset, font, capture, package contents | focused tests, package verification; memory for retained resources |
-| Destroy, listener, timer, pending work | lifecycle tests and memory verification |
-| Measured hot path | correctness checks plus comparable baseline/candidate measurements |
+For documentation-only changes, review affected owners and run
+`npm run verify:docs` from the repository root, followed by `git diff --check`.
+The documentation gate checks current links, source paths and page budgets.
+Shared or Flutter tooling changes retain their applicable focused checks.
 
 ## Performance
 
-- Treat user-visible performance as an invariant for every implementation, but
-  measure only when the change touches a hot path or existing evidence shows a
-  material scaling risk. Prefer removing unnecessary work over speculative
-  tuning.
-- A refactor has no performance claim unless environment, workload, warmup,
-  sampling, and concurrency are held constant against a baseline.
-- Judge materiality at the user-visible milestone and representative scale.
-  Report the absolute delta in milliseconds before the relative percentage. A
-  one-off 1–2 ms delta within measurement noise is neutral by itself, even when
-  a small baseline makes the percentage or p95 change look large.
-- Relative percentages and p95 are supporting evidence, not standalone failure
-  gates. Treat a slowdown as material when a repeated comparable result exceeds
-  noise and can cause a missed frame, input lag, a long task, or a noticeable
-  completion delay. Small per-frame costs may still be material when they
-  compound across every frame or cross an existing frame budget.
-- `performance:smoke` proves the benchmark path and lifecycle, not speed.
-- Use `performance:benchmark` for renderer, animation, text, or interaction hot
-  paths; `performance:update` for transaction work; and
-  `performance:extraction` for capture/readback changes.
-- `verify:memory` is the release gate for retained heap and resource cleanup.
-- Results are current-run artifacts under ignored `.artifacts/performance/`.
-  Historical result files are not source-controlled release authority.
+- Treat user-visible performance as an invariant, measuring when a hot path changes
+  or concrete evidence shows scaling risk. Start with correctness checks.
+- Hold environment, workload, warmup, sampling and concurrency constant between
+  baseline and candidate. Use the current JavaScript benchmark commands and
+  protocol linked from the implementation plan, or Flutter's owning runtime runner.
+- Report absolute milliseconds before percentages. A one-off 1–2 ms delta within
+  noise is neutral; repeated comparable regressions that miss a frame, delay input
+  or create a long task are material. Small repeated costs can compound.
+- Preserve submitted-frame correctness and final values when comparing speed.
+  A command smoke check demonstrates execution, not performance qualification.
+- Store current-run evidence under ignored artifact paths, together with source,
+  input and environment identity. Historical results do not qualify changed code.
+
+## Preserved shared and Flutter release checks
+
+The following routing describes retained tooling and historical npm qualification.
+It does not establish build, declarations, package or release readiness for the
+private JavaScript rebuild. See [release operations](releases.md).
 
 ## Documentation and package boundaries
 
-- JavaScript behavior and failure meaning live under `packages/javascript/docs/`;
-  exact shapes come from exported TypeScript declarations. Flutter consumer
+- JavaScript local behavior, commands and qualification limits live in the
+  [package documentation](../../packages/javascript/docs/README.md). Flutter consumer
   API usage lives in its [package README](../../packages/flutter/README.md);
   runtime contracts and qualification belong to the [runtime owner](flutter-runtime/README.md).
 - Internal ownership and gate routing live under `docs/engineering/` and are not
@@ -108,7 +76,7 @@ npm run js:verify:memory
   dependency waiting on successful runs, but host builds may consume runner time
   even when Flutter verification fails.
 - Routers link to one owner instead of copying contracts.
-- `verify:package` installs the generated tarball and checks ESM, CommonJS,
-  declarations, examples, assets, interaction, capture, and teardown.
+- The historical npm `verify:package` gate checked installed tarball consumers.
+  That gate is not implemented for the private JavaScript rebuild.
 - Tests, source, engineering docs, performance tooling, verification code, and
   generated artifacts must not enter the published tarball.

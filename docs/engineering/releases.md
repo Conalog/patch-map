@@ -1,23 +1,24 @@
 # Independent npm and Dart releases
 
-This page owns version planning, tags, registry publication, external setup and
-retries for the two peer packages. Flutter SDK and native host setup belong to
-the [development environment](flutter-package.md). Consumer support belongs to
-each package's public documentation; release automation does not qualify it.
+This page owns version planning, publication, setup and retries. Flutter setup belongs to the
+[development environment](flutter-package.md); package docs own consumer support. Automation does not qualify runtime behavior.
+
+npm instructions describe the preserved alpha release branch. The private rebuild is not publishable;
+see its [qualification limits](../../packages/javascript/docs/README.md). Flutter requirements remain unchanged.
 
 ## Independent release contract
 
 | Owner | Registry/version source | Tag / release PR |
 | --- | --- | --- |
-| `packages/javascript` | npm `@conalog/patch-map` / [package.json](../../packages/javascript/package.json) | `js-v<version>` / `chore: release js <version>` |
+| `packages/javascript` | npm `@conalog/patch-map` / release-branch manifest | `js-v<version>` / `chore: release js <version>` |
 | `packages/flutter` | pub.dev `conalog_patch_map` / [pubspec.yaml](../../packages/flutter/pubspec.yaml) | `dart-v<version>` / `chore: release dart <version>` |
 
 `release-please.yaml` runs on `release/1.0` pushes and plans separate PRs, tags and GitHub Releases.
 The [npm publishing workflow](../../.github/workflows/publish.yaml) pins Node 24 with its bundled npm CLI for Trusted Publishing.
 CI, release planning and Dart publishing read the exact Node 22 version from [`.nvmrc`](../../.nvmrc). Keep historical `v*` releases; the pinned planner uses npm's actual v1.0.0-alpha.9 boundary until its first prefixed
 release. Dart-only releases leave npm and the root lock version unchanged. Dart starts at alpha.1; its manifest entry appears in the first release PR, not
-before planning. Release histories live in the package-local [JavaScript changelog](../../packages/javascript/CHANGELOG.md)
-and [Flutter changelog](../../packages/flutter/CHANGELOG.md); preserve their historical release links.
+before planning. Preserve the historical JavaScript changelog in Git and the
+[Flutter changelog](../../packages/flutter/CHANGELOG.md), including release links.
 
 The planner writes Dart's exact version into `pubspec.yaml` and the example's
 path dependency lock while preserving other YAML bytes. Package versions do not
@@ -58,11 +59,9 @@ Tooling, dependency and workflow changes retain the validation required by
 A Dart release PR still runs its own required native checks; unrelated JS work
 must not add a Dart note or cause a needless update of that PR.
 
-The initial peer-release bootstrap starts immediately after the last
-single-package npm release, `v1.0.0-alpha.9`. This includes the peer-package
-foundation and later common changes without presenting historical npm-only
-features as Dart additions. Once published, each package uses its own release
-boundary; the bootstrap does not replace either package's release history.
+Peer-release bootstrap starts after `v1.0.0-alpha.9`, including the foundation and
+later common changes. Historical npm-only features are not Dart additions. After
+publication each package uses its own boundary and preserves its release history.
 
 ## External setup and first Dart publication
 

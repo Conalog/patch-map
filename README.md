@@ -8,23 +8,23 @@ The original implementation remains available in the base branch and Git history
 
 - `packages/flutter/`: preserved unchanged (`conalog_patch_map` alpha.3).
 - `shared/`: preserved shared icons, fonts and other Flutter inputs.
-- `verification/`, `conformance/`, `.github/`, `docs/engineering/`: retained
-  shared/Flutter tooling and historical contracts. JavaScript and cross-runtime
-  references describe the old implementation, not a contract for the rebuild.
+- `verification/`, `conformance/`, `.github/`: retained shared/Flutter tooling
+  and historical cross-runtime contracts. `docs/engineering/` routes current
+  implementation work to rebuild and Flutter owners.
 - `packages/javascript/`: the new private local viewer slice, with its own package
   commands and focused checks. The preserved `tests/fixtures/large-grid-scene.json`
   remains at its original path for unchanged Flutter tests.
-- `docs/rebuild/`: current authority for new JS work. Start with [SPEC](docs/rebuild/SPEC.md), [v1 storage contract](docs/rebuild/STORAGE-V1.md), [STATUS](docs/rebuild/STATUS.md), then [implementation plan](docs/rebuild/IMPLEMENTATION-PLAN.md) and [actual local APIs/tests](packages/javascript/docs/README.md). Draft fields are not final API contracts.
+- `docs/rebuild/`: current authority for new JS work. Start with [SPEC](docs/rebuild/SPEC.md), [v1 storage contract](docs/rebuild/STORAGE-V1.md), [STATUS](docs/rebuild/STATUS.md), then [implementation plan](docs/rebuild/IMPLEMENTATION-PLAN.md) and [actual local APIs/tests](packages/javascript/docs/README.md). Design review records do not override the v1 contract or implemented API.
 
 Use Node.js 22. `npm ci` installs the retained private verification workspace.
 `npm run assets:prepare` prepares Flutter assets only. Flutter package source and
 its package-local configuration were not changed by this preparation commit.
 
-The inherited combined documentation checks, release planners and CI workflows
-still assume both packages exist. They are not a passing validation or publication
-path for this temporary scaffold; rework them for the replacement package
-before using this branch for releases or merging it. No workflow has
-been deployed or run remotely by this change.
+`npm run verify:docs` checks current documentation links, source paths and budgets.
+The inherited release planners and combined CI workflows still assume the alpha
+package. They do not qualify or publish the private rebuild; rework them before
+using this branch for releases. No workflow has been deployed or run remotely
+by this change.
 
 The shared evidence helper was moved out of the deleted JS package into
 `verification/conformance/legacy-js-package-evidence.mjs` to preserve shared

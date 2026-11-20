@@ -4,6 +4,10 @@
 and native-font provenance. JavaScript and Flutter publication artifacts are
 self-contained; consumers do not need the repository or its preparation tools.
 
+The JavaScript output column records the removed alpha package. The private
+Three.js rebuild currently uses service-supplied assets and has no qualified npm
+asset packaging path. Flutter sources, outputs and preparation remain active.
+
 ## Sources and outputs
 
 | Input | JavaScript | Flutter |
@@ -35,13 +39,11 @@ are ignored by Git. Only their canonical inputs and tooling are committed.
 From the repository root, using Node 22:
 
 ```sh
-npm run assets:prepare                 # both packages
-npm run assets:prepare -- flutter      # Flutter only
-npm run assets:prepare -- javascript   # npm license only
+npm run assets:prepare                 # current root command: Flutter only
 ```
 
-JavaScript's build/prepack prepares the license and reads SVG/font sources
-directly. Source tests and development servers do not need copied resources.
+The historical JavaScript build/prepack prepared its license and read SVG/font
+sources directly; these are not current rebuild commands.
 Flutter's repository analyze/test/package commands prepare assets before pub
 resolution and before creating the alternate-SDK example copy. Native host CI
 and Dart candidate CI prepare them before their direct Flutter commands.

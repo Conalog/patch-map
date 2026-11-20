@@ -9,15 +9,13 @@ For new JavaScript work, read in this order:
 2. `docs/rebuild/STATUS.md`: current state, limits and next work.
 3. `docs/rebuild/IMPLEMENTATION-PLAN.md`: ownership and change-flow plan.
 4. `packages/javascript/docs/README.md`: actually implemented local APIs and tests.
-`DATA-CONTRACT-DRAFT.md` contains proposals, not a frozen public schema.
 The original conversation excerpts are evidence, not newer implementation commands.
 
-The historical routing below applies to preserved Flutter/shared work and legacy
-reference only; it must not override the rebuild documents or restore alpha APIs.
+The routing below applies to the current JavaScript implementation and preserved
+Flutter/shared work; it must not restore alpha APIs.
 Use Node 22 and the standalone JavaScript package commands. Root `js:*` and
 combined historical release/CI checks are not qualification gates for this slice.
-Preserve Flutter/shared assets, the original fixture and lab results. No commits
-or pushes are authorized by this documentation cleanup task.
+Preserve Flutter/shared assets, the original fixture and lab results.
 
 ---
 
@@ -28,21 +26,20 @@ or pushes are authorized by this documentation cleanup task.
 - Use Node.js 22 for repository work (`nvm use`) and npm for project commands.
 - Read this file, then choose one documentation router. For JavaScript behavior,
   usage, integration, or compatibility, start at
-  `packages/javascript/docs/README.md` and select one owning page. Flutter
+  `packages/javascript/docs/README.md`. Flutter
   consumer setup starts at `packages/flutter/README.md`. For implementation,
   refactoring, testing, architecture, or
-  performance work, start at `docs/engineering/README.md` and use
-  `docs/engineering/system-map.md` to find the narrow source owner, focused
-  tests, and risk gate.
+  performance work, start at `docs/engineering/README.md`; its system map routes
+  to the current JavaScript implementation plan or Flutter runtime owner.
 - Do not scan all of `docs/**` or `packages/javascript/src/**` first. Expand from the selected owner
   only when it links to another authority or evidence shows cross-owner impact.
   Routers locate owners; they do not duplicate feature contracts.
 - Read the owning source before its callers. Extend an existing authority or
   coordinator instead of creating a parallel state, publication, frame, or
   cleanup path.
-- Exact JavaScript public shapes come from exported TypeScript declarations.
-  Owning pages under `packages/javascript/docs/` define JavaScript behavior,
-  ordering, failure meaning, compatibility, and package contents. Flutter's
+- JavaScript behavior and local API shapes are documented in
+  `packages/javascript/docs/README.md`; shipped declarations and package
+  qualification are unfinished. Flutter's
   implemented, unreleased API is documented in `packages/flutter/README.md`;
   runtime contracts and qualification live in `docs/engineering/flutter-runtime/`.
   Engineering ownership and verification policy live under `docs/engineering/`.
@@ -56,7 +53,7 @@ or pushes are authorized by this documentation cleanup task.
 
 - The root and `verification/` are private npm workspaces. JavaScript source,
   tests, examples and performance tools are relative to `packages/javascript/`.
-- Use root `js:*` forwarding commands or run package commands in that directory.
+- Run JavaScript commands in `packages/javascript/`; root has no `js:*` scripts.
   Flutter environment is owned by `docs/engineering/flutter-package.md`;
   independent npm and Dart releases are owned by `docs/engineering/releases.md`.
 - Shared contract definitions never substitute for executed cross-runtime or
@@ -67,8 +64,8 @@ or pushes are authorized by this documentation cleanup task.
 - Preserve unrelated worktree changes and remove code made obsolete by the
   change. Do not retain old paths, branch-specific guidance, migration aliases,
   or compatibility layers without a current product requirement.
-- Production code must not import tests, verification, performance tooling, or
-  concrete renderer modules across the boundaries in
+- Production code must not import tests, verification or performance tooling.
+  Keep renderer dependencies within the boundaries in
   `docs/engineering/architecture.md`.
 - Consult repository code and documentation first. Use current official
   external documentation when a dependency or platform fact must be verified;
