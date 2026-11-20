@@ -1,5 +1,5 @@
 import {createViewer} from '../src/index.mjs';
-import {createStructure} from '../src/core.mjs';
+import {createStructure} from '../src/structure.mjs';
 import {decodeBenchmarkInputs, duplicateScene, prepareBenchmarkScene} from '../tools/benchmark-scene.mjs';
 
 const byId = id => document.getElementById(id);
@@ -165,16 +165,18 @@ async function mount(start, {allPanels = false} = {}) {
     scene = undefined;
     await previous?.viewer.dispose();
     source ??= await Promise.all([
-      readJson(new URL('../artifacts/kuchinashi/full.json', import.meta.url), 'Kuchinashi full.json을 준비하세요.'),
+      readJson(new URL('../artifacts/kuchinashi/full-v1.json', import.meta.url), 'Kuchinashi full-v1.json을 준비하세요.'),
+      readJson(new URL('../artifacts/kuchinashi/full-v1-initial.json', import.meta.url), 'Kuchinashi full-v1-initial.json을 준비하세요.'),
       readJson(new URL('../tools/benchmark-protocol.json', import.meta.url), '벤치 실행표를 읽지 못했습니다.'),
     ]);
-    const [original, protocol] = source;
+    const [document, initial, protocol] = source;
+    const original = {document, initial};
     const fixture = factor === 2 ? duplicateScene(original) : structuredClone(original);
     const data = prepareBenchmarkScene(fixture, mode, {fitPanelLabels: true});
     const schedule = mode === 'full' ? protocol.full : protocol.normal;
     const workload = allPanels ? {...schedule, partialRatio: 1, fullTick: null} : schedule;
     const onSelect = ({objectId}) => { selection.textContent = objectId ? `선택 · ${objectId}` : '선택 없음'; };
-    const structure = createStructure(fixture.structure);
+    const structure = createStructure(fixture.document);
     const extent = {left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity};
     let first;
     for (const id of data.panelIds) {
@@ -191,7 +193,7 @@ async function mount(start, {allPanels = false} = {}) {
       viewer = await createAlphaBenchmarkViewer(stage, {fixture, data, backend, protocol, camera, onSelect});
     } else {
       viewer = createViewer(stage, {
-        structure: fixture.structure, appearance: fixture.appearance, backend,
+        document: fixture.document, backend,
         pixelRatio: protocol.dpr, animationMs: protocol.animationMs, onFrame: recordFrame, onSelect,
       });
       viewer.objects.updateMany(data.initial);

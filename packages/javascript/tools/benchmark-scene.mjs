@@ -1,48 +1,11 @@
-export function duplicateScene(input) {
-  if (input.document) return duplicateStoredScene(input);
-  const result = structuredClone(input);
-  const duplicate = structuredClone(input);
-  const {objects, grids, relations} = duplicate.structure;
-  const extents = objects.map(object => [object.placement.x, object.placement.x + object.bounds.width]);
-  for (const grid of grids) {
-    const columns = Math.max(0, ...grid.cells.map(row => row.length));
-    const width = columns * grid.cellBounds.width + Math.max(columns - 1, 0) * grid.gap.x;
-    extents.push([grid.placement.x, grid.placement.x + width]);
+function requireFixture(fixture) {
+  if (fixture?.document?.schemaVersion !== 1 || !Array.isArray(fixture.document.structure) || !Array.isArray(fixture.initial)) {
+    throw new Error('Benchmark requires a storage v1 document and external initial update array');
   }
-  if (!extents.length) throw new Error('Cannot duplicate an empty benchmark scene');
-  const shift = Math.ceil(Math.max(...extents.map(([, right]) => right)) - Math.min(...extents.map(([left]) => left))) + 400;
-  const prefix = id => `copy2/${id}`;
-  for (const object of [...objects, ...grids]) {
-    object.id = prefix(object.id);
-    object.placement.x += shift;
-  }
-  for (const grid of grids) grid.cells = grid.cells.map(row => row.map(id => id === null ? null : prefix(id)));
-  for (const relation of relations) {
-    relation.id = prefix(relation.id);
-    for (const link of relation.links) {
-      link.source = prefix(link.source);
-      link.target = prefix(link.target);
-    }
-  }
-  function rewrite(entry) {
-    if (entry.objectId) entry.objectId = prefix(entry.objectId);
-    else if (entry.relationId) entry.relationId = prefix(entry.relationId);
-    else if (entry.gridId) {
-      entry.gridId = prefix(entry.gridId);
-      entry.children.forEach(rewrite);
-    } else {
-      entry.id = prefix(entry.id);
-      entry.points = entry.points.map(([x, y]) => [x + shift, y]);
-    }
-  }
-  duplicate.appearance.scene.forEach(rewrite);
-  for (const key of ['objects', 'grids', 'relations']) result.structure[key].push(...duplicate.structure[key]);
-  result.appearance.scene.push(...duplicate.appearance.scene);
-  result.initial.push(...duplicate.initial.map(change => ({...change, objectId: prefix(change.objectId)})));
-  return result;
 }
 
-function duplicateStoredScene(input) {
+export function duplicateScene(input) {
+  requireFixture(input);
   const result = structuredClone(input);
   const duplicate = structuredClone(input.document);
   const placed = duplicate.structure.filter(row => ['object','grid'].includes(row.kind) && row.placement !== null);
@@ -93,11 +56,10 @@ export function prepareBenchmarkScene(fixture, mode, {fitPanelLabels = false} = 
   const usesBar = mode !== 'text';
   const usesText = mode === 'mixed' || mode === 'text';
   const formatText = fitPanelLabels ? value => `${value}\nW` : value => `${value} W`;
-  const stored = fixture.document;
-  const appearance = stored?.appearance ?? fixture.appearance;
-  const grids = stored ? stored.structure.filter(row => row.kind === 'grid') : fixture.structure.grids;
+  requireFixture(fixture);
+  const {appearance, structure} = fixture.document;
+  const grids = structure.filter(row => row.kind === 'grid');
   const panelIds = grids.flatMap(grid => {
-    if (!stored) return grid.cells.flat().filter(Boolean);
     if (grid.filledCells) {
       return [...grid.filledCells].sort(([r,c],[s,d])=>r-s || c-d).map(([r,c])=>`${grid.id}.${r}.${c}`);
     }
@@ -108,15 +70,15 @@ export function prepareBenchmarkScene(fixture, mode, {fitPanelLabels = false} = 
     }
     return ids;
   });
-  const panelSet = new Set(panelIds);
   if (usesText) {
     const definitions = new Set();
-    for (const entry of stored ? appearance.layoutView.scene : appearance.scene) {
-      if (stored && grids.some(grid => grid.id === entry.ref)) {
+    const gridIds = new Set(grids.map(grid => grid.id));
+    for (const entry of appearance.layoutView.scene) {
+      if (gridIds.has(entry.ref)) {
         if (entry.definition) definitions.add(entry.definition);
         for (const child of entry.children ?? []) definitions.add(child.definition);
         for (const child of entry.cellOverrides ?? []) if (child.definition) definitions.add(child.definition);
-      } else if (entry.gridId) for (const child of entry.children) definitions.add(child.definition);
+      }
     }
     const label = {
       id: 'benchmark-text', kind: 'text', text: {input: 'valueText'}, fill: '#10243b',
@@ -127,11 +89,10 @@ export function prepareBenchmarkScene(fixture, mode, {fitPanelLabels = false} = 
       definition.elements.push(label);
     }
   }
-  const inputsById = new Map(fixture.initial.map(({objectId, inputs}) => [
-    objectId, panelSet.has(objectId) ? {
-      level: .5, barVisible: usesBar, ...(usesText ? {valueText: formatText(500)} : {}),
-    } : inputs,
-  ]));
+  const inputsById = new Map(fixture.initial.map(({objectId, inputs}) => [objectId, inputs]));
+  for (const objectId of panelIds) inputsById.set(objectId, {
+    level: .5, barVisible: usesBar, ...(usesText ? {valueText: formatText(500)} : {}),
+  });
   const initial = Array.from(inputsById, ([objectId, inputs]) => ({objectId, inputs}));
   return {panelIds, usesBar, usesText, initial, formatText};
 }

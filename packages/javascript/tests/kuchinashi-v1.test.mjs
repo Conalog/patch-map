@@ -153,7 +153,7 @@ test('round join with butt caps is reported when separate segments share endpoin
 if (process.env.PATCHMAP_KUCHINASHI_SOURCE) {
   test('real Kuchinashi v1 document preserves all panels, cross-grid strings and valid inverter parents',async()=>{
     const source=JSON.parse(await readFile(process.env.PATCHMAP_KUCHINASHI_SOURCE,'utf8'));
-    const manifest=JSON.parse(await readFile('artifacts/kuchinashi/manifest.json','utf8'));
+    const manifest=JSON.parse(await readFile('artifacts/kuchinashi/manifest-v1.json','utf8'));
     const images=Object.fromEntries(manifest.assets.map(asset=>[asset.url,asset.file]));
     const result=convertKuchinashiV1(source,{colors:manifest.palette,images});
     const {document,inventory}=result;

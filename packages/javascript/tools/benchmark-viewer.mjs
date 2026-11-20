@@ -6,25 +6,29 @@ import {chromium} from 'playwright-core';
 import {duplicateScene} from './benchmark-scene.mjs';
 
 const {values: args} = parseArgs({options: {
-  protocol: {type: 'string'}, input: {type: 'string'}, backend: {type: 'string', default: 'webgl2'},
-  case: {type: 'string'}, factor: {type: 'string'}, diagnostic: {type: 'boolean'}, initial: {type: 'string'},
+  protocol: {type: 'string', default: new URL('./benchmark-protocol.json', import.meta.url).pathname},
+  input: {type: 'string'}, backend: {type: 'string', default: 'webgl2'},
+  case: {type: 'string'}, factor: {type: 'string'}, diagnostic: {type: 'boolean'},
+  initial: {type: 'string'},
 }});
+if (args.input && !args.initial) throw new Error('A custom --input requires --initial FILE with matching external updates');
+args.input ??= new URL('../artifacts/kuchinashi/full-v1.json', import.meta.url).pathname;
+args.initial ??= new URL('../artifacts/kuchinashi/full-v1-initial.json', import.meta.url).pathname;
 if (!args.protocol || !args.input || (args.case && !['bar', 'text', 'mixed', 'full'].includes(args.case)) ||
     (args.factor && !['1', '2'].includes(args.factor)) || !['webgl2', 'webgpu'].includes(args.backend)) {
-  throw new Error('Required: --protocol FILE --input FILE [--initial FILE] [--backend webgl2|webgpu] [--case bar|text|mixed|full] [--factor 1|2]');
+  throw new Error('Usage: [--protocol FILE] [--input V1_FILE --initial UPDATES_FILE] [--backend webgl2|webgpu] [--case bar|text|mixed|full] [--factor 1|2]');
 }
 
 const protocolBytes = await readFile(args.protocol);
 const inputBytes = await readFile(args.input);
 const protocol = JSON.parse(protocolBytes);
 const parsedInput = JSON.parse(inputBytes);
-const initialBytes = args.initial ? await readFile(args.initial) : undefined;
-if (Object.hasOwn(parsedInput, 'schemaVersion') && (!initialBytes || parsedInput.schemaVersion !== 1)) {
-  throw new Error('Stored benchmark input requires schemaVersion 1 and --initial FILE with an external update array');
+const initialBytes = await readFile(args.initial);
+const initial = JSON.parse(initialBytes);
+if (parsedInput?.schemaVersion !== 1 || !Array.isArray(parsedInput.structure) || !Array.isArray(initial)) {
+  throw new Error('Benchmark requires a storage v1 document and --initial FILE with an external update array');
 }
-if (initialBytes && !Array.isArray(JSON.parse(initialBytes))) throw new Error('External initial input must be an update array');
-if (initialBytes && !Object.hasOwn(parsedInput, 'schemaVersion')) throw new Error('--initial applies only to the stored document benchmark');
-const input = Object.hasOwn(parsedInput, 'schemaVersion') ? {document: parsedInput, initial: JSON.parse(initialBytes)} : parsedInput;
+const input = {document: parsedInput, initial};
 const base = process.env.PATCHMAP_TEST_URL ?? `http://127.0.0.1:${process.env.PORT ?? 4319}`;
 const identity = await (await fetch(new URL('/__patchmap_test_identity', base))).json();
 if (identity.root !== await realpath(new URL('..', import.meta.url))) throw new Error('Wrong worktree server');
@@ -88,7 +92,7 @@ async function measure(page, fixture, mode) {
     }
 
     const viewer = createViewer(host, {
-      ...(fixture.document ? {document: fixture.document} : fixture), backend: requestedBackend, pixelRatio: protocol.dpr, animationMs: protocol.animationMs,
+      document: fixture.document, backend: requestedBackend, pixelRatio: protocol.dpr, animationMs: protocol.animationMs,
       // The protocol supplies an absolute camera sample for each scheduled frame.
       viewport: {animation: false},
       onSelect(event) { selected = event.objectId; },
@@ -325,7 +329,7 @@ const record = {
   hashes: {
     protocol: createHash('sha256').update(protocolBytes).digest('hex'),
     scene: createHash('sha256').update(inputBytes).digest('hex'),
-    ...(initialBytes ? {initial: createHash('sha256').update(initialBytes).digest('hex')} : {}),
+    initial: createHash('sha256').update(initialBytes).digest('hex'),
   },
 };
 for (const file of ['core.mjs', 'structure.mjs', 'stored-appearance.mjs', 'tree-view.mjs', 'view-bounds.mjs', 'element-geometry.mjs', 'geometry-reader.mjs',

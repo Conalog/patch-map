@@ -8,19 +8,30 @@ async function loadAlphaPackage() {
   }
 }
 
-function alphaScene(fixture, {usesBar, usesText, formatText}, animationMs) {
-  const {structure, appearance} = fixture;
-  const grids = new Map(structure.grids.map(grid => [grid.id, grid]));
-  const objects = new Map(structure.objects.map(object => [object.id, object]));
-  const relations = new Map(structure.relations.map(relation => [relation.id, relation]));
+// External comparison boundary: the published alpha accepts its own record format.
+// Three.js and alpha both start from the same storage v1 document and inputs.
+export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}, animationMs) {
+  const {document} = fixture;
+  if (document?.schemaVersion !== 1 || !Array.isArray(fixture.initial)) {
+    throw new Error('alpha comparison requires storage v1 and external initial inputs');
+  }
+  const {structure, appearance} = document;
+  const rows = new Map(structure.map(row => [row.id, row]));
   const initial = new Map(fixture.initial.map(change => [change.objectId, change.inputs]));
   const heights = new Map();
+  const definition = value => typeof value === 'string' ? appearance.definitions[value] : value;
 
-  function item(definitionId, size, grid, inputs) {
-    const elements = appearance.definitions[definitionId].elements;
+  function item(value, size, grid, inputs, placement) {
+    const elements = definition(value).elements;
     const components = [];
     let padding;
     let barHeight = 0;
+    const oriented = elements.filter(element => element.frame?.heightFraction || ['image', 'text'].includes(element.kind));
+    const readable = oriented.some(element => element.orientation === 'readable');
+    if (readable && oriented.some(element => element.orientation !== 'readable') &&
+        ((placement?.angle ?? 0) !== 0 || (placement?.scaleX ?? 1) !== 1 || (placement?.scaleY ?? 1) !== 1)) {
+      throw new Error('alpha comparison cannot mix readable and following content');
+    }
     for (const element of elements) {
       if (element.kind === 'text') {
         components.push({
@@ -32,7 +43,7 @@ function alphaScene(fixture, {usesBar, usesText, formatText}, animationMs) {
         });
         continue;
       }
-      const frame = element.frame;
+      const frame = element.frame ?? {};
       const base = {id: element.id, tint: element.tint, show: element.visible !== false};
       if (element.kind === 'image') {
         padding ??= frame.inset;
@@ -40,6 +51,7 @@ function alphaScene(fixture, {usesBar, usesText, formatText}, animationMs) {
           placement: frame.anchor, margin: frame.margin, source: appearance.assets[element.asset].source});
         continue;
       }
+      if (element.kind !== 'rect') throw new Error('alpha comparison supports only rectangles, images and text');
       const source = {type: 'rect', fill: element.fill, radius: element.radius,
         borderWidth: element.border?.width ?? 0, borderColor: element.border?.color ?? element.fill};
       if (frame.heightFraction) {
@@ -52,43 +64,44 @@ function alphaScene(fixture, {usesBar, usesText, formatText}, animationMs) {
         components.push({...base, type: 'background', source});
       }
     }
-    return {template: {size, components, padding, contentOrientation: 'follow-item'}, barHeight};
+    return {template: {size, components, padding, contentOrientation: readable ? 'upright' : 'follow-item'}, barHeight};
   }
 
-  const records = appearance.scene.map(entry => {
-    if (entry.gridId) {
-      const grid = grids.get(entry.gridId);
-      const definition = entry.children[0]?.definition;
-      if (!definition || entry.children.some(child => child.definition !== definition || child.visible === false ||
-          child.elementOverrides)) throw new Error(`alpha 비교에서 지원하지 않는 격자 · ${grid.id}`);
-      const {template, barHeight} = item(definition, grid.cellBounds, true);
-      const cells = grid.cells.map((row, r) => row.map((id, c) => {
-        if (id === null) return 0;
-        if (id !== `${grid.id}.${r}.${c}`) throw new Error(`alpha 셀 ID 규칙 불일치 · ${id}`);
-        heights.set(id, barHeight);
+  const records = appearance.layoutView.scene.map(entry => {
+    const row = rows.get(entry.ref);
+    if (!row || entry.overrides) throw new Error('alpha comparison does not support decorations or appearance overrides');
+    if (row.kind === 'grid') {
+      if (!entry.definition || entry.children || entry.cellOverrides) {
+        throw new Error(`alpha comparison requires a common grid definition: ${row.id}`);
+      }
+      const {template, barHeight} = item(entry.definition, row.cellBounds, true, undefined, row.placement);
+      const filled = row.filledCells && new Set(row.filledCells.map(([r,c]) => `${r}.${c}`));
+      const empty = new Set((row.emptyCells ?? []).map(([r,c]) => `${r}.${c}`));
+      const cells = Array.from({length: row.rows}, (_, r) => Array.from({length: row.columns}, (_, c) => {
+        if (filled ? !filled.has(`${r}.${c}`) : empty.has(`${r}.${c}`)) return 0;
+        heights.set(`${row.id}.${r}.${c}`, barHeight);
         return 1;
       }));
-      return {id: grid.id, type: 'grid', attrs: grid.placement, show: true,
-        gap: grid.gap, cells, inactiveCellStrategy: 'destroy', item: template};
+      return {id: row.id, type: 'grid', attrs: row.placement, show: entry.visible !== false,
+        gap: row.gap, cells, inactiveCellStrategy: 'destroy', item: template};
     }
-    if (entry.objectId) {
-      const object = objects.get(entry.objectId);
-      const {template} = item(entry.definition, object.bounds, false, initial.get(object.id));
-      return {id: object.id, type: 'item', attrs: object.placement, show: entry.visible !== false, ...template};
+    if (row.kind === 'object') {
+      const {template} = item(entry.definition, row.bounds, false, initial.get(row.id), row.placement);
+      return {id: row.id, type: 'item', attrs: row.placement, show: entry.visible !== false, ...template};
     }
-    if (entry.relationId) {
-      const relation = relations.get(entry.relationId);
-      return {id: relation.id, type: 'relations', links: relation.links, show: entry.visible !== false,
-        style: {color: entry.color, width: entry.width, cap: entry.cap, join: entry.cap}};
+    if (row.kind === 'connection') {
+      const style = definition(entry.definition);
+      return {id: row.id, type: 'relations', links: row.links, show: entry.visible !== false,
+        style: {color: style.color, width: style.width, cap: style.cap, join: style.join}};
     }
-    throw new Error('alpha 비교에서 지원하지 않는 장면 항목');
+    throw new Error('alpha comparison does not support this layout entry');
   });
   return {records, heights};
 }
 
 export async function createAlphaBenchmarkViewer(stage, {fixture, data, backend, protocol, camera, onSelect}) {
   const {PatchMap} = await loadAlphaPackage();
-  const {records, heights} = alphaScene(fixture, data, protocol.animationMs);
+  const {records, heights} = adaptV1ToAlpha(fixture, data, protocol.animationMs);
   const host = document.createElement('div');
   host.style.cssText = 'width:100%;height:100%;position:relative';
   stage.append(host);

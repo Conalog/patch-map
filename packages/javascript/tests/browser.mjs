@@ -437,18 +437,23 @@ async function verifyLifecycle(page) {
   return {lateAssetCallback: true, lateAssetSuccess: true, activeAssetFailure: true, repeatedResizeAndDispose: 3, renderFailure: true};
 }
 
-async function verifyLegacySample(page, url) {
-  const probes = await page.evaluate(async url => {
+async function verifyConvertedSample(page, url) {
+  const probes = await page.evaluate(async ({url, initialUrl}) => {
     const documentResponse = await fetch(url);
     if (!documentResponse.ok) throw new Error('Converted sample unavailable');
     const data = await documentResponse.json();
+    const initialResponse = await fetch(initialUrl);
+    if (!initialResponse.ok) throw new Error('Converted sample runtime inputs unavailable');
+    const initial = await initialResponse.json();
     const {createViewer} = await import('/src/index.mjs');
     const host = document.createElement('div');
     host.style.cssText = 'position:fixed;left:0;top:0;width:960px;height:660px;z-index:1000';
     document.body.append(host);
     const selected = [];
-    const viewer = createViewer(host, {...data, backend: window.patchmapBackend, capture: true, pixelRatio: 1, onSelect: event => selected.push(event.objectId)});
-    const ids = [...data.structure.grids[0].cells.flat(), ...data.structure.objects.map(object => object.id)];
+    const viewer = createViewer(host, {document: data, backend: window.patchmapBackend, capture: true, pixelRatio: 1, onSelect: event => selected.push(event.objectId)});
+    const grid = data.structure.find(row => row.kind === 'grid');
+    const ids = [...viewer.structure.grid(grid.id).members,
+      ...data.structure.filter(row => row.kind === 'object' && row.placement !== null).map(row => row.id)];
     const bounds = ids.map(id => viewer.core.object(id));
     const left = Math.min(...bounds.map(o => o.x));
     const top = Math.min(...bounds.map(o => o.y));
@@ -458,7 +463,7 @@ async function verifyLegacySample(page, url) {
     const x = (960 - width * zoom) / 2 - left * zoom;
     const y = (660 - height * zoom) / 2 - top * zoom;
     viewer.setCamera({pan: {x, y}, zoom});
-    viewer.setInputs(data.initial);
+    viewer.setInputs(initial);
     const [cell] = bounds;
     viewer.setInputs([{objectId: cell.id, inputs: {barVisible: true, level: .5}}]);
     const device = bounds.at(-1);
@@ -469,15 +474,16 @@ async function verifyLegacySample(page, url) {
       viewer.setCamera({pan, zoom, animation: false});
       return point;
     }
-    window.legacySample = {viewer, host, selected, focus, cell, device};
+    window.convertedSample = {viewer, host, selected, focus, cell, device};
     return {cell: cell.id, device: device.id};
-  }, url);
+  }, {url, initialUrl: process.env.PATCHMAP_TEST_SCENE_INITIAL
+    ? new URL(process.env.PATCHMAP_TEST_SCENE_INITIAL, url).href : url.replace(/\.json$/, '-initial.json')});
   await page.waitForFunction(() => {
-    const snapshot = legacySample.viewer.snapshot();
+    const snapshot = convertedSample.viewer.snapshot();
     return snapshot.stats.frames > 0 && snapshot.assets.length > 0 && snapshot.assets.every(asset => asset.ready);
   });
   const cellPoint = await page.evaluate(async () => {
-    const {viewer, cell, focus} = legacySample;
+    const {viewer, cell, focus} = convertedSample;
     const point = focus(cell, .27, .77);
     await new Promise(resolve => requestAnimationFrame(resolve));
     const readback = document.createElement('canvas');
@@ -490,7 +496,7 @@ async function verifyLegacySample(page, url) {
   assert.ok(cellPoint.pixel.every((channel, i) => Math.abs(channel - [12, 115, 191, 255][i]) <= 2), JSON.stringify(cellPoint));
   await page.mouse.click(...cellPoint.point);
   const sample = await page.evaluate(async () => {
-    const {viewer, device, focus} = legacySample;
+    const {viewer, device, focus} = convertedSample;
     const point = focus(device, .5, .5);
     await new Promise(resolve => requestAnimationFrame(resolve));
     const canvas = document.createElement('canvas');
@@ -512,10 +518,10 @@ async function verifyLegacySample(page, url) {
   assert.ok(sample.assetCount > 0 && sample.ink > 0, JSON.stringify(sample));
   await page.mouse.click(...sample.point);
   const picked = await page.evaluate(() => {
-    const {viewer, host, selected} = legacySample;
+    const {viewer, host, selected} = convertedSample;
     viewer.dispose();
     host.remove();
-    delete window.legacySample;
+    delete window.convertedSample;
     return selected;
   });
   assert.deepEqual(picked, [probes.cell, probes.device]);
@@ -748,7 +754,7 @@ try{
  const viewHighlight = await verifyViewHighlight(page);
  assert.deepEqual(errors,[]);
  const kuchinashi=process.env.PATCHMAP_TEST_SCENE
-   ? await verifyLegacySample(page,new URL(process.env.PATCHMAP_TEST_SCENE,baseURL).href) : undefined;
+   ? await verifyConvertedSample(page,new URL(process.env.PATCHMAP_TEST_SCENE,baseURL).href) : undefined;
  assert.deepEqual(errors,[]);
  const result={publication,lifecycle,failures,queue,ownership,backendLifetime,reentry,offscreen,orderedImages,orderedLabels,glyphLabels,glyphResources,schemaGeometry,schemaHit,schemaImages,camera,selectionGestures,viewHighlight,kuchinashi,browser:browser.version(),initial,afterInteraction:state,pixel,colorPixel,disposed:true,pageErrors:errors,scope:'Small viewer correctness and optional actual-map sample', actual, mode};await fs.writeFile(path.join(artifactDir,'browser-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({pass:true,browser:result.browser,pixel,colorPixel,frames}));
 }finally{await browser.close();}

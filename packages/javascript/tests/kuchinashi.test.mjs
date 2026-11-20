@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import test from 'node:test';
-import {createStructure} from '../src/core.mjs';
-import {convertKuchinashi, duplicateScene} from '../tools/kuchinashi.mjs';
+import {createStructure} from '../src/structure.mjs';
+import {convertKuchinashiV1} from '../tools/kuchinashi.mjs';
+import {duplicateScene} from '../tools/benchmark-scene.mjs';
 
 const px = value => ({unit: 'px', value});
 const percent = value => ({unit: '%', value});
@@ -28,64 +34,71 @@ function records() {
 }
 
 test('conversion preserves identity, source and element order, sizes, and link endpoints', () => {
-  const {scene, inventory} = convertKuchinashi(records(), resources);
-  const parsed = createStructure(scene.structure);
+  const {document, initial} = convertKuchinashiV1(records(), resources);
+  const parsed = createStructure(document);
   assert.equal(parsed.object('cells.0.0'), undefined);
   assert.equal(parsed.object('cells.0.1').x, 59);
   assert.equal(parsed.object('cells.0.2').x, 103);
   assert.deepEqual(parsed.relation('link').links, [{source: 'cells.0.1', target: 'device'}]);
-  assert.deepEqual(inventory.sceneOrder, ['link', 'cells', 'device']);
-  assert.deepEqual(scene.appearance.definitions.cells.elements.map(element => element.id), ['base', 'bar']);
-  const bar = scene.appearance.definitions.cells.elements[1];
+  assert.deepEqual(document.appearance.layoutView.scene.map(entry=>entry.ref), ['link', 'cells', 'device']);
+  assert.deepEqual(document.appearance.definitions.cells.elements.map(element => element.id), ['base', 'bar']);
+  const bar = document.appearance.definitions.cells.elements[1];
   assert.equal(bar.frame.height, '90%');
   assert.equal(bar.frame.margin.bottom, 3);
   assert.equal(bar.frame.anchor, 'bottom');
   assert.equal(bar.tint, '#0c73bf');
-  assert.equal(scene.appearance.definitions.device.elements[1].frame.width, 32);
-  assert.deepEqual(scene.initial[0], {objectId: 'cells.0.1', inputs: {level: 1, barVisible: false}});
+  assert.equal(document.appearance.definitions.device.elements[1].frame.width, 32);
+  assert.deepEqual(initial[0], {objectId: 'cells.0.1', inputs: {level: 1, barVisible: false}});
 });
 
 test('unsupported conversion details fail with a source ID and field', () => {
   const source = records();
-  assert.throws(() => convertKuchinashi(source, {...resources, images: {}}), /device.components.1.source.src/);
+  assert.throws(() => convertKuchinashiV1(source, {...resources, images: {}}), /device.components.1.source.src/);
   source[0].links[0].target = 'missing';
-  assert.throws(() => convertKuchinashi(source, resources), /link.links.0/);
-  source[2].zIndex = 1;
-  assert.throws(() => convertKuchinashi(source, resources), /device.record.*numeric order/);
+  assert.throws(() => convertKuchinashiV1(source, resources), /link.links.0/);
+  source[0].links[0].target = 'device';
+  source[2].components[0]={...source[2].components[0],attrs:{angle:30}};
+  assert.throws(() => convertKuchinashiV1(source, resources), /device.components.0.attrs.*rotation/);
 });
 
-if (process.env.PATCHMAP_KUCHINASHI_SOURCE) {
-  test('full source and representative output preserve every ID and endpoint in source order', async () => {
-    const load = async path => JSON.parse(await readFile(path, 'utf8'));
-    const [input, converted, sample, manifest] = await Promise.all([
-      load(process.env.PATCHMAP_KUCHINASHI_SOURCE), load('artifacts/kuchinashi/full.json'),
-      load('artifacts/kuchinashi/sample.json'), load('artifacts/kuchinashi/manifest.json'),
-    ]);
-    const expectedCellIds = input.filter(record => record.type === 'grid').flatMap(record =>
-      record.cells.flatMap((row, r) => row.flatMap((cell, c) => cell === 1 ? [record.id + '.' + r + '.' + c] : [])));
-    assert.equal(expectedCellIds.length, 9336);
-    assert.deepEqual(converted.structure.grids.flatMap(grid => grid.cells.flat().filter(Boolean)), expectedCellIds);
-    assert.deepEqual(converted.structure.objects.map(record => record.id), input.filter(record => record.type === 'item').map(record => record.id));
-    assert.deepEqual(converted.structure.relations, input.filter(record => record.type === 'relations').map(({id, links}) => ({id, links})));
-    assert.deepEqual(converted.appearance.scene.map(entry => entry.objectId ?? entry.gridId ?? entry.relationId), input.map(entry => entry.id));
-    assert.deepEqual([manifest.full.grids, manifest.full.items, manifest.full.relations, manifest.full.links], [40, 29, 389, 8947]);
-    assert.equal(manifest.assets.length, 2);
-    assert.equal(sample.structure.grids[0].cells.flat().length, 12);
-    const sampleIds = new Set([...sample.structure.grids[0].cells.flat(), ...sample.structure.objects.map(object => object.id)]);
-    const reference = input.find(record => record.id === sample.structure.relations[0].id);
-    assert.equal(reference.links.length, 23);
-    assert.deepEqual(sample.structure.relations[0].links, reference.links.filter(link => sampleIds.has(link.source) && sampleIds.has(link.target)));
-    assert.equal(sample.structure.relations[0].links.length, 11);
-  });
-}
+test('CLI emits only v1 documents, external inputs and a reproducible asset manifest', async () => {
+  const directory=await mkdtemp(path.join(tmpdir(),'patchmap-v1-'));
+  try {
+    const source=records();
+    const ids=new Map([['link','C29ZwIFD7KB7VO9'],['cells','HXuYYJMgaZG2xy9'],['device','ib4yQzD9I1HYrVN']]);
+    for(const row of source) {
+      row.id=ids.get(row.id);
+      for(const link of row.links ?? []) for(const side of ['source','target']) {
+        for(const [before,after] of ids) if(link[side]===before || link[side].startsWith(before+'.')) link[side]=link[side].replace(before,after);
+      }
+    }
+    await writeFile(path.join(directory,'source.json'),JSON.stringify(source));
+    await writeFile(path.join(directory,'resources.json'),JSON.stringify(resources));
+    await writeFile(path.join(directory,'icon.svg'),'<svg xmlns="http://www.w3.org/2000/svg"/>');
+    const output=path.join(directory,'out');
+    await promisify(execFile)(process.execPath,[fileURLToPath(new URL('../tools/kuchinashi.mjs',import.meta.url)),'--source',path.join(directory,'source.json'),
+      '--resources',path.join(directory,'resources.json'),'--out',output]);
+    assert.deepEqual((await readdir(output)).sort(),['assets','full-v1-initial.json','full-v1.json','manifest-v1.json','sample-v1-initial.json','sample-v1.json']);
+    const document=JSON.parse(await readFile(path.join(output,'full-v1.json'),'utf8'));
+    const manifest=JSON.parse(await readFile(path.join(output,'manifest-v1.json'),'utf8'));
+    assert.equal(document.schemaVersion,1);
+    assert.equal(Object.hasOwn(document,'initial'),false);
+    assert.deepEqual(manifest.palette,resources.colors);
+    assert.equal(manifest.assets[0].url,image);
+    assert.equal(manifest.assets[0].file,path.join(directory,'icon.svg'));
+    assert.match(manifest.assets[0].sha256,/^[a-f0-9]{64}$/);
+    assert.equal(await readFile(path.join(output,'assets',manifest.assets[0].asset),'utf8'),'<svg xmlns="http://www.w3.org/2000/svg"/>');
+    assert.equal(manifest.full.panels,2);
+  } finally { await rm(directory,{recursive:true,force:true}); }
+});
 
-test('the second benchmark copy shifts the map and namespaces cells and relation references', () => {
-  const {scene} = convertKuchinashi(records(), resources);
-  const doubled = duplicateScene(scene);
-  const result = createStructure(doubled.structure);
-  assert.deepEqual(result.object('cells.0.1'), createStructure(scene.structure).object('cells.0.1'));
-  assert.ok(result.object('copy2/cells.0.1').x > result.object('device').x);
-  assert.deepEqual(result.relation('copy2/link').links, [{source: 'copy2/cells.0.1', target: 'copy2/device'}]);
-  assert.equal(doubled.initial.at(-1).objectId, 'copy2/cells.0.2');
-  assert.equal(doubled.appearance.scene[4].children[0].definition, 'cells');
+test('the second benchmark copy shifts the v1 map and namespaces cells and connection references', () => {
+  const {document,initial}=convertKuchinashiV1(records(),resources);
+  const doubled=duplicateScene({document,initial});
+  const result=createStructure(doubled.document);
+  assert.deepEqual(result.object('cells.0.1'),createStructure(document).object('cells.0.1'));
+  assert.ok(result.object('copy2/cells.0.1').x>result.object('device').x);
+  assert.deepEqual(result.relation('copy2/link').links,[{source:'copy2/cells.0.1',target:'copy2/device'}]);
+  assert.equal(doubled.initial.at(-1).objectId,'copy2/cells.0.2');
+  assert.equal(doubled.document.appearance.layoutView.scene[4].definition,'cells');
 });

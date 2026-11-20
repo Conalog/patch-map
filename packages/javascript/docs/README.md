@@ -425,20 +425,17 @@ renderer. Package build/export/types/release compatibility remains unfinished.
 
 Supply the original JSON and a resources JSON with `colors` (token to CSS
 color) and `images` (legacy URL to local SVG path relative to that resources
-JSON). The adapter writes the sample, full scene and manifest under the chosen
-output directory, validates source references and reports unsupported fields.
+JSON). The converter validates references, reports conversion losses and writes
+`full-v1.json`, `sample-v1.json`, their `*-v1-initial.json` update arrays and
+`manifest-v1.json` under the output directory.
 
 ```sh
 node tools/kuchinashi.mjs --source "$PATCHMAP_KUCHINASHI_SOURCE" \
   --resources "$PATCHMAP_KUCHINASHI_RESOURCES" --out artifacts/kuchinashi
-PATCHMAP_TEST_SCENE=artifacts/kuchinashi/sample.json npm run test:browser
-node tools/benchmark-viewer.mjs --protocol tools/benchmark-protocol.json \
-  --input artifacts/kuchinashi/full.json --backend webgl2 --case mixed --factor 2
 ```
 
-For the same input as a versioned document, the converter writes
-`full-v1.json`, `sample-v1.json`, corresponding `*-v1-initial.json` runtime
-arrays, and a `manifest-v1.json` containing inventories and conversion losses.
+To check the converted sample and its sidecar, run
+`PATCHMAP_TEST_SCENE=/artifacts/kuchinashi/sample-v1.json npm run test:browser`.
 The sample, customer assets, private resource mappings and captures belong in
 the ignored local artifacts directory. After conversion open the [기준 도면 layout example](http://127.0.0.1:4319/examples/storage-v1.html?fixture=kuchinashi). Its panel button centers the representative cell on the layout.
 
@@ -461,7 +458,7 @@ Use `--backend webgpu` to compare the native backend. A budget failure produces
 a nonzero exit and preserves the result.
 
 Open [the renderer benchmark page](http://127.0.0.1:4319/examples/benchmark.html)
-with the same server and prepared `artifacts/kuchinashi/full.json`. It uses the
+with the same server, `artifacts/kuchinashi/full-v1.json` and its external initial inputs. It uses the
 same panel duplication, workload configuration and input worker as the CLI.
 Choose ×1 or ×2, a backend and a workload, then start or stop updates while
 exploring the map. The interactive panel labels fit the number and unit on
@@ -472,8 +469,8 @@ comparison.
 To enable the PixiJS comparison after `npm ci --ignore-scripts`, run
 `npm run build:benchmark-alpha` in this package. The page loads the npm
 `@conalog/patch-map@1.0.0-alpha.12` release with PixiJS 8.22.0 when selected.
-Both sides use the same 기준 도면 panel IDs, links, scale, input seed and
-period. **장면 적용** loads a static view. **부하 실행** uses the selected
+Both engines read the same v1 document and initial input array. A benchmark-only adapter
+projects that document into the comparison release’s records. The panel IDs, links, scale, input seed and period are shared. **장면 적용** loads a static view. **부하 실행** uses the selected
 scenario's schedule. **전체 패널 부하 실행** updates every panel on every tick,
 including offscreen panels. Bar, text and mixed scenarios keep their 300 ms
 period. The full-visibility scenario runs every 200 ms with either button.
