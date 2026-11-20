@@ -13,7 +13,38 @@ const browser = await chromium.launch({channel:'chrome', headless:true, args:['-
 const results = [];
 const artifactDir = process.env.PATCHMAP_TEST_ARTIFACT_DIR ?? 'artifacts/storage-v1';
 await mkdir(artifactDir, {recursive:true});
+
+async function verifyExampleLayout() {
+  const viewport = {width: 360, height: 740};
+  const page = await browser.newPage({viewport});
+  try {
+    await page.goto(new URL('/examples/storage-v1.html', origin).href);
+    await page.waitForFunction(() => !document.querySelector('#focus').disabled);
+    assert.equal(await page.locator('canvas').count(), 1);
+    const canvas = page.locator('#layoutView canvas');
+    const selection = page.locator('#selection');
+    const empty = await selection.innerText();
+    const box = await canvas.boundingBox();
+    assert.equal(box.x, 0);
+    assert.equal(box.width, viewport.width);
+    assert.equal(box.y + box.height, viewport.height);
+
+    await page.keyboard.down('Shift');
+    await page.mouse.move(2, box.y + 2); await page.mouse.down();
+    await page.mouse.move(viewport.width - 2, viewport.height - 2); await page.mouse.up();
+    await page.keyboard.up('Shift');
+    assert.match(await selection.innerText(), /roof\.0\.0.*roof\.0\.2/);
+    assert.deepEqual(await canvas.boundingBox(), box);
+    await page.mouse.click(2, box.y + 2);
+    assert.equal(await selection.innerText(), empty);
+    assert.deepEqual(await canvas.boundingBox(), box);
+  } finally {
+    await page.close();
+  }
+}
+
 try {
+  await verifyExampleLayout();
   for (const specimen of cases) for (const view of ['layoutView','treeView']) {
     const page = await browser.newPage({viewport:{width:600,height:400}, deviceScaleFactor:1});
     const errors = [];

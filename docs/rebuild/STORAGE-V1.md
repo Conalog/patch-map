@@ -1,6 +1,6 @@
 # PatchMap 저장 문서 v1
 
-2026-11-19 D36에서 확정한 1차 저장 계약이다. 저장할 때 하나의 JSON 문서에 정수 `schemaVersion: 1`, `structure` 배열, `appearance` 객체를 넣는다. 호환되지 않는 해석 변경이 생길 때만 정수 버전을 올린다. npm 버전과 서비스의 데이터 revision은 별도로 관리한다. 지원하지 않는 버전은 로딩 단계에서 거절한다. 운영 blueprint는 서비스 또는 명시적 변환기를 거쳐 읽는다. [실행 가능한 전체 예제](../../packages/javascript/examples/storage-v1.json) · [두 뷰를 여는 예제](../../packages/javascript/examples/storage-v1.html)
+2026-11-19 D36에서 확정한 1차 저장 계약이다. 저장할 때 하나의 JSON 문서에 정수 `schemaVersion: 1`, `structure` 배열, `appearance` 객체를 넣는다. 호환되지 않는 해석 변경이 생길 때만 정수 버전을 올린다. npm 버전과 서비스의 데이터 revision은 별도로 관리한다. 지원하지 않는 버전은 로딩 단계에서 거절한다. 운영 blueprint는 서비스 또는 명시적 변환기를 거쳐 읽는다. [실행 가능한 전체 예제](../../packages/javascript/examples/storage-v1.json) · [배치도 선택 예제](../../packages/javascript/examples/storage-v1.html)
 
 ## 구조를 저장하는 방법
 

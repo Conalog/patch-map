@@ -23,7 +23,7 @@ Give each host a nonzero size. The storage path takes an optional runtime
 `initialCamera: {pan:{x,y}, zoom}`; omitting it fits that view on the first measurable
 mount. Input patches and panel clicks preserve the camera. Tree node coordinates
 and size belong to the projected view. `viewer.structure` continues to query the
-source graph. The [interactive example](../examples/storage-v1.html) opens both views.
+source graph. The [interactive selection example](../examples/storage-v1.html) opens the layout view.
 
 ## Selection and host input
 
@@ -89,7 +89,7 @@ release();
   `wheelZoom: false` to leave wheel scrolling to the host. Each subscription
   returns a release function.
 
-The [two-view example](../examples/storage-v1.html) implements toolbar modes,
+The [layout example](../examples/storage-v1.html) implements toolbar modes,
 Shift for box selection, Alt for paint, Ctrl/⌘ for toggling and Escape to cancel.
 
 ## Run
@@ -256,7 +256,7 @@ For the same input as a versioned document, the converter writes
 `full-v1.json`, `sample-v1.json`, corresponding `*-v1-initial.json` runtime
 arrays, and a `manifest-v1.json` containing inventories and conversion losses.
 The sample, customer assets, private resource mappings and captures belong in
-the ignored local artifacts directory. After conversion open the [기준 도면 two-view example](http://127.0.0.1:4319/examples/storage-v1.html?fixture=kuchinashi). Its panel button centers the representative cell in each view using its local geometry.
+the ignored local artifacts directory. After conversion open the [기준 도면 layout example](http://127.0.0.1:4319/examples/storage-v1.html?fixture=kuchinashi). Its panel button centers the representative cell on the layout.
 
 ```sh
 PATCHMAP_TEST_FULL_V1=/artifacts/kuchinashi/full-v1.json npm run test:storage-browser

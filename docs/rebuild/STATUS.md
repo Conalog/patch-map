@@ -8,7 +8,7 @@
 
 ## 포인터 선택 검증
 
-데스크톱 Chrome 158에서 WebGL2와 WebGPU로 실제 클릭·박스·페인트·선택 강조를 검사했다. 드래그 중 단축키 해제, 역방향 페인트의 방문 순서, 포인터 캡처 상실·취소, API 변경의 포인터 이벤트 재전송 방지, 제출 전후 좌표·가시성 판정을 포함한다. 배치와 트리 예제는 키보드 없이도 모드와 연산을 바꿀 수 있다. [브라우저 회귀 검사](../../packages/javascript/tests/selection-browser.mjs) · [호스트 예제](../../packages/javascript/examples/storage-v1.html)
+데스크톱 Chrome 158에서 WebGL2와 WebGPU로 실제 클릭·박스·페인트·선택 강조를 검사했다. 드래그 중 단축키 해제, 역방향 페인트의 방문 순서, 포인터 캡처 상실·취소, API 변경의 포인터 이벤트 재전송 방지, 제출 전후 좌표·가시성 판정을 포함한다. 배치도 예제에서는 키보드 없이도 모드와 연산을 바꿀 수 있다. [브라우저 회귀 검사](../../packages/javascript/tests/selection-browser.mjs) · [호스트 예제](../../packages/javascript/examples/storage-v1.html)
 
 기준 도면 9,336패널 배치, WebGL2, 1280×800, DPR 1에서 실제 마우스 입력을 워밍업 1회 후 6회 반복했다. 전체 범위 선택의 포인터 해제 처리 p95는 8.3ms, 이어지는 강조 프레임 준비 p95는 11.2ms였다. 화면을 20번의 이동으로 가로지른 페인트 선택은 186개 패널을 지나갔고 이동 처리 p95는 1.9ms였다. 두 경우 모두 선택으로 인한 객체·요소 본문 갱신은 0건이었다. [입력별 측정](../../packages/javascript/artifacts/selection/real-input.json)
 

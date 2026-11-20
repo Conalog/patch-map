@@ -1,35 +1,37 @@
 <!doctype html>
 <html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PatchMap 배치와 트리</title>
+<title>PatchMap 배치도</title>
 <style>
-  body { margin: 20px; color: #17324c; font: 16px system-ui; }
-  header { display: flex; flex-wrap: wrap; gap: 1em; align-items: center; }
-  h1 { font-size: 20px; } h2 { font-size: 16px; }
-  fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0; }
+  body { margin: 0; height: 100vh; height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); color: #17324c; font: 16px system-ui; }
+  header { display: grid; gap: 8px; padding: 10px 16px; border-bottom: 1px solid #cbd5df; }
+  .toolbar, fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+  h1 { margin: 0; font-size: 20px; }
+  fieldset { min-width: 0; margin: 0; }
+  label { white-space: nowrap; }
   button, select { min-height: 32px; font: inherit; }
-  #selection { overflow-wrap: anywhere; }
-  #interaction-help { margin: 0; color: #405a70; font-size: 14px; }
-  main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px),1fr)); gap: 16px; }
-  .view { height: 52vh; background: #edf2f7; }
+  #interaction-help, .status { margin: 0; font-size: 14px; }
+  #interaction-help, #interaction-state { color: #405a70; }
+  .status { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; line-height: 22px; white-space: nowrap; }
+  #selection { overflow: hidden; text-overflow: ellipsis; }
+  #layoutView { min-width: 0; min-height: 0; background: #edf2f7; }
 </style>
 <script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/webgpu":"/node_modules/three/build/three.webgpu.js","three/tsl":"/node_modules/three/build/three.tsl.js"}}</script>
 <header>
- <h1>PatchMap</h1><button id="focus" type="button" disabled>대표 패널 보기</button>
- <fieldset id="interaction-controls" disabled aria-describedby="interaction-help">
-  <legend>선택 조작</legend>
-  <label for="drag-mode">드래그</label>
-  <select id="drag-mode"><option value="pan">화면 이동</option><option value="box">영역 선택</option><option value="paint">칠해서 선택</option></select>
-  <label for="selection-operation">선택 연산</label>
-  <select id="selection-operation"><option value="replace">교체</option><option value="add">추가</option><option value="remove">제거</option><option value="toggle">반전</option></select>
+ <div class="toolbar">
+  <h1>PatchMap 배치도</h1><button id="focus" type="button" disabled>대표 패널 보기</button>
+  <fieldset id="interaction-controls" disabled aria-describedby="interaction-help">
+   <legend>선택 조작</legend>
+   <label>드래그 <select id="drag-mode"><option value="pan">화면 이동</option><option value="box">영역 선택</option><option value="paint">칠해서 선택</option></select></label>
+   <label>선택 연산 <select id="selection-operation"><option value="replace">교체</option><option value="add">추가</option><option value="remove">제거</option><option value="toggle">반전</option></select></label>
+  </fieldset>
+ </div>
+ <p id="interaction-help">클릭으로 객체 선택 · Shift로 영역 선택 · Alt로 칠하기 · Ctrl/⌘로 선택 반전 · Esc로 취소</p>
+ <div class="status">
+  <output id="selection" aria-live="polite">선택한 설비 없음</output>
   <output id="interaction-state" aria-live="off"></output>
- </fieldset>
- <p id="interaction-help">클릭으로 객체 선택 · Shift: 영역 · Alt: 칠하기 · Ctrl/⌘: 반전 · Escape: 진행 중 조작 취소. 위 컨트롤로 키 없이도 선택할 수 있습니다.</p>
- <output id="selection" aria-live="polite">선택한 설비 없음</output>
+ </div>
 </header>
-<main>
- <section><h2>배치</h2><div class="view" id="layoutView"></div></section>
- <section><h2>결선 트리</h2><div class="view" id="treeView"></div></section>
-</main>
+<main id="layoutView" aria-label="배치도"></main>
 <script type="module">
 import {createViewer} from '../src/index.mjs';
 const real = new URL(location.href).searchParams.get('fixture') === 'kuchinashi';
@@ -47,9 +49,8 @@ async function load(path) {
   return response.json();
 }
 const selection = document.querySelector('#selection');
-const viewers = [];
-const releases = [];
-const summaries = new Map();
+const layoutView = document.getElementById('layoutView');
+let viewer;
 let modifiers = {shift: false, alt: false, toggle: false};
 let composing = false;
 let closed = false;
@@ -57,7 +58,7 @@ let closed = false;
 function applyInteraction() {
   const interaction = {drag: modifiers.alt ? 'paint' : modifiers.shift ? 'box' : drag.value,
     operation: modifiers.toggle ? 'toggle' : operation.value};
-  for (const viewer of viewers) viewer.setSelectionInteraction(interaction);
+  viewer?.setSelectionInteraction(interaction);
   const dragLabel = {pan:'화면 이동', box:'영역 선택', paint:'칠해서 선택'}[interaction.drag];
   const operationLabel = {replace:'교체', add:'추가', remove:'제거', toggle:'반전'}[interaction.operation];
   interactionState.textContent = `현재: ${dragLabel} / ${operationLabel}`;
@@ -77,7 +78,7 @@ function editable(target) {
 function handleKey(event) {
   if (event.defaultPrevented || composing || event.isComposing || event.keyCode === 229 || editable(event.target)) return;
   if (event.type === 'keydown' && event.key === 'Escape') {
-    for (const viewer of viewers) viewer.cancelGesture();
+    viewer?.cancelGesture();
     event.preventDefault();
   }
   if (!['Shift', 'Alt', 'Control', 'Meta'].includes(event.key)) return;
@@ -89,9 +90,8 @@ function cleanup() {
   if (closed) return;
   closed = true;
   lifetime.abort();
-  for (const release of releases.splice(0)) release();
-  for (const viewer of viewers.splice(0)) viewer.dispose();
-  summaries.clear();
+  viewer?.dispose();
+  viewer = undefined;
   controls.disabled = true;
   focus.disabled = true;
 }
@@ -101,7 +101,7 @@ operation.addEventListener('change', applyInteraction, {signal});
 addEventListener('keydown', handleKey, {signal});
 addEventListener('keyup', handleKey, {signal});
 addEventListener('blur', () => {
-  for (const viewer of viewers) viewer.cancelGesture();
+  viewer?.cancelGesture();
   composing = false;
   resetModifiers();
 }, {signal});
@@ -113,32 +113,24 @@ applyInteraction();
 try {
   const doc = await load(real ? '/artifacts/kuchinashi/full-v1.json' : './storage-v1.json');
   const inputs = real ? await load('/artifacts/kuchinashi/full-v1-initial.json') : [{objectId:panel,inputs:{output:0.64}}];
-  for (const view of ['layoutView','treeView']) {
-    if (closed) break;
-    const viewer = createViewer(document.getElementById(view), {
-      document: doc, view,
-    });
-    viewers.push(viewer);
-    applyInteraction();
-    releases.push(viewer.selection.onChange(({selected}) => {
-      // Keep only a count and a short preview, including for large real maps.
-      const preview = selected.slice(0, 3).join(', ');
-      summaries.set(view, selected.length ? `${selected.length}개 — ${preview}${selected.length > 3 ? ', …' : ''}` : '없음');
-      selection.textContent = `배치: ${summaries.get('layoutView') ?? '없음'} · 트리: ${summaries.get('treeView') ?? '없음'}`;
-    }));
-    viewer.setInputs(inputs);
-    await viewer.ready;
-  }
+  signal.throwIfAborted();
+  viewer = createViewer(layoutView, {document: doc, view: 'layoutView'});
+  applyInteraction();
+  viewer.selection.onChange(({selected}) => {
+    const preview = selected.slice(0, 3).join(', ');
+    const summary = selected.length ? `선택 ${selected.length}개 · ${preview}${selected.length > 3 ? ', …' : ''}` : '선택한 설비 없음';
+    selection.textContent = summary;
+    selection.title = summary;
+  });
+  viewer.setInputs(inputs);
+  await viewer.ready;
   if (!closed) {
     focus.disabled = false;
     controls.disabled = false;
     focus.addEventListener('click', () => {
-      for (const v of viewers) {
-        const {x,y,width,height} = v.core.object(panel);
-        const host = v.canvas.parentElement;
-        const zoom = Math.min(3, host.clientWidth/(width*2), host.clientHeight/(height*2));
-        v.setCamera({zoom,pan:{x:host.clientWidth/2-(x+width/2)*zoom,y:host.clientHeight/2-(y+height/2)*zoom}});
-      }
+      const {x,y,width,height} = viewer.core.object(panel);
+      const zoom = Math.min(3, layoutView.clientWidth/(width*2), layoutView.clientHeight/(height*2));
+      viewer.setCamera({zoom,pan:{x:layoutView.clientWidth/2-(x+width/2)*zoom,y:layoutView.clientHeight/2-(y+height/2)*zoom}});
     }, {signal});
   }
 } catch (error) {
