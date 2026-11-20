@@ -78,17 +78,20 @@ export async function verifySelectionStroke(page) {
             // Locate the inner edge halfway between the black body and orange stroke.
             let width = 0;
             while (width < row.length / 4 && row[width * 4] >= 120) width++;
-            samples.push({pixelRatio, zoom, width});
+            const interior = pixelRatio * 4;
+            samples.push({pixelRatio, zoom, width, rgb: Array.from(row.slice(interior, interior + 3))});
           }
         } finally {viewer.dispose();}
       }
     } finally {host.remove();}
     return samples;
   });
-  for (const {pixelRatio, zoom, width} of samples) {
+  for (const {pixelRatio, zoom, width, rgb} of samples) {
     const expected = Math.min(3, Math.max(1, zoom * 3)) * pixelRatio;
     assert.ok(Math.abs(width - expected) <= .5,
       `selection at zoom ${zoom}, DPR ${pixelRatio}: measured ${width}, expected ${expected} physical pixels`);
+    if (zoom === 1) assert.ok(rgb.every((channel, i) => Math.abs(channel - [239, 108, 0][i]) <= 1),
+      `default selection outline at DPR ${pixelRatio}: measured ${rgb}`);
   }
   return samples;
 }
