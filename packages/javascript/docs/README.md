@@ -66,8 +66,9 @@ release();
   and defaults to 0. Box and paint preview during the drag and commit once on
   release. If the canvas moves or the camera changes during a box drag, the
   screen rectangle selects the objects underneath it in the last submitted
-  frame at release. A mouse box drag also accepts its final release outside the
-  canvas if the browser drops capture as the button lifts. Losing capture while
+  frame at release. Mouse box and paint drags accept the final release outside
+  the canvas if the browser drops capture as the button lifts. Paint includes
+  the final segment up to the release, clipped to the canvas. Losing capture while
   still pressed, pointer cancellation and window blur discard the preview.
 - `pointer.onGesture(fn)` reports `gesture` (box or paint), `phase`
   (`start/update/end/cancel`), `objectId` at press, `operation`, press

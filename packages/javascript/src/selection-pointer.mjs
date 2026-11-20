@@ -271,7 +271,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
   function lostpointercapture(event) {
     const g = active;
     if (!g || g.pointerId !== event.pointerId) return;
-    if (g.mode !== 'box' || g.pointerType !== 'mouse' || event.buttons !== 0) {
+    if (g.mode === 'pan' || g.pointerType !== 'mouse' || event.buttons !== 0) {
       pointercancel(event);
       return;
     }
