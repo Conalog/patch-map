@@ -51,7 +51,8 @@ release();
   `{selected, added, removed, source, gesture}`. `onChange` receives all changes,
   `onPointerChange` only pointer commits. Both return an unsubscribe function.
   A repeated click still calls the original `onSelect({objectId})` even when
-  membership stays the same. `snapshot().selectedIds` lists the selection and
+  membership stays the same. Once a click commits, selection and tooltip subscriber
+  errors are reported after the remaining click notifications have run. `snapshot().selectedIds` lists the selection and
   `selected` gives its last ID or `null`.
 - Pass `selectionInteraction` on mount or patch it with `setSelectionInteraction`.
   Primary drag defaults to `pan`. Use `box` or `paint` for region selection.
@@ -66,7 +67,8 @@ release();
   and defaults to 0. Box and paint preview during the drag and commit once on
   release. If the canvas moves or the camera changes during a box drag, the
   screen rectangle selects the objects underneath it in the last submitted
-  frame at release. Mouse box and paint drags accept the final release outside
+  frame at release. A primary mouse click within the movement threshold accepts
+  a matching release after early capture loss in all three modes. Mouse box and paint drags accept the final release outside
   the canvas if the browser drops capture as the button lifts. Paint includes
   the final segment up to the release, clipped to the canvas. Losing capture while
   still pressed, pointer cancellation and window blur discard the preview.
@@ -75,7 +77,8 @@ release();
   `modifiers`, pointer identity, and `screen/world` coordinates. An update’s
   `ids` are the current box candidates or newly encountered paint IDs. An end
   carries the complete hit list, including when selection membership stayed
-  the same. Start and cancel carry an empty list. The host can preview a wire
+  the same. Cancelling from a host filter or throwing during candidate lookup ends
+  the gesture with a single cancel and discards its candidates. Start and cancel carry an empty list. The host can preview a wire
   from paint updates and finalize it on end.
 - `isSelectable(id)` filters selection candidates. A rejected click follows the blank-click policy. Hover and tooltip events still identify the hit owner. `resolveOperation` receives
   `{objectId, selected, operation, drag, modifiers}` on primary press. It can

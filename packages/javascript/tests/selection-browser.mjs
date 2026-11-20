@@ -305,6 +305,23 @@ export async function verifySelectionGestures(page) {
 
     // Chrome on a Mac trackpad can report capture loss with no buttons down,
     // then a buttonless move, just before the actual primary release.
+    for (const drag of ['pan', 'box', 'paint']) {
+      await reset([], {drag});
+      await page.mouse.move(25, 45); await page.mouse.down(); await page.mouse.move(27, 45);
+      await page.evaluate(() => {
+        const {viewer, pointerId} = selectionTest;
+        for (const type of ['lostpointercapture', 'pointermove']) {
+          viewer.canvas.dispatchEvent(new PointerEvent(type, {bubbles: true, isPrimary: true,
+            pointerId, pointerType: 'mouse', clientX: 27, clientY: 45, buttons: 0}));
+        }
+      });
+      await page.mouse.up();
+      state = await selected(['roof.0.0']);
+      assert.deepEqual(state.legacy, ['roof.0.0'], drag);
+      assert.deepEqual(state.gestures, [], drag);
+    }
+    result.clickAfterCaptureLoss = true;
+
     for (const mode of ['box', 'paint']) for (const finish of ['canvas', 'outside', 'cancel', 'held loss', 'blur', 'abandoned']) {
       await reset(['roof.1.3'], {drag: mode, operation: 'add', partialIntersection: true});
       await page.mouse.move(25, 35); await page.mouse.down();
