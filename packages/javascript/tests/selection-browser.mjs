@@ -303,6 +303,36 @@ export async function verifySelectionGestures(page) {
     event(state.changes[0], {selected: ['roof.1.0'], added: [], removed: ['roof.0.0', 'roof.0.2'], source: 'pointer', gesture: 'box'});
     result.box = true;
 
+    // Chrome on a Mac trackpad can report capture loss with no buttons down,
+    // then a buttonless move, just before the actual primary release.
+    for (const finish of ['canvas', 'outside', 'cancel', 'held loss', 'blur', 'abandoned']) {
+      await reset(['roof.1.0'], {drag: 'box', operation: 'add', partialIntersection: true});
+      await page.mouse.move(15, 25); await page.mouse.down(); await page.mouse.move(90, 65);
+      await page.evaluate(finish => {
+        const {viewer, pointerId} = selectionTest;
+        const fire = (target, type, x, buttons, button = -1) => target.dispatchEvent(new PointerEvent(type,
+          {bubbles: true, pointerId, pointerType: 'mouse', clientX: x, clientY: 65, buttons, button}));
+        fire(viewer.canvas, 'lostpointercapture', 90, finish === 'held loss' ? 1 : 0);
+        if (finish === 'cancel') fire(document.body, 'pointercancel', 90, 0);
+        if (finish === 'blur') window.dispatchEvent(new Event('blur'));
+        fire(viewer.canvas, 'pointermove', 101, 0);
+        if (finish === 'abandoned') return;
+        fire(finish === 'canvas' ? viewer.canvas : document.body, 'pointerup', finish === 'outside' ? 335 : 175, 0, 0);
+      }, finish);
+      if (finish === 'abandoned') {
+        await page.waitForFunction(() => selectionTest.gestures.at(-1)?.phase === 'cancel', null, {polling: 20});
+      }
+      await page.mouse.up();
+      const completed = finish === 'canvas' || finish === 'outside';
+      const expected = ['roof.1.0'];
+      if (completed) expected.push('roof.0.0', 'roof.0.2', 'roof.0.3');
+      if (finish === 'outside') expected.push('bottom', 'top');
+      state = await selected(expected);
+      assert.equal(state.changes.length, completed ? 1 : 0, finish);
+      assert.deepEqual(state.gestures.filter(e => ['end', 'cancel'].includes(e.phase)).map(e => e.phase),
+        [completed ? 'end' : 'cancel'], finish);
+    }
+
     // The marquee overlaps just 1 CSS pixel of each of two disjoint panels.
     const both = ['roof.0.0', 'roof.0.2'];
     for (const [change, expected] of [

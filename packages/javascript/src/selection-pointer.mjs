@@ -77,6 +77,10 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
   }
   function detach(g) {
     active = null;
+    if (g.releaseWatch) {
+      g.releaseWatch.abort();
+      clearTimeout(g.releaseTimeout);
+    }
     g.preview?.dispose();
     if (canvas?.hasPointerCapture(g.pointerId)) canvas.releasePointerCapture(g.pointerId);
   }
@@ -192,7 +196,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
   }
   function pointermove(event) {
     if (active) {
-      if (event.pointerId !== active.pointerId) return;
+      if (event.pointerId !== active.pointerId || active.releaseWatch) return;
       const g = active;
       moveActive(g, event);
       if (disposed || !g.policy.hoverDuringPress) return;
@@ -264,6 +268,25 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     if (event.pointerId !== active?.pointerId) return;
     try { cancel(); } finally { if (!disposed) observation.leave(); }
   }
+  function lostpointercapture(event) {
+    const g = active;
+    if (!g || g.pointerId !== event.pointerId) return;
+    if (g.mode !== 'box' || g.pointerType !== 'mouse' || event.buttons !== 0) {
+      pointercancel(event);
+      return;
+    }
+    // Chrome on macOS can drop capture during release, before pointerup.
+    // The final coordinates may land outside the canvas. Only pointerup commits.
+    if (g.releaseWatch) return;
+    g.releaseWatch = new AbortController();
+    const options = {capture: true, signal: g.releaseWatch.signal};
+    const target = canvas.ownerDocument.defaultView;
+    target.addEventListener('pointerup', pointerup, options);
+    target.addEventListener('pointercancel', pointercancel, options);
+    target.addEventListener('pointerdown', pointercancel, options);
+    // Retire an abandoned gesture if no further input arrives.
+    g.releaseTimeout = setTimeout(cancel, 500);
+  }
   function contextmenu(event) {
     if (interaction.pinOnContextMenu && observation.hasSubscribers()) {
       const sample = observationSample(event);
@@ -273,7 +296,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
   function blur() {
     try { cancel(); } finally { if (!disposed) observation.leave(); }
   }
-  const listeners = {pointerdown, pointermove, pointerup, pointercancel, lostpointercapture: pointercancel,
+  const listeners = {pointerdown, pointermove, pointerup, pointercancel, lostpointercapture,
     pointerleave: () => observation.leave(), contextmenu};
 
   return {
