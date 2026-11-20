@@ -296,7 +296,8 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
   and omits unused definitions.
 - Effective input keys invalidate their dependent elements. The renderer merges
   pending changes per object and processes them in queue order with a 2 ms
-  initial value-preparation budget per frame. Placement also marks attached
+  value-preparation budget. A stationary frame starting with more than 1,024
+  pending objects uses 5 ms to drain a bulk update. Placement also marks attached
   relations. On camera, placement or visibility changes, labels entering the
   viewport consume the object's pending input before the first visible draw.
   A bar already visible continues its current interpolation.

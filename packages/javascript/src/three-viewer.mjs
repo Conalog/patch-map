@@ -763,9 +763,12 @@ export function createViewer(container, options = {}) {
       }
       visibilityDirty.clear();
       const preparationStart = targetDirty.size ? performance.now() : 0;
+      // A stationary view can drain a bulk input change faster. Leave camera
+      // frames and ordinary partial updates their shorter preparation slice.
+      const valueBudget = !cameraChanged && targetDirty.size > 1024 ? 5 : 2;
       let processed = 0;
       for (const [id, change] of targetDirty) {
-        if (published && processed && performance.now() - preparationStart >= 2) break;
+        if (published && processed && performance.now() - preparationStart >= valueBudget) break;
         const node = nodes.get(id);
         accept(node, change, node.visible);
         if (node.dirtyElements.size && !dirty.has(id)) {
