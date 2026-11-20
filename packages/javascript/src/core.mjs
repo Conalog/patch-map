@@ -1,5 +1,5 @@
 import {geometryReaders} from './geometry-reader.mjs';
-import {viewBounds} from './view-bounds.mjs';
+import {createViewBounds} from './view-bounds.mjs';
 import {compileStoredAppearance} from './stored-appearance.mjs';
 import {admitStructure, finite, structureQueries} from './structure.mjs';
 import {containsElement, labelRectangle} from './element-geometry.mjs';
@@ -225,6 +225,8 @@ function runtimeCore(admitted, appearance, projection, view) {
     return binding !== undefined && (visibilityOverrides.get(id) ?? (binding.visible !== false));
   }
 
+  const bounds = createViewBounds({sequence, objects, graph: admitted, bindings, isVisible, selectedRef, duplicates, view});
+
   function inputOwner(id) {
     const ref = selectedRef(id);
     if (!admitted.objects.has(ref) && !objects.has(ref) && !relations.has(ref) && !grids.has(ref)) throw new Error('UNKNOWN_OBJECT:' + id);
@@ -265,7 +267,7 @@ function runtimeCore(admitted, appearance, projection, view) {
     get disposed() { return disposed; },
     get structure() { return queries; },
     selectionId: selectedRef,
-    viewBounds() { alive(); return viewBounds(sequence, objects, relations); },
+    viewBounds(options, angle = 0) { alive(); return bounds.measure(options, angle); },
     sequence() { alive(); return structuredClone(sequence); },
     paintPlan() {
       alive();
@@ -398,6 +400,7 @@ function runtimeCore(admitted, appearance, projection, view) {
       if (disposed) return;
       disposed = true;
       geometryReaders.delete(runtime);
+      bounds.dispose();
       for (const subscription of subscriptions) subscription.active = false;
       subscriptions = [];
       notifications.length = 0;
