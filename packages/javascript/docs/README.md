@@ -395,6 +395,12 @@ arrays, and a `manifest-v1.json` containing inventories and conversion losses.
 The sample, customer assets, private resource mappings and captures belong in
 the ignored local artifacts directory. After conversion open the [기준 도면 layout example](http://127.0.0.1:4319/examples/storage-v1.html?fixture=kuchinashi). Its panel button centers the representative cell on the layout.
 
+With the converted map and local server ready, run `node tests/panel-states-browser.mjs`
+to exercise time changes while a panel is selected. The monitor fixture sends the value,
+bar height and status flags for each cell. Its shared definition uses a fixed status fill,
+two image elements with bound visibility, and a value label. The check clicks a cell at
+a readable zoom and inspects its pixels, original ID and camera on WebGL2 and WebGPU.
+
 ```sh
 PATCHMAP_TEST_FULL_V1=/artifacts/kuchinashi/full-v1.json npm run test:storage-browser
 node tools/benchmark-viewer.mjs --protocol tools/benchmark-protocol.json \
