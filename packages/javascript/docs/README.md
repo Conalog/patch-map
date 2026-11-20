@@ -110,6 +110,29 @@ viewer.rotation.rotateBy(90, {animation: true});
   or `failed`. Reduced motion skips the interpolation. Rotation, pan and zoom use
   the same submitted transform for rendering, label culling and pointer selection.
 
+## Updating an object's layout
+
+Use `setGeometry` on a placed, individual object in the layout view. Supply
+`bounds` as a pair of finite positive dimensions in diagram units. Supply any
+of `x`, `y`, and `angle` in `placement`. A bounds-only update keeps the
+top-left pivot and rotation. Existing callers can keep using `setPlacement`.
+
+```js
+viewer.setGeometry('INV01', {bounds: {width: 60, height: 70}});
+viewer.setGeometry('INV01', {bounds: {width: 40, height: 40}});
+viewer.setGeometry('INV01', {
+  placement: {x: 120, y: 80},
+  bounds: {width: 60, height: 70}
+});
+```
+
+The call validates the whole patch before publishing one change. Identical
+geometry leaves the revision unchanged. The next frame uses the new geometry
+for the object's elements, selection outline, pointer hits and attached lines.
+Selection and camera stay in place. Subsequent `focus` and `fit` commands
+read the updated bounds. The caller's stored document retains its original
+values, so the host can decide which changes to save.
+
 ## Selection and host input
 
 Each mounted view keeps its own runtime selection of logical IDs. Clicking a grid
@@ -287,8 +310,9 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
   definitions share dependencies and keep independent input values. Stored
   `overrides.elements` matches by element ID, merges partial nested fields and
   preserves element order. The older PoC fixture adapter accepts shallow `elementOverrides`.
-- `setVisible(id, boolean)`, `setPlacement(id, {x?,y?,angle?})`. Placement is
-  limited to individual non-grid objects; unknown fields/ID changes reject.
+- `setVisible(id, boolean)`, `setPlacement(id, {x?,y?,angle?})`, and
+  [`setGeometry(id, {placement?, bounds?})`](#updating-an-objects-layout).
+  Geometry edits apply to placed layout objects. Unknown fields reject the update.
   Runtime visibility overrides are removed when an object returns to its
   authored visibility. The service owns the original structure and appearance
   documents for editing and persistence. `paintPlan()` returns a detached

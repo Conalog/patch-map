@@ -154,6 +154,15 @@ export async function verifyFrameReentry(page) {
         step();
         result[mode] = {hadInk, firstFrameEmpty: equal(strip(), empty)};
       }
+      viewer.setPlacement('C', {x: -110, y: 0});
+      update('C', {titleSize: 1, title: 'OLD'});
+      for (let i = 0; i < ids.length; i++) step();
+      const wasClipped = !readC().elements[1].visible;
+      viewer.setInputs(ids.map(objectId => ({objectId, inputs: {title: 'FRESH', color: '#ffeecc'}})));
+      viewer.setGeometry('C', {bounds: {width: 230, height: 40}});
+      step();
+      const resizedLabel = readC().elements[1];
+      result.resize = {wasClipped, visible: resizedLabel.visible, text: resizedLabel.text, applied: frames.at(-1).toSorted()};
       return result;
     } finally {
       viewer.dispose();
@@ -178,9 +187,10 @@ export async function verifyFrameReentry(page) {
   assert.ok(Math.abs(cases.lod.level - .7) < 1e-8);
   assert.deepEqual(cases.lod.barPixel, [0, 0, 255, 255]);
   assert.deepEqual(cases.expandedLabel, {hasInk: true, latest: true});
+  assert.deepEqual(cases.resize, {wasClipped: true, visible: true, text: 'FRESH', applied: ['A', 'C']});
   for (const mode of ['shrink', 'delete']) {
     assert.deepEqual(cases[mode], {hadInk: true, firstFrameEmpty: true}, mode);
   }
   return {placement: true, camera: true, placementAndCamera: true, show: true, visibleMove: true,
-    lod: true, expandedLabel: true, shrink: true, delete: true};
+    lod: true, expandedLabel: true, shrink: true, delete: true, resize: true};
 }

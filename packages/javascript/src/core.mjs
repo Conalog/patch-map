@@ -1,7 +1,7 @@
 import {geometryReaders} from './geometry-reader.mjs';
 import {createViewBounds} from './view-bounds.mjs';
 import {compileStoredAppearance} from './stored-appearance.mjs';
-import {admitStructure, finite, structureQueries} from './structure.mjs';
+import {admitStructure, finite, readBounds, structureQueries} from './structure.mjs';
 import {containsElement, labelRectangle} from './element-geometry.mjs';
 export {createStructure, transformPoint} from './structure.mjs';
 
@@ -225,6 +225,37 @@ function runtimeCore(admitted, appearance, projection, view) {
     return binding !== undefined && (visibilityOverrides.get(id) ?? (binding.visible !== false));
   }
 
+  function applyGeometry(id, current, patch) {
+    if (!record(patch) || Object.keys(patch).some(key => key !== 'placement' && key !== 'bounds')) {
+      throw new Error('INVALID_GEOMETRY_PATCH');
+    }
+    if (view === 'treeView' || current.placement === null) throw new Error('VIEW_PLACEMENT_UNSUPPORTED');
+    if (current.group !== undefined) throw new Error('CELL_PLACEMENT_UNSUPPORTED');
+    const next = {...current};
+    if (Object.hasOwn(patch, 'placement')) {
+      const placement = patch.placement;
+      if (!record(placement) || Object.keys(placement).some(key => !['x', 'y', 'angle'].includes(key))) {
+        throw new Error('PLACEMENT_FIELD_UNSUPPORTED');
+      }
+      for (const [key, value] of Object.entries(placement)) next[key] = finite(value, key);
+      if (current.placement) next.placement = {...current.placement, ...placement};
+    }
+    if (Object.hasOwn(patch, 'bounds')) {
+      const size = patch.bounds;
+      if (!record(size) || Object.keys(size).some(key => key !== 'width' && key !== 'height')) {
+        throw new Error('INVALID_GEOMETRY_BOUNDS');
+      }
+      const dimensions = readBounds(size);
+      Object.assign(next, dimensions);
+      if (current.bounds) next.bounds = dimensions;
+    }
+    const resized = next.width !== current.width || next.height !== current.height;
+    if (!resized && next.x === current.x && next.y === current.y && next.angle === current.angle) return;
+    objects.set(id, next);
+    if (separateObjects && admitted.objects.has(id)) admitted.objects.set(id, next);
+    emit([id, ...(reverseRelations.get(id) ?? [])], resized ? 'geometry' : 'placement');
+  }
+
   const bounds = createViewBounds({sequence, objects, graph: admitted, bindings, isVisible, selectedRef, duplicates, view});
 
   function inputOwner(id) {
@@ -359,19 +390,13 @@ function runtimeCore(admitted, appearance, projection, view) {
     },
     setPlacement(id, placement) {
       alive();
-      const current = object(id);
-      if (Object.keys(placement).some(key => !['x', 'y', 'angle'].includes(key))) {
-        throw new Error('PLACEMENT_FIELD_UNSUPPORTED');
-      }
-      if (view === 'treeView' || current.placement === null) throw new Error('VIEW_PLACEMENT_UNSUPPORTED');
-      if (current.group) throw new Error('CELL_PLACEMENT_UNSUPPORTED');
-      const next = {...current, ...placement};
-      for (const key of ['x', 'y', 'angle']) finite(next[key], key);
-      if (next.x === current.x && next.y === current.y && next.angle === current.angle) return;
-      if (current.placement) next.placement = {...current.placement, ...placement};
-      objects.set(id, next);
-      if (separateObjects && admitted.objects.has(id)) admitted.objects.set(id, next);
-      emit([id, ...(reverseRelations.get(id) ?? [])], 'placement');
+      applyGeometry(id, object(id), {placement});
+    },
+    setGeometry(id, patch) {
+      alive();
+      const current = admitted.objects.get(id);
+      if (!current) throw new Error(`UNKNOWN_OBJECT:${id}`);
+      applyGeometry(id, current, patch);
     },
     hit(x, y) {
       alive();

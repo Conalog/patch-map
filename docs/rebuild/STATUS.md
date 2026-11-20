@@ -6,6 +6,14 @@
 
 배치와 트리에서 클릭·다중·범위·페인트 선택이 기존 시야를 유지한다. 서비스가 단축키와 연관 설비 규칙을 정하고 두 뷰의 선택 변경을 구독할 수 있다. [사용법과 이벤트](../../packages/javascript/docs/README.md#selection-and-host-input) 공개 편집 API와 트리 초기 펼침, 정밀 hit는 후속 범위다. 지도 좌표 변환은 호스트 경계로 남아 있다. 장시간 사용과 모든 부하·기기 조합의 성능 인증은 별도다.
 
+## 배치 객체의 위치·크기 변경
+
+`viewer.setGeometry(id, {placement?, bounds?})`로 개별 배치 객체의 위치와 크기를 한 번에 바꿀 수 있다. 크기만 바꾸면 회전 전 좌상단을 유지한다. 잘못된 위치나 크기가 포함되면 전체 변경을 거절한다. 원래 크기를 다시 전달하면 복원된다. 원본 도면에 저장할 변경은 서비스가 반영한다. [API와 예시](../../packages/javascript/docs/README.md#updating-an-objects-layout)
+
+기준 도면의 INV01을 선택해 40×40 → 60×70 → 40×40으로 바꿨다. WebGL2·WebGPU에서 확대된 모서리의 클릭·부분 범위·페인트 선택과 선택 테두리 픽셀이 새 크기를 따랐다. 두 전환 모두 시야와 선택 ID를 유지했고, 객체 갱신은 인버터 1개, 그리기 순서 재구성은 0회였다. 선택 맞춤은 각 크기의 새 중심과 배율을 사용했다. 연결선이 있는 합성 도면에서는 제출 프레임 전후에 클릭 결과·배경 픽셀·연결선이 함께 바뀌는 것을 확인했다. [실제 도면 측정](../../packages/javascript/artifacts/inverter-bounds-check/full-map-results.json) · [프레임 검증](../../packages/javascript/tests/browser.mjs) · [조회값이 대기 중인 라벨 검증](../../packages/javascript/tests/frame-reentry.mjs)
+
+기존 기준 도면 WebGL2 ×1 혼합 갱신과 200ms 전수 갱신 벤치도 각각 2회 통과했다. 네 실행의 프레임 간격 p95는 16.7–16.8ms였고 미완료·최종 값 불일치는 0건이었다. [혼합 부하](../../packages/javascript/artifacts/benchmark/2026-11-20T14-00-53.848Z.json) · [전수 부하](../../packages/javascript/artifacts/benchmark/2026-11-20T14-01-31.558Z.json)
+
 ## 패널을 선택한 상태의 조회 시점 전환
 
 기준 도면 배치도의 40개 격자와 9,336개 패널에 공통 표현을 적용했다. 정상값 70%, 실제 0·결측·통신 끊김 각 10%로 합성하고 조회 시점마다 대상 셀을 바꿨다. 서비스가 차트 모드의 0을 8% 막대로, 숫자 모드의 0을 `0 W`로 보낸다. 결측·통신 끊김은 고정 배경과 다른 아이콘으로 표현한다. 두 아이콘은 표시 전환 비용을 재현하는 로컬 SVG다. [조회 시점별 입력과 공유 정의](../../packages/javascript/tools/benchmark-panel-states.mjs)

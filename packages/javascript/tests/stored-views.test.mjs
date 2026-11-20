@@ -163,6 +163,50 @@ test('an accepted layout move updates flat and stored coordinate queries', () =>
   c.dispose();
 });
 
+test('geometry commits position and bounds together, updating only the object and attached connections', () => {
+  const doc = fixture();
+  doc.structure.push({id: 'wire', kind: 'connection', links: [{source: 'inv', target: 'roof.0.0'}]});
+  const authored = structuredClone(doc);
+  const core = createDocumentCore(doc);
+  const changes = [];
+  core.subscribe(change => changes.push(change));
+  const patch = {placement: {x: 300}, bounds: {width: 60, height: 70}};
+  core.setGeometry('inv', patch);
+  assert.deepEqual(changes, [{ids: ['inv', 'wire'], reason: 'geometry', revision: 1}]);
+  core.setGeometry('inv', patch);
+  patch.bounds.width = 1;
+  patch.placement.x = -1;
+  const inv = core.object('inv');
+  assert.equal(inv.width, 60);
+  assert.deepEqual(inv.bounds, {width: 60, height: 70});
+  assert.deepEqual(inv.placement, {x: 300, y: 40, angle: 0});
+  assert.deepEqual(core.structure.object('inv'), inv);
+  assert.equal(core.hit(359, 109), 'inv');
+  assert.deepEqual(core.viewBounds({targets: 'inv'}), {left: 300, top: 40, right: 360, bottom: 110});
+  assert.equal(core.revision, 1);
+
+  for (const bounds of [null, {}, {width: 60}, {width: 0, height: 70}, {width: 60, height: Infinity},
+    {width: 60, height: 70, x: 10}]) {
+    assert.throws(() => core.setGeometry('inv', {placement: {y: 200}, bounds}));
+  }
+  for (const placement of [null, {x: NaN}, {width: 20}]) {
+    assert.throws(() => core.setGeometry('inv', {placement, bounds: {width: 5, height: 5}}));
+  }
+  assert.throws(() => core.setGeometry('inv', {id: 'replacement'}));
+  for (const id of ['roof', 'roof.0.0', 'mppt', 'wire', 'note', 'missing']) {
+    assert.throws(() => core.setGeometry(id, {bounds: inv.bounds}));
+  }
+  const tree = createDocumentCore(doc, 'treeView');
+  assert.throws(() => tree.setGeometry('inv', {bounds: inv.bounds}), /VIEW_PLACEMENT_UNSUPPORTED/);
+  assert.equal(changes.length, 1);
+  assert.equal(core.revision, 1);
+  assert.deepEqual(core.object('inv'), inv);
+  assert.deepEqual(doc, authored);
+  tree.dispose();
+  core.dispose();
+  assert.throws(() => core.setGeometry('inv', {}), /DISPOSED/);
+});
+
 test('connection input slots can be shared across hosts rendering different views', () => {
   for (const view of ['layoutView','treeView']) {
     const c=createDocumentCore(fixture(),view);

@@ -140,7 +140,7 @@ export function createViewer(container, options = {}) {
   const targetDirty = new Map();
   const elementDirty = new Set();
   const visibilityDirty = new Set();
-  const placementDirty = new Set();
+  const geometryDirty = new Set();
   const animations = new Set();
   const stats = {frames: 0, objectRefreshes: 0, elementRefreshes: 0, textUploads: 0, glyphPages: 0, glyphLabels: 0, glyphInstances: 0, orderBuilds: 1, assetErrors: 0, backend: null, disposed: false};
   const publicStats = {};
@@ -263,7 +263,7 @@ export function createViewer(container, options = {}) {
     targetDirty.clear();
     elementDirty.clear();
     visibilityDirty.clear();
-    placementDirty.clear();
+    geometryDirty.clear();
     logicalChanges?.clear();
     dirty.clear();
   }
@@ -739,8 +739,15 @@ export function createViewer(container, options = {}) {
     try {
       if (viewport.animating && viewport.advance(now)) viewDirty = true;
       const cameraChanged = viewDirty;
-      for (const node of placementDirty) {
+      for (const node of geometryDirty) {
+        const previous = node.placement;
         applyPlacement(node);
+        if (previous && (previous.width !== node.placement.width || previous.height !== node.placement.height)) {
+          for (const element of node.elements) element.rect = undefined;
+          // Resizing can bring a pending label into view even with a stationary camera.
+          if (node.visible && targetDirty.has(node.id)) visibilityDirty.add(node.id);
+          continue;
+        }
         if (!node.visible || !targetDirty.has(node.id)) continue;
         for (const element of node.elements) {
           if (element.definition.kind !== 'text' || element.inView) continue;
@@ -752,7 +759,7 @@ export function createViewer(container, options = {}) {
           }
         }
       }
-      placementDirty.clear();
+      geometryDirty.clear();
       if (viewDirty) applyCamera();
       const cameraEnd = onFrame ? performance.now() : 0;
       for (const id of visibilityDirty) {
@@ -876,7 +883,7 @@ export function createViewer(container, options = {}) {
         } else {
           dirty.add(id);
           if (change.reason === 'visibility') visibilityDirty.add(id);
-          if (change.reason === 'placement' && node.type === 'object') placementDirty.add(node);
+          else if (node.type === 'object') geometryDirty.add(node);
         }
       }
       if (dirty.size || targetDirty.size) request();
@@ -918,6 +925,7 @@ export function createViewer(container, options = {}) {
     setInputs: updates => core.setInputs(updates),
     setVisible: (id, visible) => core.setVisible(id, visible),
     setPlacement: (id, placement) => core.setPlacement(id, placement),
+    setGeometry: (id, patch) => core.setGeometry(id, patch),
     viewport: viewport.api, rotation: viewport.rotation, setCamera: viewport.setCamera,
     snapshot() {
       const view = published ?? pendingView;

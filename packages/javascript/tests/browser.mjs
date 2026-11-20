@@ -143,6 +143,25 @@ async function verifyFramePublication(page) {
   });
   assert.ok(labelVisible);
 
+  // The outer corner joins/leaves the hit area on the same frame as the larger
+  // body and its connection. Geometry changes preserve an existing selection.
+  const initialView = await page.evaluate(() => frameTest.viewer.viewport.snapshot());
+  await page.evaluate(() => frameTest.viewer.setGeometry('B', {bounds: {width: 60, height: 70}}));
+  assert.equal(await pick(73, 82), null);
+  await sample(73, 82, [237, 241, 247, 255]);
+  await page.evaluate(() => frameTest.advance());
+  assert.equal(await pick(73, 82), 'B');
+  await sample(73, 82, [119, 121, 251, 255]);
+  await sample(65, 62, [0, 255, 0, 255]);
+  await page.evaluate(() => frameTest.viewer.setGeometry('B', {bounds: {width: 40, height: 40}}));
+  assert.equal(await pick(73, 82), 'B');
+  await page.evaluate(() => frameTest.advance());
+  assert.deepEqual(await page.evaluate(() => frameTest.viewer.selection.get()), ['B']);
+  assert.deepEqual(await page.evaluate(() => frameTest.viewer.viewport.snapshot()), initialView);
+  assert.equal(await pick(73, 82), null);
+  await sample(73, 82, [237, 241, 247, 255]);
+  await sample(65, 57, [0, 255, 0, 255]);
+
   await page.evaluate(() => frameTest.viewer.setVisible('B', false));
   assert.equal(await pick(30, 33), 'B');
   await sample(28, 32, [128, 0, 127, 255]);

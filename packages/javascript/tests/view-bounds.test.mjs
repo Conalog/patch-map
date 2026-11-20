@@ -60,6 +60,9 @@ test('bounds transform actual structural corners through reflection, placement a
   close(core.viewBounds({targets: 'mirror'}), {left: 6, top: 16, right: 10, bottom: 20});
   close(core.viewBounds({targets: 'mirror'}, 90), {left: -20, top: 6, right: -16, bottom: 10});
   close(core.viewBounds({targets: 'mirror'}, 360_000_090), {left: -20, top: 6, right: -16, bottom: 10});
+  core.setGeometry('mirror', {placement: {x: 12}, bounds: {width: 8, height: 3}});
+  close(core.viewBounds({targets: 'mirror'}), {left: 6, top: 12, right: 12, bottom: 20});
+  assert.equal(core.hit(7, 13), 'mirror');
   close(core.viewBounds({targets: 'diagonal'}, -45), {left: 0, top: 0, right: 10, bottom: 20});
   core.dispose();
 });

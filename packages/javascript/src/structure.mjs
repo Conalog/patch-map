@@ -35,7 +35,7 @@ function placement(value = {}) {
   return result;
 }
 
-function bounds(value = {}) {
+export function readBounds(value = {}) {
   return {width: positive(value.width, 'width'), height: positive(value.height, 'height')};
 }
 
@@ -65,7 +65,7 @@ export function admitStructure(structure) {
   }
 
   for (const item of structure.objects ?? []) {
-    addObject(item.id, placement(item.placement), bounds(item.bounds));
+    addObject(item.id, placement(item.placement), readBounds(item.bounds));
   }
 
   for (const input of structure.grids ?? []) {
@@ -74,7 +74,7 @@ export function admitStructure(structure) {
       throw new Error('GRID_CELLS_REQUIRED');
     }
     const origin = placement(input.placement);
-    const size = bounds(input.cellBounds);
+    const size = readBounds(input.cellBounds);
     const gap = {x: finite(input.gap?.x ?? 0, 'gap.x'), y: finite(input.gap?.y ?? 0, 'gap.y')};
     const grid = {id: input.id, placement: origin, cellBounds: size, gap, cells: [], members: []};
     grids.set(grid.id, grid);
@@ -167,7 +167,7 @@ function storedPlacement(value) {
 
 function storedBounds(value) {
   if (!record(value)) throw new Error('BOUNDS_REQUIRED');
-  return bounds(value);
+  return readBounds(value);
 }
 
 function storedAttributes(value) {
