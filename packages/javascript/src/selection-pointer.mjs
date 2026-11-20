@@ -158,7 +158,13 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
       previousClick = null;
       if (g.drag !== 'pan') {
         g.preview = createSelectionPreview(canvas, rect, g.drag, g.policy.paintRadius);
-        if (g.drag === 'paint') g.visited = new Set();
+        if (g.drag === 'paint') {
+          g.visited = new Set();
+          // Paint cancels on a surface or camera change, so this metric lasts for the stroke.
+          const scaleX = rect.width / state.width, scaleY = rect.height / state.height;
+          g.radius = g.policy.paintRadius / (scaleX * state.zoom);
+          g.yScale = scaleY / scaleX;
+        }
         notify(g, 'start', []);
         if (active !== g) return;
       }
@@ -180,7 +186,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
       const [a, b] = segment;
       g.preview.draw(a, b);
       const ids = picker.stroke(world(a, rect, g.view), world(b, rect, g.view),
-        g.policy.paintRadius * g.view.width / (rect.width * g.view.zoom), g.visited, g.filter);
+        g.radius, g.visited, g.filter, g.yScale);
       if (active === g && ids.length) notify(g, 'update', ids);
     }
   }

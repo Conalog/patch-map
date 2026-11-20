@@ -157,3 +157,79 @@ test('entry existence agrees with exact segment hit across rotated/reflected cas
     if (entry !== Infinity) assert.ok(entry >= 0 && entry <= 1);
   }
 });
+
+// The oracle transforms actual world corners into the anisotropically scaled
+// screen plane. It does not treat the result as an orthogonal rectangle.
+function screenEntryOracle(region, start, end, radius, yScale) {
+  const c = Math.cos(region.angle), s = Math.sin(region.angle);
+  const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => {
+    x *= Math.abs(region.width) / 2;
+    y *= Math.abs(region.height) / 2;
+    return point(region.cx + x * c - y * s, (region.cy + x * s + y * c) * yScale);
+  });
+  const a = point(start.x, start.y * yScale), b = point(end.x, end.y * yScale);
+  const distance = (p, u, v) => {
+    const dx = v.x - u.x, dy = v.y - u.y, length = dx * dx + dy * dy;
+    const t = length ? Math.max(0, Math.min(1, ((p.x - u.x) * dx + (p.y - u.y) * dy) / length)) : 0;
+    return Math.hypot(p.x - u.x - t * dx, p.y - u.y - t * dy);
+  };
+  const contains = p => {
+    if (!region.width || !region.height) return false;
+    return corners.every((u, i) => {
+      const v = corners[(i + 1) % 4];
+      return (v.x - u.x) * (p.y - u.y) - (v.y - u.y) * (p.x - u.x) >= -1e-12;
+    });
+  };
+  const hits = end => {
+    if (contains(a) || contains(end)) return true;
+    for (let i = 0; i < 4; i++) {
+      const u = corners[i], v = corners[(i + 1) % 4];
+      const dx = end.x - a.x, dy = end.y - a.y, ex = v.x - u.x, ey = v.y - u.y;
+      const determinant = dx * ey - dy * ex;
+      if (determinant) {
+        const t = ((u.x - a.x) * ey - (u.y - a.y) * ex) / determinant;
+        const w = ((u.x - a.x) * dy - (u.y - a.y) * dx) / determinant;
+        if (t >= 0 && t <= 1 && w >= 0 && w <= 1) return true;
+      }
+      if (Math.min(distance(a, u, v), distance(end, u, v), distance(u, a, end),
+        distance(v, a, end)) <= radius + 1e-12) return true;
+    }
+    return false;
+  };
+  if (!hits(b)) return Infinity;
+  if (hits(a)) return 0;
+  let lower = 0, upper = 1;
+  for (let i = 0; i < 50; i++) {
+    const t = (lower + upper) / 2;
+    if (hits(point(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t))) upper = t;
+    else lower = t;
+  }
+  return upper;
+}
+
+test('nonuniform screen scale preserves a circular radius and exact corner entry', () => {
+  assert.equal(rectangleSegmentEntry(rectangle, point(-20, 9), point(20, 9), 2, .25) < Infinity, true);
+  assert.equal(rectangleSegmentEntry(rectangle, point(-20, 3), point(20, 3), 2, 4), Infinity);
+  const entry = rectangleSegmentEntry(rectangle, point(-10, 3), point(10, 3), 3, 2);
+  assert.ok(Math.abs(entry - (5 - Math.sqrt(5)) / 20) < 1e-10);
+  // With radius zero the affine metric cannot alter a line/footprint contact.
+  assert.equal(rectangleSegmentEntry(rectangle, point(-10, 0), point(10, 0), 0, 4),
+    rectangleSegmentEntry(rectangle, point(-10, 0), point(10, 0), 0));
+  const offset = 9 + Math.SQRT2 + .00001;
+  assert.equal(rectangleSegmentEntry(rectangle, point(-1e6, (1e6 + offset) / 2),
+    point(1e6, (-1e6 + offset) / 2), 1, 2), Infinity);
+});
+
+test('nonuniform entry agrees with the actual screen polygon and disk oracle', () => {
+  for (let i = 0; i < 600; i++) {
+    const region = {cx: i % 11 - 5, cy: i % 7 - 3, width: -(i % 8), height: i % 5, angle: i * .2};
+    const start = point(Math.sin(i * 7) * 15, Math.cos(i * 3) * 15);
+    const end = i % 7 ? point(Math.cos(i * 11) * 15, Math.sin(i * 5) * 15) : start;
+    const radius = i % 3 + .25;
+    const yScale = [.2, .5, 2, 5][i % 4];
+    const expected = screenEntryOracle(region, start, end, radius, yScale);
+    const actual = rectangleSegmentEntry(region, start, end, radius, yScale);
+    if (expected === Infinity) assert.equal(actual, Infinity, `case ${i}`);
+    else assert.ok(Math.abs(actual - expected) < 1e-8, `case ${i}: ${actual} != ${expected}`);
+  }
+});

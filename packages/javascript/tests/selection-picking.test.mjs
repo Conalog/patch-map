@@ -154,3 +154,60 @@ test('paint brush radius uses round corners and an extension can be the first co
   assert.deepEqual(single.stroke(point(-10, -1), point(20, -1), 1, new Set()), ['owner']);
   assert.deepEqual(single.stroke(point(11, 11), point(12, 12), 1, new Set()), []);
 });
+
+test('nonuniform paint retains CSS-disk contact around rotated/reflected extended footprints', () => {
+  const radius = 2;
+  for (const angle of [45, 135]) for (const scaleX of [-1, 1]) for (const scaleY of [-1, 1]) {
+    for (const orientation of ['follow', 'readable']) for (const yScale of [.25, 4]) {
+      const target = node('owner', {x: 30, y: 40, angle, scaleX, scaleY});
+      const pose = projectElement(target.placement, {orientation}, {x: 200, y: 20, width: 18, height: 8});
+      target.hitElements = [{mesh: meshFor(pose)}];
+      const picker = createSelectionPicker([target], () => 0, 200);
+      const center = poseCenter(target.placement, pose);
+      const worldAngle = angle * Math.PI / 180 + pose.angle;
+      const c = Math.cos(worldAngle), s = Math.sin(worldAngle);
+      // Construct the actual screen corners; stretching a rotated footprint
+      // creates a parallelogram whose edge normals differ from its world axes.
+      const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => {
+        x *= Math.abs(pose.width) / 2;
+        y *= Math.abs(pose.height) / 2;
+        return point(center.x + x * c - y * s, (center.y + x * s + y * c) * yScale);
+      });
+      const normals = corners.map((p, i) => {
+        const q = corners[(i + 1) % 4], length = Math.hypot(q.x - p.x, q.y - p.y);
+        return point((q.y - p.y) / length, -(q.x - p.x) / length);
+      });
+      for (let i = 0; i < 4; i++) {
+        const p = corners[i], q = corners[(i + 1) % 4], n = normals[i];
+        for (const offset of [radius - .025, radius + .025]) {
+          const at = point((p.x + q.x) / 2 + n.x * offset, ((p.y + q.y) / 2 + n.y * offset) / yScale);
+          assert.deepEqual(picker.stroke(at, at, radius, new Set(), undefined, yScale),
+            offset < radius ? ['owner'] : [], `edge ${angle}/${scaleX}/${scaleY}/${orientation}/${yScale}/${i}`);
+        }
+        const previous = normals[(i + 3) % 4];
+        const length = Math.hypot(n.x + previous.x, n.y + previous.y);
+        for (const offset of [radius - .025, radius + .025]) {
+          const at = point(p.x + (n.x + previous.x) / length * offset,
+            (p.y + (n.y + previous.y) / length * offset) / yScale);
+          assert.deepEqual(picker.stroke(at, at, radius, new Set(), undefined, yScale),
+            offset < radius ? ['owner'] : [], `corner ${angle}/${scaleX}/${scaleY}/${orientation}/${yScale}/${i}`);
+        }
+      }
+    }
+  }
+});
+
+test('nonuniform paint uses CSS first-contact order for owners and extensions', () => {
+  const direct = node('early', {x: 20, y: 8, width: 4, height: 4});
+  const extension = node('early', {x: 100, y: 100});
+  extension.hitElements = [{mesh: meshFor({x: -78, y: -90, angle: 0, width: 4, height: 4})}];
+  for (const early of [direct, extension]) {
+    const picker = createSelectionPicker([early, node('later', {x: 22, y: 0, width: 4, height: 4})], () => 0, 200);
+    const a = point(0, 0), b = point(50, 0);
+    assert.deepEqual(picker.stroke(a, b, 10, new Set(), undefined, .5), ['early', 'later']);
+    assert.deepEqual(picker.stroke(b, a, 10, new Set(), undefined, .5), ['later', 'early']);
+    const visited = new Set(['early']);
+    assert.deepEqual(picker.stroke(a, b, 10, visited, undefined, .5), ['later']);
+    assert.deepEqual(picker.stroke(a, b, 10, new Set(), id => id !== 'early', .5), ['later']);
+  }
+});

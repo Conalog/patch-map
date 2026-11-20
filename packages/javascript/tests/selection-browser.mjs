@@ -406,6 +406,21 @@ export async function verifySelectionGestures(page) {
     event(state.changes[0], {selected: state.selected, added: state.selected, removed: ['roof.1.1'], source: 'pointer', gesture: 'paint'});
     result.paint = true;
 
+    for (const [scaleX, scaleY] of [[2, 1], [1, 2]]) {
+      await page.evaluate(([x, y]) => {
+        selectionTest.host.style.transformOrigin = 'top left';
+        selectionTest.host.style.transform = 'scale(' + x + ',' + y + ')';
+      }, [scaleX, scaleY]);
+      for (const distance of [7, 11]) {
+        await reset([], {drag: 'paint', paintRadius: 10});
+        const y = 30 * scaleY - distance;
+        await drag([25 * scaleX, y], [45 * scaleX, y]);
+        await selected(distance < 10 ? ['roof.0.0'] : []);
+      }
+    }
+    await page.evaluate(() => { selectionTest.host.style.transform = ''; });
+    result.cssPaintRadius = true;
+
     await reset([], {drag: 'paint', operation: 'replace', paintRadius: 2});
     await page.mouse.move(165, 95); await page.mouse.down();
     await page.mouse.move(25, 95); await page.mouse.move(165, 95); await page.mouse.move(25, 95);

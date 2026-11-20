@@ -13,7 +13,7 @@ export function worldRectangle(object, projection) {
     width, height, angle: angle + (projection?.angle ?? 0)};
 }
 
-// Roundoff allowance only; interaction tolerance is an explicit world radius.
+// Roundoff allowance only; interaction tolerance is an explicit brush radius.
 function roundoff(a = 0, b = 0, c = 0, d = 0, e = 0, f = 0, g = 0, h = 0) {
   return Number.EPSILON * 16 * Math.max(1, Math.abs(a), Math.abs(b), Math.abs(c),
     Math.abs(d), Math.abs(e), Math.abs(f), Math.abs(g), Math.abs(h));
@@ -87,11 +87,78 @@ function localCircleEntry(ax, ay, dx, dy, x, y, radius, lengthSquared) {
   return entry <= 1 ? entry : Infinity;
 }
 
+function edgeStripEntry(ax, ay, dx, dy, x, y, ux, uy, halfLength, radius) {
+  ax -= x;
+  ay -= y;
+  return localRectangleEntry(ax * ux + ay * uy, -ax * uy + ay * ux,
+    dx * ux + dy * uy, -dx * uy + dy * ux, halfLength, radius);
+}
+
+// A nonuniform canvas scale turns the rotated rectangle into a parallelogram.
+// Its disk expansion is the filled parallelogram plus four edge strips and
+// corner disks. Keep scalar coordinates so this exceptional path adds no
+// per-footprint arrays or transformed-geometry cache.
+function scaledRectangleEntry(rectangle, start, end, radius, yScale, cosine, sine) {
+  const sx = start.x - rectangle.cx;
+  const sy = start.y - rectangle.cy;
+  const ex = end.x - rectangle.cx;
+  const ey = end.y - rectangle.cy;
+  const hx = Math.abs(rectangle.width) / 2;
+  const hy = Math.abs(rectangle.height) / 2;
+  const ax = sx;
+  const ay = sy * yScale;
+  const dx = ex - sx;
+  const dy = (ey - sy) * yScale;
+  const ux = hx * cosine;
+  const uy = hx * sine * yScale;
+  const vx = -hy * sine;
+  const vy = hy * cosine * yScale;
+  const epsilon = roundoff(ax, ay, ex, ey * yScale, ux, uy, vx, vy);
+  const r = radius + epsilon;
+  const extentX = Math.abs(ux) + Math.abs(vx) + r;
+  const extentY = Math.abs(uy) + Math.abs(vy) + r;
+  if (Math.min(ax, ax + dx) > extentX || Math.max(ax, ax + dx) < -extentX ||
+      Math.min(ay, ay + dy) > extentY || Math.max(ay, ay + dy) < -extentY) return Infinity;
+  const lengthSquared = dx * dx + dy * dy;
+  // The segment's normal rejects distant footprints even when a long diagonal
+  // stroke spans their whole AABB. Compare squared distances without a sqrt.
+  const gap = Math.abs(ax * dy - ay * dx) -
+    Math.abs(ux * dy - uy * dx) - Math.abs(vx * dy - vy * dx);
+  if (gap > 0 && gap * gap > r * r * lengthSquared) return Infinity;
+  let entry = localRectangleEntry(sx * cosine + sy * sine, -sx * sine + sy * cosine,
+    (ex - sx) * cosine + (ey - sy) * sine,
+    -(ex - sx) * sine + (ey - sy) * cosine, hx, hy);
+  if (entry === 0) return 0;
+  const uLength = Math.hypot(ux, uy);
+  const vLength = Math.hypot(vx, vy);
+  if (uLength) {
+    entry = Math.min(entry,
+      edgeStripEntry(ax, ay, dx, dy, vx, vy, ux / uLength, uy / uLength, uLength, r),
+      edgeStripEntry(ax, ay, dx, dy, -vx, -vy, ux / uLength, uy / uLength, uLength, r));
+  }
+  if (vLength) {
+    entry = Math.min(entry,
+      edgeStripEntry(ax, ay, dx, dy, ux, uy, vx / vLength, vy / vLength, vLength, r),
+      edgeStripEntry(ax, ay, dx, dy, -ux, -uy, vx / vLength, vy / vLength, vLength, r));
+  }
+  if (entry === 0) return 0;
+  return Math.min(entry,
+    localCircleEntry(ax, ay, dx, dy, -ux - vx, -uy - vy, radius, lengthSquared),
+    localCircleEntry(ax, ay, dx, dy, ux - vx, uy - vy, radius, lengthSquared),
+    localCircleEntry(ax, ay, dx, dy, ux + vx, uy + vy, radius, lengthSquared),
+    localCircleEntry(ax, ay, dx, dy, -ux + vx, -uy + vy, radius, lengthSquared));
+}
+
 // Earliest contact on the directed segment, or Infinity. All inputs are finite;
 // radius is nonnegative and expressed in world units by the interaction owner.
-export function rectangleSegmentEntry(rectangle, start, end, radius = 0) {
+// Optional positive yScale maps world y to the same CSS metric as world x;
+// radius stays in world-x units. Uniform scale and zero-radius retain the fast path.
+export function rectangleSegmentEntry(rectangle, start, end, radius = 0, yScale = 1) {
   const cosine = Math.cos(rectangle.angle);
   const sine = Math.sin(rectangle.angle);
+  if (radius > 0 && yScale !== 1) {
+    return scaledRectangleEntry(rectangle, start, end, radius, yScale, cosine, sine);
+  }
   const startX = start.x - rectangle.cx;
   const startY = start.y - rectangle.cy;
   const endX = end.x - rectangle.cx;

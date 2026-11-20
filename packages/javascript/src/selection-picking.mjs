@@ -65,15 +65,15 @@ export function createSelectionPicker(order, frameTime, duration) {
       }
       return [...ids];
     },
-    stroke(a, b, radius, visited, filter) {
+    stroke(a, b, radius, visited, filter, yScale = 1) {
       const hits = [];
       // Stable sort retains the topmost occurrence for simultaneous contacts.
       for (let i = order.length - 1; i >= 0; i--) {
         const node = order[i];
         if (!node.visible || !node.selectable || visited.has(node.selectionId)) continue;
-        let t = rectangleSegmentEntry(body(node), a, b, radius);
+        let t = rectangleSegmentEntry(body(node), a, b, radius, yScale);
         if (t !== 0 && node.hitElements) extensions(node, pose => {
-          t = Math.min(t, rectangleSegmentEntry(worldRectangle(node.placement, pose), a, b, radius));
+          t = Math.min(t, rectangleSegmentEntry(worldRectangle(node.placement, pose), a, b, radius, yScale));
           return t === 0;
         });
         if (Number.isFinite(t) && (!filter || filter(node.selectionId))) hits.push({t, id: node.selectionId});

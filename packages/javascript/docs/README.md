@@ -64,7 +64,8 @@ release();
   intersecting footprints by default. Set `partialIntersection: false` for full
   containment. Paint visits owners in first-contact order along continuous
   segments, including between pointer events. `paintRadius` is in CSS pixels
-  and defaults to 0. Box and paint preview during the drag and commit once on
+  and defaults to 0. Its footprint stays circular when CSS scales the canvas
+  by different amounts on each axis. Box and paint preview during the drag and commit once on
   release. If the canvas moves or the camera changes during a box drag, the
   screen rectangle selects the objects underneath it in the last submitted
   frame at release. A primary mouse click within the movement threshold accepts
