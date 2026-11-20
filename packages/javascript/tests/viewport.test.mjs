@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createViewport} from '../src/viewport.mjs';
 
-function fixture(t, options = {}, box = {left: 0, top: 0, right: 100, bottom: 50}) {
+// Use an explicit service camera for command-only cases; pass {} to test auto fit.
+const initialCamera = {pan: {x: 20, y: 20}, zoom: 1};
+
+function fixture(t, options = {initialCamera}, box = {left: 0, top: 0, right: 100, bottom: 50}) {
   let requests = 0;
   let dead = false;
   const calls = [];
@@ -32,7 +35,7 @@ function world(view, screen) {
   return [view.cos * x + view.sin * y, -view.sin * x + view.cos * y];
 }
 
-test('legacy initial pan survives the first nonzero resize, later resizes preserve center', t => {
+test('explicit initial pan survives the first nonzero resize, later resizes preserve center', t => {
   const {model, api, publish} = fixture(t, {initialCamera: {pan: {x: 40, y: -30}, zoom: .05}});
   assert.equal(model.resize(0, 0), false);
   model.resize(800, 600);
@@ -49,7 +52,7 @@ test('legacy initial pan survives the first nonzero resize, later resizes preser
 });
 
 test('setCamera before first size preserves screen pan and overrides initial center or deferred fit', t => {
-  for (const options of [{}, {versioned: true}, {versioned: true,
+  for (const options of [{initialCamera}, {}, {
     viewport: {initial: {centerWorld: [123, -40], scale: 2}}}]) {
     const {model, calls} = fixture(t, options);
     model.setCamera({pan: {x: 0, y: 0}, zoom: 1});
@@ -63,7 +66,7 @@ test('setCamera before first size preserves screen pan and overrides initial cen
 });
 
 test('identical pre-size setCamera cancels deferred fit without requesting a frame', t => {
-  const view = fixture(t, {versioned: true});
+  const view = fixture(t, {});
   assert.equal(view.model.setCamera({pan: {x: 20, y: 20}, zoom: 1}), false);
   assert.equal(view.requests, 0);
   view.model.resize(800, 600);
@@ -72,8 +75,8 @@ test('identical pre-size setCamera cancels deferred fit without requesting a fra
   assert.equal(view.calls.length, 0);
 });
 
-test('pre-size panBy preserves screen translation for legacy cameras and center intent for absolute state', t => {
-  for (const options of [{}, {initialCamera: {pan: {x: 40, y: -30}, zoom: .5}}, {versioned: true}]) {
+test('pre-size panBy preserves screen translation for explicit initial cameras and center intent for absolute state', t => {
+  for (const options of [{initialCamera}, {initialCamera: {pan: {x: 40, y: -30}, zoom: .5}}, {}]) {
     const {model, api, calls} = fixture(t, options);
     const {x, y} = model.pending;
     api.panBy([10, -20]);
@@ -89,7 +92,7 @@ test('pre-size panBy preserves screen translation for legacy cameras and center 
 });
 
 test('default v1 auto fit runs once with 24px per-side padding', t => {
-  const {model, calls, api} = fixture(t, {versioned: true});
+  const {model, calls, api} = fixture(t, {});
   model.resize(0, 0);
   assert.equal(calls.length, 0);
   model.resize(248, 148);
@@ -103,8 +106,8 @@ test('default v1 auto fit runs once with 24px per-side padding', t => {
   close(model.pending.y, 144);
 });
 
-test('absolute initial state overrides legacy camera and suppresses auto fit', t => {
-  const {model, api, calls, publish} = fixture(t, {versioned: true,
+test('absolute initial state overrides initialCamera and suppresses auto fit', t => {
+  const {model, api, calls, publish} = fixture(t, {
     initialCamera: {pan: {x: 100, y: 100}, zoom: 5},
     viewport: {initial: {centerWorld: [123, -40], scale: 2}}});
   model.resize(800, 600);
@@ -149,7 +152,7 @@ test('rotation uses clockwise degrees and preserves center and cursor-anchored z
 });
 
 test('focus and fit consume rotated bounds, preserve rotation, and use explicit 16px padding', t => {
-  const {model, api, rotation, calls} = fixture(t, {versioned: true, initialCamera: {pan: {x: 0, y: 0}, zoom: 2}},
+  const {model, api, rotation, calls} = fixture(t, {initialCamera: {pan: {x: 0, y: 0}, zoom: 2}},
     (input, angle) => angle === 90 ? {left: -50, top: 0, right: 0, bottom: 100} : {left: 0, top: 0, right: 100, bottom: 50});
   model.resize(232, 132); rotation.set(90);
   assert.deepEqual(api.focus({targets: ['roof']}), {status: 'applied', changed: true});
@@ -182,21 +185,21 @@ test('empty or rejected focus is atomic and does not interrupt animation', async
 });
 
 test('explicit fit before a nonzero host is deferred and recalculated for the first size', t => {
-  const {model, api} = fixture(t, {versioned: true});
+  const {model, api} = fixture(t, {});
   api.fit({padding: 10});
   model.resize(220, 120);
   close(model.pending.zoom, 2); close(model.pending.x, 10); close(model.pending.y, 10);
 });
 
 test('configured zoom limits clamp all commands and default v1 limits expand for initial/fit', t => {
-  const limited = fixture(t, {versioned: true, zoomLimits: [.5, 3], viewport: {initial: {centerWorld: [0, 0], scale: 20}}});
+  const limited = fixture(t, {zoomLimits: [.5, 3], viewport: {initial: {centerWorld: [0, 0], scale: 20}}});
   limited.model.resize(5000, 5000);
   assert.equal(limited.model.pending.zoom, 3);
   limited.api.restore({centerWorld: [10, 20], scale: .01});
   assert.equal(limited.model.pending.zoom, .5);
   assert.equal(limited.api.zoomBy(.01), false);
   limited.api.fit(); assert.equal(limited.model.pending.zoom, 3);
-  const expanded = fixture(t, {versioned: true});
+  const expanded = fixture(t, {});
   expanded.model.resize(10000, 10000);
   assert.ok(expanded.model.pending.zoom > 8);
   const zoom = expanded.model.pending.zoom;
@@ -373,7 +376,7 @@ test('failed submission cancels at current unnormalized angle with failed status
 });
 
 test('restored pre-size rotation participates in the initial v1 fit', t => {
-  const {model, rotation, calls} = fixture(t, {versioned: true},
+  const {model, rotation, calls} = fixture(t, {},
     (input, angle) => angle === 90 ? {left: -50, top: 0, right: 0, bottom: 100} : null);
   rotation.set(90);
   model.resize(148, 248);
@@ -384,11 +387,11 @@ test('restored pre-size rotation participates in the initial v1 fit', t => {
 });
 
 test('a v1 snapshot below wheel defaults restores on a fresh zero-sized viewer', t => {
-  const first = fixture(t, {versioned: true}, {left: -10000, top: -5000, right: 10000, bottom: 5000});
+  const first = fixture(t, {}, {left: -10000, top: -5000, right: 10000, bottom: 5000});
   first.model.resize(248, 148); first.publish();
   const saved = first.api.snapshot();
   assert.ok(saved.scale < .1);
-  const next = fixture(t, {versioned: true});
+  const next = fixture(t, {});
   next.model.resize(0, 0);
   next.api.restore(saved);
   next.model.resize(800, 600); next.publish();
@@ -480,7 +483,7 @@ test('constructor rejects malformed options before installing its page listener'
 
 test('nonrepresentable initial camera inverses and collapsed frustums reject on construction', t => {
   for (const scale of [Number.MIN_VALUE, Number.MAX_VALUE]) {
-    assert.throws(() => fixture(t, {versioned: true,
+    assert.throws(() => fixture(t, {
       viewport: {initial: {centerWorld: [0, 0], scale}}}), /INVALID_VIEWPORT_TRANSFORM/);
   }
   assert.throws(() => fixture(t, {
@@ -489,7 +492,7 @@ test('nonrepresentable initial camera inverses and collapsed frustums reject on 
 });
 
 test('derived camera rejection is atomic for commands, resize and an active animation', async t => {
-  const view = fixture(t, {versioned: true, initialCamera: {pan: {x: 0, y: 0}, zoom: 1}});
+  const view = fixture(t, {initialCamera: {pan: {x: 0, y: 0}, zoom: 1}});
   const {model, api, rotation, publish} = view;
   model.resize(800, 600); publish();
   const saved = api.snapshot();
@@ -517,7 +520,7 @@ test('derived camera rejection is atomic for commands, resize and an active anim
 });
 
 test('identical explicit restore before first size supersedes implicit fit and preserves absolute center', t => {
-  const {model, api, calls, publish} = fixture(t, {versioned: true});
+  const {model, api, calls, publish} = fixture(t, {});
   const saved = api.snapshot();
   assert.equal(api.restore(saved), false);
   model.resize(800, 600); publish();
@@ -526,7 +529,7 @@ test('identical explicit restore before first size supersedes implicit fit and p
 });
 
 test('identical explicit focus before first size supersedes implicit fit and preserves absolute center', t => {
-  const {model, api, calls, publish} = fixture(t, {versioned: true},
+  const {model, api, calls, publish} = fixture(t, {},
     {left: -20, right: -19, top: -20, bottom: -19});
   const saved = api.snapshot();
   assert.deepEqual(api.focus(), {status: 'applied', changed: false});
@@ -537,9 +540,8 @@ test('identical explicit focus before first size supersedes implicit fit and pre
 
 test('rotation before first size matches rotation after first size for raw and absolute cameras', t => {
   const cases = [
-    {initialCamera: {pan: {x: 0, y: 0}, zoom: 1}}, {},
+    {initialCamera: {pan: {x: 0, y: 0}, zoom: 1}}, {initialCamera},
     {viewport: {initial: {centerWorld: [123, -40], scale: 2}}},
-    {versioned: true, viewport: {initial: {centerWorld: [123, -40], scale: 2}}},
   ];
   for (const options of cases) {
     const before = fixture(t, options), after = fixture(t, options);
@@ -551,7 +553,7 @@ test('rotation before first size matches rotation after first size for raw and a
     close(before.model.pending.x, after.model.pending.x);
     close(before.model.pending.y, after.model.pending.y);
   }
-  const before = fixture(t, {versioned: true}), after = fixture(t, {versioned: true});
+  const before = fixture(t, {}), after = fixture(t, {});
   for (const view of [before, after]) view.model.setCamera({pan: {x: 32, y: -17}, zoom: 2});
   before.rotation.set(45); before.rotation.set(90); before.api.panBy([7, -11]);
   before.model.resize(800, 600); before.publish();
@@ -559,7 +561,7 @@ test('rotation before first size matches rotation after first size for raw and a
   before.api.snapshot().centerWorld.forEach((coordinate, index) => close(coordinate, after.api.snapshot().centerWorld[index]));
 });
 
-function smooth(t, options = {}, box) {
+function smooth(t, options = {initialCamera}, box) {
   const view = fixture(t, {...options, viewport: {animation: true, ...options.viewport}}, box);
   view.model.resize(800, 600); view.publish();
   return view;
@@ -602,7 +604,7 @@ test('relative commands compose destinations and rotation returns its requested 
 });
 
 test('fit then rotate retains the fitted destination center and scale', t => {
-  const {model, api, rotation, publish} = smooth(t, {versioned: true, initialCamera: {pan: {x: 0, y: 0}, zoom: 1}});
+  const {model, api, rotation, publish} = smooth(t, {initialCamera: {pan: {x: 0, y: 0}, zoom: 1}});
   api.fit(); rotation.rotateBy(90);
   model.advance(0); model.advance(250); publish();
   close(api.snapshot().scale, 7.68);
@@ -613,7 +615,7 @@ test('fit then rotate retains the fitted destination center and scale', t => {
 test('an off-center panel stays in view throughout selection fit and the return to overview', t => {
   const overview = {left: -3840, right: 3840, top: -2840, bottom: 2840};
   const panel = {left: 2490, right: 2510, top: -1820, bottom: -1780};
-  const {api, model, publish} = smooth(t, {versioned: true, viewport: {initial: {centerWorld: [0, 0], scale: .1}}},
+  const {api, model, publish} = smooth(t, {viewport: {initial: {centerWorld: [0, 0], scale: .1}}},
     ({targets}) => targets ? panel : overview);
   const initialZoom = model.pending.zoom, fittedZoom = (600 - 32) / 40;
   for (const [returning, start] of [[false, 0], [true, 500]]) {
@@ -640,7 +642,7 @@ test('fit timing follows the zoom ratio from the current view, including pan-onl
   ];
   for (const [ratio, duration] of cases) {
     const halfWidth = 400 / ratio;
-    const {model, api, publish} = smooth(t, {versioned: true, viewport: {initial: {centerWorld: [0, 0], scale: 1}}},
+    const {model, api, publish} = smooth(t, {viewport: {initial: {centerWorld: [0, 0], scale: 1}}},
       {left: 100 - halfWidth, right: 100 + halfWidth, top: -1, bottom: 1});
     // Fit must time the journey from the visible scale, even if a button zoom was just requested.
     api.zoomBy(3);
@@ -930,18 +932,18 @@ test('stopping at the already submitted pose still settles the cancelled viewpor
 });
 
 test('pre-size rotation handle adopts initial v1 auto fit and completes on its first fitted submission', async t => {
-  const view = fixture(t, {versioned: true, viewport: {animation: true}});
+  const view = fixture(t, {viewport: {animation: true}});
   const handle = view.rotation.animateTo(90, {normalizeOnComplete: true});
   view.model.resize(800, 600); view.publish();
   assert.equal(view.model.animating, false);
   assert.deepEqual(await handle.finished, {status: 'completed', angle: 90});
-  const expected = fixture(t, {versioned: true});
+  const expected = fixture(t, {});
   expected.rotation.set(90); expected.model.resize(800, 600); expected.publish();
   assert.deepEqual(view.api.snapshot(), expected.api.snapshot());
 });
 
 test('a submitted zero-host placeholder remains initialization until the first measured size', async t => {
-  const view = fixture(t, {versioned: true, viewport: {animation: true}});
+  const view = fixture(t, {viewport: {animation: true}});
   view.model.resize(0, 0); view.publish();
   const handle = view.rotation.animateTo(450, {normalizeOnComplete: true});
   assert.equal(view.rotation.value, 450);

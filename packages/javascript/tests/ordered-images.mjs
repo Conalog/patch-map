@@ -8,7 +8,7 @@ export async function verifyOrderedImages(page) {
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">' +
       '<path fill="' + color + '" fill-opacity=".62" d="M1 2h27L13 29H1z"/><path fill="white" d="M1 2h7v7H1z"/></svg>');
     const objects = Array.from({length: 12}, (_, index) => ({
-      id: 'o' + index, bounds: {width: 50, height: 50},
+      kind: 'object', id: 'o' + index, bounds: {width: 50, height: 50},
       placement: {x: 12 + index * 21, y: index % 2 ? 75 : 20, angle: index % 2 ? -90 : 0,
         scaleX: index === 4 ? -1 : 1},
     }));
@@ -28,12 +28,12 @@ export async function verifyOrderedImages(page) {
           img(1, 'second'), ...(index === 6 ? [img(2)] : []),
           {kind: 'rect', id: 'top', fill: '#5df046', opacity: .31, frame: {width: 20, height: 12}},
         ]};
-        scene.push({objectId: id, definition: id});
+        scene.push({ref: id, definition: id});
       }
       const host = document.body.appendChild(document.createElement('div'));
       host.style.cssText = 'position:fixed;left:0;top:0;width:320px;height:120px';
       const unit = {host, draws: 0};
-      unit.viewer = createViewer(host, {structure: {objects}, appearance: {assets, scene, definitions},
+      unit.viewer = createViewer(host, {document: {schemaVersion: 1, structure: objects, appearance: {assets, layoutView: {scene}, definitions}},
         backend: window.patchmapBackend, capture: true, pixelRatio: 1,
         initialCamera: {pan: {x: 0, y: 0}, zoom: 1}, onFrame: frame => { unit.draws = frame.draws; }});
       units.push(unit);

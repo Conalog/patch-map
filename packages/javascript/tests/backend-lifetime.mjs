@@ -7,17 +7,18 @@ export async function verifyBackendLifetime(page) {
       const {createViewer} = await import('/src/index.mjs');
       const mode = window.patchmapBackend;
       const state = window.backendLifetimeTest = {retained: [], units: [], hits: []};
-      const structure = {objects: [{id: 'A', placement: {x: 0, y: 0}, bounds: {width: 40, height: 40}}]};
+      const structure = [{kind: 'object', id: 'A', placement: {x: 0, y: 0}, bounds: {width: 40, height: 40}}];
       const appearance = {
         definitions: {box: {elements: [{id: 'fill', kind: 'rect', fill: {input: 'color'}}]}},
-        scene: [{objectId: 'A', definition: 'box'}],
+        layoutView: {scene: [{ref: 'A', definition: 'box'}]},
       };
       function mount(backend, capture = false) {
         const host = document.createElement('div');
         host.style.cssText = 'position:fixed;left:0;top:0;width:80px;height:80px;z-index:10000';
         if (!capture) host.style.pointerEvents = 'none';
         document.body.append(host);
-        const viewer = createViewer(host, {backend, structure, appearance, capture, pixelRatio: 1,
+        const viewer = createViewer(host, {backend, document: {schemaVersion: 1, structure, appearance}, capture, pixelRatio: 1,
+          initialCamera: {pan: {x: 20, y: 20}, zoom: 1},
           onSelect: event => state.hits.push(event.objectId)});
         state.units.push({host, viewer});
         return viewer;

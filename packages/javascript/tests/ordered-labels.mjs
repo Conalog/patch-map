@@ -45,18 +45,18 @@ export async function verifyOrderedLabels(page) {
       context.fillText(text, 128, 64, 248);
       return [text, {source: canvas.toDataURL()}];
     }));
-    const structure = {objects: [
-      {id: 'A', placement: {x: 10, y: 10}, bounds: {width: 100, height: 64}},
-      {id: 'B', placement: {x: 44, y: 20}, bounds: {width: 100, height: 64}},
+    const structure = [
+      {kind: 'object', id: 'A', placement: {x: 10, y: 10}, bounds: {width: 100, height: 64}},
+      {kind: 'object', id: 'B', placement: {x: 44, y: 20}, bounds: {width: 100, height: 64}},
       // The rotated third label is clipped by the right/bottom viewport edges.
-      {id: 'C', placement: {x: 190, y: 100, angle: 27}, bounds: {width: 100, height: 64}},
-    ]};
+      {kind: 'object', id: 'C', placement: {x: 190, y: 100, angle: 27}, bounds: {width: 100, height: 64}},
+    ];
     const frame = {width: 70, height: 32};
     const base = {id: 'base', kind: 'rect', fill: {input: 'background'}, opacity: .5,
       radius: 6, border: {width: 2, color: '#3ac4d5'}};
     const trailing = {id: 'trailing', kind: 'rect', fill: '#22ff66', opacity: .3,
       frame: {height: 12, anchor: 'bottom'}};
-    const scene = ids.map(objectId => ({objectId, definition: 'panel'}));
+    const scene = ids.map(ref => ({ref, definition: 'panel'}));
     const host = document.createElement('div');
     host.style.cssText = 'position:fixed;left:0;top:0;width:240px;height:180px;z-index:10000';
     document.body.append(host);
@@ -120,16 +120,16 @@ export async function verifyOrderedLabels(page) {
     window.orderedLabelsTest = {cleanup};
     try {
       viewer = createViewer(host, {
-        backend: window.patchmapBackend, capture: true, pixelRatio: 1, structure,
-        appearance: {definitions: {panel: {elements: [base,
-          {id: 'title', kind: 'text', text: {input: 'label'}, fill, tint, frame}, trailing]}}, scene},
+        backend: window.patchmapBackend, capture: true, pixelRatio: 1, initialCamera: {pan: {x: 20, y: 20}, zoom: 1},
+        document: {schemaVersion: 1, structure, appearance: {definitions: {panel: {elements: [base,
+          {id: 'title', kind: 'text', text: {input: 'label'}, fill, tint, frame}, trailing]}}, layoutView: {scene}}},
         onSelect: event => picked.push(event.objectId),
       });
       reference = createViewer(referenceHost, {
-        backend: window.patchmapBackend, capture: true, pixelRatio: 1, structure,
-        appearance: {assets, definitions: {panel: {elements: [base,
+        backend: window.patchmapBackend, capture: true, pixelRatio: 1, initialCamera: {pan: {x: 20, y: 20}, zoom: 1},
+        document: {schemaVersion: 1, structure, appearance: {assets, definitions: {panel: {elements: [base,
           ...words.map(word => ({id: `title${word}`, kind: 'image', asset: word, tint, frame,
-            visible: {input: `show${word}`}})), trailing]}}, scene},
+            visible: {input: `show${word}`}})), trailing]}}, layoutView: {scene}}},
       });
       const colors = ['#d12d38', '#2244cc', '#188843'];
       for (const unit of [viewer, reference]) unit.setInputs(ids.map((objectId, i) =>

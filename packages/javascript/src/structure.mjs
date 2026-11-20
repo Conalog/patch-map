@@ -39,86 +39,11 @@ export function readBounds(value = {}) {
   return {width: positive(value.width, 'width'), height: positive(value.height, 'height')};
 }
 
-export function admitStructure(structure) {
-  if (structure && typeof structure === 'object' && !Array.isArray(structure) &&
-      (Object.hasOwn(structure, 'schemaVersion') || Object.hasOwn(structure, 'structure'))) {
-    if (structure.schemaVersion !== 1) throw new Error('UNSUPPORTED_SCHEMA_VERSION');
-    return admitStoredStructure(structure.structure);
-  }
-  if (!structure || typeof structure !== 'object' || Array.isArray(structure)) {
-    throw new Error('STRUCTURE_OBJECT_REQUIRED');
-  }
-
-  const objects = new Map();
-  const grids = new Map();
-  const relations = new Map();
-  const reverseRelations = new Map();
-  function requireUniqueId(id, error) {
-    if (typeof id !== 'string' || !id || objects.has(id) || grids.has(id) || relations.has(id)) {
-      throw new Error(error);
-    }
-  }
-
-  function addObject(id, coordinates, size, group) {
-    requireUniqueId(id, 'DUPLICATE_OR_INVALID_ID');
-    objects.set(id, {id, ...coordinates, ...size, group});
-  }
-
-  for (const item of structure.objects ?? []) {
-    addObject(item.id, placement(item.placement), readBounds(item.bounds));
-  }
-
-  for (const input of structure.grids ?? []) {
-    requireUniqueId(input.id, 'DUPLICATE_OR_INVALID_GRID');
-    if (!Array.isArray(input.cells) || Array.from(input.cells).some(row => !Array.isArray(row))) {
-      throw new Error('GRID_CELLS_REQUIRED');
-    }
-    const origin = placement(input.placement);
-    const size = readBounds(input.cellBounds);
-    const gap = {x: finite(input.gap?.x ?? 0, 'gap.x'), y: finite(input.gap?.y ?? 0, 'gap.y')};
-    const grid = {id: input.id, placement: origin, cellBounds: size, gap, cells: [], members: []};
-    grids.set(grid.id, grid);
-    for (const [rowIndex, row] of input.cells.entries()) {
-      const cells = [];
-      grid.cells.push(cells);
-      for (const [columnIndex, id] of row.entries()) {
-        cells.push(id);
-        if (id === null) continue;
-        const point = transformPoint(origin, columnIndex * (size.width + gap.x), rowIndex * (size.height + gap.y));
-        const coordinates = {...point, angle: origin.angle};
-        for (const key of ['scaleX', 'scaleY']) if (Object.hasOwn(origin, key)) coordinates[key] = origin[key];
-        addObject(id, coordinates, size, grid.id);
-        grid.members.push(id);
-      }
-    }
-  }
-
-  for (const input of structure.relations ?? []) {
-    requireUniqueId(input.id, 'DUPLICATE_RELATION');
-    if (!Array.isArray(input.links)) throw new Error('RELATION_LINKS_REQUIRED');
-    const links = [];
-    for (const {source, target} of input.links) {
-      if (!objects.has(source) || !objects.has(target)) throw new Error('UNKNOWN_ENDPOINT');
-      links.push({source, target});
-      for (const id of [source, target]) {
-        if (!reverseRelations.has(id)) reverseRelations.set(id, new Set());
-        reverseRelations.get(id).add(input.id);
-      }
-    }
-    relations.set(input.id, {id: input.id, links});
-  }
-
-  return {objects, grids, relations, reverseRelations};
-}
-
-export function structureQueries({objects, grids, relations, reverseRelations,
-  hierarchies = new Map(), parents = new Map(), children = new Map()}, assertActive) {
+export function structureQueries({objects, grids, relations, reverseRelations, hierarchies, parents, children}, assertActive) {
   function read(table, id) {
     assertActive?.();
     const value = table.get(id);
-    if (table !== objects || !value || value.placement === undefined || value.placement === null) {
-      return structuredClone(value);
-    }
+    if (table !== objects || !value || value.placement === null) return structuredClone(value);
     const current = {x: value.x, y: value.y, angle: value.angle};
     for (const key of ['scaleX', 'scaleY']) if (Object.hasOwn(value, key)) current[key] = value[key];
     return structuredClone({...value, placement: current, bounds: {width: value.width, height: value.height}});
@@ -145,8 +70,9 @@ export function structureQueries({objects, grids, relations, reverseRelations,
   };
 }
 
-export function createStructure(structure) {
-  return structureQueries(admitStructure(structure));
+export function createStructure(document) {
+  if (document?.schemaVersion !== 1) throw new Error('UNSUPPORTED_SCHEMA_VERSION');
+  return structureQueries(admitStoredStructure(document.structure));
 }
 
 function record(value) {

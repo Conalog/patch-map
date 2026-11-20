@@ -16,7 +16,7 @@ async function verifyViewerOwnership(page) {
   const result = await page.evaluate(async () => {
     const {createViewer} = await import('/src/index.mjs');
     const host = document.body.appendChild(document.createElement('div'));
-    const viewer = createViewer(host, {...window.fixture, backend: window.patchmapBackend});
+    const viewer = createViewer(host, {document: window.fixture, backend: window.patchmapBackend});
     try {
       await viewer.ready;
       const stats = viewer.stats;
@@ -49,14 +49,12 @@ async function verifyFramePublication(page) {
     const host = document.createElement('div');
     host.style.cssText = 'position:fixed;left:0;top:0;width:100px;height:100px;z-index:1000';
     document.body.append(host);
-    const structure = {
-      objects: [
-        {id: 'A', placement: {x: 0, y: 0}, bounds: {width: 40, height: 40}},
-        {id: 'B', placement: {x: 0, y: 0}, bounds: {width: 40, height: 40}},
-        {id: 'end', placement: {x: 62, y: 46}, bounds: {width: 12, height: 12}},
-      ],
-      relations: [{id: 'R', links: [{source: 'end', target: 'B'}]}],
-    };
+    const structure = [
+      {kind: 'object', id: 'A', placement: {x: 0, y: 0}, bounds: {width: 40, height: 40}},
+      {kind: 'object', id: 'B', placement: {x: 0, y: 0}, bounds: {width: 40, height: 40}},
+      {kind: 'object', id: 'end', placement: {x: 62, y: 46}, bounds: {width: 12, height: 12}},
+      {kind: 'connection', id: 'R', links: [{source: 'end', target: 'B'}]},
+    ];
     const image = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 10 10"><path fill="#00ff00" d="M0 0h10v10H0z"/></svg>');
     const appearance = {
       assets: {icon: {source: image}},
@@ -72,17 +70,17 @@ async function verifyFramePublication(page) {
           {id: 'caption', kind: 'text', text: {input: 'label'}, frame: {height: 10, anchor: 'top'}},
         ]},
       },
-      scene: [
-        {objectId: 'A', definition: 'a'},
-        {objectId: 'B', definition: 'b'},
+      layoutView: {scene: [
+        {ref: 'A', definition: 'a'},
+        {ref: 'B', definition: 'b'},
         {id: 'divider', kind: 'polyline', points: [[0, 35], [40, 35]], color: '#ff00ff', width: 4},
-        {relationId: 'R', color: '#00ff00', width: 4},
-      ],
+        {ref: 'R', definition: {kind: 'line', color: '#00ff00', width: 4}},
+      ]},
     };
     const selected = [];
     const setup = input => createViewer(host, {
-      structure, appearance: input, backend: window.patchmapBackend, capture: true, pixelRatio: 1, animationMs: 200,
-      viewport: {animation: false},
+      document: {schemaVersion: 1, structure, appearance: input}, backend: window.patchmapBackend, capture: true, pixelRatio: 1, animationMs: 200,
+      initialCamera: {pan: {x: 20, y: 20}, zoom: 1}, viewport: {animation: false},
       onSelect: result => selected.push(result.objectId),
     });
     const state = {
@@ -270,7 +268,7 @@ async function verifyFramePublication(page) {
   await page.evaluate(async () => {
     frameTest.viewer.dispose();
     const input = structuredClone(frameTest.appearance);
-    input.scene.find(n => n.objectId === 'B').selectable = false;
+    input.layoutView.scene.find(n => n.ref === 'B').selectable = false;
     frameTest.viewer = frameTest.setup(input);
     await window.waitForCanvas(frameTest.viewer);
     frameTest.advance();
@@ -342,13 +340,13 @@ async function verifyLifecycle(page) {
       const host = document.createElement('div');
       host.style.cssText = 'position:fixed;left:0;top:0;width:100px;height:100px';
       document.body.append(host);
-      const structure = {objects: [{id: 'A', placement: {x: 0, y: 0}, bounds: {width: 40, height: 40}}]};
+      const structure = [{kind: 'object', id: 'A', placement: {x: 0, y: 0}, bounds: {width: 40, height: 40}}];
       const appearance = {
         assets: {icon: {source}},
         definitions: {a: {elements: [{id: 'icon', kind: 'image', asset: 'icon'}, {id: 'square', kind: 'rect'}]}},
-        scene: [{objectId: 'A', definition: 'a'}],
+        layoutView: {scene: [{ref: 'A', definition: 'a'}]},
       };
-      return {host, viewer: createViewer(host, {structure, appearance, backend: window.patchmapBackend})};
+      return {host, viewer: createViewer(host, {document: {schemaVersion: 1, structure, appearance}, backend: window.patchmapBackend})};
     };
     const {host, viewer} = create('/late-patchmap.svg');
     window.lifecycleTest = {host, viewer, create};
@@ -545,16 +543,16 @@ async function verifyValueQueue(page) {
     const ids = ['A', 'B', 'C'];
     const frames = [];
     const viewer = createViewer(host, {
-      structure: {objects: ids.map((id, index) => ({id, placement: {x: index * 44, y: 0}, bounds: {width: 40, height: 40}}))},
+      document: {schemaVersion: 1, structure: ids.map((id, index) => ({kind: 'object', id, placement: {x: index * 44, y: 0}, bounds: {width: 40, height: 40}})),
       appearance: {
         definitions: {panel: {elements: [
           {id: 'base', kind: 'rect'},
           {id: 'bar', kind: 'rect', frame: {heightFraction: {input: 'level'}}},
           {id: 'text', kind: 'text', text: {input: 'label'}},
         ]}},
-        scene: ids.map(objectId => ({objectId, definition: 'panel'})),
+        layoutView: {scene: ids.map(ref => ({ref, definition: 'panel'}))},
       },
-      backend: window.patchmapBackend,
+      }, initialCamera: {pan: {x: 20, y: 20}, zoom: 1}, backend: window.patchmapBackend,
       onFrame: frame => frames.push(frame.applied.map(([id]) => id)),
     });
     function step() {
@@ -614,9 +612,9 @@ async function verifyBackendFailures(page) {
       host.style.cssText = 'width:80px;height:80px';
       document.body.append(host);
       const viewer = createViewer(host, {
-        backend, structure: {objects: [{id: 'A', placement: {x: 0, y: 0}, bounds: {width: 20, height: 20}}]},
+        backend, document: {schemaVersion: 1, structure: [{kind: 'object', id: 'A', placement: {x: 0, y: 0}, bounds: {width: 20, height: 20}}],
         appearance: {definitions: {a: {elements: [{id: 'solid', kind: 'rect'}]}},
-          scene: [{objectId: 'A', definition: 'a'}]},
+          layoutView: {scene: [{ref: 'A', definition: 'a'}]}}},
       });
       return {host, viewer};
     };
@@ -724,11 +722,13 @@ try{
  await page.click('#zero');await page.waitForTimeout(350);state=await page.evaluate(()=>viewer.snapshot());assert.equal(state.objects.find(o=>o.id==='I1').elements.find(e=>e.id==='fill').height,0);
  await page.click('#missing');await page.waitForTimeout(100);state=await page.evaluate(()=>viewer.snapshot());assert.equal(state.objects.find(o=>o.id==='I1').display.level,undefined);assert.equal(state.objects.find(o=>o.id==='I1').elements.find(e=>e.id==='value').text,'데이터 없음');
  await page.click('#show');await page.waitForTimeout(100);state=await page.evaluate(()=>viewer.snapshot());assert.equal(state.objects.find(o=>o.id==='G1.0.2').visible,true);
- const box=await page.locator('#map').boundingBox();await page.mouse.click(box.x+220,box.y+60);await page.waitForTimeout(100);assert.equal((await page.evaluate(()=>viewer.snapshot())).selected,'I1');
- await page.mouse.move(box.x+500,box.y+250);await page.mouse.down();await page.mouse.move(box.x+540,box.y+280,{steps:5});await page.mouse.up();await page.mouse.wheel(0,-200);await page.waitForTimeout(200);state=await page.evaluate(()=>viewer.snapshot());assert.ok(state.camera.zoom>1);assert.notEqual(state.camera.pan.x,20);
+ const box=await page.locator('#map').boundingBox();
+ const inverterPoint=await page.evaluate(()=>{const {camera}=viewer.snapshot(),o=viewer.structure.object('I1');return{x:camera.pan.x+(o.x+o.width/2)*camera.zoom,y:camera.pan.y+(o.y+o.height/2)*camera.zoom};});
+ await page.mouse.click(box.x+inverterPoint.x,box.y+inverterPoint.y);await page.waitForTimeout(100);assert.equal((await page.evaluate(()=>viewer.snapshot())).selected,'I1');
+ await page.mouse.move(box.x+500,box.y+250);await page.mouse.down();await page.mouse.move(box.x+540,box.y+280,{steps:5});await page.mouse.up();await page.mouse.wheel(0,-200);await page.waitForTimeout(200);state=await page.evaluate(()=>viewer.snapshot());assert.ok(state.camera.zoom>initial.camera.zoom);assert.notEqual(state.camera.pan.x,initial.camera.pan.x);
  // A solid red owner then semitransparent blue owner must composite in array order.
- const pixel=await page.evaluate(async()=>{const {createViewer}=await import('/src/index.mjs');const host=document.createElement('div');host.style='width:100px;height:100px';document.body.append(host);const v=createViewer(host,{backend:window.patchmapBackend,capture:true,pixelRatio:1,structure:{objects:[{id:'A',placement:{x:0,y:0},bounds:{width:40,height:40}},{id:'B',placement:{x:0,y:0},bounds:{width:40,height:40}}]},appearance:{definitions:{a:{elements:[{id:'bg',kind:'rect',fill:'#ff0000'}]},b:{elements:[{id:'bg',kind:'rect',fill:'#0000ff',opacity:.5}]}},scene:[{objectId:'A',definition:'a'},{objectId:'B',definition:'b'}]}});await v.ready;const c=document.createElement('canvas');c.width=100;c.height=100;const ctx=c.getContext('2d');ctx.drawImage(v.frameCanvas,0,0);const rgba=[...ctx.getImageData(35,35,1,1).data];const hit=v.core.hit(15,15);v.dispose();host.remove();return{rgba,hit};});
- const colorPixel=await page.evaluate(async()=>{const {createViewer}=await import('/src/index.mjs');const h=document.createElement('div');h.style='width:100px;height:100px';document.body.append(h);const v=createViewer(h,{backend:window.patchmapBackend,capture:true,pixelRatio:1,structure:{objects:[{id:'C',placement:{x:0,y:0},bounds:{width:40,height:40}}]},appearance:{definitions:{c:{elements:[{id:'bg',kind:'rect',fill:'#377ad6'}]}},scene:[{objectId:'C',definition:'c'}]}});await v.ready;const c=document.createElement('canvas');c.width=c.height=100;const ctx=c.getContext('2d');ctx.drawImage(v.frameCanvas,0,0);const rgba=[...ctx.getImageData(35,35,1,1).data];v.dispose();h.remove();return rgba;});
+ const pixel=await page.evaluate(async()=>{const {createViewer}=await import('/src/index.mjs');const host=document.createElement('div');host.style='width:100px;height:100px';document.body.append(host);const v=createViewer(host,{backend:window.patchmapBackend,capture:true,pixelRatio:1,initialCamera:{pan:{x:20,y:20},zoom:1},document:{schemaVersion:1,structure:[{kind:'object',id:'A',placement:{x:0,y:0},bounds:{width:40,height:40}},{kind:'object',id:'B',placement:{x:0,y:0},bounds:{width:40,height:40}}],appearance:{definitions:{a:{elements:[{id:'bg',kind:'rect',fill:'#ff0000'}]},b:{elements:[{id:'bg',kind:'rect',fill:'#0000ff',opacity:.5}]}},layoutView:{scene:[{ref:'A',definition:'a'},{ref:'B',definition:'b'}]}}}});await v.ready;const c=document.createElement('canvas');c.width=100;c.height=100;const ctx=c.getContext('2d');ctx.drawImage(v.frameCanvas,0,0);const rgba=[...ctx.getImageData(35,35,1,1).data];const hit=v.core.hit(15,15);v.dispose();host.remove();return{rgba,hit};});
+ const colorPixel=await page.evaluate(async()=>{const {createViewer}=await import('/src/index.mjs');const h=document.createElement('div');h.style='width:100px;height:100px';document.body.append(h);const v=createViewer(h,{backend:window.patchmapBackend,capture:true,pixelRatio:1,initialCamera:{pan:{x:20,y:20},zoom:1},document:{schemaVersion:1,structure:[{kind:'object',id:'C',placement:{x:0,y:0},bounds:{width:40,height:40}}],appearance:{definitions:{c:{elements:[{id:'bg',kind:'rect',fill:'#377ad6'}]}},layoutView:{scene:[{ref:'C',definition:'c'}]}}}});await v.ready;const c=document.createElement('canvas');c.width=c.height=100;const ctx=c.getContext('2d');ctx.drawImage(v.frameCanvas,0,0);const rgba=[...ctx.getImageData(35,35,1,1).data];v.dispose();h.remove();return rgba;});
  assert.ok(Math.abs(colorPixel[0]-55)<=1&&Math.abs(colorPixel[1]-122)<=1&&Math.abs(colorPixel[2]-214)<=1,JSON.stringify(colorPixel));
  assert.equal(pixel.hit,'B');assert.ok(pixel.rgba[0]>70&&pixel.rgba[0]<200&&pixel.rgba[2]>70&&pixel.rgba[2]<200&&pixel.rgba[1]<20,JSON.stringify(pixel));
  const frames=state.stats.frames;await page.click('#dispose');await page.waitForTimeout(150);assert.equal(await page.locator('#map canvas').count(),0);assert.equal(await page.evaluate(()=>viewer.stats.disposed),true);const after=await page.evaluate(()=>viewer.stats.frames);await page.waitForTimeout(100);assert.equal(await page.evaluate(()=>viewer.stats.frames),after);assert.deepEqual(errors,[]);

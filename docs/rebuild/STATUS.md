@@ -1,6 +1,6 @@
 # 진행 상태와 다음 논의
 
-갱신일 2026-11-20. 단일 v1 저장 문서에서 구조 단독 분석, 배치도와 자동 결선 트리 렌더, 공통 셀 ID 선택을 구현했다. D33–35의 격자 점유·모양 예외·초기 시야도 문서 경로에서 사용할 수 있다. 이전 PoC fixture와 비교 벤치는 명시형 경로로 계속 실행할 수 있다. [저장 계약](STORAGE-V1.md) · [실행 예제](../../packages/javascript/examples/storage-v1.html) · [검증 명령](../../packages/javascript/docs/README.md)
+갱신일 2026-11-21. 단일 v1 저장 문서에서 구조 단독 분석, 배치도와 자동 결선 트리 렌더, 공통 셀 ID 선택을 구현했다. D33–35의 격자 점유·모양 예외·초기 시야도 문서 경로에서 사용할 수 있다. 예제·수동 벤치·자동 벤치는 v1 문서와 별도 초기 입력을 사용한다. [저장 계약](STORAGE-V1.md) · [실행 예제](../../packages/javascript/examples/storage-v1.html) · [검증 명령](../../packages/javascript/docs/README.md)
 
 기준 도면 원본을 로컬 변환해 40개 격자·9,336개 패널·389개 결선·8,947개 링크와 인버터 부모 26개를 확인했다. 격자 경계를 넘는 스트링은 15개다. WebGL2와 WebGPU에서 INV01 → STR01의 같은 셀을 배치와 트리에서 실제 클릭하고, 숨기기 전후 픽셀과 원래 구조 좌표를 대조했다. 불투명 round 선을 사용하는 이 원본의 변환 손실 보고는 0건이다. 원본·이미지·측정 산출물은 로컬에 둔다.
 
@@ -8,7 +8,13 @@
 
 ## 뷰어 인터페이스 확정
 
-2026-11-21 D37에서 `createViewer`의 명칭과 반환 인터페이스가 확정됐다. 새 인터페이스로의 이식은 후속 작업이다. 현재 로컬 패키지의 루트는 `createViewer`, `createStructure`, `createDocumentCore`, `createCore`를 내보낸다. [확정 설계](VIEWER-API-PROPOSAL.md) · [현재 루트 진입점](../../packages/javascript/src/index.mjs)
+2026-11-21 D37에서 `createViewer`의 명칭과 반환 인터페이스가 확정됐다. 새 인터페이스로의 이식은 후속 작업이다. 로컬 패키지 루트에서 `createViewer`, `createStructure`, `createDocumentCore`를 제공한다. [확정 설계](VIEWER-API-PROPOSAL.md) · [현재 루트 진입점](../../packages/javascript/src/index.mjs)
+
+### v1 전용 입력과 벤치
+
+D38에서 구조 조회·코어·뷰어의 구형 문서 입력을 제거했다. 수동 페이지와 CLI는 같은 v1 도면과 초기 입력 배열을 사용한다. 실제 원본에서 다시 생성한 전체·대표 구간 문서와 두 초기 입력 배열은 기존 v1 기준 파일과 바이트 단위로 일치했다. 수동 페이지에서 Three.js와 alpha 모두 같은 첫 셀을 선택했고, Three.js 전수 버튼은 30회에 280,080건을 전달했다. [벤치 실행 방법](../../packages/javascript/docs/README.md#real-map-checks)
+
+Chrome WebGL2에서 9,336패널 혼합·200ms 전수 부하, WebGPU에서 18,672패널 혼합 부하를 각각 두 번 수행했다. 여섯 실행의 프레임 간격 p95는 16.7–16.8ms였고 기한 후 미완료 가시 변경과 최종 값 불일치는 모두 0이었다. [WebGL2 혼합](../../packages/javascript/artifacts/benchmark/2026-11-20T15-36-35.351Z.json) · [WebGL2 전수](../../packages/javascript/artifacts/benchmark/2026-11-20T15-37-29.139Z.json) · [WebGPU 혼합](../../packages/javascript/artifacts/benchmark/2026-11-20T15-40-26.927Z.json)
 
 ## 객체 상태 변경
 

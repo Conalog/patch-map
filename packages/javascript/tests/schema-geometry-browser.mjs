@@ -39,17 +39,17 @@ export async function verifySchemaGeometry(page) {
         const id='P'+i+':'+part.name;
         const a=part.angle*Math.PI/180;
         const cx=p.x+part.cx*c-part.cy*s, cy=p.y+part.cx*s+part.cy*c;
-        expectedObjects.push({id,placement:{x:cx-Math.cos(a)*part.width/2+Math.sin(a)*part.height/2,
+        expectedObjects.push({kind:'object',id,placement:{x:cx-Math.cos(a)*part.width/2+Math.sin(a)*part.height/2,
           y:cy-Math.sin(a)*part.width/2-Math.cos(a)*part.height/2,angle:part.angle},bounds:{width:part.width,height:part.height}});
         expectedDefinitions[id]={elements:[part.text?{id:'element',kind:'text',text:part.text,fill:'#ffffff',fit:'contain'}
           :{id:'element',kind:'rect',fill:part.fill}]};
-        expectedScene.push({objectId:id,definition:id});
+        expectedScene.push({ref:id,definition:id});
       }
     }
     const actual=createViewer(hosts[0],{document:actualDoc,backend:window.patchmapBackend,pixelRatio:1,capture:true,
       initialCamera:{pan:{x:0,y:0},zoom:1}});
-    const expected=createViewer(hosts[1],{structure:{objects:expectedObjects},appearance:{definitions:expectedDefinitions,scene:expectedScene},
-      backend:window.patchmapBackend,pixelRatio:1,capture:true});
+    const expected=createViewer(hosts[1],{document:{schemaVersion:1,structure:expectedObjects,appearance:{definitions:expectedDefinitions,layoutView:{scene:expectedScene}}},
+      backend:window.patchmapBackend,pixelRatio:1,capture:true,initialCamera:{pan:{x:0,y:0},zoom:1}});
     expected.setCamera({pan:{x:0,y:0},zoom:1});
     function nextFrame(viewer) {
       const before=viewer.stats.frames;

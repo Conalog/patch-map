@@ -1,7 +1,7 @@
 import {geometryReaders} from './geometry-reader.mjs';
 import {createViewBounds} from './view-bounds.mjs';
 import {compileStoredAppearance} from './stored-appearance.mjs';
-import {admitStructure, finite, readBounds, structureQueries} from './structure.mjs';
+import {admitStoredStructure, finite, readBounds, structureQueries} from './structure.mjs';
 import {containsElement, labelRectangle} from './element-geometry.mjs';
 export {createStructure, transformPoint} from './structure.mjs';
 
@@ -65,12 +65,9 @@ function validateFrame(frame) {
   }
 }
 
-function bindAppearance(appearance, objects, grids, relations, stored) {
-  if (!record(appearance)) throw new Error('APPEARANCE_OBJECT_REQUIRED');
-  const {assets = {}, definitions = {}, scene = []} = stored ? appearance : structuredClone(appearance);
+function bindAppearance({assets, definitions, scene}) {
   const bindings = new Map();
   const sequence = [];
-  const seen = new Set();
   const elementsByDefinition = new Map();
 
   function validateElement(element) {
@@ -101,87 +98,27 @@ function bindAppearance(appearance, objects, grids, relations, stored) {
   }
 
   for (const [id, definition] of Object.entries(definitions)) {
-    const elements = new Map();
-    for (const element of definition.elements) {
+    const elements = definition.elements;
+    const ids = new Set();
+    for (const element of elements) {
       validateElement(element);
-      if (elements.has(element.id)) throw new Error('DUPLICATE_ELEMENT');
-      elements.set(element.id, element);
+      if (ids.has(element.id)) throw new Error('DUPLICATE_ELEMENT');
+      ids.add(element.id);
     }
-    const list = [...elements.values()];
-    elementsByDefinition.set(id, {byId: elements, elements: list, dependencies: inputDependencies(list)});
+    elementsByDefinition.set(id, {elements, dependencies: inputDependencies(elements)});
   }
 
-  function reserve(id) {
-    if (typeof id !== 'string' || !id) throw new Error('INVALID_SCENE_ID');
-    if (seen.has(id)) throw new Error('DUPLICATE_SCENE_ID');
-    seen.add(id);
-  }
-
-  function walk(nodes, parent) {
-    for (const node of nodes) {
-      requireArrayOrder(node);
-      if (node.gridId) {
-        if (!grids.has(node.gridId) || parent) throw new Error('UNKNOWN_OR_NESTED_GRID');
-        reserve(node.gridId);
-        walk(node.children ?? [], node.gridId);
-        continue;
-      }
-      if (node.objectId) {
-        const object = objects.get(node.objectId);
-        const definition = elementsByDefinition.get(node.definition);
-        if (!object || !definition) throw new Error('INVALID_BINDING');
-        if (!stored && object.group !== parent) throw new Error('GRID_MEMBERSHIP_MISMATCH');
-        reserve(object.id);
-        let {elements, dependencies} = definition;
-        if (node.elementOverrides !== undefined) {
-          if (!record(node.elementOverrides)) throw new Error('INVALID_ELEMENT_OVERRIDE');
-          for (const [id, override] of Object.entries(node.elementOverrides)) {
-            if (!definition.byId.has(id) || !record(override) || (Object.hasOwn(override, 'id') && override.id !== id)) {
-              throw new Error('INVALID_ELEMENT_OVERRIDE');
-            }
-          }
-          elements = [...elements];
-          for (const [index, element] of elements.entries()) {
-            if (!Object.hasOwn(node.elementOverrides, element.id)) continue;
-            elements[index] = {...element, ...node.elementOverrides[element.id]};
-            validateElement(elements[index]);
-          }
-          dependencies = inputDependencies(elements);
-        }
-        bindings.set(object.id, {...node, elements, dependencies});
-        sequence.push({type: 'object', id: object.id});
-        continue;
-      }
-      if (node.relationId) {
-        if (!relations.has(node.relationId)) throw new Error('UNKNOWN_RELATION');
-        reserve(node.relationId);
-        sequence.push({type: 'relation', id: node.relationId, style: node});
-        continue;
-      }
-      if (node.kind === 'polyline' && Array.isArray(node.points)) {
-        if (objects.has(node.id) || grids.has(node.id) || relations.has(node.id)) {
-          throw new Error('DECORATION_ID_CONFLICT');
-        }
-        reserve(node.id);
-        for (const [x, y] of node.points) {
-          finite(x, 'point.x');
-          finite(y, 'point.y');
-        }
-        sequence.push({type: 'decoration', id: node.id, style: node});
-        continue;
-      }
-      throw new Error('UNSUPPORTED_SCENE_NODE');
+  for (const node of scene) {
+    if (node.objectId !== undefined) {
+      bindings.set(node.objectId, {...node, ...elementsByDefinition.get(node.definition)});
+      sequence.push({type: 'object', id: node.objectId});
+    } else if (node.relationId !== undefined) {
+      sequence.push({type: 'relation', id: node.relationId, style: node});
+    } else {
+      sequence.push({type: 'decoration', id: node.id, style: node});
     }
   }
-
-  walk(scene);
   return {assets, bindings, sequence};
-}
-
-// Explicit boundary for checked-in PoC fixtures and the benchmark harness.
-export function createCore(structure, appearance) {
-  if (structure && Object.hasOwn(structure, 'schemaVersion')) return createDocumentCore(structure, appearance);
-  return runtimeCore(admitStructure(structure), appearance);
 }
 
 export function createDocumentCore(document, view = 'layoutView') {
@@ -190,19 +127,17 @@ export function createDocumentCore(document, view = 'layoutView') {
     throw new Error('INVALID_STORED_DOCUMENT_FIELDS');
   }
   if (document.metadata !== undefined && !record(document.metadata)) throw new Error('INVALID_DOCUMENT_METADATA');
-  const admitted = admitStructure(document);
+  const admitted = admitStoredStructure(document.structure);
   const projection = compileStoredAppearance(document.appearance, admitted, view);
-  return runtimeCore(admitted, projection.appearance, projection, view);
+  return runtimeCore(admitted, projection, view);
 }
 
-function runtimeCore(admitted, appearance, projection, view) {
+function runtimeCore(admitted, projection, view) {
   const {grids, relations, reverseRelations} = admitted;
-  const objects = projection?.objects ?? admitted.objects;
+  const {objects, aliases, duplicates} = projection;
   const separateObjects = objects !== admitted.objects;
-  const aliases = projection?.aliases;
-  const duplicates = projection?.duplicates;
   const selectedRef = id => aliases?.get(id) ?? id;
-  const {assets, bindings, sequence} = bindAppearance(appearance, objects, grids, relations, !!projection);
+  const {assets, bindings, sequence} = bindAppearance(projection.appearance);
   const inputs = new Map();
   const visibilityOverrides = new Map();
   const queries = Object.freeze(structureQueries(admitted, alive));
@@ -554,9 +489,9 @@ function runtimeCore(admitted, appearance, projection, view) {
       notifications.length = 0;
       objects.clear();
       if (objects !== admitted.objects) admitted.objects.clear();
-      admitted.parents?.clear();
-      admitted.children?.clear();
-      admitted.hierarchies?.clear();
+      admitted.parents.clear();
+      admitted.children.clear();
+      admitted.hierarchies.clear();
       aliases?.clear();
       duplicates?.clear();
       grids.clear();

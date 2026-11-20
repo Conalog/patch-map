@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {contains, createCore, layout, transformPoint} from '../src/core.mjs';
+import {contains, createDocumentCore, layout, transformPoint} from '../src/core.mjs';
 import {containsElement, projectElement} from '../src/element-geometry.mjs';
 
 function close(actual, expected) {
@@ -43,13 +43,13 @@ for (const angle of [45, 135]) {
 }
 
 test('reflected structural bounds and extended element hit retain the owner ID', () => {
-  const structure = {objects: [{id: 'panel', placement: {x: 100, y: 100, angle: 135, scaleX: -1}, bounds: {width: 20, height: 30}}]};
+  const structure = [{kind: 'object', id: 'panel', placement: {x: 100, y: 100, angle: 135, scaleX: -1}, bounds: {width: 20, height: 30}}];
   const appearance = {definitions: {panel: {elements: [
     {id: 'body', kind: 'rect', fill: '#2563eb'},
     {id: 'name', kind: 'text', text: 'label', orientation: 'readable', extendHitArea: true,
       fit: 'contain', frame: {x: 50, width: 40, height: 20}},
-  ]}}, scene: [{objectId: 'panel', definition: 'panel'}]};
-  const core = createCore(structure, appearance);
+  ]}}, layoutView: {scene: [{ref: 'panel', definition: 'panel'}]}};
+  const core = createDocumentCore({schemaVersion: 1, structure, appearance});
   try {
     const object = core.object('panel');
     const inside = transformPoint(object, 10, 15);
@@ -80,7 +80,7 @@ test('public object reads detach nested attributes and placement from live geome
     placement: {x: 20, y: 30}, bounds: {width: 40, height: 50}, attributes: {model: {label: 'original'}}}],
     appearance: {definitions: {panel: {elements: [{id: 'body', kind: 'rect', fill: '#2563eb'}]}},
       layoutView: {scene: [{ref: 'P', definition: 'panel'}]}}};
-  const core = createCore(document);
+  const core = createDocumentCore(document);
   try {
     const snapshot = core.object('P');
     snapshot.attributes.model.label = 'changed';

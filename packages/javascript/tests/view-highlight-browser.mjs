@@ -84,8 +84,8 @@ export async function verifyViewHighlight(page) {
           frame: {y: 27, width: 52, height: 16, anchor: 'top'}},
         {id: 'icon', kind: 'image', asset: 'icon', frame: {y: 46, width: 16, height: 16, anchor: 'top'}},
       ];
-      const structure = {objects: ids.map((id, i) => ({id, placement: {x: 10 + i * 90, y: 20}, bounds: {width: 60, height: 80}})),
-        relations: [{id: 'wire', links: [{source: 'A', target: 'B'}]}]};
+      const structure = [...ids.map((id, i) => ({kind: 'object', id, placement: {x: 10 + i * 90, y: 20}, bounds: {width: 60, height: 80}})),
+        {kind: 'connection', id: 'wire', links: [{source: 'A', target: 'B'}]}];
       const appearance = factors => ({assets: Object.fromEntries(ids.map(id => ['icon' + id, {source: image(.5 * (factors[id] ?? 1))}])),
         definitions: Object.fromEntries(ids.map(id => [id, {elements: elements.map(element => {
           const copy = structuredClone(element), factor = factors[id] ?? 1;
@@ -96,15 +96,15 @@ export async function verifyViewHighlight(page) {
           } else copy.asset = 'icon' + id;
           return copy;
         })}])),
-        scene: [...ids.map(objectId => ({objectId, definition: objectId, selectable: objectId !== 'D'})),
-          {relationId: 'wire', color: '#0000ff', width: 3},
-          {id: 'decoration', kind: 'polyline', points: [[10, 130], [250, 130]], color: '#ff00ff', width: 4}]});
+        layoutView: {scene: [...ids.map(ref => ({ref, definition: ref, selectable: ref !== 'D'})),
+          {ref: 'wire', definition: {kind: 'line', color: '#0000ff', width: 3}},
+          {id: 'decoration', kind: 'polyline', points: [[10, 130], [250, 130]], color: '#ff00ff', width: 4}]}});
       const changes = ids.map(objectId => ({objectId, inputs: {level: 1, color: '#ff0000', number: '12.5', korean: '발전량'}}));
       const selections = [], hovers = [];
-      const viewer = mount({structure, appearance: appearance({}), onSelect: event => selections.push(event.objectId)});
+      const viewer = mount({document: {schemaVersion: 1, structure, appearance: appearance({})}, onSelect: event => selections.push(event.objectId)});
       viewer.pointer.onHover(event => hovers.push(event.objectId));
       viewer.selection.onChange(event => selections.push(event.source));
-      const reference = mount({structure, appearance: appearance({B: .32, C: .32, D: .32})});
+      const reference = mount({document: {schemaVersion: 1, structure, appearance: appearance({B: .32, C: .32, D: .32})}});
       for (const v of [viewer, reference]) v.setInputs(changes);
       const input = ['A'];
       viewer.highlight.set(input, {dimMultiplier: .32});
@@ -190,7 +190,7 @@ export async function verifyViewHighlight(page) {
       reference.setInputs(latest); advance();
       compare(viewer, reference, 'visibility and LOD reentry must retain current alpha');
       viewer.highlight.clear();
-      const undimmed = mount({structure, appearance: appearance({})});
+      const undimmed = mount({document: {schemaVersion: 1, structure, appearance: appearance({})}});
       undimmed.setInputs([...changes, ...latest]);
       await initialize(undimmed); advance();
       // All instances use the already resolved image source, but await its independent load.
@@ -269,9 +269,9 @@ export async function verifyLateHighlightImage(page) {
       host.style.cssText = 'position:fixed;left:0;top:0;width:80px;height:80px';
       const viewer = createViewer(host, {backend: window.patchmapBackend, capture: true, pixelRatio: 1,
         initialCamera: {pan: {x: 0, y: 0}, zoom: 1},
-        structure: {objects: [{id: 'image', placement: {x: 20, y: 20}, bounds: {width: 30, height: 30}}]},
+        document: {schemaVersion: 1, structure: [{kind: 'object', id: 'image', placement: {x: 20, y: 20}, bounds: {width: 30, height: 30}}],
         appearance: {assets: {icon: {source: url}}, definitions: {icon: {elements: [{id: 'image', kind: 'image', asset: 'icon'}]}},
-          scene: [{objectId: 'image', definition: 'icon'}]}});
+          layoutView: {scene: [{ref: 'image', definition: 'icon'}]}}}});
       window.lateHighlight = {viewer, host};
       await viewer.ready;
       const before = viewer.stats.frames;

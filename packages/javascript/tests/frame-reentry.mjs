@@ -29,9 +29,9 @@ export async function verifyFrameReentry(page) {
     const frames = [];
     const viewer = createViewer(host, {
       backend: window.patchmapBackend, capture: true, pixelRatio: 1, animationMs: 200,
-      structure: {objects: ids.map((id, i) => ({
-        id, placement: {x: i * 40, y: 0}, bounds: {width: 40, height: 40},
-      }))},
+      document: {schemaVersion: 1, structure: ids.map((id, i) => ({
+        kind: 'object', id, placement: {x: i * 40, y: 0}, bounds: {width: 40, height: 40},
+      })),
       appearance: {
         definitions: {panel: {elements: [
           {id: 'bar', kind: 'rect', fill: {input: 'color'},
@@ -39,8 +39,9 @@ export async function verifyFrameReentry(page) {
           {id: 'title', kind: 'text', text: {input: 'title'},
             frame: {height: 18, anchor: 'top', heightFraction: {input: 'titleSize'}}},
         ]}},
-        scene: ids.map(objectId => ({objectId, definition: 'panel'})),
+        layoutView: {scene: ids.map(ref => ({ref, definition: 'panel'}))},
       },
+      }, initialCamera: {pan: {x: 20, y: 20}, zoom: 1},
       onFrame: frame => frames.push(frame.applied.map(([id]) => id)),
     });
     const context = document.createElement('canvas').getContext('2d', {willReadFrequently: true});

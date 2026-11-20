@@ -65,13 +65,13 @@ export async function verifyGlyphLabels(page) {
       }
       const frame = tiny ? {width: 4, height: 2} : fit ? {width: 100, height: 64} : {width: 70, height: 32};
       const assets = Object.fromEntries(words.map((text, index) => [index, png(text)]));
-      const structure = {objects: ['A', 'B'].map((id, index) => ({id,
-        placement: {x: index * 15, y: index * 7}, bounds: {width: 100, height: 64}}))};
+      const structure = ['A', 'B'].map((id, index) => ({kind: 'object', id,
+        placement: {x: index * 15, y: index * 7}, bounds: {width: 100, height: 64}}));
       const base = {id: 'base', kind: 'rect', fill: {input: 'background'}, opacity: .35,
         visible: {input: 'overlap'}};
       const tail = {id: 'tail', kind: 'rect', fill: '#18c456', opacity: .3,
         frame: {height: 10, anchor: 'bottom'}, visible: {input: 'overlap'}};
-      const scene = ['A', 'B'].map(objectId => ({objectId, definition: 'label'}));
+      const scene = ['A', 'B'].map(ref => ({ref, definition: 'label'}));
       const hosts = [0, 500].map(left => {
         const host = document.createElement('div');
         host.style.cssText = `position:fixed;left:${left}px;top:0;width:${width}px;height:${height}px;z-index:11000`;
@@ -159,13 +159,14 @@ export async function verifyGlyphLabels(page) {
       }
       window.glyphLabelsTest = {cleanup};
       try {
-        const options = {backend: window.patchmapBackend, capture: true, pixelRatio, structure};
+        const options = {backend: window.patchmapBackend, capture: true, pixelRatio,
+          initialCamera: {pan: {x: 20, y: 20}, zoom: 1}};
         viewer = createViewer(hosts[0], {...options, onSelect: event => picked.push(event.objectId),
-          appearance: {definitions: {label: {elements: [base,
-            {id: 'title', kind: 'text', text: {input: 'label'}, fill: color, tint, ...(fit ? {fit: 'contain'} : {}), ...(tiny ? {frame} : {})}, tail]}}, scene}});
-        reference = createViewer(hosts[1], {...options, appearance: {assets,
+          document: {schemaVersion: 1, structure, appearance: {definitions: {label: {elements: [base,
+            {id: 'title', kind: 'text', text: {input: 'label'}, fill: color, tint, ...(fit ? {fit: 'contain'} : {}), ...(tiny ? {frame} : {})}, tail]}}, layoutView: {scene}}}});
+        reference = createViewer(hosts[1], {...options, document: {schemaVersion: 1, structure, appearance: {assets,
           definitions: {label: {elements: [base, ...words.map((_, i) => ({id: `image${i}`, kind: 'image',
-            asset: String(i), tint, frame, visible: {input: `show${i}`}})), tail]}}, scene}});
+            asset: String(i), tint, frame, visible: {input: `show${i}`}})), tail]}}, layoutView: {scene}}}});
         for (const unit of [viewer, reference]) unit.setVisible('B', false);
         update(0); camera(1);
         await Promise.all([window.waitForCanvas(viewer), window.waitForCanvas(reference)]);

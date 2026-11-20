@@ -5,10 +5,12 @@
 <button id="update">값 갱신</button><button id="zero">실제 0</button><button id="missing">결측</button><button id="show">숨긴 셀 토글</button><button id="move">인버터 이동</button><button id="dispose">해제</button></header><div id="map"></div><pre id="info">준비 중</pre>
 <script type="module">
 import {createViewer} from '../src/index.mjs';
-const fixture=await fetch('./small.json').then(r=>r.json());
+const [fixture, initial] = await Promise.all(
+  ['./small.json', './small-initial.json'].map(path => fetch(path).then(response => response.json()))
+);
 const backend=new URL(location.href).searchParams.get("backend")??"auto";
-const viewer=createViewer(document.querySelector('#map'),{...fixture,backend,capture:true,animationMs:200,onSelect:e=>document.querySelector('#info').textContent='선택 이벤트: '+JSON.stringify(e)});
-viewer.objects.updateMany(fixture.initial);window.viewer=viewer;window.fixture=fixture;let shown=false,moved=false;
+const viewer=createViewer(document.querySelector('#map'),{document:fixture,backend,capture:true,animationMs:200,onSelect:e=>document.querySelector('#info').textContent='선택 이벤트: '+JSON.stringify(e)});
+viewer.objects.updateMany(initial);window.viewer=viewer;window.fixture=fixture;let shown=false,moved=false;
 update.onclick=()=>viewer.objects.updateMany([{objectId:'I1',inputs:{level:.85,valueText:'85\nkW',warningVisible:false}},{objectId:'E1',inputs:{level:.5,valueText:'50%',warningVisible:false}}]);
 zero.onclick=()=>viewer.objects.update('I1',{inputs:{level:0,valueText:'0\nkW',warningVisible:false}});
 missing.onclick=()=>viewer.objects.update('I1',{inputs:{level:null,valueText:'데이터 없음',warningVisible:true}});

@@ -1,7 +1,7 @@
 # Local viewer vertical slice
 
 The private Three.js PoC reads the agreed [v1 stored document](../../../docs/rebuild/STORAGE-V1.md).
-The calls below describe this checkout. The [approved viewer interface](../../../docs/rebuild/VIEWER-API-PROPOSAL.md) defines the target for the next implementation. Package release qualification is pending.
+The package root exports `createViewer`, `createStructure`, and `createDocumentCore`. The calls below describe this checkout. The [approved viewer interface](../../../docs/rebuild/VIEWER-API-PROPOSAL.md) defines the target for the next implementation. Package release qualification is pending.
 
 ## Open a stored document
 
@@ -296,17 +296,17 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
 
 ## Implemented local contract
 
-- `createStructure(structure)` from `@conalog/patch-map-rebuild/core` admits
-  structure without appearance, Three, or the DOM. `object(id)`, `grid(id)`, and
+- `createStructure(document)` from `@conalog/patch-map-rebuild/core` reads the
+  structure of a v1 document without inspecting appearance or loading Three or the DOM. `object(id)`, `grid(id)`, and
   `relation(id)` return copies or `undefined`. `relatedRelationIds(objectId)`
   returns a detached array of relation IDs. This independent analysis retains
   the admitted placement. Use `viewer.structure` or `core.structure` for the
   same read-only queries against the running model, including accepted moves.
   Query methods on a disposed runtime throw `DISPOSED`.
-- Stored grids generate cell IDs from their zero-based positions. The existing
-  PoC input with separate `structure.objects/grids/relations` and explicit cells
-  remains available to legacy fixtures and benchmarks. A v1 document uses the
-  versioned reader. Hidden cells retain their IDs, connections and input state.
+- All three functions require a document with integer `schemaVersion: 1` and a flat
+  `structure` array. The viewer and document core also require the selected
+  appearance view. Grids generate cell IDs from their zero-based positions.
+  Hidden cells retain their IDs, connections and input state.
 - The graph supports `connection(id)`, `hierarchy(id)`, `parent(id)` and `children(id)`.
   A connection can have a directed serial path, a branch, or a cycle. The tree
   derives members only for a directed serial path.
@@ -331,7 +331,7 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
 - Per-object input slots drive rect height/fill, text and visibility. Shared
   definitions share dependencies and keep independent input values. Stored
   `overrides.elements` matches by element ID, merges partial nested fields and
-  preserves element order. The older PoC fixture adapter accepts shallow `elementOverrides`.
+  preserves element order.
 - Existing PoC callers of `setInputs`, `setVisible`, `setPlacement` and `setGeometry`
   remain supported. New integrations use [`objects.update` and `updateMany`](#updating-objects).
   The older `setPlacement` also supports positioned standalone decorations.

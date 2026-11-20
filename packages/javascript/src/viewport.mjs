@@ -176,7 +176,7 @@ export function createViewport(options = {}, {bounds, request, alive}) {
   // An absolute center can be established even before the first measured size.
   let preserveFirstCenter = initial !== undefined;
   let firstRawBasis = null;
-  let deferredFit = options.versioned && initial === undefined && initialCamera === undefined ? {padding: 24} : null;
+  let deferredFit = initial === undefined && initialCamera === undefined ? {padding: 24} : null;
   let animation = null;
   let frameTime = null;
   let settleTimer = null;
@@ -299,7 +299,7 @@ export function createViewport(options = {}, {bounds, request, alive}) {
     if (fit) {
       zoom = Math.min(Math.max(1, view.width - 2 * padX) / Math.max(1, width),
         Math.max(1, view.height - 2 * padY) / Math.max(1, height));
-      zoom = configuredLimits || !options.versioned ? clamp(zoom) : positive(zoom, 'ZOOM');
+      zoom = configuredLimits ? clamp(zoom) : positive(zoom, 'ZOOM');
     }
     const x = view.width / 2 - (box.left / 2 + box.right / 2) * zoom;
     const y = view.height / 2 - (box.top / 2 + box.bottom / 2) * zoom;
@@ -317,7 +317,7 @@ export function createViewport(options = {}, {bounds, request, alive}) {
     deferredFit = null;
     preserveFirstCenter = true;
     firstRawBasis = null;
-    if (fit && options.versioned) includeZoom(next.zoom);
+    if (fit) includeZoom(next.zoom);
     if (fit && !sized) deferredFit = {...input};
     return {status: 'applied', changed};
   }
@@ -407,13 +407,13 @@ export function createViewport(options = {}, {bounds, request, alive}) {
     restore(value, input) {
       check(); validateSnapshot(value);
       const enabled = animationChoice(input);
-      const zoom = configuredLimits || !options.versioned ? clamp(value.scale) : value.scale;
+      const zoom = configuredLimits ? clamp(value.scale) : value.scale;
       const view = destination();
       const {changed} = launch(centered(view, value.centerWorld, zoom), enabled);
       deferredFit = null;
       preserveFirstCenter = true;
       firstRawBasis = null;
-      if (options.versioned) includeZoom(zoom);
+      includeZoom(zoom);
       return changed;
     },
     onSettled(listener) {
@@ -496,7 +496,7 @@ export function createViewport(options = {}, {bounds, request, alive}) {
         }
         animation.to = resizedTarget;
       }
-      if (next && options.versioned) includeZoom(next.zoom);
+      if (next) includeZoom(next.zoom);
       deferredFit = null; firstRawBasis = null; sized = true;
       return changed;
     },
@@ -511,7 +511,7 @@ export function createViewport(options = {}, {bounds, request, alive}) {
       deferredFit = null;
       if (!sized) preserveFirstCenter = false;
       firstRawBasis = null;
-      if (options.versioned) includeZoom(zoom);
+      includeZoom(zoom);
       return changed;
     },
     advance(now) {

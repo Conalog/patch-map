@@ -1,0 +1,25 @@
+[
+  {
+    "objectId": "G1.0.0",
+    "inputs": {
+      "level": 0.4,
+      "valueText": "40\nW"
+    }
+  },
+  {
+    "objectId": "I1",
+    "inputs": {
+      "level": 0.6,
+      "valueText": "60\nkW",
+      "warningVisible": false
+    }
+  },
+  {
+    "objectId": "E1",
+    "inputs": {
+      "level": 0.8,
+      "valueText": "80%",
+      "warningVisible": true
+    }
+  }
+]

@@ -1,12 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createCore, createDocumentCore} from '../src/core.mjs';
+import {createDocumentCore} from '../src/core.mjs';
 
 const fixture = name => JSON.parse(readFileSync(new URL(`../examples/${name}.json`, import.meta.url)));
 const small = () => {
-  const {structure, appearance} = fixture('small');
-  return createCore(structure, appearance);
+  return createDocumentCore(fixture('small'));
 };
 
 test('object updates atomically publish all fields and independently invalidate the same object', () => {
@@ -84,7 +83,7 @@ test('rejected final rows preserve every state category, revision and notificati
   assert.throws(() => core.objects.updateMany('I1', {}));
 });
 
-test('actual categories control legacy-shaped events and no-op input revisions remain compatible', () => {
+test('actual categories control event reasons and no-op input revisions remain observable', () => {
   const core = small(), changes = [];
   core.subscribe(change => changes.push(change));
   core.objects.update('I1', {inputs: {level: .5}});

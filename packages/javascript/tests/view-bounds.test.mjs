@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createCore, createDocumentCore} from '../src/core.mjs';
+import {createDocumentCore} from '../src/core.mjs';
 import {createViewBounds} from '../src/view-bounds.mjs';
 
 const fixture = () => JSON.parse(readFileSync(new URL('../examples/storage-v1.json', import.meta.url)));
@@ -21,21 +21,21 @@ function union(objects) {
     right: Math.max(...objects.map(o => o.x + o.width)), bottom: Math.max(...objects.map(o => o.y + o.height))};
 }
 
-test('whole-scene defaults preserve stored and legacy extents, including hidden geometry', () => {
+test('whole-scene defaults preserve stored document extents, including hidden geometry', () => {
   const core = createDocumentCore(fixture());
   assert.deepEqual(core.viewBounds(), {left: 15, top: 18, right: 242, bottom: 162});
   core.setVisible('inv', false);
   assert.deepEqual(core.viewBounds(), {left: 15, top: 18, right: 242, bottom: 162});
   core.dispose();
-  const old = JSON.parse(readFileSync(new URL('../examples/small.json', import.meta.url)));
-  const legacy = createCore(old.structure, old.appearance);
+  const small = JSON.parse(readFileSync(new URL('../examples/small.json', import.meta.url)));
+  const sample = createDocumentCore(small);
   const radians = 25 * Math.PI / 180;
-  close(legacy.viewBounds(), {left: 20 - 80 * Math.sin(radians), top: 20, right: 340,
+  close(sample.viewBounds(), {left: 20 - 80 * Math.sin(radians), top: 20, right: 340,
     bottom: 20 + 128 * Math.sin(radians) + 80 * Math.cos(radians)});
-  const hidden = legacy.viewBounds({targets: 'G1.0.2'});
+  const hidden = sample.viewBounds({targets: 'G1.0.2'});
   assert.ok(hidden);
-  assert.equal(legacy.viewBounds({targets: 'G1.0.2', filter: target => target.visible}), null);
-  legacy.dispose();
+  assert.equal(sample.viewBounds({targets: 'G1.0.2', filter: target => target.visible}), null);
+  sample.dispose();
 });
 
 test('object targets support ID/ref/list forms, partial unknowns, empty results and current placements', () => {

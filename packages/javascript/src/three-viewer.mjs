@@ -2,7 +2,7 @@ import {createViewport} from './viewport.mjs';
 import {intersectsLabelWindow, labelWindow} from './camera-geometry.mjs';
 import {readObjectGeometry} from './geometry-reader.mjs';
 import * as THREE from 'three';
-import {createCore, createDocumentCore, layout, resolve, transformPoint} from './core.mjs';
+import {createDocumentCore, layout, resolve, transformPoint} from './core.mjs';
 import {labelRectangle, projectElement} from './element-geometry.mjs';
 import {createOrderedBatches, meshBounds} from './rect-batch.mjs';
 import {createGlyphAtlas} from './glyph-atlas.mjs';
@@ -86,7 +86,7 @@ function drawLabel(text, color, width, height) {
 
 export function createViewer(container, options = {}) {
   const {
-    structure, appearance, onSelect = () => {}, animationMs = 0, selectionOutlineColor = '#ef6c00',
+    onSelect = () => {}, animationMs = 0, selectionOutlineColor = '#ef6c00',
     pixelRatio = Math.min(devicePixelRatio, 2), capture = false, onFrame, backend = 'auto',
   } = options;
   if (!container?.appendChild || !Number.isFinite(animationMs) || animationMs < 0 ||
@@ -98,19 +98,17 @@ export function createViewer(container, options = {}) {
   if (typeof selectionOutlineColor === 'string') outlineColor.setStyle(selectionOutlineColor.trim());
   if (!Number.isFinite(outlineColor.r)) throw new Error('INVALID_SELECTION_OUTLINE_COLOR');
 
-  const storedDocument = Object.hasOwn(options, 'document') ? options.document : (Object.hasOwn(options, 'schemaVersion') ? {
-    schemaVersion: options.schemaVersion, structure, appearance,
+  const storedDocument = Object.hasOwn(options, 'document') ? options.document : {
+    schemaVersion: options.schemaVersion, structure: options.structure, appearance: options.appearance,
     ...(Object.hasOwn(options, 'metadata') ? {metadata: options.metadata} : {}),
-  } : undefined);
-  const versioned = Object.hasOwn(options, 'document') || Object.hasOwn(options, 'schemaVersion');
+  };
   const interaction = selectionInteraction(options.selectionInteraction);
-  const core = !versioned ? createCore(structure, appearance)
-    : createDocumentCore(storedDocument, options.view ?? 'layoutView');
+  const core = createDocumentCore(storedDocument, options.view ?? 'layoutView');
   let viewDirty = true;
   let viewport;
   try {
     viewport = createViewport({initialCamera: options.initialCamera, zoomLimits: options.zoomLimits,
-      viewport: options.viewport, versioned}, {bounds: core.viewBounds,
+      viewport: options.viewport}, {bounds: core.viewBounds,
       request() { viewDirty = true; request(); },
       alive() { if (stats.disposed) throw new Error('DISPOSED'); },
     });
