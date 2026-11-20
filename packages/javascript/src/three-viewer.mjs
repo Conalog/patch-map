@@ -179,8 +179,8 @@ export function createViewer(container, options = {}) {
       request();
     },
   });
-  const pointer = createSelectionPointer({interaction, selection, onSelect, view: () => published,
-    picker: createSelectionPicker(pickOrder, () => publishedAt, animationMs),
+  const picker = createSelectionPicker(pickOrder, () => publishedAt, animationMs);
+  const pointer = createSelectionPointer({interaction, selection, onSelect, view: () => published, picker,
     pan(dx, dy) {
       pendingView.x += dx;
       pendingView.y += dy;
@@ -209,6 +209,7 @@ export function createViewer(container, options = {}) {
     stats.disposed = true;
     published = undefined;
     pointer.dispose();
+    picker.dispose();
     selection.dispose();
     aliases.clear();
     pendingHighlights = undefined;
@@ -598,6 +599,7 @@ export function createViewer(container, options = {}) {
   function applyPlacement(node) {
     const object = readObjectGeometry(core, node.id);
     node.placement = object;
+    picker.invalidate(node);
     node.group.position.set(object.x ?? 0, object.y ?? 0, 0);
     node.group.rotation.z = (object.angle ?? 0) * Math.PI / 180;
   }

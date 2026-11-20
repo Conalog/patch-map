@@ -112,12 +112,16 @@ export async function verifySelectionGestures(page) {
       ...['bottom', 'top', 'cover', 'hidden'].map(id => ({kind: 'object', id,
         placement: {x: id === 'cover' ? 20 : id === 'hidden' ? 100 : 210, y: 30},
         bounds: {width: 30, height: 30}})),
+      {kind: 'grid', id: 'distant', rows: 1, columns: 128, placement: {x: 10000, y: 10000},
+        cellBounds: {width: 10, height: 10}, gap: {x: 0, y: 0}},
+      {kind: 'object', id: 'moving', placement: {x: 10000, y: 10000}, bounds: {width: 20, height: 12}},
     ], appearance: {definitions: {panel: {elements: [{id: 'body', kind: 'rect', fill: '#31557a'}]}},
       layoutView: {scene: [
         {ref: 'roof', definition: 'panel'}, {ref: 'bottom', definition: 'panel'},
         {ref: 'top', definition: 'panel'},
         {ref: 'cover', definition: 'panel', selectable: false},
         {ref: 'hidden', definition: 'panel', visible: false},
+        {ref: 'distant', definition: 'panel'}, {ref: 'moving', definition: 'panel'},
       ]}}};
     const changes = [], pointers = [], legacy = [], gestures = [], hover = [], tooltips = [], resolverCalls = [];
     let viewer;
@@ -630,6 +634,24 @@ export async function verifySelectionGestures(page) {
     });
     assert.ok(highlight > 0, 'selection must change rendered pixels around the selected owner');
     result.highlightPixels = highlight;
+
+    // The last group contains the distant grid and one movable object. Its
+    // cached bounds exclude the new location until the new placement is drawn.
+    const oldSpot = {x: 30, y: 145}, newSpot = {x: 4, y: 118};
+    const moveOwner = spot => page.evaluate(spot => selectionTest.viewer.setPlacement('moving', spot), spot);
+    const cross = ({x, y}) => drag([x - 2, y + 2], [x + 6, y + 6]);
+    for (const mode of ['box', 'paint']) {
+      await moveOwner(oldSpot);
+      await reset([], {drag: mode, partialIntersection: true});
+      await cross(oldSpot); await selected(['moving']);
+      await moveOwner(newSpot);
+      await cross(newSpot); await selected([]);
+      await cross(oldSpot); await selected(['moving']);
+      await page.evaluate(() => selectionTest.advance());
+      await cross(oldSpot); await selected([]);
+      await cross(newSpot); await selected(['moving']);
+    }
+    result.regionPlacementPublication = true;
 
     // Current core mutations must not affect a pointer until a frame publishes them.
     await reset();

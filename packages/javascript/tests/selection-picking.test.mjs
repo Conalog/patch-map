@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {transformPoint} from '../src/core.mjs';
 import {projectElement} from '../src/element-geometry.mjs';
 import {createSelectionPicker} from '../src/selection-picking.mjs';
+import {worldRectangle, rectangleContainedByBox, rectangleIntersectsBox, rectangleSegmentEntry} from '../src/selection-region.mjs';
 
 const point = (x, y) => ({x, y});
 function node(id, placement = {}, extra = {}) {
@@ -20,6 +21,73 @@ function poseCenter(object, pose) {
 }
 function around(p, radius = .05) {
   return [point(p.x - radius, p.y - radius), point(p.x + radius, p.y + radius)];
+}
+
+// Keep the pre-index traversal as an oracle: geometry, filters and aliases are
+// evaluated in painter order for boxes and reverse painter order for strokes.
+function linearPicker(order, frameTime = () => 0, duration = 200) {
+  function regions(target) {
+    const result = [worldRectangle(target.placement)];
+    for (const {mesh} of target.hitElements ?? []) {
+      if (!mesh.visible) continue;
+      const pose = {x: mesh.position.x, y: mesh.position.y, angle: mesh.rotation.z,
+        width: mesh.scale.x, height: -mesh.scale.y};
+      const motion = mesh.userData.heightMotion;
+      if (motion) {
+        const t = Math.max(0, Math.min(1, (frameTime() - motion.start) / duration));
+        pose.height += (motion.height - pose.height) * t;
+        pose.x -= Math.sin(pose.angle) * motion.shiftY * t;
+        pose.y += Math.cos(pose.angle) * motion.shiftY * t;
+      }
+      if (pose.width && pose.height) result.push(worldRectangle(target.placement, pose));
+    }
+    return result;
+  }
+  return {
+    box(a, b, partial, filter) {
+      const box = {minX: Math.min(a.x, b.x), minY: Math.min(a.y, b.y),
+        maxX: Math.max(a.x, b.x), maxY: Math.max(a.y, b.y)};
+      const ids = new Set();
+      for (const target of order) {
+        if (!target.visible || !target.selectable || ids.has(target.selectionId)) continue;
+        const footprints = regions(target);
+        const matches = partial ? footprints.some(region => rectangleIntersectsBox(region, box))
+          : footprints.every(region => rectangleContainedByBox(region, box));
+        if (matches && (!filter || filter(target.selectionId))) ids.add(target.selectionId);
+      }
+      return [...ids];
+    },
+    stroke(a, b, radius, visited, filter, yScale = 1) {
+      const hits = [];
+      for (let i = order.length - 1; i >= 0; i--) {
+        const target = order[i];
+        if (!target.visible || !target.selectable || visited.has(target.selectionId)) continue;
+        const t = Math.min(...regions(target).map(region => rectangleSegmentEntry(region, a, b, radius, yScale)));
+        if (Number.isFinite(t) && (!filter || filter(target.selectionId))) hits.push({t, id: target.selectionId});
+      }
+      const ids = [];
+      for (const {id} of hits.sort((a, b) => a.t - b.t)) {
+        if (!visited.has(id)) { visited.add(id); ids.push(id); }
+      }
+      return ids;
+    },
+  };
+}
+
+function indexedScene() {
+  const order = Array.from({length: 256}, (_, i) => {
+    const target = node(`owner${i % 117}`, {x: (i % 16) * 30, y: Math.floor(i / 16) * 20,
+      width: 8 + i % 5, height: 5 + i % 3, angle: [0, 45, 135, -15][i % 4],
+      scaleX: i % 3 ? 1 : -1, scaleY: i % 5 ? 1 : -1},
+    {visible: i % 13 !== 0, selectable: i % 17 !== 0});
+    if (i % 19 === 0) { target.visible = false; target.placement = {placement: null}; }
+    else if (i % 7 === 0) {
+      target.hitElements = [{mesh: meshFor({x: 60, y: -20, angle: .2, width: 12, height: 6})}];
+      if (i % 2 === 0) target.hitElements[0].mesh.userData.heightMotion = {height: 40, shiftY: 17, start: 100};
+    }
+    return target;
+  });
+  return order;
 }
 
 test('point, box and sparse stroke honor rotated/reflected owner bounds', () => {
@@ -209,5 +277,346 @@ test('nonuniform paint uses CSS first-contact order for owners and extensions', 
     const visited = new Set(['early']);
     assert.deepEqual(picker.stroke(a, b, 10, visited, undefined, .5), ['later']);
     assert.deepEqual(picker.stroke(a, b, 10, new Set(), id => id !== 'early', .5), ['later']);
+  }
+});
+
+test('indexed regions match linear geometry, alias order and filter calls across transformed footprints', () => {
+  const order = indexedScene();
+  let time = 50;
+  const picker = createSelectionPicker(order, () => time, 200);
+  const linear = linearPicker(order, () => time, 200);
+  let seed = 94731;
+  const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 2 ** 32; };
+  for (let i = 0; i < 90; i++) {
+    time = [50, 200, 500][i % 3];
+    const a = point(random() * 700 - 100, random() * 500 - 100);
+    const b = i % 9 === 0 ? a : point(random() * 700 - 100, random() * 500 - 100);
+    const actualCalls = [], expectedCalls = [];
+    const actualFilter = id => { actualCalls.push(id); return Number(id.slice(5)) % 3 !== 0; };
+    const expectedFilter = id => { expectedCalls.push(id); return Number(id.slice(5)) % 3 !== 0; };
+    for (const partial of [true, false]) {
+      assert.deepEqual(picker.box(a, b, partial), linear.box(a, b, partial));
+      assert.deepEqual(picker.box(a, b, partial, actualFilter), linear.box(a, b, partial, expectedFilter));
+      assert.deepEqual(actualCalls, expectedCalls);
+    }
+    const visited = new Set(['owner11', 'owner41']), expectedVisited = new Set(visited);
+    const radius = [0, .1, 3, 15][i % 4], yScale = [1, .25, 4][i % 3];
+    assert.deepEqual(picker.stroke(a, b, radius, new Set(visited), undefined, yScale),
+      linear.stroke(a, b, radius, new Set(visited), undefined, yScale));
+    assert.deepEqual(picker.stroke(a, b, radius, visited, actualFilter, yScale),
+      linear.stroke(a, b, radius, expectedVisited, expectedFilter, yScale));
+    assert.deepEqual(visited, expectedVisited);
+    assert.deepEqual(actualCalls, expectedCalls);
+  }
+  assert.deepEqual(picker.box(point(-1000, -1000), point(2000, 2000), false),
+    linear.box(point(-1000, -1000), point(2000, 2000), false));
+});
+
+test('indexed groups retain long-segment roundoff and anisotropic boundary hits', () => {
+  const order = Array.from({length: 160}, (_, i) => node(`owner${i}`, {x: -1, y: -1, width: 2, height: 2}));
+  const picker = createSelectionPicker(order, () => 0, 200), linear = linearPicker(order);
+  const a = point(-1e6, 1 + 1e-10), b = point(1e6, 1 + 1e-10);
+  assert.equal(linear.stroke(a, b, 0, new Set()).length, order.length);
+  assert.deepEqual(picker.stroke(a, b, 0, new Set()), linear.stroke(a, b, 0, new Set()));
+  for (const yScale of [.001, .25, 4, 1000]) {
+    for (const side of [-1, 1]) {
+      const at = point(0, side * (1 + 2 / yScale));
+      assert.deepEqual(picker.stroke(at, at, 2, new Set(), undefined, yScale),
+        linear.stroke(at, at, 2, new Set(), undefined, yScale));
+      assert.equal(picker.stroke(at, at, 2, new Set(), undefined, yScale).length, order.length);
+    }
+  }
+  for (const angle of [45, 135]) {
+    for (const target of order) { target.placement = {...target.placement, angle, scaleX: -1}; picker.invalidate(target); }
+    for (const delta of [-1e-14, 0, 1e-14]) {
+      const at = point(1 + delta, 0);
+      for (const partial of [true, false]) assert.deepEqual(picker.box(at, at, partial), linear.box(at, at, partial));
+    }
+  }
+});
+
+test('groups are lazy, skip distant exact tests and refresh only invalidated placement groups', () => {
+  let reads = 0;
+  const order = Array.from({length: 256}, (_, i) => {
+    const target = node(`owner${i}`, {x: i * 20, y: 0});
+    let placement = target.placement;
+    Object.defineProperty(target, 'placement', {get() { reads++; return placement; }, set(value) { placement = value; }});
+    return target;
+  });
+  const picker = createSelectionPicker(order, () => 0, 200);
+  for (const target of order) picker.invalidate(target);
+  assert.equal(reads, 0, 'no index preparation for views without region input');
+  assert.equal(picker.point(point(5105, 5)), 'owner255');
+  assert.equal(reads, 1, 'point retains its direct topmost scan');
+  reads = 0;
+  assert.deepEqual(picker.box(point(-1000, -1000), point(-900, -900), true), []);
+  assert.equal(reads, order.length, 'first region query builds bounds without per-body cache allocation');
+  reads = 0;
+  assert.deepEqual(picker.box(point(-1000, -1000), point(-900, -900), true), []);
+  assert.deepEqual(picker.stroke(point(-1000, -1000), point(-900, -900), 2, new Set()), []);
+  assert.equal(reads, 0, 'cached distant groups do not visit owners');
+  assert.equal(picker.box(point(-100, -100), point(10000, 100), false).length, order.length);
+  assert.equal(reads, 0, 'whole-group containment bypasses per-owner exact geometry');
+  const filterCalls = [];
+  assert.equal(picker.box(point(-100, -100), point(10000, 100), false, id => {
+    filterCalls.push(id);
+    return true;
+  }).length, order.length);
+  assert.deepEqual(filterCalls, order.map(item => item.selectionId));
+  assert.equal(reads, 0, 'stable host filters retain the whole-group geometry shortcut');
+  const target = order[5];
+  target.placement = {x: -950, y: -950, width: 10, height: 10};
+  for (let i = 0; i < 1000; i++) picker.invalidate(target);
+  assert.deepEqual(picker.box(point(-1000, -1000), point(-900, -900), true), ['owner5']);
+  assert.ok(reads <= 64, `one dirty group refresh plus at most one exact group, got ${reads}`);
+  reads = 0;
+  target.visible = false;
+  assert.deepEqual(picker.box(point(-1000, -1000), point(-900, -900), true), []);
+  target.visible = true;
+  assert.deepEqual(picker.box(point(-1000, -1000), point(-900, -900), true), ['owner5']);
+  assert.ok(reads <= 64, 'visibility alone does not rebuild bounds');
+  reads = 0;
+  for (const item of order) {
+    item.placement = {...item.placement, y: 200};
+    picker.invalidate(item);
+  }
+  reads = 0;
+  assert.deepEqual(picker.box(point(-1000, -1000), point(-900, -900), true), []);
+  assert.equal(reads, order.length, 'a batched placement replacement refreshes each group once');
+  picker.dispose();
+  reads = 0;
+  picker.box(point(-1000, -1000), point(-900, -900), true);
+  assert.equal(reads, order.length, 'dispose released the previous group cache');
+});
+
+test('indexed extended hits remain live after warmup, visibility changes and submitted animation time', () => {
+  const order = Array.from({length: 160}, (_, i) => node(`owner${i}`, {x: i * 20, y: 1000}));
+  const target = order[10];
+  const mesh = meshFor({x: 0, y: -1000, angle: 0, width: 10, height: 2});
+  target.hitElements = [{mesh}];
+  let time = 0;
+  const picker = createSelectionPicker(order, () => time, 200), linear = linearPicker(order, () => time, 200);
+  const a = point(199, -4), b = point(201, -3);
+  assert.deepEqual(picker.box(a, b, true), []);
+  mesh.userData.heightMotion = {height: 20, shiftY: 0, start: 0};
+  time = 100;
+  assert.deepEqual(picker.box(a, b, true), ['owner10']);
+  assert.deepEqual(picker.stroke(a, b, 0, new Set()), ['owner10']);
+  for (const visible of [false, true]) {
+    mesh.visible = visible;
+    assert.deepEqual(picker.box(a, b, true), linear.box(a, b, true));
+    assert.deepEqual(picker.stroke(a, b, 2, new Set(), undefined, .25),
+      linear.stroke(a, b, 2, new Set(), undefined, .25));
+  }
+  target.placement = {...target.placement, x: 500};
+  picker.invalidate(target);
+  assert.deepEqual(picker.box(a, b, true), []);
+  assert.deepEqual(picker.box(point(499, -4), point(501, -3), true), ['owner10']);
+});
+
+test('indexed filters preserve alias rejection, exceptions and nested region queries', () => {
+  const order = Array.from({length: 160}, (_, i) => node(`owner${i % 3}`, {x: i % 8 * 2}));
+  const picker = createSelectionPicker(order, () => 0, 200), linear = linearPicker(order);
+  const a = point(-10, -10), b = point(30, 30);
+  for (const method of ['box', 'stroke']) {
+    const actualCalls = [], expectedCalls = [];
+    const invoke = (subject, filter, visited = new Set()) => method === 'box'
+      ? subject.box(a, b, true, filter) : subject.stroke(a, b, 0, visited, filter);
+    const filter = trace => id => {
+      trace.push(id);
+      assert.deepEqual(picker.box(point(-100, -100), point(-50, -50), true), []);
+      return id !== 'owner1';
+    };
+    assert.deepEqual(invoke(picker, filter(actualCalls)), invoke(linear, filter(expectedCalls)));
+    assert.deepEqual(actualCalls, expectedCalls);
+    const sentinel = new Error('filter failed'), visited = new Set(['already']);
+    let calls = 0;
+    assert.throws(() => invoke(picker, () => { if (++calls === 2) throw sentinel; return true; }, visited), error => error === sentinel);
+    assert.deepEqual([...visited], ['already'], 'stroke commits visited only after all filters succeed');
+  }
+});
+
+test('filter publication can move later static owners within and across dynamic groups', () => {
+  for (const method of ['box', 'stroke']) {
+    const order = Array.from({length: 160}, (_, i) => node(`owner${i}`, {x: 1000 + i * 20, y: 1000}));
+    const extensionIndex = method === 'box' ? 0 : 159;
+    const targetIndex = method === 'box' ? 1 : 158;
+    const laterIndex = 64;
+    const extension = order[extensionIndex];
+    extension.hitElements = [{mesh: meshFor({x: -extension.placement.x + 5, y: -995, angle: 0, width: 4, height: 4})}];
+    const picker = createSelectionPicker(order, () => 0, 200);
+    picker.box(point(-100, -100), point(-50, -50), true);
+    const calls = [];
+    const filter = id => {
+      calls.push(id);
+      if (id === extension.selectionId) {
+        for (const index of [targetIndex, laterIndex]) {
+          order[index].placement = {x: 0, y: 0, width: 10, height: 10};
+          picker.invalidate(order[index]);
+        }
+        assert.ok(picker.box(point(-1, -1), point(11, 11), true).includes(order[targetIndex].selectionId));
+      }
+      return true;
+    };
+    const result = method === 'box' ? picker.box(point(-1, -1), point(11, 11), true, filter)
+      : picker.stroke(point(-1, 5), point(11, 5), 0, new Set(), filter);
+    assert.ok(result.includes(order[targetIndex].selectionId));
+    assert.ok(result.includes(order[laterIndex].selectionId));
+    assert.deepEqual(calls, [extension.selectionId, order[targetIndex].selectionId, order[laterIndex].selectionId]);
+  }
+});
+
+test('disposing from a region filter stops both group traversals without retaining the index', () => {
+  for (const method of ['box', 'stroke']) {
+    const order = Array.from({length: 160}, (_, i) => node(`owner${i}`));
+    const picker = createSelectionPicker(order, () => 0, 200);
+    let calls = 0;
+    const filter = () => {
+      calls++;
+      picker.dispose();
+      order.length = 0;
+      return true;
+    };
+    assert.doesNotThrow(() => method === 'box' ? picker.box(point(-1, -1), point(11, 11), true, filter)
+      : picker.stroke(point(-1, 5), point(11, 5), 0, new Set(), filter));
+    assert.equal(calls, 1);
+    assert.deepEqual(picker.box(point(-1, -1), point(11, 11), true), []);
+    assert.deepEqual(picker.stroke(point(-1, 5), point(11, 5), 0, new Set()), []);
+  }
+});
+
+test('non-finite derived group bounds fail open and recover after placement publication', () => {
+  const extremePlacements = [
+    {x: 1000, y: 1000, width: 10, height: 10, angle: 1e308},
+    {x: 1e308, y: 1000, width: 1e308, height: 10},
+    {x: 1000, y: 1e308, width: 10, height: 1e308},
+  ];
+  for (const extreme of extremePlacements) {
+    const order = Array.from({length: 160}, (_, i) => node(`owner${i}`, {x: 1000 + i * 20, y: 1000}));
+    const invalid = order[0], neighbour = order[1];
+    invalid.visible = false;
+    neighbour.placement = {x: 0, y: 0, width: 10, height: 10};
+    const picker = createSelectionPicker(order, () => 0, 200), linear = linearPicker(order);
+    const check = () => {
+      for (const partial of [false, true]) {
+        assert.deepEqual(picker.box(point(-1, -1), point(11, 11), partial), ['owner1']);
+        assert.deepEqual(picker.box(point(-1, -1), point(11, 11), partial),
+          linear.box(point(-1, -1), point(11, 11), partial));
+      }
+      assert.deepEqual(picker.stroke(point(-1, 5), point(11, 5), 0, new Set()), ['owner1']);
+      assert.deepEqual(picker.stroke(point(-1, 5), point(11, 5), 2, new Set(), undefined, .25),
+        linear.stroke(point(-1, 5), point(11, 5), 2, new Set(), undefined, .25));
+    };
+    check(); // Warm normal group bounds.
+    invalid.placement = extreme;
+    picker.invalidate(invalid);
+    check();
+    // A large containing box must also avoid the whole-group acceptance shortcut.
+    invalid.visible = true;
+    for (const partial of [false, true]) assert.deepEqual(
+      picker.box(point(-1e6, -1e6), point(1e6, 1e6), partial),
+      linear.box(point(-1e6, -1e6), point(1e6, 1e6), partial));
+    invalid.visible = false;
+    invalid.placement = {x: 1000, y: 1000, width: 10, height: 10};
+    picker.invalidate(invalid);
+    check();
+    // Recovery must not retain a fail-open marker or the old extreme bounds.
+    invalid.placement = {...neighbour.placement};
+    invalid.visible = true;
+    picker.invalidate(invalid);
+    assert.deepEqual(picker.box(point(-1, -1), point(11, 11), false), ['owner0', 'owner1']);
+    assert.deepEqual(picker.stroke(point(-1, 5), point(11, 5), 0, new Set()), ['owner1', 'owner0']);
+    // Also exercise an initially degenerate, cold group.
+    invalid.visible = false;
+    invalid.placement = extreme;
+    picker.dispose();
+    check();
+  }
+});
+
+test('extreme queries and distant finite coordinates retain linear arithmetic results', () => {
+  const order = Array.from({length: 160}, (_, i) => node(`owner${i}`, {x: 1000 + i * 20, y: 1000}, {visible: i === 1}));
+  const target = order[1];
+  target.placement = {x: 0, y: 0, width: 10, height: 10};
+  const picker = createSelectionPicker(order, () => 0, 200), linear = linearPicker(order);
+  const compareBox = (a, b) => {
+    for (const partial of [false, true]) {
+      const expected = linear.box(a, b, partial);
+      assert.deepEqual(picker.box(a, b, partial), expected);
+      assert.deepEqual(picker.box(a, b, partial, () => true), expected);
+    }
+  };
+  // The finite endpoints have an infinite span. Partial SAT arithmetic returns
+  // no hit, while whole-group containment would incorrectly accept the owner.
+  assert.deepEqual(linear.box(point(-1e308, -10), point(1e308, 11), true), []);
+  compareBox(point(-1e308, -10), point(1e308, 11));
+  compareBox(point(-10, -1e308), point(11, 1e308));
+  compareBox(point(-1e308, -1e308), point(1e308, 1e308));
+  // A zero-width query still overflows dx against a distant finite rectangle.
+  // Preserve the precise function's Infinity roundoff behavior too.
+  target.placement = {x: 1e308, y: 0, width: 10, height: 10, angle: 45};
+  picker.invalidate(target);
+  assert.deepEqual(linear.box(point(-1e308, 0), point(-1e308, 0), true), ['owner1']);
+  compareBox(point(-1e308, 0), point(-1e308, 0));
+  compareBox(point(0, -1), point(1, 1));
+  for (const placement of [target.placement, {x: 1e80, y: -1e80, width: 1e80, height: 1e80, angle: 135}]) {
+    target.placement = placement;
+    picker.invalidate(target);
+    for (const [a, b] of [
+      [point(-1e308, 0), point(1e308, 0)],
+      [point(-1e308, -1e308), point(1e308, 1e308)],
+      [point(-1, 0), point(11, 0)],
+    ]) for (const radius of [0, 2, 1e80]) for (const yScale of [1, .25, 4, 1e80, 1e-80]) {
+      assert.deepEqual(picker.stroke(a, b, radius, new Set(), undefined, yScale),
+        linear.stroke(a, b, radius, new Set(), undefined, yScale));
+    }
+  }
+});
+
+test('extreme query guards avoid preparing the region index', () => {
+  let reads = 0;
+  const order = Array.from({length: 160}, (_, i) => {
+    const target = node(`owner${i}`, {}, {visible: i === 1});
+    const placement = target.placement;
+    Object.defineProperty(target, 'placement', {get() { reads++; return placement; }});
+    return target;
+  });
+  const picker = createSelectionPicker(order, () => 0, 200);
+  picker.box(point(-1e308, -10), point(1e308, 11), true);
+  assert.equal(reads, 1);
+  for (const [a, b, radius, yScale] of [
+    [point(-1e308, 0), point(1e308, 0), 0, 1],
+    [point(-1, 0), point(11, 0), 1e80, 1],
+    [point(-1, 0), point(11, 0), 2, 1e80],
+    [point(-1, 0), point(11, 0), 2, 1e-80],
+  ]) {
+    reads = 0;
+    picker.stroke(a, b, radius, new Set(), undefined, yScale);
+    assert.equal(reads, 1);
+  }
+});
+
+test('filtered whole-group containment stops trusting bounds after nested publication clears dirty state', () => {
+  for (const partial of [false, true]) for (const nested of [false, true]) {
+    const run = factory => {
+      const order = Array.from({length: 160}, (_, i) => node(`owner${i}`));
+      const picker = factory(order, () => 0, 200);
+      picker.box(point(-1, -1), point(11, 11), partial);
+      const calls = [];
+      const ids = picker.box(point(-1, -1), point(11, 11), partial, id => {
+        calls.push(id);
+        if (id === 'owner0') {
+          order[1].placement = {x: 1000, y: 1000, width: 10, height: 10};
+          picker.invalidate?.(order[1]);
+          if (nested) assert.deepEqual(picker.box(point(999, 999), point(1011, 1011), false), ['owner1']);
+        }
+        return true;
+      });
+      return {ids, calls};
+    };
+    const actual = run(createSelectionPicker), expected = run(linearPicker);
+    assert.equal(expected.ids.length, 159);
+    assert.ok(!expected.calls.includes('owner1'));
+    assert.deepEqual(actual, expected, `partial=${partial}, nested=${nested}`);
   }
 });
