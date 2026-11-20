@@ -5,7 +5,7 @@
 | 사용 시나리오 | 기존 alpha.12 | 현재 Three.js | 서비스 필요성 · 남은 설계 |
 |---|---|---|---|
 | **Grid로 패널 반복 배치** | `cells`와 `item` 템플릿 하나로 배치. 활성 셀 ID를 `격자ID.행.열`로 생성 | 행·열과 점유 목록으로 셀 ID 자동 생성. 공통 모양·셀 예외·명시적 순서 지원 | v1 구현 및 실제 맵 검증 완료. 격자 편집은 후속 |
-| 맵 열기·교체·구조 조회 | `mount`, 실행 중 `data.replace/replaceAsync`, 저장용 `snapshot/serialize`, `targets.get/query` | `createViewer`에 구조와 표현을 전달. `createStructure`로 DOM 없이 객체·격자·관계 조회. 실행 중 전체 데이터 교체 API는 없음 | 최초 로딩과 구조 조회는 가능. 맵 전환 시 카메라·선택 유지가 필요한 화면에서 교체 계약을 결정 |
+| 맵 열기·교체·구조 조회 | `mount`, 실행 중 `data.replace/replaceAsync`, 저장용 `snapshot/serialize`, `targets.get/query` | `createStructure`로 DOM 없이 구조 조회. 도면 전환은 호스트가 새 `createViewer`의 `ready` 뒤 화면을 교체하고 이전 뷰어를 `dispose()`하는 방법으로 검증했다. | 선택·강조는 뷰별로 독립적이고 시야는 도면별 복원이 가능하다. 전용 교체 API는 보류한다. [측정과 근거](STATUS.md#발전소-도면-전환) |
 | 패널·인버터·ESS 모양 조합 | `item` 안에 `background/bar/icon/text`. 독립 `rect/text/image`와 중첩 `group`도 배치 | 공통 정의에 `rect/text/image`를 조합하고 객체별 예외 적용. 상대 크기·여백·하단 막대 지원. 일반 중첩 그룹은 미구현 | 대표 설비 조합은 가능. 중첩 그룹이 있는 원본을 변환할 때 필요한 배치·표시 동작 확인 |
 | 겹치는 객체 그리기 | 같은 부모 내 `zIndex`, 동률은 작성 순서. 아이템 내부 순서도 구분 | 장면·격자 자식·객체 요소의 배열 순서로 그림. 객체 하나가 겹침 단위 | 배열 순서는 합의됨. alpha 맵 변환 시 동률과 부모 안팎의 순서가 유지되는지 대조 |
 | 객체 이동·회전, 라벨 방향 유지 | 그룹·격자의 자식에 변환 적용. 아이템과 격자 템플릿에 `contentOrientation: 'upright'` 지원 | 격자의 초기 이동·회전과 개별 객체의 `setPlacement` 지원. 요소별 `readable`과 반사 지원. 실행 중 격자 이동은 후속 | 격자 단위 이동은 요구사항. 45°·135°·반사에서 alpha 형상 대조 |

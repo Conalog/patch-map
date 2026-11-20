@@ -6,6 +6,23 @@
 
 배치와 트리에서 클릭·다중·범위·페인트 선택이 기존 시야를 유지한다. 서비스가 단축키와 연관 설비 규칙을 정하고 두 뷰의 선택 변경을 구독할 수 있다. [사용법과 이벤트](../../packages/javascript/docs/README.md#selection-and-host-input) 공개 편집 API와 트리 초기 펼침, 정밀 hit는 후속 범위다. 지도 좌표 변환은 호스트 경계로 남아 있다. 장시간 사용과 모든 부하·기기 조합의 성능 인증은 별도다.
 
+## 발전소 도면 전환
+
+이번 뷰어 범위에서는 기존 API로 전환할 수 있다. 호스트가 이전 도면을 앞에 둔 상태로 같은 크기의 두 번째 컨테이너에 새 뷰어를 만들고, `await next.ready` 뒤 화면과 입력을 새 도면으로 넘긴 다음 이전 뷰어를 해제한다. 준비 중인 컨테이너는 레이아웃 크기를 유지하고 입력 대상에서 제외했다. 새 문서가 거절되거나 준비 중인 뷰어를 취소한 경우에도 기존 캔버스는 남았다. 전용 문서 교체 API는 보류한다.
+
+기준 도면 9,336패널과 5패널 합성 도면을 왕복했다. Apple M2, Chrome 158 headless, 1100×800, DPR 1에서 JSON을 미리 읽고 기본 전체 맞춤으로 열었다. 아래는 전환 호출부터 Chrome 합성 화면 녹화에 새 도면이 처음 잡힐 때까지의 ms다. 각 조건에서 새 페이지 3개씩 두 차례 실행했고, 표에는 두 차례의 중앙값 범위를 적었다.
+
+| 전환 | WebGL2 먼저 해제 | WebGL2 준비 후 교체 | WebGPU 먼저 해제 | WebGPU 준비 후 교체 |
+|---|---:|---:|---:|---:|
+| 큰 도면 → 작은 도면 | 86–92 | 86–93 | 77–82 | 79–83 |
+| 작은 도면 → 큰 도면 | 261–273 | 261–262 | 261–271 | 267–275 |
+
+WebGPU에서 먼저 해제하면 12회 모두 빈 호스트 배경이 잡혔다. 이 샘플에서 새 도면 샘플까지 작은 도면 진입은 16–17ms, 큰 도면 진입은 66–84ms였다. 준비 후 교체한 WebGPU 12회와 WebGL2의 두 방식에서는 빈 배경이 관측되지 않았다. 녹화는 합성 화면을 표본으로 수집한다. CDP 녹화 프로브의 첫 실행은 결과 생성 전에 멈춰 종료했고, 시간 제한을 둔 후 두 차례 완료했다. [첫 녹화 결과](../../packages/javascript/artifacts/view-switch/screen-default-first.json) · [반복 결과](../../packages/javascript/artifacts/view-switch/screen-default.json)
+
+녹화를 끈 별도 측정에서 큰 도면의 동기 생성과 초기 입력 9,365건 수락에 약 202–222ms, 나가는 큰 뷰어의 동기 해제에 약 51–54ms가 들었다(조건별 중앙값). `ready`는 첫 그리기 제출 시점이다. 호스트 전환 방식은 이 처리 시간을 없애지 않으며 잠시 두 렌더러를 유지한다. [기본 맞춤 측정](../../packages/javascript/artifacts/view-switch/results-fit.json)
+
+두 백엔드 모두 새 도면의 첫 선택 집합은 비어 있었다. 돌아올 도면의 `viewport.snapshot()`을 도면별로 저장해 마운트의 `viewport.initial`로 전달하고, 저장한 각도 31°를 첫 프레임 전 `rotation.set(angle, {animation:false})`로 적용했다. 중심·배율·각도가 첫 제출에서 복원됐고, 자산이 준비된 뒤의 도면은 선택·강조 전 기준 이미지와 픽셀 차이가 0이었다. 같은 대형 문서의 독립 복사본으로 각 백엔드에서 두 번 더 교체해 동일 ID의 선택 격리와 교체 후 캔버스 하나를 확인했다. 실제 서로 다른 대형 발전소 간 전환과 GPU 최대 메모리는 이번 측정 범위 밖이다. [상태·시야·픽셀 검사](../../packages/javascript/artifacts/view-switch/screen-state.json) · [대형 문서 두 인스턴스](../../packages/javascript/artifacts/view-switch/two-large.json)
+
 ## 뷰별 하이라이트
 
 서비스가 `viewer.highlight.set(ids, {dimMultiplier})`로 선명하게 남길 논리 ID를 전달한다. 선택 테두리·결선 선·독립 장식은 자신의 표현을 유지한다. 배치도 예제의 **패널 결선 설비 강조**는 호스트에서 선택한 패널의 결선 끝점과 상위 설비를 조회한다. [API](../../packages/javascript/docs/README.md#highlighting-objects-in-a-view) · [수동 예제](../../packages/javascript/examples/storage-v1.html)
