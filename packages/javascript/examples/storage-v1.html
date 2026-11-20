@@ -18,7 +18,16 @@
 <script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/webgpu":"/node_modules/three/build/three.webgpu.js","three/tsl":"/node_modules/three/build/three.tsl.js"}}</script>
 <header>
  <div class="toolbar">
-  <h1>PatchMap 배치도</h1><button id="focus" type="button" disabled>대표 패널 보기</button>
+  <h1>PatchMap 배치도</h1>
+  <fieldset id="camera-controls" disabled>
+   <legend>시야</legend>
+   <button id="focus" type="button" disabled>대표 패널로 이동</button>
+   <button id="fit-selection" type="button" disabled>선택 맞춤</button>
+   <button id="fit-all" type="button">전체 맞춤</button>
+   <button id="zoom-in" aria-label="확대" type="button">＋</button>
+   <button id="zoom-out" aria-label="축소" type="button">−</button>
+   <button id="rotate" type="button">90° 회전</button>
+  </fieldset>
   <fieldset id="interaction-controls" disabled aria-describedby="interaction-help">
    <legend>선택 조작</legend>
    <label>드래그 <select id="drag-mode"><option value="pan">화면 이동</option><option value="box">영역 선택</option><option value="paint">칠해서 선택</option></select></label>
@@ -37,6 +46,8 @@ import {createViewer} from '../src/index.mjs';
 const real = new URL(location.href).searchParams.get('fixture') === 'kuchinashi';
 const panel = real ? 'HXuYYJMgaZG2xy9.0.5' : 'roof.0.2';
 const focus = document.querySelector('#focus');
+const cameraControls = document.querySelector('#camera-controls');
+const fitSelection = document.querySelector('#fit-selection');
 const controls = document.querySelector('#interaction-controls');
 const drag = document.querySelector('#drag-mode');
 const operation = document.querySelector('#selection-operation');
@@ -101,6 +112,7 @@ function cleanup() {
   viewer?.dispose();
   viewer = undefined;
   controls.disabled = true;
+  cameraControls.disabled = true;
   focus.disabled = true;
 }
 
@@ -134,17 +146,21 @@ try {
     const summary = selected.length ? `선택 ${selected.length}개 · ${preview}${selected.length > 3 ? ', …' : ''}` : '선택한 설비 없음';
     selection.textContent = summary;
     selection.title = summary;
+    fitSelection.disabled = !selected.length;
   });
   viewer.setInputs(inputs);
   await viewer.ready;
   if (!closed) {
     focus.disabled = false;
     controls.disabled = false;
-    focus.addEventListener('click', () => {
-      const {x,y,width,height} = viewer.core.object(panel);
-      const zoom = Math.min(3, layoutView.clientWidth/(width*2), layoutView.clientHeight/(height*2));
-      viewer.setCamera({zoom,pan:{x:layoutView.clientWidth/2-(x+width/2)*zoom,y:layoutView.clientHeight/2-(y+height/2)*zoom}});
-    }, {signal});
+    cameraControls.disabled = false;
+    const {viewport, rotation} = viewer;
+    focus.addEventListener('click', () => viewport.focus({targets: panel}), {signal});
+    fitSelection.addEventListener('click', () => viewport.fit({targets: viewer.selection.get()}), {signal});
+    document.querySelector('#fit-all').addEventListener('click', () => viewport.reset(), {signal});
+    document.querySelector('#zoom-in').addEventListener('click', () => viewport.zoomBy(1.25), {signal});
+    document.querySelector('#zoom-out').addEventListener('click', () => viewport.zoomBy(1 / 1.25), {signal});
+    document.querySelector('#rotate').addEventListener('click', () => rotation.rotateBy(90), {signal});
   }
 } catch (error) {
   if (!closed) {

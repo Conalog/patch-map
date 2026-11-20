@@ -41,11 +41,12 @@ async function verifyExampleLayout() {
 
     await page.locator('#focus').click();
     await page.evaluate(() => new Promise(requestAnimationFrame));
-    // The example focuses roof.0.2 at 3x. Brush two CSS pixels into the left
-    // edge of each row, with Shift already held on leaving the toolbar.
-    const left = box.x + box.width / 2 - 40 * 3 / 2;
+    // Initial scene spans x=15..242 and y=18..162 in this authored fixture.
+    // Focus keeps that scale. Brush two CSS pixels into the left edge of each row.
+    const zoom = Math.min((box.width - 48) / (242 - 15), (box.height - 48) / (162 - 18));
+    const left = box.x + box.width / 2 - 40 * zoom / 2;
     const firstY = box.y + box.height / 2;
-    const secondY = firstY + (56 + 6) * 3;
+    const secondY = firstY + (56 + 6) * zoom;
     const drag = async (x1, y1, x2, y2) => {
       await page.mouse.move(x1, y1); await page.mouse.down();
       await page.mouse.move(x2, y2); await page.mouse.up();
@@ -68,6 +69,20 @@ async function verifyExampleLayout() {
     assert.match(await page.locator('#interaction-state').innerText(), /화면 이동 \/ 교체/);
     await page.mouse.click(left - 3, firstY);
     assert.equal(await selection.innerText(), empty);
+
+    const centerX = box.x + box.width / 2;
+    await page.mouse.click(centerX, firstY);
+    assert.equal(await selection.innerText(), '선택 1개 · roof.0.2');
+    const clickControl = async id => {
+      await page.locator('#' + id).click();
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+    };
+    for (const id of ['fit-selection','zoom-in','zoom-out','rotate','fit-all']) await clickControl(id);
+    assert.equal(await selection.innerText(), '선택 1개 · roof.0.2');
+    // At 90 degrees a positive world y offset lies to the left of the viewport center.
+    const rotatedZoom = Math.min((box.width - 32) / (162 - 18), (box.height - 32) / (242 - 15));
+    await page.mouse.click(centerX - (46 - 90) * rotatedZoom, firstY + (38 - 128.5) * rotatedZoom);
+    assert.equal(await selection.innerText(), '선택 1개 · roof.0.0');
   } finally {
     await page.close();
   }
@@ -111,6 +126,21 @@ try {
         await nextFrame(()=>v.canvas.dispatchEvent(new WheelEvent('wheel',{
           clientX:300,clientY:200,deltaY:-20,cancelable:true})));
         const afterWheel=v.snapshot().camera.zoom;
+        // Independently project authored corners for this serial connection.
+        // In the layout the link endpoints are panels. In the tree the target is the string's box.
+        const corners = (view === 'layoutView' ? members : [specimen.connection]).flatMap(id => {
+          const obj = v.core.object(id), angle = obj.angle * Math.PI / 180;
+          const c = Math.cos(angle), s = Math.sin(angle);
+          return [0, obj.width * (obj.scaleX ?? 1)].flatMap(dx =>
+            [0, obj.height * (obj.scaleY ?? 1)].map(dy => [obj.x + dx*c - dy*s, obj.y + dx*s + dy*c]));
+        });
+        const xs = corners.map(p => p[0]), ys = corners.map(p => p[1]);
+        const left = Math.min(...xs), top = Math.min(...ys), right = Math.max(...xs), bottom = Math.max(...ys);
+        const expectedFit = {centerWorld:[(left+right)/2,(top+bottom)/2],scale:Math.min(562/(right-left),378/(bottom-top))};
+        await nextFrame(() => v.viewport.fit({targets:specimen.connection,padding:[19,11]}));
+        const fitted = v.viewport.snapshot();
+        await nextFrame(() => v.viewport.focus({targets:specimen.panel}));
+        const focused = v.viewport.snapshot();
         const zoom=2, angle=shape.angle*Math.PI/180;
         const u=shape.width*.18*(shape.scaleX??1), w=shape.height*.33*(shape.scaleY??1);
         const x=shape.x+u*Math.cos(angle)-w*Math.sin(angle), y=shape.y+u*Math.sin(angle)+w*Math.cos(angle);
@@ -123,6 +153,9 @@ try {
         };
         window.observed={v,picks,nextFrame,pixel};
         return {backend:v.stats.backend,source:source.placement,shape:{x:shape.x,y:shape.y},
+          fitted,expectedFit,focused,expectedCenter:[
+            shape.x+(shape.width*(shape.scaleX??1)*Math.cos(angle)-shape.height*(shape.scaleY??1)*Math.sin(angle))/2,
+            shape.y+(shape.width*(shape.scaleX??1)*Math.sin(angle)+shape.height*(shape.scaleY??1)*Math.cos(angle))/2],
           members,firstCamera,afterWheel,camera,pixel:pixel(), parent:v.structure.parent(specimen.connection)};
       },{specimen,view,backend});
       await page.mouse.click(300,200);
@@ -139,6 +172,13 @@ try {
       assert.ok(mount.firstCamera.zoom>0 && mount.firstCamera.zoom!==1);
       const expectedWheelZoom=mount.firstCamera.zoom*Math.exp(.02);
       assert.ok(Math.abs(mount.afterWheel-expectedWheelZoom)<1e-8);
+      const close = (actual,expected) => assert.ok(Math.abs(actual-expected)<1e-7, actual+' vs '+expected);
+      close(mount.fitted.scale,mount.expectedFit.scale);
+      close(mount.focused.scale,mount.fitted.scale);
+      for (let i=0;i<2;i++) {
+        close(mount.fitted.centerWorld[i],mount.expectedFit.centerWorld[i]);
+        close(mount.focused.centerWorld[i],mount.expectedCenter[i]);
+      }
       assert.equal(published.connectionValue,'next');
       assert.equal(mount.backend,backend);
       assert.ok(mount.members.includes(specimen.panel));
