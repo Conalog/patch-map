@@ -1,3 +1,5 @@
+import {createViewport} from './viewport.mjs';
+import {intersectsLabelWindow, labelWindow} from './camera-geometry.mjs';
 import {readObjectGeometry} from './geometry-reader.mjs';
 import * as THREE from 'three';
 import {createCore, createDocumentCore, layout, resolve, transformPoint} from './core.mjs';
@@ -101,13 +103,21 @@ export function createViewer(container, options = {}) {
   } : undefined);
   const versioned = Object.hasOwn(options, 'document') || Object.hasOwn(options, 'schemaVersion');
   const interaction = selectionInteraction(options.selectionInteraction);
-  const initialCamera = options.initialCamera;
-  if (initialCamera !== undefined && (!Number.isFinite(initialCamera?.pan?.x) ||
-      !Number.isFinite(initialCamera.pan?.y) || !Number.isFinite(initialCamera.zoom) || initialCamera.zoom <= 0)) {
-    throw new Error('INVALID_INITIAL_CAMERA');
-  }
   const core = !versioned ? createCore(structure, appearance)
     : createDocumentCore(storedDocument, options.view ?? 'layoutView');
+  let viewDirty = true;
+  let viewport;
+  try {
+    viewport = createViewport({initialCamera: options.initialCamera, zoomLimits: options.zoomLimits,
+      viewport: options.viewport, versioned}, {bounds: core.viewBounds,
+      request() { viewDirty = true; request(); },
+      alive() { if (stats.disposed) throw new Error('DISPOSED'); },
+    });
+  } catch (error) {
+    core.dispose();
+    throw error;
+  }
+  const wheelModifier = options.viewport?.wheel?.activationModifier ?? 'none';
   // The standalone core owns its lifetime. A mounted core closes with its viewer.
   const releaseCore = core.dispose;
   core.dispose = () => dispose();
@@ -137,16 +147,7 @@ export function createViewer(container, options = {}) {
     Object.defineProperty(publicStats, key, {enumerable: true, get: () => stats[key]});
   }
   Object.freeze(publicStats);
-  const pendingView = {x: 20, y: 20, zoom: 1, width: 1, height: 1};
-  if (initialCamera) Object.assign(pendingView, {x: initialCamera.pan.x, y: initialCamera.pan.y, zoom: initialCamera.zoom});
-  // A fitted large drawing can start well below the usual interactive zoom range.
-  let minWheelZoom = Math.min(.1, pendingView.zoom);
-  let maxWheelZoom = Math.max(8, pendingView.zoom);
-  function includeCameraZoom(zoom) {
-    minWheelZoom = Math.min(minWheelZoom, zoom);
-    maxWheelZoom = Math.max(maxWheelZoom, zoom);
-  }
-  let fitPending = versioned && initialCamera === undefined;
+  const pendingView = viewport.pending;
   let published;
   let publishedAt = 0;
   let renderer;
@@ -185,15 +186,9 @@ export function createViewer(container, options = {}) {
   });
   const picker = createSelectionPicker(pickOrder, () => publishedAt, animationMs);
   const pointer = createSelectionPointer({interaction, selection, onSelect, view: () => published, picker,
-    pan(dx, dy) {
-      pendingView.x += dx;
-      pendingView.y += dy;
-      viewDirty = true;
-      request();
-    },
+    pan(dx, dy) { viewport.api.panBy([dx, dy]); },
   });
   let order = 0;
-  let viewDirty = true;
   let labelViewport;
   let labelProbe;
   const logicalChanges = onFrame ? new Map() : null;
@@ -207,9 +202,10 @@ export function createViewer(container, options = {}) {
     if (!stats.disposed && renderer && raf === null) raf = requestAnimationFrame(frame);
   }
 
-  function dispose(error = new Error('DISPOSED')) {
+  function dispose(error) {
     if (stats.disposed) return;
-    rejectReady(error);
+    rejectReady(error ?? new Error('DISPOSED'));
+    viewport.dispose(error ? 'failed' : 'cancelled');
     stats.disposed = true;
     published = undefined;
     pointer.dispose();
@@ -417,8 +413,7 @@ export function createViewer(container, options = {}) {
   }
 
   function labelInView(box) {
-    return labelViewport && box && box.right >= labelViewport.left && box.left <= labelViewport.right &&
-      box.bottom >= labelViewport.top && box.top <= labelViewport.bottom;
+    return intersectsLabelWindow(box, labelViewport);
   }
 
   function nextLabelInView(node, element) {
@@ -696,8 +691,9 @@ export function createViewer(container, options = {}) {
     camera.right = (width - x) / zoom;
     camera.top = -y / zoom;
     camera.bottom = (height - y) / zoom;
+    camera.rotation.z = -Math.atan2(pendingView.sin, pendingView.cos);
     camera.updateProjectionMatrix();
-    labelViewport = zoom >= .4 ? {left: camera.left, right: camera.right, top: camera.top, bottom: camera.bottom} : null;
+    labelViewport = zoom >= .4 ? labelWindow(pendingView) : null;
     if (published && (zoom >= .4 || published.zoom >= .4)) {
       for (const {node, element, index} of labels) {
         if (!node.visible) continue;
@@ -726,6 +722,8 @@ export function createViewer(container, options = {}) {
       }
     }
     try {
+      if (viewport.animating && viewport.advance(now)) viewDirty = true;
+      const cameraChanged = viewDirty;
       for (const node of placementDirty) {
         applyPlacement(node);
         if (!node.visible || !targetDirty.has(node.id)) continue;
@@ -791,9 +789,10 @@ export function createViewer(container, options = {}) {
       }
       published = {...pendingView};
       publishedAt = now;
+      if (cameraChanged || viewport.animating) viewport.published(published);
       stats.frames++;
       if (stats.frames === 1) resolveReady();
-      if (animations.size || targetDirty.size) request();
+      if (animations.size || targetDirty.size || viewport.animating) request();
       if (onFrame) {
         const submitted = performance.now();
         const logical = Array.from(logicalChanges);
@@ -812,24 +811,8 @@ export function createViewer(container, options = {}) {
 
   function resize() {
     if (stats.disposed) return;
-    const width = Math.max(1, container.clientWidth);
-    const height = Math.max(1, container.clientHeight);
-    if (width === pendingView.width && height === pendingView.height && published) return;
-    Object.assign(pendingView, {width, height});
-    if (fitPending && container.clientWidth > 0 && container.clientHeight > 0) {
-      const bounds = core.viewBounds();
-      if (bounds) {
-        const zoom = Math.min(Math.max(1, width - 48) / Math.max(1, bounds.right - bounds.left),
-          Math.max(1, height - 48) / Math.max(1, bounds.bottom - bounds.top));
-        includeCameraZoom(zoom);
-        Object.assign(pendingView, {zoom,
-          x: width / 2 - (bounds.left + bounds.right) * zoom / 2,
-          y: height / 2 - (bounds.top + bounds.bottom) * zoom / 2});
-      }
-      fitPending = false;
-    }
-    viewDirty = true;
-    request();
+    viewport.resize(container.clientWidth, container.clientHeight);
+    if (!published) request();
   }
 
   function point(event, view) {
@@ -843,18 +826,11 @@ export function createViewer(container, options = {}) {
 
   const listeners = {
     wheel(event) {
-      if (!pointer.wheelEnabled()) return;
+      if (!pointer.wheelEnabled() || (wheelModifier === 'control' && !event.ctrlKey && !event.metaKey)) return;
       const p = point(event, pendingView);
-      if (!p) return;
-      event.preventDefault();
-      const zoom = Math.max(minWheelZoom, Math.min(maxWheelZoom, pendingView.zoom * Math.exp(-event.deltaY * .001)));
-      const factor = zoom / pendingView.zoom;
-      if (factor === 1) return;
-      pendingView.x = p.x - (p.x - pendingView.x) * factor;
-      pendingView.y = p.y - (p.y - pendingView.y) * factor;
-      pendingView.zoom = zoom;
-      viewDirty = true;
-      request();
+      if (!p || !Number.isFinite(event.deltaY)) return;
+      const factor = Math.exp(Math.max(-700, Math.min(700, -event.deltaY * .001)));
+      if (viewport.api.zoomBy(factor, [p.x, p.y])) event.preventDefault();
     },
   };
 
@@ -923,17 +899,7 @@ export function createViewer(container, options = {}) {
     setInputs: updates => core.setInputs(updates),
     setVisible: (id, visible) => core.setVisible(id, visible),
     setPlacement: (id, placement) => core.setPlacement(id, placement),
-    setCamera({pan, zoom}) {
-      if (stats.disposed) throw new Error('DISPOSED');
-      if (!Number.isFinite(pan?.x) || !Number.isFinite(pan?.y) || !Number.isFinite(zoom) || zoom <= 0) {
-        throw new Error('INVALID_CAMERA');
-      }
-      if (versioned) includeCameraZoom(zoom);
-      Object.assign(pendingView, {x: pan.x, y: pan.y, zoom});
-      fitPending = false;
-      viewDirty = true;
-      request();
-    },
+    viewport: viewport.api, rotation: viewport.rotation, setCamera: viewport.setCamera,
     snapshot() {
       const view = published ?? pendingView;
       return {

@@ -6,6 +6,12 @@
 
 배치와 트리에서 클릭·다중·범위·페인트 선택이 기존 시야를 유지한다. 서비스가 단축키와 연관 설비 규칙을 정하고 두 뷰의 선택 변경을 구독할 수 있다. [사용법과 이벤트](../../packages/javascript/docs/README.md#selection-and-host-input) 공개 편집 API와 트리 초기 펼침, 정밀 hit는 후속 범위다. 지도 좌표 변환은 호스트 경계로 남아 있다. 장시간 사용과 모든 부하·기기 조합의 성능 인증은 별도다.
 
+## 카메라 검증
+
+`focus`는 대상 중앙으로 현재 배율을 유지하며 이동하고, `fit`은 대상을 화면 여백 안에 맞춘다. 실제 기준 도면 스트링을 기준으로 배치도에서는 24개 패널의 외곽, 트리에서는 스트링 노드의 외곽과 카메라 결과를 대조했다. Chrome 158의 WebGL2·WebGPU에서 회전된 본체 픽셀, 라벨의 화면 진입·이탈, 모서리 범위 선택, 페인트 방문 순서가 일치했다. [카메라 사용법](../../packages/javascript/docs/README.md#camera-and-viewport) · [회전 브라우저 검사](../../packages/javascript/tests/camera-browser.mjs)
+
+기준 도면 9,336패널, 1280×800, DPR 1, WebGL2에서 기존 mixed 부하를 변경 전후 각각 2회 실행했다. 프레임 간격 p95는 모두 16.8ms였다. 가시 갱신 제출 p95는 변경 전 84.7–89.6ms, 변경 후 77.2–91.0ms였다. 최종 값 불일치와 가시 미완료는 0건이었다. 같은 도면의 정적 값에서 1초간 90° 회전을 배율별로 3회 측정했다. 전체 맞춤과 라벨 표시 배율 0.68 모두 프레임 간격 p95가 16.7–16.8ms였다. 0.68에서 종료 시 패널 라벨 233개가 보였고 프레임 CPU p95는 2.4–3.2ms였다. [기준선](../../packages/javascript/artifacts/camera-8bbbf22d/baseline.log) · [변경 후](../../packages/javascript/artifacts/camera-8bbbf22d/candidate.log) · [회전 측정](../../packages/javascript/artifacts/camera-8bbbf22d/rotation-mixed-final.json)
+
 ## 포인터 선택 검증
 
 데스크톱 Chrome 158에서 WebGL2와 WebGPU로 실제 클릭·박스·페인트·선택 강조를 검사했다. 드래그 중 단축키 해제, 역방향 페인트의 방문 순서, 포인터 캡처 상실·취소, API 변경의 포인터 이벤트 재전송 방지, 제출 전후 좌표·가시성 판정을 포함한다. 배치도 예제에서는 키보드 없이도 모드와 연산을 바꿀 수 있다. [브라우저 회귀 검사](../../packages/javascript/tests/selection-browser.mjs) · [호스트 예제](../../packages/javascript/examples/storage-v1.html)

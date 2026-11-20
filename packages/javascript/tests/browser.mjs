@@ -1,6 +1,7 @@
 import {chromium} from 'playwright-core';import assert from 'node:assert/strict';import fs from 'node:fs/promises';
 import path from 'node:path';
 import {verifySelectionGestures, verifySelectionStroke, verifyTreeHighlights} from './selection-browser.mjs';
+import {verifyCamera} from './camera-browser.mjs';
 import {verifyBackendLifetime} from './backend-lifetime.mjs';
 import {verifyFrameReentry} from './frame-reentry.mjs';
 import {verifyOffscreenRetention} from './offscreen.mjs';
@@ -162,13 +163,15 @@ async function verifyFramePublication(page) {
   assert.equal(await pick(60, 33), 'A');
   await page.waitForTimeout(40);
   await page.evaluate(() => frameTest.advance());
-  assert.equal(await pick(60, 33), 'B');
+  // Growing the surface by 100 CSS pixels moves the old center right by 50.
+  assert.equal(await pick(60, 33), null);
+  assert.equal(await pick(110, 33), 'B');
 
-  await page.mouse.move(1, 1);
+  await page.mouse.move(51, 1);
   await page.mouse.wheel(0, -693);
-  assert.equal(await pick(30, 33), 'A');
+  assert.equal(await pick(80, 33), 'A');
   await page.evaluate(() => frameTest.advance());
-  assert.equal(await pick(30, 33), null);
+  assert.equal(await pick(80, 33), null);
 
   const changes = await page.evaluate(() => {
     const {viewer: v} = frameTest;
@@ -674,6 +677,7 @@ try{
  const schemaGeometry = await verifySchemaGeometry(page);
  const schemaHit = await verifySchemaPublishedHit(page);
  const schemaImages = await verifySchemaImageReflection(page);
+ const camera = await verifyCamera(page);
  const selectionGestures = await verifySelectionGestures(page);
  selectionGestures.strokeWidths = await verifySelectionStroke(page);
  selectionGestures.treeHighlights = await verifyTreeHighlights(page);
@@ -681,5 +685,5 @@ try{
  const kuchinashi=process.env.PATCHMAP_TEST_SCENE
    ? await verifyLegacySample(page,new URL(process.env.PATCHMAP_TEST_SCENE,baseURL).href) : undefined;
  assert.deepEqual(errors,[]);
- const result={publication,lifecycle,failures,queue,ownership,backendLifetime,reentry,offscreen,orderedLabels,glyphLabels,glyphResources,schemaGeometry,schemaHit,schemaImages,selectionGestures,kuchinashi,browser:browser.version(),initial,afterInteraction:state,pixel,colorPixel,disposed:true,pageErrors:errors,scope:'Small viewer correctness and optional actual-map sample', actual, mode};await fs.writeFile(path.join(artifactDir,'browser-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({pass:true,browser:result.browser,pixel,colorPixel,frames}));
+ const result={publication,lifecycle,failures,queue,ownership,backendLifetime,reentry,offscreen,orderedLabels,glyphLabels,glyphResources,schemaGeometry,schemaHit,schemaImages,camera,selectionGestures,kuchinashi,browser:browser.version(),initial,afterInteraction:state,pixel,colorPixel,disposed:true,pageErrors:errors,scope:'Small viewer correctness and optional actual-map sample', actual, mode};await fs.writeFile(path.join(artifactDir,'browser-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({pass:true,browser:result.browser,pixel,colorPixel,frames}));
 }finally{await browser.close();}

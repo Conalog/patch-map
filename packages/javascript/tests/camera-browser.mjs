@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+
+export async function verifyCamera(page) {
+  await page.evaluate(async () => {
+    const {createViewer} = await import('/src/index.mjs');
+    const host = document.body.appendChild(document.createElement('div'));
+    host.style.cssText = 'position:fixed;inset:0 auto auto 0;width:320px;height:200px;z-index:10000';
+    const rows = [['east',16,-6,20,12], ['west',-38,-5,12,10], ['south',-6,62,12,12], ['farEast',62,-6,12,12]];
+    const doc = {schemaVersion: 1,
+      structure: rows.map(([id,x,y,width,height]) => ({kind:'object', id, placement:{x,y}, bounds:{width,height}})),
+      appearance:{definitions:{body:{elements:[{id:'body',kind:'rect',fill:'#dd4444'}]},
+        label:{elements:[{id:'label',kind:'text',fit:'contain',text:'88',fill:'#0055ff'}]}},
+        layoutView:{scene:rows.map(([ref], i) => ({ref,definition:i < 2 ? 'body' : 'label'}))}}};
+    const viewer = createViewer(host, {document:doc, backend:window.patchmapBackend, capture:true, pixelRatio:1,
+      viewport:{initial:{centerWorld:[0,0],scale:2}, wheel:{activationModifier:'control'}}, zoomLimits:[.2,4]});
+    await viewer.ready;
+    window.cameraTest = {v:viewer, host, async flush() { await new Promise(requestAnimationFrame); },
+      pixel(x,y) {
+        const ctx = document.createElement('canvas').getContext('2d');
+        ctx.drawImage(viewer.frameCanvas, x, y, 1, 1, 0, 0, 1, 1);
+        return [...ctx.getImageData(0,0,1,1).data];
+      },
+      label(id) { return viewer.snapshot().objects.find(obj => obj.id === id).elements[0].visible; }};
+  });
+  const drag = async (x1,y1,x2,y2) => {
+    await page.mouse.move(x1,y1); await page.mouse.down(); await page.mouse.move(x2,y2,{steps:3}); await page.mouse.up();
+  };
+  const selected = () => page.evaluate(() => cameraTest.v.selection.get());
+  try {
+    const at45 = await page.evaluate(async () => {
+      const {v,flush,pixel,label} = cameraTest;
+      const before = [label('south'), label('farEast')];
+      v.rotation.set(45); await flush();
+      return {before, pixel:pixel(197,137)};
+    });
+    assert.deepEqual(at45.before, [false,true]);
+    assert.deepEqual(at45.pixel,[221,68,68,255]);
+    await page.mouse.click(197,137);
+    assert.deepEqual(await selected(),['east']);
+    await page.evaluate(() => cameraTest.v.setSelectionInteraction({drag:'box',partialIntersection:true}));
+    await drag(175,150,184,157);
+    assert.deepEqual(await selected(),[], 'blank wedge inside the rotated panel AABB');
+    await drag(174,129,180,134);
+    assert.deepEqual(await selected(),['east'], 'a box clipping one corner of the rotated panel');
+    const at90 = await page.evaluate(async () => {
+      const {v,flush,pixel,label} = cameraTest;
+      const animation = v.rotation.animateTo(90,{durationMs:90,path:'clockwise'});
+      const result = await animation.finished;
+      const selected = v.selection.get();
+      const center = v.viewport.snapshot().centerWorld;
+      const labels = [label('south'),label('farEast')];
+      const body = pixel(160,152);
+      v.setSelectionInteraction({drag:'paint',operation:'replace',paintRadius:2});
+      await flush();
+      return {result,selected,center,labels,body};
+    });
+    assert.deepEqual(at90.result,{status:'completed',angle:90});
+    assert.deepEqual(at90.selected,['east']);
+    assert.ok(at90.center.every(v => Math.abs(v) < 1e-8));
+    assert.deepEqual(at90.labels,[true,false]);
+    assert.deepEqual(at90.body,[221,68,68,255]);
+    await drag(160,28,160,161);
+    assert.deepEqual(await selected(),['west','east']);
+    const controls = await page.evaluate(async () => {
+      const {v,host,flush} = cameraTest;
+      v.viewport.focus({targets:'east'}); await flush();
+      const focus = v.viewport.snapshot();
+      v.viewport.fit({targets:'east',padding:10}); await flush();
+      const fit = v.viewport.snapshot();
+      const wheel = (deltaY, mods = {}) => {
+        const event = new WheelEvent('wheel',{clientX:200,clientY:100,deltaY,cancelable:true,...mods});
+        v.canvas.dispatchEvent(event);
+        return event.defaultPrevented;
+      };
+      const ignored = wheel(100);
+      const atLimit = wheel(-200,{ctrlKey:true});
+      const accepted = wheel(200,{metaKey:true}); await flush();
+      const anchor = v.viewport.snapshot();
+      v.viewport.restore(focus); await flush();
+      host.style.width='380px';
+      const deadline = performance.now() + 5000;
+      while (v.frameCanvas.width !== 380) {
+        if (performance.now() > deadline) throw new Error('Camera resize was not submitted');
+        await flush();
+      }
+      const resized = v.viewport.snapshot();
+      const interrupted = v.rotation.animateTo(0,{durationMs:400});
+      v.rotation.rotateBy(15);
+      return {focus,fit,wheel:[ignored,atLimit,accepted],anchor,resized,selected:v.selection.get(),
+        cancelled:await interrupted.finished};
+    });
+    const near = (values,expected) => values.every((v,i) => Math.abs(v - expected[i]) < 1e-8);
+    assert.ok(near(controls.focus.centerWorld,[26,0]));
+    assert.equal(controls.focus.scale,2);
+    assert.equal(controls.fit.scale,4);
+    assert.deepEqual(controls.wheel,[false,false,true]);
+    // The wheel cursor is 40 px right of center. At 90° this lies on the negative world y axis.
+    assert.ok(near(controls.anchor.centerWorld,[26,-10 + 40 / controls.anchor.scale]));
+    assert.ok(near(controls.resized.centerWorld,[26,0]));
+    assert.equal(controls.resized.scale,2);
+    assert.deepEqual(controls.selected,['west','east']);
+    assert.equal(controls.cancelled.status,'cancelled');
+    return {rotatedPixel:at90.body, labelsAt90:at90.labels, paint:controls.selected, fitScale:controls.fit.scale};
+  } finally {
+    await page.evaluate(() => {cameraTest.v.dispose(); cameraTest.host.remove(); delete window.cameraTest;});
+  }
+}

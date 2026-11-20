@@ -19,11 +19,66 @@ for (const v of views) v.setInputs([{objectId:members[1], inputs:{output:0.64}}]
 // When the host unmounts, call dispose() on each viewer.
 ```
 
-Give each host a nonzero size. The storage path takes an optional runtime
-`initialCamera: {pan:{x,y}, zoom}`; omitting it fits that view on the first measurable
-mount. Input patches and panel clicks preserve the camera. Tree node coordinates
+Give each host a nonzero size. A stored document fits once on the first measurable
+mount unless the host supplies an initial camera. Tree node coordinates
 and size belong to the projected view. `viewer.structure` continues to query the
-source graph. The [interactive selection example](../examples/storage-v1.html) opens the layout view.
+source graph. [Interactive layout example](../examples/storage-v1.html)
+
+## Camera and viewport
+
+Each mounted view owns its camera. Selection and data updates preserve the current view.
+A service can connect toolbar buttons, search results or its keyboard shortcuts directly to the following commands.
+
+```js
+viewer.viewport.focus({targets: 'roof.0.2'});                 // Center, keep zoom.
+viewer.viewport.fit({targets: viewer.selection.get(), padding: [24, 16]});
+viewer.viewport.reset();                                     // Fit the whole current view.
+viewer.viewport.panBy([40, 0]);                              // Canvas-local screen units.
+viewer.viewport.zoomBy(1.25);                                // Anchor defaults to the center.
+viewer.viewport.zoomBy(1.25, [120, 80]);                     // Canvas-local cursor anchor.
+viewer.rotation.rotateBy(90);                                // Clockwise, around the center.
+const stop = viewer.viewport.onSettled(({centerWorld, scale, screenBounds}) => {
+  saveView({centerWorld, scale}, viewer.rotation.value);
+});
+stop();                                                      // Unsubscribe.
+```
+
+- `focus` and `fit` accept one logical ID, an `{id}` or an array of either. Omit
+  `targets` for the scene extent. Unknown or unplaced IDs contribute no geometry.
+  The return value is `{status: 'applied' | 'empty', changed: boolean}`. An empty
+  selection leaves the view in place. A synchronous `filter({id, kind, visible})`
+  can limit the targets, for example `filter: target => target.visible`. Kinds are
+  `object`, `cell`, `grid`, `connection` and `decoration`. The default
+  includes hidden targets. Explicit grid and connection targets are each filtered once.
+- In layout, an object or cell contributes its authored structural bounds, a grid
+  its represented cells, and an explicit connection the bounds of its placed endpoint
+  owners. Text overflow and extended hit areas do not enlarge a panel. In the tree,
+  a logical ID contributes its projected node boxes, including repeated occurrences.
+  Whole-view fit includes independent decorations and placed line segments.
+  `viewer.core.viewBounds({targets, filter}, angleDegrees)` returns the same
+  envelope in the rotated camera axes, or `null` when there are no bounds.
+  Fit padding is in CSS pixels per side, with 16 by default or separate `[x, y]`.
+- On the first measurable mount, a stored document fits the view with 24 px padding.
+  Supply `viewport: {initial: {centerWorld: [x, y], scale}}` to open a saved view.
+  This takes precedence over the existing `initialCamera: {pan: {x, y}, zoom}`.
+  Subsequent host resizes preserve center, scale and rotation. The existing
+  `setCamera({pan, zoom})` accepts an absolute screen translation.
+- Set `zoomLimits: [min, max]` to constrain scale. The default interactive range is
+  0.1–8 and accommodates scales established by stored-document fitting. Wheel zoom
+  is cursor-anchored. With `viewport: {wheel: {activationModifier: 'control'}}`,
+  Ctrl or ⌘ activates it. A rejected wheel or one at a zoom limit allows native scrolling.
+- `viewport.snapshot()` reads the submitted world center and scale without inspecting
+  scene objects. Commands compose before the next draw. `viewport.restore(snapshot)`
+  queues the saved center and scale and retains the current angle. `onSettled` fires
+  after 100 ms of quiet following submission. Its `screenBounds` is the visible
+  area's world-aligned enclosing rectangle, in left/top/right/bottom order.
+- `rotation.set(degrees)`, `rotation.value`, `rotateBy(delta)` and `reset()` use clockwise
+  degrees. Save the angle separately. `rotation.animateTo(degrees, {durationMs, path,
+  normalizeOnComplete})` returns a handle with `cancel()` and a `finished` promise.
+  Paths are `raw` (default), `clockwise`, `counterclockwise` and `shortest`. The default
+  duration is 250 ms with cubic ease-out. The promise reports `completed`, `cancelled`
+  or `failed`. Reduced motion skips the interpolation. Rotation, pan and zoom use
+  the same submitted transform for rendering, label culling and pointer selection.
 
 ## Selection and host input
 
