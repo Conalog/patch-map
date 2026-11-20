@@ -166,6 +166,14 @@ test('tree object/connection targets use projected bounds; absent source placeme
   core.dispose();
 });
 
+test('an explicitly represented tree grid fits its own node', () => {
+  const doc = fixture();
+  doc.appearance.treeView.roots.push('roof');
+  const tree = createDocumentCore(doc, 'treeView');
+  assert.deepEqual(tree.viewBounds({targets: 'roof'}), union([tree.object('roof')]));
+  tree.dispose();
+});
+
 test('repeated tree occurrences aggregate by logical ref and invoke a filter once', () => {
   const source = fixture();
   source.structure.push({kind: 'connection', id: 'second', links: [{source: 'roof.0.2', target: 'roof.1.2'}]});
@@ -181,6 +189,8 @@ test('repeated tree occurrences aggregate by logical ref and invoke a filter onc
   const allCalls = [];
   core.viewBounds({filter: candidate => { allCalls.push(candidate.id); return true; }});
   assert.equal(allCalls.filter(id => id === 'roof.0.2').length, 1);
+  for (const id of allCalls) assert.ok(core.objects.get(id));
+  assert.equal(core.viewBounds({targets: copies[1].id}), null);
   core.objects.update('roof.0.2', {visible: false});
   assert.equal(core.viewBounds({targets: 'roof.0.2', filter: candidate => candidate.visible}), null);
   assert.deepEqual(core.viewBounds({targets: 'roof.0.2'}), expected);

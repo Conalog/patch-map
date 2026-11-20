@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 // It deliberately does not import the batcher or depend on local benchmark artifacts.
 export async function verifyOrderedLabels(page) {
   const initial = await page.evaluate(async () => {
-    const {createViewer} = await import('/src/index.mjs');
+    const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const {WebGPURenderer} = await import('three/webgpu');
     const request = window.requestAnimationFrame;
     const cancel = window.cancelAnimationFrame;
@@ -72,7 +72,7 @@ export async function verifyOrderedLabels(page) {
     const context = canvas.getContext('2d', {willReadFrequently: true});
     function pixels(unit) {
       context.clearRect(0, 0, 240, 180);
-      context.drawImage(unit.frameCanvas, 0, 0);
+      context.drawImage(unit.diagnostics.frameCanvas, 0, 0);
       return new Uint8ClampedArray(context.getImageData(0, 0, 240, 180).data);
     }
     function compare() {
@@ -96,11 +96,11 @@ export async function verifyOrderedLabels(page) {
       reference.objects.updateMany(changes);
     }
     function camera(zoom) {
-      for (const unit of [viewer, reference]) unit.setCamera({animation: false, pan: {x: 20, y: 20}, zoom});
+      for (const unit of [viewer, reference]) unit.diagnostics.setCamera({animation: false, pan: {x: 20, y: 20}, zoom});
     }
     function textures() {
       const found = new Set();
-      for (const child of submitted.get(viewer.canvas).children) child.material?.colorNode?.traverse(node => {
+      for (const child of submitted.get(viewer.diagnostics.canvas).children) child.material?.colorNode?.traverse(node => {
         if (node.isTextureNode && node.value?.isCanvasTexture) found.add(node.value);
       });
       return found;
@@ -119,13 +119,13 @@ export async function verifyOrderedLabels(page) {
     }
     window.orderedLabelsTest = {cleanup};
     try {
-      viewer = createViewer(host, {
+      viewer = createDiagnosticViewer(host, {
         backend: window.patchmapBackend, capture: true, pixelRatio: 1, initialCamera: {pan: {x: 20, y: 20}, zoom: 1},
         document: {schemaVersion: 1, structure, appearance: {definitions: {panel: {elements: [base,
           {id: 'title', kind: 'text', text: {input: 'label'}, fill, tint, frame}, trailing]}}, layoutView: {scene}}},
-        onSelect: event => picked.push(event.objectId),
       });
-      reference = createViewer(referenceHost, {
+      viewer.on('click', event => picked.push(event.objectId));
+      reference = createDiagnosticViewer(referenceHost, {
         backend: window.patchmapBackend, capture: true, pixelRatio: 1, initialCamera: {pan: {x: 20, y: 20}, zoom: 1},
         document: {schemaVersion: 1, structure, appearance: {assets, definitions: {panel: {elements: [base,
           ...words.map(word => ({id: `title${word}`, kind: 'image', asset: word, tint, frame,
@@ -136,14 +136,14 @@ export async function verifyOrderedLabels(page) {
         ({objectId, inputs: {...textInputs('MMMM'), background: colors[i]}})));
       await Promise.all([window.waitForCanvas(viewer), window.waitForCanvas(reference)]);
       const deadline = Date.now() + 10000;
-      while (!reference.snapshot().assets.every(asset => asset.ready)) {
+      while (!reference.diagnostics.snapshot().assets.every(asset => asset.ready)) {
         if (Date.now() > deadline) throw new Error('Ordered-label PNG oracle did not load');
         await new Promise(resolve => setTimeout(resolve, 10));
       }
       step();
       await Promise.all([viewer.ready, reference.ready]);
       const first = compare();
-      const sharedDrawCalls = drawCalls.get(viewer.canvas);
+      const sharedDrawCalls = drawCalls.get(viewer.diagnostics.canvas);
       const expected = pixels(reference);
       // An overlap pixel in transparent glyph padding still contains both backgrounds.
       const overlap = Array.from(expected.slice((45 * 240 + 70) * 4, (45 * 240 + 70) * 4 + 4));
@@ -161,7 +161,7 @@ export async function verifyOrderedLabels(page) {
       update(['MMMM', 'MMMM', 'MMMM']);
       step();
       Object.assign(window.orderedLabelsTest, {viewer, reference, step, compare, update, camera, textures, picked, pixels,
-        drawCalls: () => drawCalls.get(viewer.canvas)});
+        drawCalls: () => drawCalls.get(viewer.diagnostics.canvas)});
       return {first, overlap, ink, clippedInk, sharedTextures: textures().size, sharedDrawCalls};
     } catch (error) {
       cleanup();
@@ -233,7 +233,7 @@ export async function verifyOrderedLabels(page) {
     const selected = await page.evaluate(() => {
       const test = orderedLabelsTest;
       test.step();
-      return {picked: test.picked, selected: test.viewer.snapshot().selected, comparison: test.compare()};
+      return {picked: test.picked, selected: test.viewer.diagnostics.snapshot().selected, comparison: test.compare()};
     });
     assert.deepEqual(selected.picked, ['B']);
     assert.equal(selected.selected, 'B');

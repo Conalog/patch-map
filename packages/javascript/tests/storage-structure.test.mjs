@@ -20,7 +20,35 @@ test('document version is required for flat storage and unknown versions fail be
     {schemaVersion: 2, structure: []}, {schemaVersion: 1.1, structure: []},
   ]) assert.throws(() => createStructure(input), /SCHEMA_VERSION|STRUCTURE_OBJECT_REQUIRED/);
   assert.throws(() => createStructure({schemaVersion: 1, structure: {objects: []}}), /STRUCTURE_ARRAY_REQUIRED/);
-  assert.equal(createStructure(document([])).object('missing'), undefined);
+  assert.equal(createStructure(document([])).get('missing'), undefined);
+});
+
+test('canonical structure reads expose only explicit queries and visit only the requested records', () => {
+  const graph = admitStoredStructure([object('A'), object('B'), grid(),
+    connection('S', [['A', 'B']]), hierarchy('H', 'A', 'G')]);
+  const map = structureQueries(graph);
+  assert.deepEqual(Object.keys(map), ['get', 'parentOf', 'childrenOf', 'connectionsOf', 'cellsOf', 'serialMembersOf']);
+  const noScan = () => assert.fail('a one-ID query traversed a structure table');
+  for (const table of Object.values(graph)) {
+    table[Symbol.iterator] = noScan;
+    table.values = noScan;
+    table.entries = noScan;
+  }
+  Object.defineProperty(graph.grids.get('G'), 'cells', {get: noScan});
+  // get(grid) must not touch the potentially huge occupancy containers.
+  Object.defineProperty(graph.grids.get('G'), 'members', {get: noScan});
+  assert.deepEqual(map.get('A'), {kind:'object', id:'A', placement:{x:0,y:0,angle:0}, bounds:{width:10,height:20}});
+  assert.equal(map.get('G').rows, 2);
+  assert.equal(map.get('G.1.2').column, 2);
+  assert.equal(map.get('S').kind, 'connection');
+  assert.deepEqual(map.get('H'), {kind:'hierarchy',id:'H',source:'A',target:'G'});
+  assert.deepEqual(map.childrenOf('A'), ['G']);
+  assert.deepEqual(map.connectionsOf('A'), ['S']);
+  assert.deepEqual(map.serialMembersOf('S'), ['A','B']);
+  map.serialMembersOf('S').reverse();
+  assert.deepEqual(map.serialMembersOf('S'), ['A','B']);
+  assert.deepEqual(map.cellsOf('missing'), []);
+  assert.equal(map.serialMembersOf('missing'), undefined);
 });
 
 test('flat structure resolves forward references and preserves isolated and unplaced equipment', () => {
@@ -31,41 +59,41 @@ test('flat structure resolves forward references and preserves isolated and unpl
     grid({filledCells: [[1, 2], [0, 0]], attributes: {tiltDeg: 15, custom: {value: 'opaque'}}}),
   ]);
   const map = createStructure(source);
-  assert.deepEqual(map.grid('G').cells, {0: {0: 'G.0.0'}, 1: {2: 'G.1.2'}});
-  assert.equal(map.object('G.0.1'), undefined);
-  assert.equal(map.object('M').placement, null);
-  assert.equal(Object.hasOwn(map.object('M'), 'x'), false);
-  assert.equal(Object.hasOwn(map.object('M'), 'bounds'), false);
-  assert.deepEqual(map.children('I'), ['M']);
-  assert.deepEqual(map.children('M'), ['S']);
-  assert.equal(map.parent('S'), 'M');
-  assert.equal(map.parent('I'), undefined);
-  assert.deepEqual(map.children('isolated'), []);
-  assert.deepEqual(map.connection('S').serialMembers, ['G.0.0', 'G.1.2']);
-  assert.deepEqual(map.hierarchy('H1'), {id: 'H1', source: 'I', target: 'M'});
-  assert.equal(map.object('G.0.0').attributes, undefined);
-  assert.equal(map.grid('G').attributes.tiltDeg, 15);
-  const point = map.object('G.1.2');
-  assert.ok(Math.abs(point.x - -13) < 1e-10);
-  assert.ok(Math.abs(point.y - 44) < 1e-10);
+  assert.deepEqual(map.cellsOf('G'), ['G.0.0', 'G.1.2']);
+  assert.equal(map.get('G.0.1'), undefined);
+  assert.equal(map.get('M').placement, null);
+  assert.equal(Object.hasOwn(map.get('M'), 'x'), false);
+  assert.equal(Object.hasOwn(map.get('M'), 'bounds'), false);
+  assert.deepEqual(map.childrenOf('I'), ['M']);
+  assert.deepEqual(map.childrenOf('M'), ['S']);
+  assert.equal(map.parentOf('S'), 'M');
+  assert.equal(map.parentOf('I'), undefined);
+  assert.deepEqual(map.childrenOf('isolated'), []);
+  assert.deepEqual(map.serialMembersOf('S'), ['G.0.0', 'G.1.2']);
+  assert.deepEqual(map.get('H1'), {kind: 'hierarchy', id: 'H1', source: 'I', target: 'M'});
+  assert.equal(map.get('G.0.0').attributes, undefined);
+  assert.equal(map.get('G').attributes.tiltDeg, 15);
+  const point = map.get('G.1.2');
+  assert.ok(Math.abs(point.placement.x - -13) < 1e-10);
+  assert.ok(Math.abs(point.placement.y - 44) < 1e-10);
   source.structure.at(-1).attributes.custom.value = 'changed';
-  map.grid('G').attributes.custom.value = 'changed again';
-  map.children('M').push('other');
-  map.connection('S').links[0].target = 'other';
-  assert.equal(map.grid('G').attributes.custom.value, 'opaque');
-  assert.deepEqual(map.children('M'), ['S']);
-  assert.equal(map.connection('S').links[0].target, 'G.1.2');
+  map.get('G').attributes.custom.value = 'changed again';
+  map.childrenOf('M').push('other');
+  map.get('S').links[0].target = 'other';
+  assert.equal(map.get('G').attributes.custom.value, 'opaque');
+  assert.deepEqual(map.childrenOf('M'), ['S']);
+  assert.equal(map.get('S').links[0].target, 'G.1.2');
 });
 
 test('full, hole and filled grid inputs normalize to stable row-major IDs', () => {
-  const full = createStructure(document([grid()])).grid('G');
-  assert.deepEqual(full.members, ['G.0.0', 'G.0.1', 'G.0.2', 'G.1.0', 'G.1.1', 'G.1.2']);
-  const hole = createStructure(document([grid({emptyCells: [[0, 1]]})])).grid('G');
-  assert.deepEqual(hole.members, ['G.0.0', 'G.0.2', 'G.1.0', 'G.1.1', 'G.1.2']);
-  const filled = createStructure(document([grid({filledCells: [[1, 2], [0, 0]]})])).grid('G');
-  assert.deepEqual(filled.members, ['G.0.0', 'G.1.2']);
-  assert.deepEqual(createStructure(document([grid({filledCells: []})])).grid('G').cells, {});
-  assert.equal(createStructure(document([grid({emptyCells: []})])).grid('G').members.length, 6);
+  const full = createStructure(document([grid()]));
+  assert.deepEqual(full.cellsOf('G'), ['G.0.0', 'G.0.1', 'G.0.2', 'G.1.0', 'G.1.1', 'G.1.2']);
+  const hole = createStructure(document([grid({emptyCells: [[0, 1]]})]));
+  assert.deepEqual(hole.cellsOf('G'), ['G.0.0', 'G.0.2', 'G.1.0', 'G.1.1', 'G.1.2']);
+  const filled = createStructure(document([grid({filledCells: [[1, 2], [0, 0]]})]));
+  assert.deepEqual(filled.cellsOf('G'), ['G.0.0', 'G.1.2']);
+  assert.deepEqual(createStructure(document([grid({filledCells: []})])).cellsOf('G'), []);
+  assert.equal(createStructure(document([grid({emptyCells: []})])).cellsOf('G').length, 6);
 });
 
 test('huge sparse rectangles allocate only their occupied cells', () => {
@@ -74,10 +102,12 @@ test('huge sparse rectangles allocate only their occupied cells', () => {
   const lastRow = rows - 1;
   const source = document([grid({rows, columns, filledCells: [[lastRow, 2], [0, 0]]})]);
   const map = createStructure(source);
-  assert.deepEqual(map.grid('G').members, ['G.0.0', `G.${lastRow}.2`]);
-  assert.deepEqual(Object.keys(map.grid('G').cells), ['0', String(lastRow)]);
-  assert.equal(map.grid('G').cells[lastRow][2], `G.${lastRow}.2`);
-  assert.equal(map.grid('G').cells[123456], undefined);
+  assert.deepEqual(map.cellsOf('G'), ['G.0.0', `G.${lastRow}.2`]);
+  assert.equal(Object.hasOwn(map.get('G'), 'cells'), false);
+  assert.equal(Object.hasOwn(map.get('G'), 'members'), false);
+  assert.deepEqual(map.get(`G.${lastRow}.2`), {kind:'cell',id:`G.${lastRow}.2`,gridId:'G',
+    row:lastRow,column:2,placement:map.get(`G.${lastRow}.2`).placement,bounds:{width:10,height:20}});
+  assert.equal(map.get('G.123456.2'), undefined);
 });
 
 test('grid coordinates and generated IDs are validated across every structural row', () => {
@@ -104,10 +134,10 @@ test('connected branching graphs and cycles remain distinct from directed serial
     connection('cycle', [['A', 'B'], ['B', 'C'], ['C', 'A']]),
     connection('self', [['A', 'A']]),
   ]));
-  assert.deepEqual(map.connection('serial').serialMembers, ['A', 'B', 'C', 'D']);
-  assert.deepEqual(map.connection('serial').links, [{source: 'B', target: 'C'},
+  assert.deepEqual(map.serialMembersOf('serial'), ['A', 'B', 'C', 'D']);
+  assert.deepEqual(map.get('serial').links, [{source: 'B', target: 'C'},
     {source: 'A', target: 'B'}, {source: 'C', target: 'D'}]);
-  for (const id of ['branch', 'merge', 'cycle', 'self']) assert.equal(map.connection(id).serialMembers, null);
+  for (const id of ['branch', 'merge', 'cycle', 'self']) assert.equal(map.serialMembersOf(id), null);
   assert.deepEqual(map.connectionsOf('A'), ['serial', 'branch', 'merge', 'cycle', 'self']);
   for (const [links, error] of [
     [[], /CONNECTION_LINKS_REQUIRED/],
@@ -121,8 +151,8 @@ test('hierarchy admits multiple roots but rejects duplicate parent, cycles and i
   const objects = ['A', 'B', 'C', 'D'].map(id => object(id, null));
   const map = createStructure(document([...objects,
     hierarchy('AB', 'A', 'B'), hierarchy('CD', 'C', 'D')]));
-  assert.equal(map.parent('A'), undefined);
-  assert.equal(map.parent('C'), undefined);
+  assert.equal(map.parentOf('A'), undefined);
+  assert.equal(map.parentOf('C'), undefined);
   for (const [edges, error] of [
     [[hierarchy('H', 'A', 'missing')], /UNKNOWN_HIERARCHY_ENDPOINT/],
     [[hierarchy('H', 'A', 'H')], /UNKNOWN_HIERARCHY_ENDPOINT/],
@@ -141,23 +171,23 @@ test('bounds, attributes and storage-only row shapes reject malformed or superse
     {...grid(), cellAttributes: {}}, {...grid(), cells: [[1]]},
     {kind: 'logicalNode', id: 'L'},
   ]) assert.throws(() => createStructure(document([row])));
-  assert.deepEqual(createStructure(document([{...object('A', null), bounds: {width: 5, height: 6}}])).object('A').bounds,
+  assert.deepEqual(createStructure(document([{...object('A', null), bounds: {width: 5, height: 6}}])).get('A').bounds,
     {width: 5, height: 6});
 });
 
 test('signed placement scales transform cell geometry and live query placement consistently', () => {
   const admitted = admitStoredStructure([grid({placement: {x: 10, y: 20, angle: 90, scaleX: -1, scaleY: 2}})]);
   const map = structureQueries(admitted);
-  const cell = map.object('G.1.2');
-  assert.equal(cell.scaleX, -1);
-  assert.equal(cell.scaleY, 2);
-  assert.ok(Math.abs(cell.x - -36) < 1e-10);
-  assert.ok(Math.abs(cell.y - -4) < 1e-10);
-  const localCorner = transformPoint(cell, 10, 20);
+  const cell = map.get('G.1.2');
+  assert.equal(cell.placement.scaleX, -1);
+  assert.equal(cell.placement.scaleY, 2);
+  assert.ok(Math.abs(cell.placement.x - -36) < 1e-10);
+  assert.ok(Math.abs(cell.placement.y - -4) < 1e-10);
+  const localCorner = transformPoint(cell.placement, 10, 20);
   assert.ok(Math.abs(localCorner.x - -76) < 1e-10);
   assert.ok(Math.abs(localCorner.y - -14) < 1e-10);
   admitted.objects.get('G.1.2').x = 100;
-  assert.equal(map.object('G.1.2').placement.x, 100);
+  assert.equal(map.get('G.1.2').placement.x, 100);
   for (const scale of [0, NaN, Infinity]) {
     assert.throws(() => createStructure(document([grid({placement: {x: 0, y: 0, scaleX: scale}})])),
       /INVALID_PLACEMENT_SCALE/);

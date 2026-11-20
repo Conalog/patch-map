@@ -1,6 +1,6 @@
 # PatchMap alpha.12와 Three.js 뷰어 기능 비교
 
-2026-11-20 뷰별 하이라이트 반영. 배포본 `@conalog/patch-map@1.0.0-alpha.12`와 현재 워크트리 `0.0.0-local`의 뷰어 동작을 비교했다. 마지막 열은 제품 요구와 설계 후보를 구별한다. [alpha API 안내](https://github.com/Conalog/patch-map/blob/js-v1.0.0-alpha.12/packages/javascript/docs/README.md) · [Three.js 구현 범위](../../packages/javascript/docs/README.md) · [첫 제품 범위](SPEC.md#1-목적과-첫-범위)
+2026-11-21 D37 뷰어 인터페이스 반영. 배포본 `@conalog/patch-map@1.0.0-alpha.12`와 현재 워크트리 `0.0.0-local`의 뷰어 동작을 비교했다. 마지막 열은 제품 요구와 설계 후보를 구별한다. [alpha API 안내](https://github.com/Conalog/patch-map/blob/js-v1.0.0-alpha.12/packages/javascript/docs/README.md) · [Three.js 구현 범위](../../packages/javascript/docs/README.md) · [첫 제품 범위](SPEC.md#1-목적과-첫-범위)
 
 | 사용 시나리오 | 기존 alpha.12 | 현재 Three.js | 서비스 필요성 · 남은 설계 |
 |---|---|---|---|
@@ -12,7 +12,7 @@
 | 관계 조회·연결선 표시 | `relations.links`가 ID 쌍들을 연결하고 선 색·두께·투명도 지정 | 관계 ID·복수 링크·객체별 역조회 지원. 객체 중심 간 연결선과 장식용 `polyline` 표시. 숨긴 끝점도 연결 유지 | 패널 클릭 후 관련 설비를 찾을 수 있음. 끝점 위치·선 선택이 필요한 화면은 별도 판단 |
 | 값·문구·상태 일괄 갱신 | `update/updateBatch`로 막대·텍스트 등을 변경하고 막대 높이 보간. 격자 셀별 표시값도 변경 | `objects.updateMany`의 `inputs`로 ID별 변경을 묶어 전달. 막대·색·문구·표시 여부를 공통 정의의 입력에 연결. 중간 갱신 시 표시 중인 값부터 보간 | 조회 시점이 바뀌어도 선택과 시야를 유지한다. 9,336패널에서 고정 배경·상태별 이미지의 표시 입력으로 실제 0과 결측·통신 끊김 전환을 검증했다. [조회 시점 전환 측정](STATUS.md#패널을-선택한-상태의-조회-시점-전환) |
 | 객체 숨김·관련 대상 강조 | 셀별 표시 속성과 키별 투명도 레이어 지원. 레이어의 투명도 0은 클릭 대상 자격 유지 | `objects.update(id, {visible})`는 객체 표시와 화면 선택을 함께 제어한다. 뷰별 `highlight.set/clear`는 대상 밖 노드의 불투명도를 조절한다. 흐려진 객체도 기존 방식으로 선택할 수 있다. | 서비스가 선택·필터·연관 설비를 합쳐 논리 ID를 넘긴다. [하이라이트 API](../../packages/javascript/docs/README.md#highlighting-objects-in-a-view) |
-| 클릭·호버·다중 선택 | 단일·다중·박스·프로그램 선택, 호버·툴팁 위치·고정 이벤트 | 단일·다중·박스·연속 페인트, ID별 교체·추가·제거·토글. 제출 프레임의 객체와 확장 영역 판정. 변경·포인터 변경·드래그 진행·호버·툴팁 이벤트 | 서비스가 단축키와 연관 설비를 정하고 뷰어의 모드·연산을 설정. [런타임 API](../../packages/javascript/docs/README.md#selection-and-host-input) |
+| 클릭·호버·다중 선택 | 단일·다중·박스·프로그램 선택, 호버·툴팁 위치·고정 이벤트 | 단일·다중·박스·연속 페인트, ID별 교체·추가·제거·토글. 제출 프레임의 객체와 확장 영역 판정. `on()`으로 클릭·선택 변경·드래그 진행·호버·툴팁 구독 | 서비스가 단축키와 연관 설비를 정하고 뷰어의 모드·연산을 설정. [런타임 API](../../packages/javascript/docs/README.md#selection-and-host-input) |
 | 카메라 이동·확대·맞춤 | 선택 시 시야 유지. `focus`는 현재 배율로 중앙 이동, `fit`은 대상 범위에 위치·배율 맞춤. 카메라 저장·복원과 맵 회전 지원 | 선택 시 시야 유지. `focus/fit`(전체 도면은 `fit()`), 화면 단위 이동·커서 기준 줌, 배율 제한, 시야 저장·복원, 안정화 이벤트, 맵 회전 지원. 선택·전체 맞춤은 320–400ms smoothstep, 일반 이동·줌·회전 명령은 250ms ease-out이며 뷰별 또는 호출별로 끌 수 있다. 휠과 드래그는 다음 프레임에 바로 반영한다 | D35의 최초 한 번 맞춤을 유지한다. 대상 맞춤은 v1 구조 bounds를 사용한다. 배치 결선은 배치된 끝점 설비, 트리 결선은 투영된 노드가 기준이다. [카메라 API](../../packages/javascript/docs/README.md#camera-and-viewport) |
 | 텍스트 배치·확대 시 가독성 | 여러 줄·줄바꿈·자동 글꼴 크기·최대 줄 수와 폰트 선택 | 명시적 여러 줄, `fit: 'contain'`, 확대율에 따른 표시, 숫자 라벨 재사용. 자동 줄바꿈·폰트 로더는 없음 | 실시간 숫자는 기존 LOD 벤치를 유지. 긴 장치명과 한글 레이블은 실제 문구로 확인 |
 | 이미지·아이콘·색상 | 내장 아이콘, 에셋 별칭·직접 소스·등록 정책, 인스턴스별 테마 | 서비스 제공 이미지 참조와 SVG 아이콘, 색과 테두리, 에셋별 실패 조회. 실제 맵의 색상 토큰은 변환 시 해석 | 서비스 자산으로 표시 가능. 테마 전환·자산 교체가 필요한 시점을 확인 |
@@ -45,8 +45,8 @@ const viewer = createViewer(document.querySelector('#map'), {
       ]}]},
     },
   },
-  onSelect: ({objectId}) => console.log(objectId),
 });
+viewer.on('click', ({objectId}) => console.log(objectId));
 await viewer.ready;
 ```
 

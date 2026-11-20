@@ -14,8 +14,8 @@ test('object updates atomically publish all fields and independently invalidate 
     changes.push(change);
     assert.equal(core.values('I1').level, .5);
     assert.equal(core.visible('I1'), false);
-    assert.equal(core.structure.object('I1').x, 300);
-    assert.equal(core.structure.object('I1').width, 60);
+    assert.equal(core.structure.get('I1').placement.x, 300);
+    assert.equal(core.structure.get('I1').bounds.width, 60);
   });
   const patch = {inputs: {level: .5}, visible: false, placement: {x: 300}, bounds: {width: 60, height: 70}};
   core.objects.update('I1', patch);
@@ -138,10 +138,10 @@ test('tree occurrences share logical inputs and visibility, and notifications ca
   core.objects.update('roof.0.2', {visible: true});
   for (const id of copies) assert.equal(core.visible(id), true);
   const alias = copies.find(id => id !== 'roof.0.2');
-  core.objects.update(alias, {visible: false});
-  core.subscribe(change => changes.push(change));
-  core.objects.update('roof.0.2', {visible: true});
-  assert.deepEqual(changes.at(-1).ids, [alias]);
+  const revision = core.revision;
+  assert.throws(() => core.objects.updateMany(['roof.0.2', alias], {visible: false}), /UNKNOWN_OBJECT/);
+  assert.equal(core.revision, revision);
+  for (const id of copies) assert.equal(core.visible(id), true);
   assert.throws(() => core.objects.update('inv', {inputs: {power: 9}, placement: {x: 1}}), /VIEW_PLACEMENT_UNSUPPORTED/);
   assert.deepEqual(core.values('inv'), {});
 });
@@ -181,8 +181,8 @@ test('stored geometry restrictions and disposal apply to single and batched obje
     assert.equal(core.revision, 0);
   }
   core.objects.update('inv', {placement: {x: 300}, bounds: {width: 60, height: 70}});
-  assert.equal(core.structure.object('inv').placement.x, 300);
-  assert.deepEqual(core.structure.object('inv').bounds, {width: 60, height: 70});
+  assert.equal(core.structure.get('inv').placement.x, 300);
+  assert.deepEqual(core.structure.get('inv').bounds, {width: 60, height: 70});
   core.dispose();
   assert.throws(() => core.objects.update('inv', {}), /DISPOSED/);
   assert.throws(() => core.objects.updateMany([]), /DISPOSED/);
@@ -195,7 +195,7 @@ test('positioned layout decorations move through objects updates while resizing 
   core.subscribe(change => changes.push(change));
   core.objects.update('note', {placement: {x: 100, angle: 45}});
   assert.deepEqual(core.object('note'), {...original, x: 100, angle: 45});
-  assert.equal(core.structure.object('note'), undefined);
+  assert.equal(core.structure.get('note'), undefined);
   assert.deepEqual(changes[0], {reason: 'placement', revision: 1, ids: ['note']});
   core.objects.updateMany([
     {objectId: 'note', placement: {x: 200}},

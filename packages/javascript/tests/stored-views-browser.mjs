@@ -110,25 +110,25 @@ try {
         '<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/webgpu":"/node_modules/three/build/three.webgpu.js","three/tsl":"/node_modules/three/build/three.tsl.js"}}</script>'}));
       await page.goto(new URL('/__storage_test',origin).href);
       const mount = await page.evaluate(async ({specimen,view,backend}) => {
-        const {createViewer} = await import('/src/index.mjs');
+        const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
         const response = await fetch(specimen.path);
         if (!response.ok) throw new Error('Missing input ' + specimen.path);
         const doc = await response.json();
         const picks = [];
-        const v = createViewer(document.getElementById('host'),{document:doc,view,backend,capture:true,pixelRatio:1,
-          onSelect:event=>picks.push(event.objectId)});
-        const source = v.structure.object(specimen.panel);
-        const shape = v.core.object(specimen.panel);
-        const members = v.structure.connection(specimen.connection).serialMembers;
+        const v = createDiagnosticViewer(document.getElementById('host'),{document:doc,view,backend,capture:true,pixelRatio:1});
+        v.on('click', event=>picks.push(event.objectId));
+        const source = v.structure.get(specimen.panel);
+        const shape = v.diagnostics.core.object(specimen.panel);
+        const members = v.structure.serialMembersOf(specimen.connection);
         // Connection values can arrive before mount and after the first published frame.
         v.objects.update(specimen.connection, {inputs: {liveName: 'initial'}});
         await v.ready;
-        const firstCamera = v.snapshot().camera;
+        const firstCamera = v.diagnostics.snapshot().camera;
         const nextFrame = async action=>{
-          const before=v.stats.frames;
+          const before=v.diagnostics.stats.frames;
           action();
           const deadline = performance.now()+20000;
-          while(v.stats.frames===before) {
+          while(v.diagnostics.stats.frames===before) {
             if (performance.now()>deadline) throw new Error('frame timeout');
             await new Promise(resolve=>requestAnimationFrame(resolve));
           }
@@ -137,20 +137,20 @@ try {
           let off, timeout;
           try {
             const settled = new Promise((resolve,reject) => {
-              off = v.viewport.onSettled(resolve);
+              off = v.on('camerasettled', resolve);
               timeout = setTimeout(() => reject(new Error('Camera did not settle')), 5000);
             });
             action();
             await settled;
           } finally { clearTimeout(timeout); off(); }
         };
-        await navigate(()=>v.canvas.dispatchEvent(new WheelEvent('wheel',{
+        await navigate(()=>v.diagnostics.canvas.dispatchEvent(new WheelEvent('wheel',{
           clientX:300,clientY:200,deltaY:-20,cancelable:true})));
-        const afterWheel=v.snapshot().camera.zoom;
+        const afterWheel=v.diagnostics.snapshot().camera.zoom;
         // Independently project authored corners for this serial connection.
         // In the layout the link endpoints are panels. In the tree the target is the string's box.
         const corners = (view === 'layoutView' ? members : [specimen.connection]).flatMap(id => {
-          const obj = v.core.object(id), angle = obj.angle * Math.PI / 180;
+          const obj = v.diagnostics.core.object(id), angle = obj.angle * Math.PI / 180;
           const c = Math.cos(angle), s = Math.sin(angle);
           return [0, obj.width * (obj.scaleX ?? 1)].flatMap(dx =>
             [0, obj.height * (obj.scaleY ?? 1)].map(dy => [obj.x + dx*c - dy*s, obj.y + dx*s + dy*c]));
@@ -158,26 +158,26 @@ try {
         const xs = corners.map(p => p[0]), ys = corners.map(p => p[1]);
         const left = Math.min(...xs), top = Math.min(...ys), right = Math.max(...xs), bottom = Math.max(...ys);
         const expectedFit = {centerWorld:[(left+right)/2,(top+bottom)/2],scale:Math.min(562/(right-left),378/(bottom-top))};
-        await navigate(() => v.viewport.fit({targets:specimen.connection,padding:[19,11]}));
-        const fitted = v.viewport.snapshot();
-        await navigate(() => v.viewport.focus({targets:specimen.panel}));
-        const focused = v.viewport.snapshot();
+        await navigate(() => v.camera.fit(specimen.connection,{padding:[19,11]}));
+        const fitted = v.camera.getState();
+        await navigate(() => v.camera.focus(specimen.panel));
+        const focused = v.camera.getState();
         const zoom=2, angle=shape.angle*Math.PI/180;
         const u=shape.width*.18*(shape.scaleX??1), w=shape.height*.33*(shape.scaleY??1);
         const x=shape.x+u*Math.cos(angle)-w*Math.sin(angle), y=shape.y+u*Math.sin(angle)+w*Math.cos(angle);
         const camera = {pan:{x:300-x*zoom,y:200-y*zoom},zoom};
-        await nextFrame(()=>v.setCamera({...camera,animation:false}));
+        await nextFrame(()=>v.diagnostics.setCamera({...camera,animation:false}));
         const pixel=()=>{
           const c=document.createElement('canvas'); c.width=c.height=1;
-          const ctx=c.getContext('2d'); ctx.drawImage(v.frameCanvas,300,200,1,1,0,0,1,1);
+          const ctx=c.getContext('2d'); ctx.drawImage(v.diagnostics.frameCanvas,300,200,1,1,0,0,1,1);
           return Array.from(ctx.getImageData(0,0,1,1).data);
         };
         window.observed={v,picks,nextFrame,pixel};
-        return {backend:v.stats.backend,source:source.placement,shape:{x:shape.x,y:shape.y},
+        return {backend:v.diagnostics.stats.backend,source:source.placement,shape:{x:shape.x,y:shape.y},
           fitted,expectedFit,focused,expectedCenter:[
             shape.x+(shape.width*(shape.scaleX??1)*Math.cos(angle)-shape.height*(shape.scaleY??1)*Math.sin(angle))/2,
             shape.y+(shape.width*(shape.scaleX??1)*Math.sin(angle)+shape.height*(shape.scaleY??1)*Math.cos(angle))/2],
-          members,firstCamera,afterWheel,camera,pixel:pixel(), parent:v.structure.parent(specimen.connection)};
+          members,firstCamera,afterWheel,camera,pixel:pixel(), parent:v.structure.parentOf(specimen.connection)};
       },{specimen,view,backend});
       await page.mouse.click(300,200);
       const published = await page.evaluate(async specimen=>{
@@ -186,8 +186,8 @@ try {
           {objectId: specimen.connection, inputs: {liveName: 'next'}},
           {objectId: specimen.panel, visible: false},
         ]));
-        const hidden=pixel(), camera=v.snapshot().camera;
-        return {picks,hidden,camera,connectionValue:v.core.values(specimen.connection).liveName};
+        const hidden=pixel(), camera=v.diagnostics.snapshot().camera;
+        return {picks,hidden,camera,connectionValue:v.diagnostics.core.values(specimen.connection).liveName};
       },specimen);
       assert.deepEqual(published.picks,[specimen.panel]);
       assert.notDeepEqual(mount.pixel,published.hidden,'owner must contribute visible pixels at the picked location');
@@ -196,11 +196,11 @@ try {
       const expectedWheelZoom=mount.firstCamera.zoom*Math.exp(.02);
       assert.ok(Math.abs(mount.afterWheel-expectedWheelZoom)<1e-8);
       const close = (actual,expected) => assert.ok(Math.abs(actual-expected)<1e-7, actual+' vs '+expected);
-      close(mount.fitted.scale,mount.expectedFit.scale);
-      close(mount.focused.scale,mount.fitted.scale);
+      close(mount.fitted.zoom,mount.expectedFit.scale);
+      close(mount.focused.zoom,mount.fitted.zoom);
       for (let i=0;i<2;i++) {
-        close(mount.fitted.centerWorld[i],mount.expectedFit.centerWorld[i]);
-        close(mount.focused.centerWorld[i],mount.expectedCenter[i]);
+        close(mount.fitted.center[i],mount.expectedFit.centerWorld[i]);
+        close(mount.focused.center[i],mount.expectedCenter[i]);
       }
       assert.equal(published.connectionValue,'next');
       assert.equal(mount.backend,backend);

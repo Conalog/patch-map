@@ -6,9 +6,13 @@
 
 배치와 트리에서 클릭·다중·범위·페인트 선택이 기존 시야를 유지한다. 서비스가 단축키와 연관 설비 규칙을 정하고 두 뷰의 선택 변경을 구독할 수 있다. [사용법과 이벤트](../../packages/javascript/docs/README.md#selection-and-host-input) 공개 편집 API와 트리 초기 펼침, 정밀 hit는 후속 범위다. 지도 좌표 변환은 호스트 경계로 남아 있다. 장시간 사용과 모든 부하·기기 조합의 성능 인증은 별도다.
 
-## 뷰어 인터페이스 확정
+## 뷰어 인터페이스 구현
 
-2026-11-21 D37에서 `createViewer`의 명칭과 반환 인터페이스가 확정됐다. 새 인터페이스로의 이식은 후속 작업이다. 로컬 패키지 루트에서 `createViewer`, `createStructure`, `createDocumentCore`를 제공한다. [확정 설계](VIEWER-API-PROPOSAL.md) · [현재 루트 진입점](../../packages/javascript/src/index.mjs)
+2026-11-21 D37의 반환 인터페이스를 배치도와 트리에 적용했다. `createViewer(host, options)`는 동기적으로 `objects`, `structure`, `camera`, `selection`, `interaction`, `highlight`, `on`, `ready`, `dispose`를 제공한다. 객체 조회는 가장 최근 수락된 상태를 읽고, 카메라 조회와 포인터 판정은 마지막으로 제출된 화면을 읽는다. 프레임 측정과 픽셀 캡처는 `/diagnostics` 진입점을 사용한다. [확정 설계](VIEWER-API-PROPOSAL.md) · [패키지 사용법](../../packages/javascript/docs/README.md)
+
+Chrome 158 WebGL2·WebGPU에서 회전 도중의 중심·배율·회전을 복원한 뒤 픽셀과 같은 위치의 클릭 ID가 일치했다. 실제 기준 도면 배치도와 트리에서 같은 셀 `HXuYYJMgaZG2xy9.0.5`를 선택했다. 트리 맞춤은 표시된 격자 노드 자체를 대상으로 삼고, 격자 노드가 없으면 표시된 구성 셀을 사용한다. [공개 인터페이스 검사](../../packages/javascript/tests/viewer-interface-browser.mjs) · [두 뷰 클릭 검사](../../packages/javascript/tests/stored-views-browser.mjs) · [맞춤 범위 검사](../../packages/javascript/tests/view-bounds.test.mjs)
+
+기준 도면 9,336개 입력을 한 번에 수락하면 `objectschange`도 한 번 발생했다. 구독 때문에 렌더러의 입력 키 목록을 복사한 횟수는 0회였다. WebGL2에서 200ms마다 전수 갱신한 두 실행의 프레임 간격 p95는 구현 전 16.7–16.8ms, 구현 후 16.8ms였다. 가시 변경의 첫 제출 p95는 200.4–204.0ms에서 201.0–201.2ms로 측정됐고, 두 버전 모두 미완료와 최종 값 불일치는 0건이었다. 서비스 경로에서 9,336개 범위 선택의 포인터 해제 처리 p95는 8.9–9.2ms에서 8.9–9.1ms로 측정됐다. [전수 갱신 기준선](../../packages/javascript/artifacts/benchmark/2026-11-20T15-53-35.373Z.json) · [전수 갱신 결과](../../packages/javascript/artifacts/benchmark/2026-11-20T16-06-19.523Z.json) · [포인터·휠 측정](../../packages/javascript/artifacts/d37/inputs-baseline-candidate-candidate-baseline.json)
 
 ### v1 전용 입력과 벤치
 
@@ -74,7 +78,7 @@ WebGPU에서 먼저 해제하면 12회 모두 빈 호스트 배경이 잡혔다.
 
 녹화를 끈 별도 측정에서 큰 도면의 동기 생성과 초기 입력 9,365건 수락에 약 202–222ms, 나가는 큰 뷰어의 동기 해제에 약 51–54ms가 들었다(조건별 중앙값). `ready`는 첫 그리기 제출 시점이다. 호스트 전환 방식은 이 처리 시간을 없애지 않으며 잠시 두 렌더러를 유지한다. [기본 맞춤 측정](../../packages/javascript/artifacts/view-switch/results-fit.json)
 
-두 백엔드 모두 새 도면의 첫 선택 집합은 비어 있었다. 돌아올 도면의 `viewport.snapshot()`을 도면별로 저장해 마운트의 `viewport.initial`로 전달하고, 저장한 각도 31°를 첫 프레임 전 `rotation.set(angle, {animation:false})`로 적용했다. 중심·배율·각도가 첫 제출에서 복원됐고, 자산이 준비된 뒤의 도면은 선택·강조 전 기준 이미지와 픽셀 차이가 0이었다. 같은 대형 문서의 독립 복사본으로 각 백엔드에서 두 번 더 교체해 동일 ID의 선택 격리와 교체 후 캔버스 하나를 확인했다. 실제 서로 다른 대형 발전소 간 전환과 GPU 최대 메모리는 이번 측정 범위 밖이다. [상태·시야·픽셀 검사](../../packages/javascript/artifacts/view-switch/screen-state.json) · [대형 문서 두 인스턴스](../../packages/javascript/artifacts/view-switch/two-large.json)
+두 백엔드 모두 새 도면의 첫 선택 집합은 비어 있었다. 검증 당시 도면별 중심·배율을 저장하고 회전 31°를 첫 프레임 전에 적용했다. 현재는 `camera.getState()`로 세 값을 함께 저장해 마운트의 `camera.initial`로 전달한다. 중심·배율·각도가 첫 제출에서 복원됐고, 자산이 준비된 뒤의 도면은 선택·강조 전 기준 이미지와 픽셀 차이가 0이었다. 같은 대형 문서의 독립 복사본으로 각 백엔드에서 두 번 더 교체해 동일 ID의 선택 격리와 교체 후 캔버스 하나를 확인했다. 실제 서로 다른 대형 발전소 간 전환과 GPU 최대 메모리는 이번 측정 범위 밖이다. [상태·시야·픽셀 검사](../../packages/javascript/artifacts/view-switch/screen-state.json) · [대형 문서 두 인스턴스](../../packages/javascript/artifacts/view-switch/two-large.json)
 
 ## 뷰별 하이라이트
 
@@ -184,7 +188,7 @@ WebGL2의 521종 첫 진입은 후보를 먼저 실행하는 순서로 3쌍을 �
 
 ## 11월 18일 리뷰 수정과 검증
 
-- 활성 뷰어 하나를 두고 뷰어 20개를 만들어 해제한 뒤 핸들과 캔버스를 보관했다. 강제 WebGL2, WebGPU, WebGPU 미제공 시 자동 WebGL2에서 활성 뷰어의 갱신 픽셀과 클릭 ID `A`가 유지됐다. 해제한 WebGL2 컨텍스트는 lost, WebGPU 장치는 destroyed였고, 검사한 캔버스의 이벤트 리스너는 0개였다. 초기화 도중 실패·취소와 `viewer.core.dispose()` 경로도 확인했다.
+- 활성 뷰어 하나를 두고 뷰어 20개를 만들어 해제한 뒤 핸들과 캔버스를 보관했다. 강제 WebGL2, WebGPU, WebGPU 미제공 시 자동 WebGL2에서 활성 뷰어의 갱신 픽셀과 클릭 ID `A`가 유지됐다. 해제한 WebGL2 컨텍스트는 lost, WebGPU 장치는 destroyed였고, 검사한 캔버스의 이벤트 리스너는 0개였다. 초기화 도중 실패·취소와 진단용 코어에서 시작한 해제도 확인했다.
 - 카메라 이동, 객체 이동, 두 변경의 조합, 숨김 복귀, 가시 상태의 이동, LOD 복귀, 레이블의 확대·축소·삭제 등 9개 경우에서 첫 프레임과 보간 순서를 확인했다. 화면 밖 레이블이 마지막 텍스처 참조를 놓고, 정지 상태의 같은 객체 문구를 1,000회 바꿔도 추가 프레임 0개와 최신 진단 1건만 남는 것을 확인했다.
 - 실행 구조 조회는 코어가 수락한 현재 배치를 읽는다. 독립 구조 조회는 생성 당시 상태를 보존한다. 재진입 변경 통지 순서, 임시 가시성 복원, 서비스 원본 보존을 포함해 실제 기준 도면 원본을 사용한 Node 테스트 25개가 통과했다. 브라우저 결과는 [WebGL2](../../packages/javascript/artifacts/review-fixes-20261118/webgl2/browser-result.json), [WebGPU](../../packages/javascript/artifacts/review-fixes-20261118/webgpu/browser-result.json), [자동 대체](../../packages/javascript/artifacts/review-fixes-20261118/auto-no-webgpu/browser-result.json)에 있다.
 
@@ -334,5 +338,4 @@ D36 이전 데이터 계약 초안은 v1 계약으로 대체됐다. 미결인 �
 객체 변경 리뷰 `ae4ec46e6`(검토 코드 `50868a0e4`)와 읽기 리뷰 `dc9224d97`(검토 코드 `21c4ad95f`)의 API 제안은 후속 객체 갱신 계약과 D37로 대체해 제거했다. 구독 격리·반복 입력 병합·복합 변경 원자성은 현재 집중 테스트가 다루므로 중복 과제로 두지 않는다. 다음은 과거 코드에서 관측했고 이번 문서 정리에서 현재 재현 여부를 확인하지 않은 사항이다.
 
 - 불리언 표시 바인딩은 첫 입력 전·`null` 삭제 뒤 경고 요소를 표시했다. 초기값 없는 숨김 선언이 필요하면 기본값·자료형 정책을 v1 호환성과 함께 검토한다.
-- 명시적 트리 루트인 격자 노드의 맞춤이 그 노드 대신 구성 셀 영역을 사용했다. 격자 노드가 있는 경우와 없는 경우를 구별하는 회귀 확인이 필요하다.
 - 숫자 텍스트 전용 키가 즉시 표시된 뒤에도 보간 프레임을 예약했다. 화면 밖에서 목표를 바꾼 뒤 라벨과 진단 `display`가 달랐던 사례도 있어, 혼합 막대·문구 키와 함께 확인한다.

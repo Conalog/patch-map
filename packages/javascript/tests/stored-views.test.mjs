@@ -40,7 +40,7 @@ test('shared definitions, stable element order, nested partial overrides and ind
   assert.deepEqual(varied.elements[2].frame,{height:16,anchor:'top',width:19});
   assert.equal(a.elements[1].frame.inset,3);
   assert.equal(c.hit(304,304),null);
-  assert.equal(c.structure.object('tile'),undefined);
+  assert.equal(c.structure.get('tile'),undefined);
   assert.equal(c.sequence().find(n=>n.id==='string').style.visible,false);
   c.objects.updateMany([{objectId:'roof.0.2',inputs:{output:0,caption:'A'}}]);
   c.objects.updateMany([{objectId:'roof.0.2',inputs:{caption:'B'}}]);
@@ -88,7 +88,7 @@ test('independent decorations reuse named definitions and compile inline element
     ]);
     for (const id of ids(core)) {
       assert.equal(core.binding(id).selectable, false);
-      assert.equal(core.structure.object(id), undefined);
+      assert.equal(core.structure.get(id), undefined);
     }
     assert.equal(core.hit(30,22), null);
   } finally {
@@ -105,10 +105,10 @@ test('layout and tree have independent visibility, placement, membership and siz
   assert.deepEqual(ids(c).slice(0,2),['roof.0.2','roof.0.0']);
   assert.equal(c.visible('roof.0.2'),false);
   assert.equal(t.visible('roof.0.2'),true);
-  assert.equal(c.structure.connection('string').links.length,2);
-  assert.equal(t.structure.object('mppt').placement,null);
-  assert.equal(t.structure.object('string'),undefined);
-  assert.deepEqual(t.structure.connection('string').serialMembers,['roof.0.0','roof.0.2','roof.1.2']);
+  assert.equal(c.structure.get('string').links.length,2);
+  assert.equal(t.structure.get('mppt').placement,null);
+  assert.equal(t.structure.get('string').kind,'connection');
+  assert.deepEqual(t.structure.serialMembersOf('string'),['roof.0.0','roof.0.2','roof.1.2']);
   assert.ok(!ids(t).includes('unlisted') && ids(t).includes('meter') && ids(t).includes('string'));
   assert.ok(t.object('mppt').x > t.object('inv').x);
   assert.ok(t.object('string').x > t.object('mppt').x);
@@ -117,7 +117,7 @@ test('layout and tree have independent visibility, placement, membership and siz
   assert.equal(t.object('meter').height,28);
   assert.equal(t.binding('meter').elements.find(e=>e.id==='name').text,'Meter');
   assert.equal(t.hit(t.object('roof.0.2').x+2,t.object('roof.0.2').y+2),'roof.0.2');
-  assert.equal(t.structure.object('roof.0.2').bounds.width,40);
+  assert.equal(t.structure.get('roof.0.2').bounds.width,40);
   d.appearance.treeView.direction='top-to-bottom';
   const vertical=createDocumentCore(d,'treeView');
   assert.ok(vertical.object('roof.0.2').y>vertical.object('string').y);
@@ -158,7 +158,7 @@ test('tree node flags follow its chosen definition and node-specific overrides',
 test('an accepted layout move updates flat and stored coordinate queries', () => {
   const c = createDocumentCore(fixture());
   c.objects.update('inv', {placement: {x:450,angle:45}});
-  assert.equal(c.structure.object('inv').placement.x,450);
+  assert.equal(c.structure.get('inv').placement.x,450);
   assert.equal(c.object('inv').placement.angle,45);
   c.dispose();
 });
@@ -180,7 +180,7 @@ test('geometry commits position and bounds together, updating only the object an
   assert.equal(inv.width, 60);
   assert.deepEqual(inv.bounds, {width: 60, height: 70});
   assert.deepEqual(inv.placement, {x: 300, y: 40, angle: 0});
-  assert.deepEqual(core.structure.object('inv'), inv);
+  assert.deepEqual(core.structure.get('inv'), {kind:'object',id:'inv',placement:inv.placement,bounds:inv.bounds});
   assert.equal(core.hit(359, 109), 'inv');
   assert.deepEqual(core.viewBounds({targets: 'inv'}), {left: 300, top: 40, right: 360, bottom: 110});
   assert.equal(core.revision, 1);
@@ -240,4 +240,106 @@ test('polyline validates the final style including direct fields over a named li
   const d=fixture();
   d.appearance.layoutView.scene.push({id:'guide',kind:'polyline',points:[[0,0],[10,10]],definition:'wire',width:'bad'});
   assert.throws(()=>createDocumentCore(d),/INVALID_LINE_DEFINITION/);
+});
+
+test('object details separate structural placement, current appearance and accepted inputs in both views', () => {
+  const source = fixture();
+  source.appearance.layoutView.scene.push({id:'guide',kind:'polyline',definition:'wire',
+    points:[[0,0],[10,20]],visible:false,width:2});
+  const layout = createDocumentCore(source), tree = createDocumentCore(source,'treeView');
+  try {
+    for (const core of [layout,tree]) {
+      core.objects.update('roof.0.2',{inputs:{output:0,caption:'old',cleared:true},visible:false});
+      core.objects.update('roof.0.2',{inputs:{caption:'new',cleared:null}});
+      const detail = core.objects.get('roof.0.2');
+      assert.deepEqual(detail.structure, {kind:'cell',id:'roof.0.2',gridId:'roof',row:0,column:2,
+        placement:{x:114,y:18,angle:0},bounds:{width:40,height:56}});
+      assert.deepEqual(detail.structure, core.structure.get('roof.0.2'));
+      assert.deepEqual(detail.inputs,{output:0,caption:'new'});
+      assert.equal(detail.appearance.kind,'elements');
+      assert.equal(detail.appearance.visible,false);
+      assert.equal(core.objects.get('roof.0.1'),undefined);
+      assert.equal(core.objects.get('missing'),undefined);
+      assert.deepEqual(core.objects.get('mppt').structure,{kind:'object',id:'mppt',placement:null});
+      assert.deepEqual(core.objects.get('mppt').inputs,{});
+      assert.equal(core.objects.get('inv-mppt').inputs,undefined);
+      assert.equal(core.objects.get('inv-mppt').appearance,undefined);
+      assert.equal(Object.hasOwn(detail.appearance,'placement'),false);
+      detail.structure.placement.x=999;
+      detail.inputs.output=1;
+      detail.appearance.elements[0].fill='changed';
+      assert.equal(core.objects.get('roof.0.2').structure.placement.x,114);
+      assert.equal(core.objects.get('roof.0.2').inputs.output,0);
+      assert.notEqual(core.objects.get('roof.0.2').appearance.elements[0].fill,'changed');
+    }
+    const panel=layout.objects.get('roof.0.2');
+    assert.equal(panel.appearance.elements.find(e=>e.id==='body').fill,'#e6bd67');
+    assert.deepEqual(panel.appearance.elements.find(e=>e.id==='bar').frame.heightFraction,{input:'output'});
+    assert.equal(tree.objects.get('string').appearance.kind,'elements');
+    assert.deepEqual(layout.objects.get('string').appearance,{kind:'line',visible:true,
+      style:{width:3,color:'#276fa1',cap:'round',join:'round'}});
+    assert.equal(layout.objects.get('mppt').appearance,undefined);
+    assert.equal(layout.objects.get('note').structure,undefined);
+    assert.deepEqual(layout.objects.get('note').inputs,{});
+    assert.equal(tree.objects.get('note'),undefined);
+    for (const edge of tree.sequence().filter(item=>item.type==='decoration')) {
+      assert.equal(tree.objects.get(edge.id),undefined);
+    }
+    const guide=layout.objects.get('guide');
+    assert.deepEqual(guide,{structure:undefined,inputs:undefined,appearance:{kind:'polyline',visible:false,
+      points:[[0,0],[10,20]],style:{width:2,color:'#276fa1',cap:'round',join:'round'}}});
+    guide.appearance.points[0][0]=999;
+    guide.appearance.style.width=100;
+    assert.equal(layout.objects.get('guide').appearance.points[0][0],0);
+    assert.equal(layout.objects.get('guide').appearance.style.width,2);
+    layout.objects.update('inv',{placement:{x:300},bounds:{width:60,height:70}});
+    assert.deepEqual(layout.objects.get('inv').structure,layout.structure.get('inv'));
+  } finally { layout.dispose(); tree.dispose(); }
+  assert.throws(()=>layout.objects.get('inv'),/DISPOSED/);
+});
+
+test('repeated tree nodes expose their common appearance only through the original logical ID', () => {
+  const source=fixture();
+  source.structure.push({kind:'connection',id:'second',links:[{source:'roof.0.2',target:'roof.1.2'}]});
+  source.appearance.treeView.roots.push('second');
+  const core=createDocumentCore(source,'treeView');
+  try {
+    const copies=ids(core).filter(id=>core.selectionId(id)==='roof.0.2');
+    assert.equal(copies.length,2);
+    const changes=[];
+    core.onObjectsChange(change=>changes.push(change));
+    core.objects.update('roof.0.2',{inputs:{output:0},visible:false});
+    assert.deepEqual(changes,[{revision:1,ids:['roof.0.2']}]);
+    for (const id of copies) {
+      if (id !== 'roof.0.2') {
+        assert.equal(core.objects.get(id),undefined);
+        continue;
+      }
+      const detail=core.objects.get(id);
+      assert.equal(detail.structure.id,'roof.0.2');
+      assert.deepEqual(detail,core.objects.get('roof.0.2'));
+      assert.equal(detail.structure.placement.x,114);
+      assert.equal(detail.appearance.visible,false);
+    }
+  } finally { core.dispose(); }
+});
+
+test('authored logical IDs with the private display prefix remain publicly readable', () => {
+  const source=fixture();
+  source.structure.push({kind:'object',id:'@view/0',placement:null},
+    {kind:'connection',id:'second',links:[{source:'roof.0.2',target:'roof.1.2'}]});
+  source.appearance.treeView.roots.push('@view/0','second');
+  const core=createDocumentCore(source,'treeView');
+  try {
+    const detail=core.objects.get('@view/0');
+    assert.deepEqual(detail.structure,{kind:'object',id:'@view/0',placement:null});
+    assert.equal(detail.appearance.kind,'elements');
+    assert.deepEqual(detail.inputs,{});
+    const copies=ids(core).filter(id=>core.selectionId(id)==='roof.0.2');
+    assert.equal(copies.length,2);
+    const alias=copies.find(id=>id!=='roof.0.2');
+    assert.notEqual(alias,'@view/0');
+    assert.equal(core.objects.get(alias),undefined);
+    assert.equal(core.objects.get('roof.0.2').structure.id,'roof.0.2');
+  } finally { core.dispose(); }
 });

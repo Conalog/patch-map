@@ -28,12 +28,12 @@ export function createSelectionModel({isSelectableId, invalidate}) {
     if (disposed) throw new Error('DISPOSED');
   }
 
-  function subscribe(listener, pointerOnly) {
+  function subscribe(listener) {
     alive();
     if (typeof listener !== 'function') throw new Error('INVALID_SELECTION_LISTENER');
-    let subscription = subscriptions.find(entry => entry.listener === listener && entry.pointerOnly === pointerOnly);
+    let subscription = subscriptions.find(entry => entry.listener === listener);
     if (!subscription) {
-      subscription = {listener, pointerOnly, active: true};
+      subscription = {listener, active: true};
       subscriptions = [...subscriptions, subscription];
     }
     return () => {
@@ -58,9 +58,10 @@ export function createSelectionModel({isSelectableId, invalidate}) {
         }
         for (const subscription of recipients) {
           if (disposed) break;
-          if (!subscription.active || (subscription.pointerOnly && event.source !== 'pointer')) continue;
+          if (!subscription.active) continue;
           try {
-            subscription.listener(event);
+            const {listener} = subscription;
+            listener(event);
           } catch (error) {
             (failures ??= []).push(error);
           }
@@ -127,12 +128,10 @@ export function createSelectionModel({isSelectableId, invalidate}) {
     remove(ids) { return change(ids, 'remove', null, 'api'); },
     toggle(ids) { return change(ids, 'toggle', null, 'api'); },
     clear() { return change([], 'replace', null, 'api'); },
-    onChange(listener) { return subscribe(listener, false); },
-    onPointerChange(listener) { return subscribe(listener, true); },
   });
 
   return {
-    api,
+    api, subscribe,
     has(id) { alive(); return selected.has(id); },
     primary() { alive(); return primary; },
     commit(ids, operation, gesture, afterCommit) { return change(ids, operation, gesture, 'pointer', afterCommit); },

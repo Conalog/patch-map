@@ -1,7 +1,7 @@
 # Local viewer vertical slice
 
 The private Three.js PoC reads the agreed [v1 stored document](../../../docs/rebuild/STORAGE-V1.md).
-The package root exports `createViewer`, `createStructure`, and `createDocumentCore`. The `/core` entry point exports the two headless functions. The calls below describe this checkout. The [approved viewer interface](../../../docs/rebuild/VIEWER-API-PROPOSAL.md) defines the target for the next implementation. Package release qualification is pending.
+The package root exports `createViewer`, `createStructure` and `createDocumentCore`. The `/core` entry point exports both headless functions. The [viewer contract](../../../docs/rebuild/VIEWER-API-PROPOSAL.md) defines the service interface. Package release qualification is pending.
 
 ## Open a stored document
 
@@ -9,106 +9,56 @@ The package root exports `createViewer`, `createStructure`, and `createDocumentC
 import {createStructure, createViewer} from '@conalog/patch-map-rebuild';
 
 const doc = await fetch('/examples/storage-v1.json').then(response => response.json());
-const graph = createStructure(doc); // No DOM or GPU is needed for analysis.
-const members = graph.connection('string').serialMembers;
-const views = ['layoutView', 'treeView'].map(view => createViewer(
-  document.getElementById(view), {document: doc, view, onSelect: ({objectId}) => console.log(objectId)}
-));
-await Promise.all(views.map(v => v.ready));
-for (const v of views) v.objects.update(members[1], {inputs: {output: 0.64}});
-// When the host unmounts, call dispose() on each viewer.
+const members = createStructure(doc).serialMembersOf('string');
+const viewer = createViewer(document.getElementById('map'), {
+  document: doc, view: 'layoutView', ariaLabel: 'Panel layout',
+});
+viewer.on('click', ({objectId}) => console.log(objectId, viewer.objects.get(objectId)));
+viewer.on('error', reportError);
+viewer.objects.update(members[1], {inputs: {output: 0.64}});
+await viewer.ready;
+// When the host unmounts, call viewer.dispose().
 ```
 
-Give each host a nonzero size. A stored document fits once on the first measurable
-mount unless the host supplies an initial camera. Tree node coordinates
-and size belong to the projected view. `viewer.structure` continues to query the
-source graph. [Interactive layout example](../examples/storage-v1.html)
+Give each host a nonzero size. Use `view: 'treeView'` for a second, independently controlled tree. Each viewer returns `objects`, `structure`, `camera`, `selection`, `interaction`, `highlight`, `on`, `ready` and `dispose`. [Interactive layout example](../examples/storage-v1.html)
+
+## Reading objects and connections
+
+```js
+const cell = viewer.objects.get('roof.0.2');
+cell.structure;   // {kind: 'cell', id, gridId, row, column, placement, bounds}
+cell.appearance;  // {kind: 'elements', visible, elements} in this view
+cell.inputs;      // {output: 0.64}
+const circuits = viewer.structure.connectionsOf('roof.0.2');
+const links = viewer.structure.get(circuits[0]).links;
+```
+
+- `objects.get(id)` reads detached copies of the latest accepted structure, effective appearance and inputs. Input bindings in authored elements remain expressions. A hidden binding has `visible: false`. A structure with no representation in this view has `appearance: undefined`. Connections in a layout use `{kind: 'line', visible, style}`; coordinate decorations use `{kind: 'polyline', visible, points, style}`.
+- A layout decoration has `structure: undefined`. An input owner starts with `inputs: {}`. A row which cannot receive inputs has `inputs: undefined`. An unknown ID or an empty grid cell returns `undefined` for the whole lookup. A repeated tree node identifies the original logical object. Its structural placement always refers to the source drawing.
+- `structure.get(id)` reads just the kind-tagged structure. Enumerate occupied cell IDs with `cellsOf(gridId)`, explicit hierarchy edges with `parentOf(id)` and `childrenOf(id)`, and incident connection IDs with `connectionsOf(id)`. `serialMembersOf(id)` returns the directed path in endpoint order, `null` for a nonlinear connection and `undefined` for any other ID. Empty list queries return `[]`. Headless `createStructure(doc)` supports the same six methods.
 
 ## Camera and viewport
 
-Each mounted view owns its camera. Selection and data updates preserve the current view.
-A service can connect toolbar buttons, search results or its keyboard shortcuts directly to the following commands.
-
 ```js
-viewer.viewport.focus({targets: 'roof.0.2'});                 // Center, keep zoom.
-viewer.viewport.fit({targets: viewer.selection.get(), padding: [24, 16]});
-viewer.viewport.fit();                                       // Fit the whole current view.
-viewer.viewport.panBy([40, 0]);                              // Canvas-local screen units.
-viewer.viewport.zoomBy(1.25);                                // Anchor defaults to the center.
-viewer.viewport.zoomBy(1.25, [120, 80]);                     // Canvas-local cursor anchor.
-viewer.rotation.rotateBy(90);                                // Clockwise, around the center.
-const stop = viewer.viewport.onSettled(({centerWorld, scale, screenBounds}) => {
-  saveView({centerWorld, scale}, viewer.rotation.value);
-});
-stop();                                                      // Unsubscribe.
+const saved = viewer.camera.getState(); // {center: [x, y], zoom, rotation}
+viewer.camera.focus('roof.0.2');        // Center with the current zoom.
+viewer.camera.fit(viewer.selection.get(), {padding: [24, 16]});
+viewer.camera.fit();                    // Fit the whole view.
+viewer.camera.panBy([40, 0]);           // Canvas-local CSS pixels.
+viewer.camera.zoomBy(1.25, {anchor: [120, 80]});
+viewer.camera.rotateBy(90);             // Clockwise degrees around the view center.
+viewer.camera.setState(saved, {animate: false});
+const stop = viewer.on('camerasettled', ({camera, screenBounds}) => saveView(camera));
+stop();
 ```
 
-Camera commands animate by default. Set the default at mount, change it while the viewer
-is open, or override it for one command.
-
-```js
-const viewer = createViewer(host, {document: doc, viewport: {animation: false}});
-viewer.viewport.animation = true;
-viewer.viewport.fit({targets: 'roof', animation: false});
-viewer.viewport.zoomBy(1.25, [120, 80], {animation: false});
-viewer.rotation.rotateBy(90, {animation: true});
-```
-
-- `focus`, `fit` and `setCamera` take `animation` in their input object.
-  `panBy`, `restore`, `rotation.set` and `rotateBy` take a trailing options object.
-  `zoomBy` accepts options with or without an anchor. `rotation.reset({animation: false})`
-  returns to zero immediately. Setting `viewport.animation = false` during a transition
-  brings the camera to its destination on the next submitted frame.
-- Repeated relative commands accumulate their destinations. The viewer starts the
-  next transition where the last one was displayed. Wheel and trackpad zoom take over
-  the current camera and apply incoming deltas on the next frame, keeping the point
-  under the cursor fixed. A drag also follows the pointer directly. Initial
-  framing and reduced-motion preferences use the final pose immediately.
-- `fit` uses smoothstep for both movement and zoom. A scale
-  change of up to 2× in either direction takes 320 ms. Each further doubling adds
-  20 ms, up to 400 ms at 32×. Other camera commands use a 250 ms cubic ease-out by default.
-- During an animated fit, the selected bounds' center moves straight toward the screen center
-  as the view zooms in. Scale changes by equal ratios for equal progress along that path.
-  Fitting back out to the overview carries the previous center to its place in the overview.
-
-- `focus` and `fit` accept one logical ID, an `{id}` or an array of either. Omit
-  `targets` for the scene extent. Unknown or unplaced IDs contribute no geometry.
-  The return value is `{status: 'applied' | 'empty', changed: boolean}`.
-  `changed` reports whether the requested destination changed. An empty
-  selection leaves the view in place. A synchronous `filter({id, kind, visible})`
-  can limit the targets, for example `filter: target => target.visible`. Kinds are
-  `object`, `cell`, `grid`, `connection` and `decoration`. The default
-  includes hidden targets. Explicit grid and connection targets are each filtered once.
-- In layout, an object or cell contributes its authored structural bounds, a grid
-  its represented cells, and an explicit connection the bounds of its placed endpoint
-  owners. Text overflow and extended hit areas do not enlarge a panel. In the tree,
-  a logical ID contributes its projected node boxes, including repeated occurrences.
-  Whole-view fit includes independent decorations and placed line segments.
-  `viewer.core.viewBounds({targets, filter}, angleDegrees)` returns the same
-  envelope in the rotated camera axes, or `null` when there are no bounds.
-  Fit padding is in CSS pixels per side, with 16 by default or separate `[x, y]`.
-- On the first measurable mount, a stored document fits the view with 24 px padding.
-  Supply `viewport: {initial: {centerWorld: [x, y], scale}}` to open a saved view.
-  This takes precedence over `initialCamera: {pan: {x, y}, zoom}`.
-  Subsequent host resizes preserve center, scale and rotation.
-  `setCamera({pan, zoom})` accepts an absolute screen translation.
-- Set `zoomLimits: [min, max]` to constrain scale. The default interactive range is
-  0.1–8 and accommodates scales established by stored-document fitting. Wheel zoom
-  is cursor-anchored. With `viewport: {wheel: {activationModifier: 'control'}}`,
-  Ctrl or ⌘ activates it. A rejected wheel or one at a zoom limit allows native scrolling.
-- `viewport.snapshot()` reads the submitted world center and scale without inspecting
-  scene objects. Commands compose before the next draw. `viewport.restore(snapshot)`
-  queues the saved center and scale and retains the current angle. `onSettled` fires
-  after 100 ms of quiet following submission. Its `screenBounds` is the visible
-  area's world-aligned enclosing rectangle, in left/top/right/bottom order.
-- `rotation.set(degrees)`, `rotation.value`, `rotateBy(delta)` and `reset()` use clockwise
-  degrees. Save the angle separately. `rotation.animateTo(degrees, {durationMs, path,
-  normalizeOnComplete})` returns a handle with `cancel()` and a `finished` promise.
-  Paths are `raw` (default), `clockwise`, `counterclockwise` and `shortest`. The default
-  duration is 250 ms with cubic ease-out. `animateTo` also accepts the per-call
-  `animation` override. The promise reports `completed`, `cancelled`
-  or `failed`. Reduced motion skips the interpolation. Rotation, pan and zoom use
-  the same submitted transform for rendering, label culling and pointer selection.
+- `camera.getState()` returns `undefined` before the first successful submission. Afterward, center, zoom and rotation come from the same submitted frame, including mid-animation. Pass that pose to `camera.setState(pose)` or mount with `camera: {initial: pose}`. Without an initial pose, the first measurable mount fits once with 24 px padding. Resizes preserve center, zoom and angle.
+- Camera commands animate by default. Use `camera: {animate: false}` at mount, `viewer.camera.configure({animate: false})` while open, or `{animate: false}` on a single command. Disabling animation while moving brings the pose to its destination on the next submission. Reduced motion and direct wheel, trackpad and drag input skip interpolation.
+- `focus` and `fit` accept one logical ID or an array. Omitting targets uses the whole view. An empty list yields `{status: 'empty', changed: false}`. A successful command reports `{status: 'applied', changed}`. Unknown and unplaced targets contribute no geometry. A synchronous `filter({id, kind, visible})` can restrict either command. Fit padding defaults to 16 CSS pixels per side and also accepts an `[x, y]` pair.
+- In layout, bounds come from structure. Explicit grids include represented cells, and connections include their placed endpoint owners. In the tree, matching occurrences contribute their projected boxes. Fitting a grid uses its own tree node when present, or its represented cells otherwise. Whole-view fit includes decorations and placed line segments. Selection and data updates preserve the camera.
+- Animated fit moves the target center toward the screen center while changing zoom by equal ratios. Fit uses smoothstep over 320–400 ms depending on the zoom ratio. Other commands use a 250 ms cubic ease-out by default. Repeated relative commands accumulate their destinations. `rotateTo(degrees, {path, durationMs, normalizeOnComplete, animate})` returns `{cancel, finished}`. Paths are `raw`, `clockwise`, `counterclockwise` and `shortest`. Completion reports `completed`, `cancelled` or `failed`.
+- `viewer.camera.configure({zoomLimits: [min, max], wheel: {activationModifier: 'control'}})` constrains scale and requires Ctrl or ⌘ to activate wheel zoom. The mount options under `camera` accept the same settings. The default interactive range of 0.1–8 accommodates scales established by content fitting. Wheel zoom keeps the cursor anchor fixed and leaves native scrolling available if rejected or at a limit.
+- `camerasettled` fires after 100 ms of quiet following submission. Its `screenBounds` is the visible area's enclosing world rectangle in left/top/right/bottom order.
 
 ## Updating objects
 
@@ -119,7 +69,7 @@ Use `viewer.objects.update(objectId, patch)` for one logical ID. Use
 
 ```js
 viewer.objects.update('roof.0.2', {inputs: {output: 0.64}});
-viewer.objects.updateMany(viewer.structure.grid('roof').members, {visible: false});
+viewer.objects.updateMany(viewer.structure.cellsOf('roof'), {visible: false});
 viewer.objects.updateMany([
   {objectId: 'roof.0.0', inputs: {output: 0}},
   {objectId: 'roof.0.2', inputs: {output: null}},
@@ -146,6 +96,8 @@ The core publishes at most one accepted revision per call. A subscriber's
 exception is reported after the accepted change. An update affects this viewer's
 runtime. The host owns persistence and can pass shared inputs to each open view.
 
+Subscribe with `viewer.on('objectschange', ({revision, ids}) => …)` to refresh an open inspector. Each event gives the accepted revision and distinct logical IDs. Reentrant changes are delivered in revision order. A query inside a listener reads the latest accepted state. All `viewer.on` calls return an unsubscribe function. Post-mount rendering failures raise `error` with the error object and close the view. Startup failures reject `ready`.
+
 ### Updating an object's layout
 
 With a compound update the object's new placement or size and its dependent
@@ -169,12 +121,12 @@ stays at 3 px from 100% zoom upward. Picking uses the same object geometry at ev
 
 ```js
 // Called by the service's toolbar or shortcut handler.
-viewer.setSelectionInteraction({drag: 'box', operation: 'add', partialIntersection: true});
-const release = viewer.selection.onPointerChange(({selected, added, removed, gesture}) => {
-  updateInspector(selected);
+viewer.interaction.configure({drag: 'box', operation: 'add', partialIntersection: true});
+const release = viewer.on('selectionchange', ({selected, source}) => {
+  if (source === 'pointer') updateInspector(selected);
 });
-viewer.selection.set(['roof.0.0', 'roof.0.2']); // API changes reach onChange subscribers.
-viewer.cancelGesture();                       // For example, the host handled Escape.
+viewer.selection.set(['roof.0.0', 'roof.0.2']); // Emits selectionchange if the set changes.
+viewer.interaction.cancelGesture();                       // For example, the host handled Escape.
 release();
 ```
 
@@ -182,13 +134,11 @@ release();
   `clear()` validate and apply the change once. IDs must refer to selectable
   objects bound in this view. API calls can select hidden objects. Repeated tree
   occurrences share one ID and selection outline. A membership change emits
-  `{selected, added, removed, source, gesture}`. `onChange` receives all changes,
-  `onPointerChange` only pointer commits. Both return an unsubscribe function.
-  A repeated click calls `onSelect({objectId})` even when
-  membership stays the same. Once a click commits, selection and tooltip subscriber
-  errors are reported after the remaining click notifications have run. `snapshot().selectedIds` lists the selection and
-  `selected` gives its last ID or `null`.
-- Pass `selectionInteraction` on mount or patch it with `setSelectionInteraction`.
+  `{selected, added, removed, source, gesture}` through `viewer.on('selectionchange', listener)`.
+  Filter on `source === 'pointer'` for pointer-only changes. `click` fires for a repeated point click
+  and carries `objectId: null` for a blank click. After a click commits, independent subscribers
+  receive their notifications even if another listener throws.
+- Pass `interaction` on mount or change it with `viewer.interaction.configure(policy)`.
   Primary drag defaults to `pan`. Use `box` or `paint` for region selection.
   Middle drag pans in all modes. The four operations are `replace` (default),
   `add`, `remove` and `toggle`. The active pointer keeps the policy from its
@@ -207,7 +157,7 @@ release();
   the canvas if the browser drops capture as the button lifts. Paint includes
   the final segment up to the release, clipped to the canvas. Losing capture while
   still pressed, pointer cancellation and window blur discard the preview.
-- `pointer.onGesture(fn)` reports `gesture` (box or paint), `phase`
+- `viewer.on('gesture', fn)` reports `gesture` (box or paint), `phase`
   (`start/update/end/cancel`), `objectId` at press, `operation`, press
   `modifiers`, pointer identity, and `screen/world` coordinates. An update’s
   `ids` are the current box candidates or newly encountered paint IDs. An end
@@ -224,7 +174,7 @@ release();
   Modifier flags are `ctrl/meta/shift/alt`. `clearOnBlankClick` accepts
   `single` (default), `double` or `never`. `deselectOnTargetDoubleClick: true`
   removes a target already selected before a pair of ordinary replace clicks. A result returned by the host resolver takes precedence.
-- `pointer.onHover(fn)` emits `hover/move/leave`; `pointer.onTooltip(fn)` emits
+- `viewer.on('hover', fn)` emits `hover/move/leave`; `viewer.on('tooltip', fn)` emits
   `show/move/hide/pin` with `pinned`. Both include the logical `objectId`,
   canvas-local CSS `screen`, map `world`, `pointerId`, `pointerType` and
   `modifiers`. Set `hoverDuringPress: true` to receive hover while dragging
@@ -296,20 +246,8 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
 
 ## Implemented local contract
 
-- `createStructure(document)` from `@conalog/patch-map-rebuild/core` reads the
-  structure of a v1 document without inspecting appearance or loading Three or the DOM.
-  `object(id)`, `grid(id)`, `connection(id)` and `hierarchy(id)` return copies or
-  `undefined`. `connectionsOf(objectId)` returns a detached array of connection IDs. This independent analysis retains
-  the admitted placement. Use `viewer.structure` or `core.structure` for the
-  same read-only queries against the running model, including accepted moves.
-  Query methods on a disposed runtime throw `DISPOSED`.
-- All three functions require a document with integer `schemaVersion: 1` and a flat
-  `structure` array. The viewer and document core also require the selected
-  appearance view. Grids generate cell IDs from their zero-based positions.
-  Hidden cells retain their IDs, connections and input state.
-- Use `parent(id)` and `children(id)` to traverse the hierarchy.
-  A connection can have a directed serial path, a branch, or a cycle. The tree
-  derives members only for a directed serial path.
+- `createStructure(document)` admits a flat v1 structure without reading appearance or loading Three or the DOM. Its detached structural queries preserve the admitted coordinates. A viewer or headless document core exposes the same queries on its running model, including accepted moves. A disposed model rejects queries with `DISPOSED`.
+- The viewer and document core require the selected appearance view. Grids generate IDs from zero-based positions. Hidden cells retain their IDs, connections and input state.
 - `scene`/grid `children`/definition `elements` array order is hierarchical;
   numeric `order`/`zIndex` input is rejected rather than silently ignored.
 - One logical object is a paint unit. Only bound, visible, selectable objects
@@ -376,16 +314,15 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
   tries WebGPU and uses WebGL2 when unavailable during startup. Explicit
   `webgpu` or `webgl2` requires that backend. Initialization failure or early
   disposal rejects `ready`. Device loss or uncaptured GPU error closes the view.
-- `viewer.dispose()` and `viewer.core.dispose()` close the same viewer.
-  The viewer detaches its canvas and clears both canvas getters synchronously.
+- `viewer.dispose()` releases its subscriptions and detaches the canvas synchronously.
   Backend teardown releases the owned WebGL2 context or WebGPU device and
-  canvas configuration. A retained `viewer.stats` is a read-only live view.
+  canvas configuration.
 - Browser pan/wheel zoom, structural object selection event, selection outline,
   resize, optional numeric slot animation and idempotent dispose.
   An interrupted animation begins from the last rendered number. A hidden
   object's first visible frame and text returning from LOD use the latest value.
-  Failed images are omitted and reported by asset ID in `snapshot().assets`.
-- With the optional `onFrame` diagnostic, `logical` reports the latest
+  Failed images are omitted and reported by asset ID in `diagnostics.snapshot().assets`.
+- Benchmarks import `createDiagnosticViewer` from `@conalog/patch-map-rebuild/diagnostics`. It returns the same service handle with an additional `diagnostics` property providing live read-only stats, the mounted canvas, captured frame, core inspection and `snapshot()`. Set `capture` or pass `onFrame` to that factory to enable readback or frame instrumentation. With an `onFrame` observer, `logical` reports the latest
   offscreen-only revision per object since the previous frame. These updates
   do not request an extra draw.
 - Basic multiline CanvasTexture text and supplied SVG images. Text LOD below
@@ -395,11 +332,7 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
   within the configured frame while preserving glyph proportions.
 - Relation lines connect object centers, including hidden endpoints. Decoration
   lines are not relations. An unplaced endpoint omits its segment. Ports and custom endpoint anchors remain open.
-- `setCamera({pan: {x, y}, zoom})` queues a finite pan and positive zoom for
-  the same frame publication used by pointer and wheel input. Rectangles accept
-  `border: {width, color}` and converted links can use `cap: 'round'`.
-- With `capture: true`, `frameCanvas` provides the last submitted image for
-  pixel inspection. The actual `canvas` mounts once the backend is ready.
+- In diagnostic runs, `diagnostics.setCamera({pan: {x, y}, zoom})` sets the raw canvas translation for reproducible pixel checks. `diagnostics.frameCanvas` exposes the latest submitted image when capture is enabled. Rectangles accept `border: {width, color}` and converted links may use `cap: 'round'`.
 
 ## Local qualification and limits
 

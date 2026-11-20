@@ -76,7 +76,8 @@ export function createPointerObservation() {
         for (const subscription of recipients) {
           if (disposed) break;
           if (!subscription.active) continue;
-          try { subscription.listener(event); }
+          const {listener} = subscription;
+          try { listener(event); }
           catch (error) { (failures ??= []).push(error); }
         }
       }

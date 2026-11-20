@@ -13,7 +13,7 @@ export async function verifyGlyphLabels(page) {
   ];
   for (const {pixelRatio, fit, tiny = false} of configurations) {
     const result = await page.evaluate(async ({pixelRatio, fit, tiny}) => {
-      const {createViewer} = await import('/src/index.mjs');
+      const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
       const request = window.requestAnimationFrame;
       const cancel = window.cancelAnimationFrame;
       const clock = Object.getOwnPropertyDescriptor(performance, 'now');
@@ -86,7 +86,7 @@ export async function verifyGlyphLabels(page) {
       reader.height = height * pixelRatio;
       const context = reader.getContext('2d', {willReadFrequently: true});
       function pixels(unit) {
-        context.drawImage(unit.frameCanvas, 0, 0);
+        context.drawImage(unit.diagnostics.frameCanvas, 0, 0);
         return context.getImageData(0, 0, reader.width, reader.height).data;
       }
       function measure(actual, expected) {
@@ -147,7 +147,7 @@ export async function verifyGlyphLabels(page) {
         viewer.objects.updateMany(changes); reference.objects.updateMany(changes);
       }
       function camera(zoom, clipped = false) {
-        for (const unit of [viewer, reference]) unit.setCamera({animation: false, zoom,
+        for (const unit of [viewer, reference]) unit.diagnostics.setCamera({animation: false, zoom,
           pan: {x: clipped ? width - 50 * zoom : width / 2 - 50 * zoom,
             y: clipped ? -32 * zoom : height / 2 - 32 * zoom}});
       }
@@ -161,17 +161,18 @@ export async function verifyGlyphLabels(page) {
       try {
         const options = {backend: window.patchmapBackend, capture: true, pixelRatio,
           initialCamera: {pan: {x: 20, y: 20}, zoom: 1}};
-        viewer = createViewer(hosts[0], {...options, onSelect: event => picked.push(event.objectId),
+        viewer = createDiagnosticViewer(hosts[0], {...options,
           document: {schemaVersion: 1, structure, appearance: {definitions: {label: {elements: [base,
             {id: 'title', kind: 'text', text: {input: 'label'}, fill: color, tint, ...(fit ? {fit: 'contain'} : {}), ...(tiny ? {frame} : {})}, tail]}}, layoutView: {scene}}}});
-        reference = createViewer(hosts[1], {...options, document: {schemaVersion: 1, structure, appearance: {assets,
+        viewer.on('click', event => picked.push(event.objectId));
+        reference = createDiagnosticViewer(hosts[1], {...options, document: {schemaVersion: 1, structure, appearance: {assets,
           definitions: {label: {elements: [base, ...words.map((_, i) => ({id: `image${i}`, kind: 'image',
             asset: String(i), tint, frame, visible: {input: `show${i}`}})), tail]}}, layoutView: {scene}}}});
         for (const unit of [viewer, reference]) unit.objects.update('B', {visible: false});
         update(0); camera(1);
         await Promise.all([window.waitForCanvas(viewer), window.waitForCanvas(reference)]);
         const deadline = Date.now() + 10000;
-        while (!reference.snapshot().assets.every(asset => asset.ready)) {
+        while (!reference.diagnostics.snapshot().assets.every(asset => asset.ready)) {
           if (Date.now() > deadline) throw new Error('Glyph PNG oracle did not load');
           await new Promise(resolve => setTimeout(resolve, 10));
         }
@@ -194,10 +195,10 @@ export async function verifyGlyphLabels(page) {
           const sheet = document.createElement('canvas');
           sheet.width = width * 2; sheet.height = height;
           const comparison = sheet.getContext('2d');
-          comparison.drawImage(viewer.frameCanvas, 0, 0, width, height);
-          comparison.drawImage(reference.frameCanvas, width, 0, width, height);
-          return {pixelRatio, fit: 'contain-tiny', backend: viewer.stats.backend, tiny: true,
-            authoredFrame: frame, zoom: .4, glyphLabels: viewer.stats.glyphLabels,
+          comparison.drawImage(viewer.diagnostics.frameCanvas, 0, 0, width, height);
+          comparison.drawImage(reference.diagnostics.frameCanvas, width, 0, width, height);
+          return {pixelRatio, fit: 'contain-tiny', backend: viewer.diagnostics.stats.backend, tiny: true,
+            authoredFrame: frame, zoom: .4, glyphLabels: viewer.diagnostics.stats.glyphLabels,
             differingPixels, maximumChannelDelta, cases: [], sheet: sheet.toDataURL()};
         }
         const cases = [];
@@ -210,11 +211,11 @@ export async function verifyGlyphLabels(page) {
             update(index); step();
             const metrics = measure(pixels(viewer), pixels(reference));
             cases.push({zoom, text: words[index], ...metrics,
-              glyphLabels: viewer.stats.glyphLabels, glyphInstances: viewer.stats.glyphInstances,
-              glyphPages: viewer.stats.glyphPages, textUploads: viewer.stats.textUploads});
+              glyphLabels: viewer.diagnostics.stats.glyphLabels, glyphInstances: viewer.diagnostics.stats.glyphInstances,
+              glyphPages: viewer.diagnostics.stats.glyphPages, textUploads: viewer.diagnostics.stats.textUploads});
             if (index === 3) {
-              sheetContext.drawImage(viewer.frameCanvas, 0, row * height, width, height);
-              sheetContext.drawImage(reference.frameCanvas, width, row * height, width, height);
+              sheetContext.drawImage(viewer.diagnostics.frameCanvas, 0, row * height, width, height);
+              sheetContext.drawImage(reference.diagnostics.frameCanvas, width, row * height, width, height);
             }
           }
         }
@@ -231,7 +232,7 @@ export async function verifyGlyphLabels(page) {
           return Array.from(data.slice(offset, offset + 4));
         }
         Object.assign(window.glyphLabelsTest, {step, picked, viewer, reference, overlapPixel});
-        return {pixelRatio, fit: fit ? 'contain' : 'default', backend: viewer.stats.backend, cases,
+        return {pixelRatio, fit: fit ? 'contain' : 'default', backend: viewer.diagnostics.stats.backend, cases,
           overlap: {actual: overlapPixel(viewer), expected: overlapPixel(reference)}, sheet: sheet.toDataURL()};
       } catch (error) { cleanup(); throw error; }
     }, {pixelRatio, fit, tiny});
@@ -264,8 +265,8 @@ export async function verifyGlyphLabels(page) {
       const selection = await page.evaluate(() => {
         const test = glyphLabelsTest;
         test.step();
-        return {picked: test.picked, selected: test.viewer.snapshot().selected,
-          referenceSelected: test.reference.snapshot().selected,
+        return {picked: test.picked, selected: test.viewer.diagnostics.snapshot().selected,
+          referenceSelected: test.reference.diagnostics.snapshot().selected,
           actualOutline: test.overlapPixel(test.viewer, 206, 150),
           expectedOutline: test.overlapPixel(test.reference, 206, 150)};
       });

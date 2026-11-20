@@ -36,8 +36,8 @@ test('stored benchmark retains sparse row order, runtime updates, text definitio
   assert.deepEqual(updates,[{objectId:'copy2/G.1.2',inputs:{level:.725,valueText:'725 W'}},{objectId:'G.0.0',inputs:{level:0,valueText:'0 W'}}]);
   const core=createDocumentCore(doubled.document);
   assert.ok(core.object('copy2/G.1.2').x>core.object('G.1.2').x);
-  assert.deepEqual(core.structure.connection('copy2/S').links,[{source:'copy2/G.0.0',target:'copy2/G.1.2'}]);
-  assert.deepEqual(core.structure.hierarchy('copy2/H'),{id:'copy2/H',source:'copy2/I',target:'copy2/S'});
+  assert.deepEqual(core.structure.get('copy2/S').links,[{source:'copy2/G.0.0',target:'copy2/G.1.2'}]);
+  assert.deepEqual(core.structure.get('copy2/H'),{kind:'hierarchy',id:'copy2/H',source:'copy2/I',target:'copy2/S'});
   assert.deepEqual(doubled.document.appearance.treeView.roots,['I','copy2/I']);
   assert.equal(doubled.document.appearance.treeView.nodes[1].ref,'copy2/S');
   core.objects.updateMany(data.initial);
@@ -112,7 +112,7 @@ if (process.env.PATCHMAP_KUCHINASHI_SOURCE) {
         }
       }
       for(const {id,links,style} of source.filter(row=>row.type==='relations')) {
-        assert.deepEqual(core.structure.connection(id).links,links);
+        assert.deepEqual(core.structure.get(id).links,links);
         assert.deepEqual(records.find(row=>row.id===id).style,style);
       }
       core.dispose();

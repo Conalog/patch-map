@@ -36,10 +36,10 @@ function records() {
 test('conversion preserves identity, source and element order, sizes, and link endpoints', () => {
   const {document, initial} = convertKuchinashiV1(records(), resources);
   const parsed = createStructure(document);
-  assert.equal(parsed.object('cells.0.0'), undefined);
-  assert.equal(parsed.object('cells.0.1').x, 59);
-  assert.equal(parsed.object('cells.0.2').x, 103);
-  assert.deepEqual(parsed.connection('link').links, [{source: 'cells.0.1', target: 'device'}]);
+  assert.equal(parsed.get('cells.0.0'), undefined);
+  assert.equal(parsed.get('cells.0.1').placement.x, 59);
+  assert.equal(parsed.get('cells.0.2').placement.x, 103);
+  assert.deepEqual(parsed.get('link').links, [{source: 'cells.0.1', target: 'device'}]);
   assert.deepEqual(document.appearance.layoutView.scene.map(entry=>entry.ref), ['link', 'cells', 'device']);
   assert.deepEqual(document.appearance.definitions.cells.elements.map(element => element.id), ['base', 'bar']);
   const bar = document.appearance.definitions.cells.elements[1];
@@ -96,9 +96,9 @@ test('the second benchmark copy shifts the v1 map and namespaces cells and conne
   const {document,initial}=convertKuchinashiV1(records(),resources);
   const doubled=duplicateScene({document,initial});
   const result=createStructure(doubled.document);
-  assert.deepEqual(result.object('cells.0.1'),createStructure(document).object('cells.0.1'));
-  assert.ok(result.object('copy2/cells.0.1').x>result.object('device').x);
-  assert.deepEqual(result.connection('copy2/link').links,[{source:'copy2/cells.0.1',target:'copy2/device'}]);
+  assert.deepEqual(result.get('cells.0.1'),createStructure(document).get('cells.0.1'));
+  assert.ok(result.get('copy2/cells.0.1').placement.x>result.get('device').placement.x);
+  assert.deepEqual(result.get('copy2/link').links,[{source:'copy2/cells.0.1',target:'copy2/device'}]);
   assert.equal(doubled.initial.at(-1).objectId,'copy2/cells.0.2');
   assert.equal(doubled.document.appearance.layoutView.scene[4].definition,'cells');
 });

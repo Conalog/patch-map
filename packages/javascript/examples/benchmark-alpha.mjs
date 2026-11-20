@@ -99,7 +99,7 @@ export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}, animati
   return {records, heights};
 }
 
-export async function createAlphaBenchmarkViewer(stage, {fixture, data, backend, protocol, camera, onSelect}) {
+export async function createAlphaBenchmarkViewer(stage, {fixture, data, backend, protocol, camera}) {
   const {PatchMap} = await loadAlphaPackage();
   const {records, heights} = adaptV1ToAlpha(fixture, data, protocol.animationMs);
   const host = document.createElement('div');
@@ -110,11 +110,13 @@ export async function createAlphaBenchmarkViewer(stage, {fixture, data, backend,
   let map;
   let canvas;
   let unsubscribe;
+  const clickListeners = new Set();
 
   async function dispose() {
     if (stats.disposed) return;
     stats.disposed = true;
     unsubscribe?.();
+    clickListeners.clear();
     try {
       await map?.destroy();
     } finally {
@@ -151,18 +153,21 @@ export async function createAlphaBenchmarkViewer(stage, {fixture, data, backend,
     apply(data.initial.filter(change => heights.has(change.objectId)), false);
     unsubscribe = map.selection.onChange(ids => {
       const [objectId = null] = ids;
-      onSelect({objectId});
+      for (const listener of clickListeners) listener({objectId});
     });
   } catch (error) {
     await dispose();
     throw error;
   }
   return {
-    canvas, stats, objects: {updateMany: apply}, dispose,
-    setCamera({zoom, pan}) {
-      map.viewport.restore({
-        centerWorld: [(stage.clientWidth / 2 - pan.x) / zoom, (stage.clientHeight / 2 - pan.y) / zoom], scale: zoom,
-      });
+    diagnostics: {canvas, stats}, objects: {updateMany: apply}, dispose,
+    on(type, listener) {
+      if (type !== 'click' || typeof listener !== 'function') throw new Error('INVALID_BENCHMARK_LISTENER');
+      clickListeners.add(listener);
+      return () => clickListeners.delete(listener);
     },
+    camera: {setState({center, zoom}) {
+      map.viewport.restore({centerWorld: center, scale: zoom});
+    }},
   };
 }

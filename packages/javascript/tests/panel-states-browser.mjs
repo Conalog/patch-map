@@ -22,7 +22,7 @@ try {
     await page.setContent('<style>*{margin:0}#map{width:1000px;height:640px}</style><div id="map"></div>' +
       '<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/webgpu":"/node_modules/three/build/three.webgpu.js","three/tsl":"/node_modules/three/build/three.tsl.js"}}</script>');
     const mount = await page.evaluate(async backend => {
-      const {createViewer} = await import('/src/index.mjs');
+      const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
       const {preparePanelStates, panelStateUpdates} = await import('/tools/benchmark-panel-states.mjs');
       const [doc, initial] = await Promise.all(['full-v1.json', 'full-v1-initial.json'].map(async file => {
         const res = await fetch('/artifacts/kuchinashi/' + file);
@@ -34,29 +34,29 @@ try {
       const centerWorld = [grid.placement.x + grid.cellBounds.width / 2, grid.placement.y + grid.cellBounds.height / 2];
       const events = [];
       let pending = Infinity;
-      const viewer = createViewer(document.querySelector('#map'), {document: doc, backend, pixelRatio: 1, capture: true,
-        animationMs: 200, viewport: {initial: {centerWorld, scale: 2}, animation: false},
+      const viewer = createDiagnosticViewer(document.querySelector('#map'), {document: doc, backend, pixelRatio: 1, capture: true,
+        animationMs: 200, camera: {initial: {center: centerWorld, zoom: 2, rotation: 0}, animate: false},
         onFrame: frame => { pending = frame.pending; }});
-      const camera = () => JSON.stringify([viewer.viewport.snapshot(), viewer.rotation.value]);
-      viewer.selection.onPointerChange(event => events.push(event.selected));
+      const camera = () => JSON.stringify(viewer.camera.getState());
+      viewer.on('selectionchange', event => { if (event.source === 'pointer') events.push(event.selected); });
       viewer.objects.updateMany(state.initial);
       await viewer.ready;
       const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
       async function settle(afterFrame) {
         const timeout = performance.now() + 15000;
-        while (viewer.stats.frames <= afterFrame || pending) {
-          if (performance.now() > timeout || viewer.stats.disposed) throw new Error('Frame failed to settle');
+        while (viewer.diagnostics.stats.frames <= afterFrame || pending) {
+          if (performance.now() > timeout || viewer.diagnostics.stats.disposed) throw new Error('Frame failed to settle');
           await sleep(20);
         }
         await sleep(300);
       }
       await settle(0);
       const id = state.panelIds[0];
-      const connected = viewer.structure.connectionsOf(id).flatMap(ref => viewer.structure.connection(ref)?.serialMembers ?? []);
+      const connected = viewer.structure.connectionsOf(id).flatMap(ref => viewer.structure.serialMembersOf(ref) ?? []);
       viewer.highlight.set(connected, {dimMultiplier: .32});
       window.monitor = {id, viewer, state, events, camera, initialCamera: camera(), panelStateUpdates, settle};
-      return {backend: viewer.stats.backend, panels: state.panelIds.length, id, connected: connected.length,
-        assetsReady: viewer.snapshot().assets.every(asset => asset.ready)};
+      return {backend: viewer.diagnostics.stats.backend, panels: state.panelIds.length, id, connected: connected.length,
+        assetsReady: viewer.diagnostics.snapshot().assets.every(asset => asset.ready)};
     }, backend);
     assert.equal(mount.backend, backend);
     assert.equal(mount.panels, 9336);
@@ -66,15 +66,15 @@ try {
     for (const tick of [0, 1, 2, 3, 4, 5, 11, 12]) {
       const result = await page.evaluate(async tick => {
         const {id, viewer, state, events, camera, initialCamera, panelStateUpdates, settle} = window.monitor;
-        const before = viewer.stats.frames;
+        const before = viewer.diagnostics.stats.frames;
         if (tick) viewer.objects.updateMany(panelStateUpdates(state.panelIds, tick));
         await settle(tick ? before : 0);
-        const byId = new Map(viewer.snapshot().objects.map(node => [node.id, node]));
+        const byId = new Map(viewer.diagnostics.snapshot().objects.map(node => [node.id, node]));
         const elements = byId.get(id).elements;
         // The first cell stays at screen (500,320), viewed at 2x. Ignore the wire down its center.
         const ctx = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
         ctx.canvas.width = 80; ctx.canvas.height = 160;
-        ctx.drawImage(viewer.frameCanvas, 460, 240, 80, 160, 0, 0, 80, 160);
+        ctx.drawImage(viewer.diagnostics.frameCanvas, 460, 240, 80, 160, 0, 0, 80, 160);
         const pixels = ctx.getImageData(0, 0, 80, 160).data;
         function count(rgb, left, top, right, bottom) {
           let matches = 0;

@@ -15,7 +15,7 @@ test('invalid interaction patches leave the captured policy intact', () => {
   assert.equal(policy.wheelZoom, false);
 });
 
-function mountedPointer({interaction = {drag: 'box'}, picker = {}, onSelect = () => {},
+function mountedPointer({interaction = {drag: 'box'}, picker = {}, onClick = () => {},
   view = () => ({x:0, y:0, width:100, height:100, zoom:1}),
   rect = {left: 0, top: 0, width: 100, height: 100}, pan = () => {}} = {}) {
   const listeners = new Map();
@@ -29,7 +29,7 @@ function mountedPointer({interaction = {drag: 'box'}, picker = {}, onSelect = ()
     getBoundingClientRect: () => rect,
   };
   const model = createSelectionModel({isSelectableId: id => id === 'A', invalidate() {}});
-  const pointer = createSelectionPointer({interaction: selectionInteraction(interaction), selection: model, onSelect,
+  const pointer = createSelectionPointer({interaction: selectionInteraction(interaction), selection: model, onClick,
     view, pan, picker: {point: () => null, box: () => ['A'], ...picker}});
   const phases = [];
 
@@ -51,7 +51,7 @@ test('a failing selection subscriber still ends the committed gesture and releas
   const fixture = mountedPointer();
   const {model, phases, fire} = fixture;
   const failure = new Error('host selection listener failed');
-  model.api.onChange(() => { throw failure; });
+  model.subscribe(() => { throw failure; });
   fire('pointerdown');
   assert.throws(() => fire('pointerup', 50), e => e === failure);
   assert.deepEqual(model.api.get(), ['A']);
@@ -102,12 +102,12 @@ for (const action of ['throw', 'cancel']) {
   });
 }
 
-test('a committed click delivers selection, tooltip and onSelect even when listeners throw', () => {
+test('a committed click delivers selection, tooltip and onClick even when listeners throw', () => {
   const calls = [];
   const selectionError = new Error('selection');
   const tooltipError = new Error('tooltip');
-  const fixture = mountedPointer({picker: {point: () => 'A'}, onSelect: e => calls.push(e.objectId)});
-  fixture.model.api.onChange(() => { calls.push('change'); throw selectionError; });
+  const fixture = mountedPointer({picker: {point: () => 'A'}, onClick: e => calls.push(e.objectId)});
+  fixture.model.subscribe(() => { calls.push('change'); throw selectionError; });
   fixture.pointer.api.onTooltip(() => { calls.push('tooltip'); throw tooltipError; });
   fixture.fire('pointerdown');
   assert.throws(() => fixture.fire('pointerup'), error => error instanceof AggregateError &&
@@ -120,7 +120,7 @@ test('a committed click delivers selection, tooltip and onSelect even when liste
 test('an invalid host click resolution is rejected before click notifications', () => {
   const calls = [];
   const fixture = mountedPointer({interaction: {resolvePointSelection: () => ['missing']},
-    picker: {point: () => 'A'}, onSelect: () => calls.push('select')});
+    picker: {point: () => 'A'}, onClick: () => calls.push('select')});
   fixture.pointer.api.onTooltip(() => calls.push('tooltip'));
   fixture.fire('pointerdown');
   assert.throws(() => fixture.fire('pointerup'), /INVALID_SELECTION_ID/);

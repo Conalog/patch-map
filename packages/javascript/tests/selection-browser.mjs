@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 export async function verifyTreeSelectionOutlines(page) {
   const result = await page.evaluate(async () => {
-    const {createViewer} = await import('/src/index.mjs');
+    const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const host = document.body.appendChild(document.createElement('div'));
     host.style.cssText = 'width:140px;height:150px';
     const shared = 'grid.0.0';
@@ -15,16 +15,16 @@ export async function verifyTreeSelectionOutlines(page) {
       layoutView: {scene: []}, treeView: {roots: ['first', 'second'],
         defaultNode: {definition: 'node', size: {width: 24, height: 14}}}}};
     const pan = {x: 4, y: 4};
-    const viewer = createViewer(host, {document: documentV1, view: 'treeView', selectionOutlineColor: '#2563eb', backend: window.patchmapBackend,
+    const viewer = createDiagnosticViewer(host, {document: documentV1, view: 'treeView', selectionOutlineColor: '#2563eb', backend: window.patchmapBackend,
       capture: true, pixelRatio: 1, initialCamera: {pan, zoom: 1}});
     try {
       await viewer.ready;
-      const occurrences = viewer.snapshot().objects.filter(node => viewer.core.selectionId(node.id) === shared)
-        .map(node => viewer.core.object(node.id));
+      const occurrences = viewer.diagnostics.snapshot().objects.filter(node => viewer.diagnostics.core.selectionId(node.id) === shared)
+        .map(node => viewer.diagnostics.core.object(node.id));
       const context = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
       function selectionOutlines() {
         return occurrences.map(({x, y, height}) => {
-          context.drawImage(viewer.frameCanvas, pan.x + x + 1, pan.y + y + height / 2, 1, 1, 0, 0, 1, 1);
+          context.drawImage(viewer.diagnostics.frameCanvas, pan.x + x + 1, pan.y + y + height / 2, 1, 1, 0, 0, 1, 1);
           const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
           return Math.abs(r - 37) <= 1 && Math.abs(g - 99) <= 1 && Math.abs(b - 235) <= 1;
         });
@@ -49,7 +49,7 @@ export async function verifyTreeSelectionOutlines(page) {
 
 export async function verifySelectionStroke(page) {
   const samples = await page.evaluate(async () => {
-    const {createViewer} = await import('/src/index.mjs');
+    const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const host = document.body.appendChild(document.createElement('div'));
     host.style.cssText = 'width:160px;height:120px';
     const documentV1 = {schemaVersion: 1, structure: [
@@ -65,16 +65,16 @@ export async function verifySelectionStroke(page) {
     const samples = [];
     try {
       for (const pixelRatio of [1, 2]) {
-        const viewer = createViewer(host, {document: documentV1, backend: window.patchmapBackend,
+        const viewer = createDiagnosticViewer(host, {document: documentV1, backend: window.patchmapBackend,
           capture: true, pixelRatio, initialCamera: {pan, zoom: 1}});
         try {
           await viewer.ready;
           viewer.selection.set(['grid.0.0']);
           for (const zoom of [.25, 2 / 3, 5 / 6, 1, 4, .5]) {
-            viewer.setCamera({pan, zoom, animation: false});
+            viewer.diagnostics.setCamera({pan, zoom, animation: false});
             await new Promise(requestAnimationFrame);
             const x = pan.x * pixelRatio, y = (pan.y + 20 * zoom) * pixelRatio;
-            context.drawImage(viewer.frameCanvas, x, y, 8 * pixelRatio, 1, 0, 0, 8 * pixelRatio, 1);
+            context.drawImage(viewer.diagnostics.frameCanvas, x, y, 8 * pixelRatio, 1, 0, 0, 8 * pixelRatio, 1);
             const row = context.getImageData(0, 0, 8 * pixelRatio, 1).data;
             // Locate the inner edge halfway between the black body and orange stroke.
             let width = 0;
@@ -101,7 +101,7 @@ export async function verifySelectionStroke(page) {
 // and worktree-identity check. Only frame submission is controlled by the test.
 export async function verifySelectionGestures(page) {
   await page.evaluate(async () => {
-    const {createViewer} = await import('/src/index.mjs');
+    const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const previous = {request: window.requestAnimationFrame, cancel: window.cancelAnimationFrame};
     const callbacks = new Map();
     let serial = 0, time = performance.now();
@@ -141,7 +141,7 @@ export async function verifySelectionGestures(page) {
         const canvas = document.createElement('canvas');
         canvas.width = 320; canvas.height = 190;
         const context = canvas.getContext('2d');
-        context.drawImage(viewer.frameCanvas, 0, 0);
+        context.drawImage(viewer.diagnostics.frameCanvas, 0, 0);
         return Array.from(context.getImageData(135, 75, 40, 40).data);
       },
       finish() {
@@ -156,36 +156,36 @@ export async function verifySelectionGestures(page) {
     };
     // Modifier and Escape policy belongs to the host application.
     function keydown(event) {
-      if (event.key === 'Shift') viewer.setSelectionInteraction({drag: 'box', operation: 'add'});
-      if (event.key === 'Escape') viewer.cancelGesture();
+      if (event.key === 'Shift') viewer.interaction.configure({drag: 'box', operation: 'add'});
+      if (event.key === 'Escape') viewer.interaction.cancelGesture();
     }
     function keyup(event) {
-      if (event.key === 'Shift') viewer.setSelectionInteraction({drag: 'pan', operation: 'replace'});
+      if (event.key === 'Shift') viewer.interaction.configure({drag: 'pan', operation: 'replace'});
     }
     window.selectionTest = state;
     try {
-      viewer = state.viewer = createViewer(host, {document: documentV1, backend: window.patchmapBackend, viewport: {animation: false},
-        capture: true, pixelRatio: 1, initialCamera: {pan: {x: 0, y: 0}, zoom: 1},
-        onSelect: event => legacy.push(event.objectId)});
-      state.disposeChange = viewer.selection.onChange(event => changes.push(structuredClone(event)));
-      state.disposePointer = viewer.selection.onPointerChange(event => pointers.push(structuredClone(event)));
-      state.disposeGesture = viewer.pointer.onGesture(event => gestures.push(structuredClone(event)));
-      state.disposeHover = viewer.pointer.onHover(event => hover.push(structuredClone(event)));
-      state.disposeTooltip = viewer.pointer.onTooltip(event => tooltips.push(structuredClone(event)));
+      viewer = state.viewer = createDiagnosticViewer(host, {document: documentV1, backend: window.patchmapBackend, camera: {animate: false},
+        capture: true, pixelRatio: 1, initialCamera: {pan: {x: 0, y: 0}, zoom: 1}});
+      viewer.on('click', event => legacy.push(event.objectId));
+      state.disposeChange = viewer.on('selectionchange', event => changes.push(structuredClone(event)));
+      state.disposePointer = viewer.on('selectionchange', event => { if (event.source === 'pointer') pointers.push(structuredClone(event)); });
+      state.disposeGesture = viewer.on('gesture', event => gestures.push(structuredClone(event)));
+      state.disposeHover = viewer.on('hover', event => hover.push(structuredClone(event)));
+      state.disposeTooltip = viewer.on('tooltip', event => tooltips.push(structuredClone(event)));
       host.addEventListener('keydown', keydown); host.addEventListener('keyup', keyup);
       await window.waitForCanvas(viewer);
-      viewer.canvas.addEventListener('pointerdown', event => {state.pointerId = event.pointerId;});
+      viewer.diagnostics.canvas.addEventListener('pointerdown', event => {state.pointerId = event.pointerId;});
       state.advance();
       await viewer.ready;
     } catch (error) {state.finish(); throw error;}
   });
 
   const read = () => page.evaluate(() => ({selected: selectionTest.viewer.selection.get(),
-    snapshot: selectionTest.viewer.snapshot().selectedIds, changes: selectionTest.changes,
+    snapshot: selectionTest.viewer.diagnostics.snapshot().selectedIds, changes: selectionTest.changes,
     pointers: selectionTest.pointers, legacy: selectionTest.legacy,
     gestures: selectionTest.gestures, hover: selectionTest.hover, tooltips: selectionTest.tooltips,
     resolverCalls: selectionTest.resolverCalls,
-    camera: selectionTest.viewer.snapshot().camera}));
+    camera: selectionTest.viewer.diagnostics.snapshot().camera}));
   const sorted = ids => [...ids].sort();
   const selected = async ids => {
     const state = await read();
@@ -196,13 +196,13 @@ export async function verifySelectionGestures(page) {
   const reset = async (ids = [], interaction = {drag: 'pan', operation: 'replace'}) => {
     await page.evaluate(({ids, interaction}) => {
       const {viewer} = selectionTest;
-      viewer.cancelGesture();
+      viewer.interaction.cancelGesture();
       viewer.selection.set(ids);
-      viewer.setSelectionInteraction({drag: 'pan', operation: 'replace', partialIntersection: false,
+      viewer.interaction.configure({drag: 'pan', operation: 'replace', partialIntersection: false,
         paintRadius: 2, clearOnBlankClick: 'single', deselectOnTargetDoubleClick: false,
         pinOnContextMenu: false, hoverDuringPress: false, wheelZoom: true,
         resolvePointSelection: null, resolveOperation: null, isSelectable: null, ...interaction});
-      viewer.setCamera({pan: {x: 0, y: 0}, zoom: 1});
+      viewer.diagnostics.setCamera({pan: {x: 0, y: 0}, zoom: 1});
       selectionTest.advance(); selectionTest.resetEvents();
     }, {ids, interaction});
   };
@@ -269,7 +269,7 @@ export async function verifySelectionGestures(page) {
     result.repeatedClicks = true;
 
     await reset();
-    await page.evaluate(() => selectionTest.viewer.setSelectionInteraction({resolvePointSelection: query => {
+    await page.evaluate(() => selectionTest.viewer.interaction.configure({resolvePointSelection: query => {
       selectionTest.resolverCalls.push(structuredClone(query));
       if (query.objectId === 'roof.0.0' && query.modifiers.ctrl) return ['roof.0.0', 'roof.0.2'];
       if (query.objectId === 'top') return [];
@@ -365,7 +365,7 @@ export async function verifySelectionGestures(page) {
       await page.evaluate(() => {
         const {viewer, pointerId} = selectionTest;
         for (const type of ['lostpointercapture', 'pointermove']) {
-          viewer.canvas.dispatchEvent(new PointerEvent(type, {bubbles: true, isPrimary: true,
+          viewer.diagnostics.canvas.dispatchEvent(new PointerEvent(type, {bubbles: true, isPrimary: true,
             pointerId, pointerType: 'mouse', clientX: 27, clientY: 45, buttons: 0}));
         }
       });
@@ -385,12 +385,12 @@ export async function verifySelectionGestures(page) {
         const {viewer, pointerId} = selectionTest;
         const fire = (target, type, x, y, buttons, button = -1) => target.dispatchEvent(new PointerEvent(type,
           {bubbles: true, pointerId, pointerType: 'mouse', clientX: x, clientY: y, buttons, button}));
-        fire(viewer.canvas, 'lostpointercapture', 90, 45, finish === 'held loss' ? 1 : 0);
+        fire(viewer.diagnostics.canvas, 'lostpointercapture', 90, 45, finish === 'held loss' ? 1 : 0);
         if (finish === 'cancel') fire(document.body, 'pointercancel', 90, 45, 0);
         if (finish === 'blur') window.dispatchEvent(new Event('blur'));
-        fire(viewer.canvas, 'pointermove', 101, 95, 0);
+        fire(viewer.diagnostics.canvas, 'pointermove', 101, 95, 0);
         if (finish === 'abandoned') return;
-        fire(finish === 'canvas' ? viewer.canvas : document.body, 'pointerup', finish === 'outside' ? 335 : 175, 55, 0, 0);
+        fire(finish === 'canvas' ? viewer.diagnostics.canvas : document.body, 'pointerup', finish === 'outside' ? 335 : 175, 55, 0, 0);
       }, finish);
       if (finish === 'abandoned') {
         await page.waitForFunction(() => selectionTest.gestures.at(-1)?.phase === 'cancel', null, {polling: 20});
@@ -422,7 +422,7 @@ export async function verifySelectionGestures(page) {
         await page.mouse.wheel(0, 1);
         await page.waitForFunction(() => {
           selectionTest.advance();
-          return selectionTest.viewer.snapshot().camera.zoom < 1;
+          return selectionTest.viewer.diagnostics.snapshot().camera.zoom < 1;
         }, null, {polling: 10});
       } else {
         await page.evaluate(change => {
@@ -432,7 +432,7 @@ export async function verifySelectionGestures(page) {
           else if (change === 'surface scaled') {
             host.style.transformOrigin = '0 0';
             host.style.transform = 'scale(1.1)';
-          } else viewer.setCamera({pan: {x: -4, y: 0}, zoom: 1});
+          } else viewer.diagnostics.setCamera({pan: {x: -4, y: 0}, zoom: 1});
           if (change === 'published pan') selectionTest.advance();
         }, change);
       }
@@ -498,11 +498,11 @@ export async function verifySelectionGestures(page) {
     await page.evaluate(() => {
       const {viewer, extraDisposers} = selectionTest;
       selectionTest.reentry = [];
-      extraDisposers.push(viewer.pointer.onGesture(event => {
+      extraDisposers.push(viewer.on('gesture', event => {
         selectionTest.reentry.push('first:' + event.phase);
-        if (event.phase === 'start') viewer.cancelGesture();
+        if (event.phase === 'start') viewer.interaction.cancelGesture();
       }));
-      extraDisposers.push(viewer.pointer.onGesture(event => selectionTest.reentry.push('second:' + event.phase)));
+      extraDisposers.push(viewer.on('gesture', event => selectionTest.reentry.push('second:' + event.phase)));
     });
     await drag([165, 95], [25, 95]);
     state = await selected(['roof.0.0']);
@@ -515,7 +515,7 @@ export async function verifySelectionGestures(page) {
     result.gestureReentry = true;
 
     await reset();
-    await page.evaluate(() => selectionTest.viewer.setSelectionInteraction({
+    await page.evaluate(() => selectionTest.viewer.interaction.configure({
       isSelectable: id => id.startsWith('roof.') && id !== 'roof.0.2' && id !== 'roof.1.1',
     }));
     await page.evaluate(() => selectionTest.viewer.selection.set(['roof.0.2']));
@@ -523,23 +523,23 @@ export async function verifySelectionGestures(page) {
     await page.mouse.click(225, 45); await selected([]);
     await page.mouse.click(105, 45); state = await selected([]);
     assert.equal(state.tooltips.at(-1).objectId, 'roof.0.2', 'a filtered owner still supplies its tooltip');
-    await page.evaluate(() => selectionTest.viewer.setSelectionInteraction({isSelectable: id => id !== 'top'}));
+    await page.evaluate(() => selectionTest.viewer.interaction.configure({isSelectable: id => id !== 'top'}));
     await page.mouse.click(225, 45); state = await selected([]);
     assert.equal(state.tooltips.at(-1).objectId, 'top', 'filtered topmost owner prevents selecting through it');
-    await page.evaluate(() => selectionTest.viewer.setSelectionInteraction({
+    await page.evaluate(() => selectionTest.viewer.interaction.configure({
       isSelectable: id => id.startsWith('roof.') && id !== 'roof.0.2' && id !== 'roof.1.1',
     }));
     await page.mouse.click(25, 45); await selected(['roof.0.0']);
-    await page.evaluate(() => selectionTest.viewer.setSelectionInteraction({drag: 'box'}));
+    await page.evaluate(() => selectionTest.viewer.interaction.configure({drag: 'box'}));
     await drag([15, 25], [175, 65]); await selected(['roof.0.0', 'roof.0.3']);
-    await page.evaluate(() => selectionTest.viewer.setSelectionInteraction({drag: 'paint'}));
+    await page.evaluate(() => selectionTest.viewer.interaction.configure({drag: 'paint'}));
     await drag([165, 95], [25, 95]); await selected(['roof.1.3', 'roof.1.2', 'roof.1.0']);
     result.selectableFilter = true;
 
     await reset(['roof.1.0', 'roof.1.1', 'roof.1.2', 'roof.1.3'], {drag: 'paint', operation: 'add'});
     await page.evaluate(() => {
       selectionTest.operationCalls = [];
-      selectionTest.viewer.setSelectionInteraction({resolveOperation: query => {
+      selectionTest.viewer.interaction.configure({resolveOperation: query => {
         selectionTest.operationCalls.push(structuredClone(query));
         return query.selected.includes(query.objectId) ? 'remove' : 'add';
       }});
@@ -561,7 +561,7 @@ export async function verifySelectionGestures(page) {
     await page.mouse.move(25, 45);
     await page.evaluate(() => {
       selectionTest.resetEvents();
-      selectionTest.viewer.canvas.dispatchEvent(new PointerEvent('pointerleave',
+      selectionTest.viewer.diagnostics.canvas.dispatchEvent(new PointerEvent('pointerleave',
         {pointerId: 22, pointerType: 'touch', isPrimary: false}));
     });
     state = await read();
@@ -593,12 +593,12 @@ export async function verifySelectionGestures(page) {
       const dispatch = () => {
         const event = new WheelEvent('wheel', {clientX: 100, clientY: 100, deltaY: -100,
           bubbles: true, cancelable: true});
-        const propagated = viewer.canvas.dispatchEvent(event);
+        const propagated = viewer.diagnostics.canvas.dispatchEvent(event);
         selectionTest.advance();
-        return {propagated, prevented: event.defaultPrevented, camera: viewer.snapshot().camera};
+        return {propagated, prevented: event.defaultPrevented, camera: viewer.diagnostics.snapshot().camera};
       };
       const disabled = dispatch();
-      viewer.setSelectionInteraction({wheelZoom: true});
+      viewer.interaction.configure({wheelZoom: true});
       return {disabled, enabled: dispatch()};
     });
     assert.deepEqual(wheel.disabled, {propagated: true, prevented: false, camera: {pan: {x: 0, y: 0}, zoom: 1}},
@@ -614,8 +614,8 @@ export async function verifySelectionGestures(page) {
       if (cancellation === 'escape') await page.keyboard.press('Escape');
       else await page.evaluate(cancellation => {
         const {viewer, pointerId} = selectionTest;
-        if (cancellation === 'pointercancel') viewer.canvas.dispatchEvent(new PointerEvent('pointercancel', {pointerId, bubbles: true}));
-        if (cancellation === 'lostcapture') viewer.canvas.releasePointerCapture(pointerId);
+        if (cancellation === 'pointercancel') viewer.diagnostics.canvas.dispatchEvent(new PointerEvent('pointercancel', {pointerId, bubbles: true}));
+        if (cancellation === 'lostcapture') viewer.diagnostics.canvas.releasePointerCapture(pointerId);
         if (cancellation === 'blur') window.dispatchEvent(new Event('blur'));
       }, cancellation);
       await page.mouse.move(164, 95); // Flush pending capture loss before release.
@@ -668,7 +668,7 @@ export async function verifySelectionGestures(page) {
     await page.evaluate(() => selectionTest.advance());
     await page.mouse.click(225, 45); await selected([]);
     await page.mouse.click(265, 45); await selected(['bottom']);
-    await page.evaluate(() => selectionTest.viewer.setCamera({pan: {x: -100, y: 0}, zoom: 1}));
+    await page.evaluate(() => selectionTest.viewer.diagnostics.setCamera({pan: {x: -100, y: 0}, zoom: 1}));
     await page.mouse.click(265, 45); await selected(['bottom']);
     await page.evaluate(() => selectionTest.advance());
     await page.mouse.click(165, 45); await selected(['bottom']);

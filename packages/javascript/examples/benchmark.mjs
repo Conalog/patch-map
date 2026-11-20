@@ -1,4 +1,4 @@
-import {createViewer} from '../src/index.mjs';
+import {createDiagnosticViewer} from '../src/diagnostics.mjs';
 import {createStructure} from '../src/structure.mjs';
 import {decodeBenchmarkInputs, duplicateScene, prepareBenchmarkScene} from '../tools/benchmark-scene.mjs';
 
@@ -33,10 +33,7 @@ async function readJson(url, missingMessage) {
 }
 
 function setCamera(viewer, x, y, zoom) {
-  viewer.setCamera({
-    zoom,
-    pan: {x: stage.clientWidth / 2 - x * zoom, y: stage.clientHeight / 2 - y * zoom},
-  });
+  viewer.camera.setState({center: [x, y], zoom, rotation: 0}, {animate: false});
 }
 
 function fitCamera(extent) {
@@ -110,7 +107,7 @@ function startRun(workload, protocol, data) {
   function awaitFinalFrame() {
     if (run !== current) return;
     const now = performance.now();
-    if (scene.viewer.stats.disposed) finishRun('렌더러가 종료되었습니다.');
+    if (scene.viewer.diagnostics.stats.disposed) finishRun('렌더러가 종료되었습니다.');
     else if (now >= current.end && !current.pending && now - current.lastFrame >= 50) {
       finishRun(scene.engine === 'alpha' ? '입력 전달 완료' : '부하 실행 완료');
     }
@@ -175,12 +172,13 @@ async function mount(start, {allPanels = false} = {}) {
     const data = prepareBenchmarkScene(fixture, mode, {fitPanelLabels: true});
     const schedule = mode === 'full' ? protocol.full : protocol.normal;
     const workload = allPanels ? {...schedule, partialRatio: 1, fullTick: null} : schedule;
-    const onSelect = ({objectId}) => { selection.textContent = objectId ? `선택 · ${objectId}` : '선택 없음'; };
+    const onClick = ({objectId}) => { selection.textContent = objectId ? `선택 · ${objectId}` : '선택 없음'; };
     const structure = createStructure(fixture.document);
     const extent = {left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity};
     let first;
     for (const id of data.panelIds) {
-      const item = structure.object(id);
+      const value = structure.get(id);
+      const item = {...value.placement, ...value.bounds};
       first ??= item;
       extent.left = Math.min(extent.left, item.x);
       extent.top = Math.min(extent.top, item.y);
@@ -190,20 +188,21 @@ async function mount(start, {allPanels = false} = {}) {
     const camera = fitCamera(extent);
     if (engine === 'alpha') {
       const {createAlphaBenchmarkViewer} = await import('./benchmark-alpha.mjs');
-      viewer = await createAlphaBenchmarkViewer(stage, {fixture, data, backend, protocol, camera, onSelect});
+      viewer = await createAlphaBenchmarkViewer(stage, {fixture, data, backend, protocol, camera});
     } else {
-      viewer = createViewer(stage, {
+      viewer = createDiagnosticViewer(stage, {
         document: fixture.document, backend,
-        pixelRatio: protocol.dpr, animationMs: protocol.animationMs, onFrame: recordFrame, onSelect,
+        pixelRatio: protocol.dpr, animationMs: protocol.animationMs, onFrame: recordFrame,
       });
       viewer.objects.updateMany(data.initial);
       setCamera(viewer, camera.x, camera.y, camera.zoom);
       await viewer.ready;
     }
+    viewer.on('click', onClick);
     scene = {viewer, first, extent, engine};
-    viewer.canvas.setAttribute('aria-label', 'Kuchinashi 실험 맵');
+    viewer.diagnostics.canvas.setAttribute('aria-label', 'Kuchinashi 실험 맵');
     const engineLabel = engine === 'alpha' ? 'PixiJS alpha.12' : 'Three.js';
-    sceneInfo.textContent = `${engineLabel} · ×${factor} · ${integer.format(data.panelIds.length)}패널 · ${viewer.stats.backend === 'webgpu' ? 'WebGPU' : 'WebGL2'} · ${scenario}`;
+    sceneInfo.textContent = `${engineLabel} · ×${factor} · ${integer.format(data.panelIds.length)}패널 · ${viewer.diagnostics.stats.backend === 'webgpu' ? 'WebGPU' : 'WebGL2'} · ${scenario}`;
     byId('engine-note').textContent = engine === 'alpha'
       ? 'alpha 기본 조작은 휠 버튼 드래그로 이동, 휠로 확대, 클릭으로 선택입니다. alpha 고유의 텍스트·보간을 사용하며 CPU 프레임과 draw 호출은 미계측입니다.'
       : '기본 조작은 드래그 이동, 휠 확대, 클릭 선택입니다.';

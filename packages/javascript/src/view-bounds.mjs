@@ -36,7 +36,7 @@ export function createViewBounds({sequence, objects, graph, bindings, isVisible,
         targets = Array.from(input, target => {
           const id = typeof target === 'string' ? target : record(target) ? target.id : undefined;
           if (typeof id !== 'string' || !id) throw new Error('INVALID_CAMERA_TARGET');
-          return selectedRef(id);
+          return id;
         });
       }
       const radians = (angle % 360) * Math.PI / 180;
@@ -96,6 +96,8 @@ export function createViewBounds({sequence, objects, graph, bindings, isVisible,
             else includeRelationLine(entry);
             continue;
           }
+          // Generated tree edges connect node boxes; they have no logical ID for a host filter.
+          if (view === 'treeView' && entry.type === 'decoration') continue;
           const id = selectedRef(entry.id);
           if (visited.has(id)) continue;
           visited.add(id);
@@ -109,10 +111,10 @@ export function createViewBounds({sequence, objects, graph, bindings, isVisible,
       } else {
         const visited = new Set();
         for (const id of targets) {
-          if (visited.has(id)) continue;
+          if (visited.has(id) || selectedRef(id) !== id) continue;
           visited.add(id);
           const candidateKind = kind(id);
-          if (candidateKind === 'grid') {
+          if (candidateKind === 'grid' && !(view === 'treeView' && represented(id))) {
             const members = graph.grids.get(id).members;
             if (!matches(id, candidateKind, options.filter ? members.some(visibleObject) : false)) continue;
             for (const member of members) includeOccurrences(member, true);
@@ -127,7 +129,7 @@ export function createViewBounds({sequence, objects, graph, bindings, isVisible,
           } else if (objects.has(id)) {
             if (view === 'treeView' && !represented(id)) continue;
             if (matches(id, candidateKind, options.filter ? visibleObject(id) : false)) includeOccurrences(id);
-          } else if (candidateKind === 'decoration') {
+          } else if (candidateKind === 'decoration' && view !== 'treeView') {
             const entry = sceneEntry(id);
             if (entry?.type === 'decoration' && matches(id, candidateKind, entry.style.visible !== false)) includeLine(entry);
           }

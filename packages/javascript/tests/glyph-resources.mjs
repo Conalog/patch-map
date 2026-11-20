@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 export async function verifyGlyphResources(page) {
   const result = await page.evaluate(async () => {
-    const {createViewer} = await import('/src/index.mjs');
+    const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const {WebGPURenderer} = await import('three/webgpu');
     const render = WebGPURenderer.prototype.render;
     let pageTexture;
@@ -27,21 +27,21 @@ export async function verifyGlyphResources(page) {
     let viewer;
     let pending;
     const stats = () => {
-      const {glyphLabels, glyphInstances, glyphPages, textUploads} = viewer.stats;
+      const {glyphLabels, glyphInstances, glyphPages, textUploads} = viewer.diagnostics.stats;
       return {glyphLabels, glyphInstances, glyphPages, textUploads};
     };
     async function settle(change) {
-      const frame = viewer.stats.frames;
+      const frame = viewer.diagnostics.stats.frames;
       change();
       const deadline = performance.now() + 10000;
-      while (viewer.stats.frames === frame || pending) {
+      while (viewer.diagnostics.stats.frames === frame || pending) {
         if (performance.now() > deadline) throw Error('Glyph fixture failed to settle');
         await new Promise(requestAnimationFrame);
       }
     }
     const update = (label, fill) => viewer.objects.updateMany(ids.map(objectId => ({objectId, inputs: {label, fill}})));
     try {
-      viewer = createViewer(host, {
+      viewer = createDiagnosticViewer(host, {
         backend: window.patchmapBackend, pixelRatio: 1, onFrame: f => { pending = f.pending; },
         document: {schemaVersion: 1, structure: ids.map(id => ({kind: 'object', id, placement: {x: 0, y: 0}, bounds: {width: 420, height: 100}})),
         appearance: {definitions: {panel: {elements: [
@@ -49,7 +49,7 @@ export async function verifyGlyphResources(page) {
         ]}}, layoutView: {scene: ids.map(ref => ({ref, definition: 'panel'}))}}},
         initialCamera: {pan: {x: 20, y: 20}, zoom: 1},
       });
-      const camera = zoom => viewer.setCamera({animation: false, zoom, pan: {x: 10, y: 10}});
+      const camera = zoom => viewer.diagnostics.setCamera({animation: false, zoom, pan: {x: 10, y: 10}});
       camera(.4);
       // Keep glyphs small enough to avoid the independent magnification fallback.
       update('1234567890\nW', '#254b72');

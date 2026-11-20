@@ -1,7 +1,7 @@
 // Distinct texture identities preserve the individual-image draw path as a reference.
 export async function verifyOrderedImages(page) {
   return page.evaluate(async () => {
-    const {createViewer} = await import('/src/index.mjs');
+    const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const width = 320, height = 120;
     const colors = ['#efb827', '#396cb5', '#49ad71'];
     const uri = color => 'data:image/svg+xml,' + encodeURIComponent(
@@ -33,7 +33,7 @@ export async function verifyOrderedImages(page) {
       const host = document.body.appendChild(document.createElement('div'));
       host.style.cssText = 'position:fixed;left:0;top:0;width:320px;height:120px';
       const unit = {host, draws: 0};
-      unit.viewer = createViewer(host, {document: {schemaVersion: 1, structure: objects, appearance: {assets, layoutView: {scene}, definitions}},
+      unit.viewer = createDiagnosticViewer(host, {document: {schemaVersion: 1, structure: objects, appearance: {assets, layoutView: {scene}, definitions}},
         backend: window.patchmapBackend, capture: true, pixelRatio: 1,
         initialCamera: {pan: {x: 0, y: 0}, zoom: 1}, onFrame: frame => { unit.draws = frame.draws; }});
       units.push(unit);
@@ -42,7 +42,7 @@ export async function verifyOrderedImages(page) {
     const pixels = unit => {
       const ctx = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
       ctx.canvas.width = width; ctx.canvas.height = height;
-      ctx.drawImage(unit.viewer.frameCanvas, 0, 0);
+      ctx.drawImage(unit.viewer.diagnostics.frameCanvas, 0, 0);
       return ctx.getImageData(0, 0, width, height).data;
     };
     const next = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -51,7 +51,7 @@ export async function verifyOrderedImages(page) {
       const shared = mount(true), reference = mount(false);
       await Promise.all(units.map(u => u.viewer.ready));
       const limit = performance.now() + 10000;
-      while (units.some(u => u.viewer.snapshot().assets.some(a => !a.ready))) {
+      while (units.some(u => u.viewer.diagnostics.snapshot().assets.some(a => !a.ready))) {
         if (performance.now() >= limit) throw new Error('Ordered images failed to load');
         await next();
       }

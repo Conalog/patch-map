@@ -163,7 +163,7 @@ if (process.env.PATCHMAP_KUCHINASHI_SOURCE) {
     const graph=createStructure(document);
     for (const {id,links} of connections) {
       assert.equal(links.length,23);
-      assert.deepEqual(graph.connection(id).serialMembers,[links[0].source,...links.map(link=>link.target)]);
+      assert.deepEqual(graph.serialMembersOf(id),[links[0].source,...links.map(link=>link.target)]);
     }
     const grids=new Set(document.structure.filter(row=>row.kind==='grid').map(row=>row.id));
     const owner=id=>[...grids].find(grid=>id.startsWith(grid+'.'));

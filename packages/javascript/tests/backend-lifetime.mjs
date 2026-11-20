@@ -4,7 +4,7 @@ export async function verifyBackendLifetime(page) {
   const session = await page.context().newCDPSession(page);
   try {
     await page.evaluate(async () => {
-      const {createViewer} = await import('/src/index.mjs');
+      const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
       const mode = window.patchmapBackend;
       const state = window.backendLifetimeTest = {retained: [], units: [], hits: []};
       const structure = [{kind: 'object', id: 'A', placement: {x: 0, y: 0}, bounds: {width: 40, height: 40}}];
@@ -17,9 +17,9 @@ export async function verifyBackendLifetime(page) {
         host.style.cssText = 'position:fixed;left:0;top:0;width:80px;height:80px;z-index:10000';
         if (!capture) host.style.pointerEvents = 'none';
         document.body.append(host);
-        const viewer = createViewer(host, {backend, document: {schemaVersion: 1, structure, appearance}, capture, pixelRatio: 1,
-          initialCamera: {pan: {x: 20, y: 20}, zoom: 1},
-          onSelect: event => state.hits.push(event.objectId)});
+        const viewer = createDiagnosticViewer(host, {backend, document: {schemaVersion: 1, structure, appearance}, capture, pixelRatio: 1,
+          initialCamera: {pan: {x: 20, y: 20}, zoom: 1}});
+        viewer.on('click', event => state.hits.push(event.objectId));
         state.units.push({host, viewer});
         return viewer;
       }
@@ -35,12 +35,12 @@ export async function verifyBackendLifetime(page) {
           const backend = mode === 'webgl2' && i % 2 ? 'auto' : mode;
           const viewer = mount(backend);
           await viewer.ready;
-          const canvas = viewer.canvas;
-          const actual = viewer.stats.backend;
-          if (actual !== state.live.stats.backend) throw new Error('Unexpected lifetime test backend');
+          const canvas = viewer.diagnostics.canvas;
+          const actual = viewer.diagnostics.stats.backend;
+          if (actual !== state.live.diagnostics.stats.backend) throw new Error('Unexpected lifetime test backend');
           const context = canvas.getContext(actual);
           const device = actual === 'webgpu' ? context.getConfiguration().device : null;
-          const unit = {viewer, canvas, context, device, frames: viewer.stats.frames};
+          const unit = {viewer, canvas, context, device, frames: viewer.diagnostics.stats.frames};
           state.retained.push(unit);
           if (device) device.lost.then(info => { unit.deviceLoss = info.reason; });
           viewer.dispose();
@@ -59,20 +59,20 @@ export async function verifyBackendLifetime(page) {
     });
     await page.waitForFunction(() => {
       const {retained, live} = backendLifetimeTest;
-      return live.snapshot().objects[0]?.display.color === '#22aa44' && retained.every(({device, context, deviceLoss}) =>
+      return live.diagnostics.snapshot().objects[0]?.display.color === '#22aa44' && retained.every(({device, context, deviceLoss}) =>
         device ? deviceLoss && context.getConfiguration() === null && device.onuncapturederror === null : context.isContextLost());
     });
     await page.mouse.click(34, 34);
     const result = await page.evaluate(() => {
       const {live, retained, hits} = backendLifetimeTest;
       const readback = document.createElement('canvas').getContext('2d');
-      readback.drawImage(live.frameCanvas, 0, 0);
+      readback.drawImage(live.diagnostics.frameCanvas, 0, 0);
       const devices = retained.filter(unit => unit.device);
       return {
-        held: retained.length, backend: live.stats.backend, live: !live.stats.disposed,
+        held: retained.length, backend: live.diagnostics.stats.backend, live: !live.diagnostics.stats.disposed,
         pixel: [...readback.getImageData(34, 34, 1, 1).data], hits,
         released: retained.every(({viewer, canvas, frames}) =>
-          viewer.stats.disposed && viewer.stats.frames === frames && !canvas.isConnected),
+          viewer.diagnostics.stats.disposed && viewer.diagnostics.stats.frames === frames && !canvas.isConnected),
         destroyed: devices.map(({deviceLoss}) => deviceLoss),
       };
     });

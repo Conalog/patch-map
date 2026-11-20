@@ -35,7 +35,7 @@ if (identity.root !== await realpath(new URL('..', import.meta.url))) throw new 
 
 async function measure(page, fixture, mode) {
   const running = page.evaluate(async ({fixture, mode, protocol, requestedBackend, diagnostic}) => {
-    const {createViewer} = await import('/src/index.mjs');
+    const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const {prepareBenchmarkScene} = await import('/tools/benchmark-scene.mjs');
     const {panelIds, usesBar, usesText, initial} = prepareBenchmarkScene(fixture, mode);
     const workload = mode === 'full' ? protocol.full : protocol.normal;
@@ -91,11 +91,10 @@ async function measure(page, fixture, mode) {
       }
     }
 
-    const viewer = createViewer(host, {
+    const viewer = createDiagnosticViewer(host, {
       document: fixture.document, backend: requestedBackend, pixelRatio: protocol.dpr, animationMs: protocol.animationMs,
       // The protocol supplies an absolute camera sample for each scheduled frame.
-      viewport: {animation: false},
-      onSelect(event) { selected = event.objectId; },
+      camera: {animate: false},
       onFrame(frame) {
         view = frame.view;
         remaining = frame.pending;
@@ -111,7 +110,7 @@ async function measure(page, fixture, mode) {
           const readback = document.createElement('canvas');
           readback.width = readback.height = 1;
           const context = readback.getContext('2d');
-          context.drawImage(viewer.canvas, probe.x, probe.y, 1, 1, 0, 0, 1, 1);
+          context.drawImage(viewer.diagnostics.canvas, probe.x, probe.y, 1, 1, 0, 0, 1, 1);
           probePixel = [...context.getImageData(0, 0, 1, 1).data];
         }
         for (const [id, revision, deferred] of frame.applied) {
@@ -127,14 +126,15 @@ async function measure(page, fixture, mode) {
         }
       },
     });
-    const bounds = panelIds.map(id => viewer.core.object(id));
+    viewer.on('click', event => { selected = event.objectId; });
+    const bounds = panelIds.map(id => viewer.diagnostics.core.object(id));
     const left = Math.min(...bounds.map(o => o.x));
     const top = Math.min(...bounds.map(o => o.y));
     const width = Math.max(...bounds.map(o => o.x + o.width)) - left;
     const height = Math.max(...bounds.map(o => o.y + o.height)) - top;
     const fit = Math.min((protocol.width - 96) / width, (protocol.height - 96) / height);
     function setCamera(zoom, centerX, centerY, dx = 0) {
-      viewer.setCamera({zoom, pan: {x: protocol.width / 2 - centerX * zoom + dx, y: protocol.height / 2 - centerY * zoom}});
+      viewer.diagnostics.setCamera({zoom, pan: {x: protocol.width / 2 - centerX * zoom + dx, y: protocol.height / 2 - centerY * zoom}});
     }
     function cameraAt(elapsed) {
       const progress = elapsed / protocol.scoreMs;
@@ -154,21 +154,21 @@ async function measure(page, fixture, mode) {
     viewer.objects.updateMany(initial);
     cameraAt(0);
     await viewer.ready;
-    viewer.canvas.addEventListener('webglcontextlost', () => { contextLost = true; }, {once: true});
+    viewer.diagnostics.canvas.addEventListener('webglcontextlost', () => { contextLost = true; }, {once: true});
     const deadline = performance.now() + 15000;
-    while (!view || remaining || !viewer.snapshot().assets.every(asset => asset.ready)) {
+    while (!view || remaining || !viewer.diagnostics.snapshot().assets.every(asset => asset.ready)) {
       if (performance.now() >= deadline) throw new Error('Benchmark assets or first frame unavailable');
       await delay(30);
     }
-    if (viewer.stats.backend !== requestedBackend || panelIds.length < 9336) throw new Error('Benchmark backend or inventory mismatch');
+    if (viewer.diagnostics.stats.backend !== requestedBackend || panelIds.length < 9336) throw new Error('Benchmark backend or inventory mismatch');
 
     const firstPanel = bounds[0];
-    const probeTint = viewer.core.binding(firstPanel.id).elements[1].tint;
+    const probeTint = viewer.diagnostics.core.binding(firstPanel.id).elements[1].tint;
     const expectedProbe = usesBar
       ? [...probeTint.slice(1).matchAll(/../g)].map(([byte]) => Number.parseInt(byte, 16)).concat(255)
       : [255, 255, 255, 255];
     probe = {x: 130, y: 130};
-    viewer.setCamera({zoom: 2, pan: {
+    viewer.diagnostics.setCamera({zoom: 2, pan: {
       x: probe.x - (firstPanel.x + firstPanel.width * .27) * 2,
       y: probe.y - (firstPanel.y + firstPanel.height * .77) * 2,
     }});
@@ -192,16 +192,16 @@ async function measure(page, fixture, mode) {
     let firstVisibleText = false;
     const checkpoints = [];
     for (const fraction of [0, .48, .73, .94]) {
-      const first = viewer.stats.frames;
+      const first = viewer.diagnostics.stats.frames;
       cameraAt(protocol.scoreMs * fraction);
-      while (first === viewer.stats.frames) await delay(15);
+      while (first === viewer.diagnostics.stats.frames) await delay(15);
       const visibleBounds = bounds.filter(o => o.x * view.zoom + view.x < view.width &&
         (o.x + o.width) * view.zoom + view.x > 0 && o.y * view.zoom + view.y < view.height &&
         (o.y + o.height) * view.zoom + view.y > 0);
       const visibleIds = new Set(visibleBounds.map(object => object.id));
       const geometryVisible = visibleBounds.length;
       fullVisible = Math.max(fullVisible, geometryVisible);
-      const projected = viewer.snapshot().objects.filter(o => visibleIds.has(o.id));
+      const projected = viewer.diagnostics.snapshot().objects.filter(o => visibleIds.has(o.id));
       const text = projected.filter(o => o.elements.some(element => element.id === 'benchmark-text' && element.visible && element.text === '500 W')).length;
       const activeBars = projected.filter(o => o.elements[1]?.visible).length;
       if (activeBars !== (usesBar ? geometryVisible : 0)) {
@@ -235,7 +235,7 @@ async function measure(page, fixture, mode) {
           try {
             intervals++;
             const start = performance.now();
-            const next = viewer.core.revision + 1;
+            const next = viewer.diagnostics.core.revision + 1;
             const updates = [];
             for (let offset = 0; offset < data.updates.length; offset += 2) {
               const index = data.updates[offset];
@@ -275,13 +275,13 @@ async function measure(page, fixture, mode) {
       return ordered.length ? ordered[Math.ceil(ordered.length * quantile) - 1] : null;
     }
 
-    const snapshot = viewer.snapshot();
+    const snapshot = viewer.diagnostics.snapshot();
     const final = new Map(snapshot.objects.map(object => [object.id, object.display]));
     let mismatches = 0;
     for (const [index, id] of panelIds.entries()) {
       const value = expected[index];
       const drawn = final.get(id);
-      const logic = viewer.core.values(id);
+      const logic = viewer.diagnostics.core.values(id);
       if (usesBar && (logic.level !== value / 1000 || drawn.level !== value / 1000) ||
           usesText && (logic.valueText !== `${value} W` || drawn.valueText !== `${value} W`)) mismatches++;
     }
@@ -313,7 +313,7 @@ async function measure(page, fixture, mode) {
     return {backend: snapshot.stats.backend, panels: panelIds.length, paintProbe, checkpoints, correctness, withinBudget, intervals,
       expectedBatches, delivered, expectedDelivered, mismatches, remaining, unfinished, statuses, metrics, longFrames,
       contextLost, frameSamples: frames, resources: snapshot.renderer, usedJSHeapSize: performance.memory?.usedJSHeapSize,
-      disposed: viewer.stats.disposed};
+      disposed: viewer.diagnostics.stats.disposed};
   }, {fixture, mode, protocol, requestedBackend: args.backend, diagnostic: args.diagnostic === true});
   await Promise.race([page.waitForFunction(() => window.benchmarkProbeReady, undefined, {timeout: 20000}), running]);
   await page.mouse.click(130, 130);
@@ -334,7 +334,7 @@ const record = {
 };
 for (const file of ['core.mjs', 'structure.mjs', 'stored-appearance.mjs', 'tree-view.mjs', 'view-bounds.mjs', 'element-geometry.mjs', 'geometry-reader.mjs',
   'selection-model.mjs', 'selection-region.mjs', 'selection-picking.mjs', 'selection-pointer.mjs',
-  'selection-preview.mjs', 'pointer-observation.mjs', 'camera-geometry.mjs', 'viewport.mjs', 'three-viewer.mjs', 'rect-batch.mjs', 'three-backend.mjs', 'glyph-atlas.mjs']) {
+  'selection-preview.mjs', 'pointer-observation.mjs', 'camera-geometry.mjs', 'viewport.mjs', 'viewer-signal.mjs', 'diagnostics.mjs', 'three-viewer.mjs', 'rect-batch.mjs', 'three-backend.mjs', 'glyph-atlas.mjs']) {
   record.hashes[file] = createHash('sha256').update(await readFile(new URL(`../src/${file}`, import.meta.url))).digest('hex');
 }
 const output = new URL(`${id}.json`, resultDir);

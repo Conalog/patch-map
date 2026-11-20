@@ -52,25 +52,40 @@ export function readBounds(value = {}) {
 }
 
 export function structureQueries({objects, grids, relations, reverseRelations, hierarchies, parents, children}, assertActive) {
-  function read(table, id) {
+  function get(id) {
     assertActive?.();
-    const value = table.get(id);
-    if (table !== objects || !value || value.placement === null) return structuredClone(value);
-    const current = {x: value.x, y: value.y, angle: value.angle};
-    for (const key of ['scaleX', 'scaleY']) if (Object.hasOwn(value, key)) current[key] = value[key];
-    return structuredClone({...value, placement: current, bounds: {width: value.width, height: value.height}});
+    const object = objects.get(id);
+    if (object) {
+      const value = {kind: object.group === undefined ? 'object' : 'cell', id};
+      if (object.group !== undefined) Object.assign(value, {gridId: object.group, row: object.row, column: object.column});
+      value.placement = object.placement === null ? null : {x: object.x, y: object.y, angle: object.angle};
+      if (value.placement) for (const key of ['scaleX', 'scaleY']) {
+        if (Object.hasOwn(object, key)) value.placement[key] = object[key];
+      }
+      if (object.width !== undefined) value.bounds = {width: object.width, height: object.height};
+      if (Object.hasOwn(object, 'attributes')) value.attributes = object.attributes;
+      return structuredClone(value);
+    }
+    const grid = grids.get(id);
+    if (grid) {
+      const value = {kind: 'grid', id, placement: grid.placement, rows: grid.rows, columns: grid.columns,
+        cellBounds: grid.cellBounds, gap: grid.gap};
+      if (Object.hasOwn(grid, 'attributes')) value.attributes = grid.attributes;
+      return structuredClone(value);
+    }
+    const connection = relations.get(id);
+    if (connection) return structuredClone({kind: 'connection', id, links: connection.links});
+    const hierarchy = hierarchies.get(id);
+    return hierarchy && {kind: 'hierarchy', ...hierarchy};
   }
 
-  return {
-    object: id => read(objects, id),
-    grid: id => read(grids, id),
-    connection: id => read(relations, id),
-    hierarchy: id => read(hierarchies, id),
-    parent(id) {
+  return Object.freeze({
+    get,
+    parentOf(id) {
       assertActive?.();
       return parents.get(id);
     },
-    children(id) {
+    childrenOf(id) {
       assertActive?.();
       return [...(children.get(id) ?? [])];
     },
@@ -78,7 +93,16 @@ export function structureQueries({objects, grids, relations, reverseRelations, h
       assertActive?.();
       return [...(reverseRelations.get(id) ?? [])];
     },
-  };
+    cellsOf(id) {
+      assertActive?.();
+      return [...(grids.get(id)?.members ?? [])];
+    },
+    serialMembersOf(id) {
+      assertActive?.();
+      const members = relations.get(id)?.serialMembers;
+      return members == null ? members : [...members];
+    },
+  });
 }
 
 export function createStructure(document) {
@@ -228,7 +252,7 @@ export function admitStoredStructure(rows) {
       const point = transformPoint(origin, column * (size.width + gap.x), row * (size.height + gap.y));
       const coordinates = {...point, angle: origin.angle};
       for (const key of ['scaleX', 'scaleY']) if (Object.hasOwn(origin, key)) coordinates[key] = origin[key];
-      objects.set(id, {id, ...coordinates, ...size, placement: {...coordinates}, bounds: {...size}, group: input.id});
+      objects.set(id, {id, ...coordinates, ...size, placement: {...coordinates}, bounds: {...size}, group: input.id, row, column});
       if (!Object.hasOwn(grid.cells, row)) grid.cells[row] = Object.create(null);
       grid.cells[row][column] = id;
       grid.members.push(id);

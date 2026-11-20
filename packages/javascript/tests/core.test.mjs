@@ -2,7 +2,7 @@ import test from 'node:test';import assert from 'node:assert/strict';import fs f
 import {layout} from '../src/element-geometry.mjs';
 import {transformPoint} from '../src/structure.mjs';
 const fixture=()=>JSON.parse(fs.readFileSync(new URL('../examples/small.json',import.meta.url),'utf8'));
-test('core imports in Node without DOM or Three; immutable admission, empty/hidden distinction',()=>{const f=fixture(),c=createDocumentCore(f);f.structure[0].placement.x=999;assert.equal(c.object('I1').x,180);assert.throws(()=>c.object('G1.0.1'),/UNKNOWN/);assert.ok(c.object('G1.0.2'));assert.equal(c.visible('G1.0.2'),false);assert.equal(c.structure.connection('R1').links.length,3);const o=c.object('G1.0.2'),p=transformPoint(o,20,40);assert.notEqual(c.hit(p.x,p.y),'G1.0.2');c.objects.update('G1.0.2', {visible: true});assert.equal(c.hit(p.x,p.y),'G1.0.2');});
+test('core imports in Node without DOM or Three; immutable admission, empty/hidden distinction',()=>{const f=fixture(),c=createDocumentCore(f);f.structure[0].placement.x=999;assert.equal(c.object('I1').x,180);assert.throws(()=>c.object('G1.0.1'),/UNKNOWN/);assert.ok(c.object('G1.0.2'));assert.equal(c.visible('G1.0.2'),false);assert.equal(c.structure.get('R1').links.length,3);const o=c.object('G1.0.2'),p=transformPoint(o,20,40);assert.notEqual(c.hit(p.x,p.y),'G1.0.2');c.objects.update('G1.0.2', {visible: true});assert.equal(c.hit(p.x,p.y),'G1.0.2');});
 test('batch validation atomic; independent input state; explicit null clears but zero persists',()=>{const f=fixture(),c=createDocumentCore(f);assert.throws(()=>c.objects.updateMany([{objectId:'I1',inputs:{level:.8}},{objectId:'missing',inputs:{}}]));assert.deepEqual(c.values('I1'),{});c.objects.updateMany([{objectId:'I1',inputs:{level:0,valueText:'0'}}]);assert.equal(c.values('I1').level,0);assert.deepEqual(c.values('E1'),{});c.objects.updateMany([{objectId:'I1',inputs:{level:null}}]);assert.equal(c.values('I1').level,undefined);assert.equal(c.values('I1').valueText,'0');});
 test('value dirty excludes other objects; placement includes related relation; IDs stable',()=>{const f=fixture(),c=createDocumentCore(f),changes=[];c.subscribe(x=>changes.push(x));c.objects.updateMany([{objectId:'I1',inputs:{level:.4}}]);assert.deepEqual(changes.at(-1).ids,['I1']);c.objects.update('I1', {placement: {x:200}});assert.deepEqual(changes.at(-1).ids,['I1','R1']);assert.equal(c.object('G1.0.2').id,'G1.0.2');});
 test('display-array order drives topmost object; hidden preserves slot; reversed inputs do not alter sequence',()=>{const f=fixture();f.structure[1].placement=f.structure[0].placement;const c=createDocumentCore(f);assert.equal(c.hit(190,30),'E1');c.objects.update('E1', {visible: false});assert.equal(c.hit(190,30),'I1');c.objects.update('E1', {visible: true});assert.equal(c.hit(190,30),'E1');assert.deepEqual(c.sequence().map(x=>x.id),['R1','G1.0.0','G1.0.2','I1','E1','divider']);});
@@ -77,7 +77,7 @@ test('subscription errors do not strand committed notifications or replay them o
   });
   core.subscribe(change => received.push(change.revision));
   assert.throws(() => core.objects.update('I1', {visible: false}), error => error === failure);
-  assert.equal(core.structure.object('I1').x, 200);
+  assert.equal(core.structure.get('I1').placement.x, 200);
   assert.deepEqual(received, [1, 2]);
   stop();
   core.objects.update('I1', {visible: true});
@@ -182,4 +182,75 @@ test('temporary visibility changes affect picking and paint snapshots while pres
   assert.deepEqual(core.paintPlan(), initial);
   assert.notEqual(core.hit(point.x, point.y), cell);
   assert.deepEqual(source, authored);
+});
+
+test('service object changes retain revision FIFO across reentry and isolate immutable logical IDs', () => {
+  const core=createDocumentCore(fixture()), observed=[], diagnostic=[];
+  core.subscribe(change=>{
+    diagnostic.push(change);
+    change.ids.length=0;
+    change.keys?.clear();
+  });
+  const stop=core.onObjectsChange(change=>{
+    assert.deepEqual(Object.keys(change),['revision','ids']);
+    assert.ok(Object.isFrozen(change) && Object.isFrozen(change.ids));
+    observed.push(change);
+    if (change.revision===1) {
+      core.objects.update('I1',{inputs:{level:.8}});
+      assert.equal(core.objects.get('I1').inputs.level,.8);
+    }
+  });
+  core.objects.update('I1',{inputs:{level:.2}});
+  assert.deepEqual(observed,[{revision:1,ids:['I1']},{revision:2,ids:['I1']}]);
+  assert.equal(diagnostic.length,2);
+  assert.equal(stop(),true);
+  assert.equal(stop(),false);
+  core.objects.update('I1',{inputs:{level:0}});
+  assert.equal(observed.length,2);
+  core.dispose();
+  assert.throws(()=>core.onObjectsChange(()=>{}),/DISPOSED/);
+});
+
+test('service changes never clone input keys or details and preserve accepted writes after listener errors', () => {
+  const core=createDocumentCore(fixture()), received=[], failure=new Error('service failure');
+  // Adding service subscriptions must not force the sole renderer to clone its
+  // full bulk-input keys map either.
+  core.subscribe(()=>{});
+  core.onObjectsChange(change=>{
+    if(change.revision===1) {
+      core.objects.update('I1',{inputs:{level:.6}});
+      throw failure;
+    }
+  });
+  core.onObjectsChange(change=>received.push(change));
+  const clone=globalThis.structuredClone;
+  globalThis.structuredClone=()=>assert.fail('input writes or service events cloned details or diagnostic maps');
+  try {
+    assert.throws(()=>core.objects.updateMany(['I1','E1'],{inputs:{level:.4}}),error=>error===failure);
+    core.objects.update('I1',{inputs:{level:.7}});
+  } finally { globalThis.structuredClone=clone; }
+  assert.deepEqual(received,[{revision:1,ids:['I1','E1']},{revision:2,ids:['I1']},{revision:3,ids:['I1']}]);
+  assert.equal(core.objects.get('I1').inputs.level,.7);
+  core.dispose();
+});
+
+test('a renderer plus service observer accepts 9336 inputs once without cloning the bulk key map', () => {
+  const source=fixture(), grid=source.structure.find(row=>row.kind==='grid');
+  Object.assign(grid,{rows:24,columns:389,emptyCells:[]});
+  const core=createDocumentCore(source), ids=core.structure.cellsOf(grid.id), service=[];
+  assert.equal(ids.length,9336);
+  let raw;
+  core.subscribe(change=>{ raw=change; });
+  core.onObjectsChange(change=>service.push(change));
+  const clone=globalThis.structuredClone;
+  let clones=0;
+  globalThis.structuredClone=(...args)=>{ clones++; return clone(...args); };
+  try { core.objects.updateMany(ids,{inputs:{level:.5,valueText:'500 W'}}); }
+  finally { globalThis.structuredClone=clone; }
+  assert.equal(clones,0);
+  assert.equal(core.revision,1);
+  assert.equal(raw.keys.size,9336);
+  assert.deepEqual(service,[{revision:1,ids}]);
+  assert.equal(core.objects.get(ids.at(-1)).inputs.level,.5);
+  core.dispose();
 });

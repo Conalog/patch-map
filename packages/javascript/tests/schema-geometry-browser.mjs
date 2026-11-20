@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 export async function verifySchemaGeometry(page) {
   const result = await page.evaluate(async () => {
-    const {createViewer} = await import('/src/index.mjs');
+    const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const makeHost = left => {
       const host = document.createElement('div');
       host.style.cssText = `position:fixed;left:${left}px;top:0;width:880px;height:360px`;
@@ -46,17 +46,17 @@ export async function verifySchemaGeometry(page) {
         expectedScene.push({ref:id,definition:id});
       }
     }
-    const actual=createViewer(hosts[0],{document:actualDoc,backend:window.patchmapBackend,pixelRatio:1,capture:true,
+    const actual=createDiagnosticViewer(hosts[0],{document:actualDoc,backend:window.patchmapBackend,pixelRatio:1,capture:true,
       initialCamera:{pan:{x:0,y:0},zoom:1}});
-    const expected=createViewer(hosts[1],{document:{schemaVersion:1,structure:expectedObjects,appearance:{definitions:expectedDefinitions,layoutView:{scene:expectedScene}}},
+    const expected=createDiagnosticViewer(hosts[1],{document:{schemaVersion:1,structure:expectedObjects,appearance:{definitions:expectedDefinitions,layoutView:{scene:expectedScene}}},
       backend:window.patchmapBackend,pixelRatio:1,capture:true,initialCamera:{pan:{x:0,y:0},zoom:1}});
-    expected.setCamera({pan:{x:0,y:0},zoom:1});
+    expected.diagnostics.setCamera({pan:{x:0,y:0},zoom:1});
     function nextFrame(viewer) {
-      const before=viewer.stats.frames;
+      const before=viewer.diagnostics.stats.frames;
       return new Promise((resolve,reject)=>{
         const deadline=Date.now()+10000;
         const tick=()=>{
-          if(viewer.stats.frames>before) resolve();
+          if(viewer.diagnostics.stats.frames>before) resolve();
           else if(Date.now()>deadline) reject(new Error('schema geometry frame timeout'));
           else requestAnimationFrame(tick);
         };
@@ -68,16 +68,16 @@ export async function verifySchemaGeometry(page) {
       await Promise.all([actual.ready,expected.ready]);
       const canvas=document.createElement('canvas');canvas.width=880;canvas.height=360;
       const ctx=canvas.getContext('2d',{willReadFrequently:true});
-      const pixels=viewer=>{ctx.clearRect(0,0,880,360);ctx.drawImage(viewer.frameCanvas,0,0);return ctx.getImageData(0,0,880,360).data;};
+      const pixels=viewer=>{ctx.clearRect(0,0,880,360);ctx.drawImage(viewer.diagnostics.frameCanvas,0,0);return ctx.getImageData(0,0,880,360).data;};
       const a=pixels(actual), b=pixels(expected);let different=0,maximum=0;
       for(let i=0;i<a.length;i+=4) {
         const d=Math.max(Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2]),Math.abs(a[i+3]-b[i+3]));
         if(d>3)different++;maximum=Math.max(maximum,d);
       }
-      const before=actual.snapshot();
+      const before=actual.diagnostics.snapshot();
       const done=nextFrame(actual);actual.objects.updateMany([{objectId:'P0',inputs:{level:null}}]);await done;
-      const after=actual.snapshot();
-      return {different,maximum,backend:actual.stats.backend,
+      const after=actual.diagnostics.snapshot();
+      return {different,maximum,backend:actual.diagnostics.stats.backend,
         visibleBefore:before.objects[0].elements.map(x=>x.visible),
         visibleAfter:after.objects[0].elements.map(x=>x.visible)};
     } finally {
@@ -92,7 +92,7 @@ export async function verifySchemaGeometry(page) {
 
 export async function verifySchemaPublishedHit(page) {
   await page.evaluate(async()=>{
-    const {createViewer}=await import('/src/index.mjs');
+    const {createDiagnosticViewer}=await import('/src/diagnostics.mjs');
     const host=document.createElement('div');host.id='schema-hit';
     host.style.cssText='position:fixed;left:0;top:0;width:300px;height:150px;z-index:50000';document.body.append(host);
     const doc={schemaVersion:1,structure:[
@@ -107,12 +107,13 @@ export async function verifySchemaPublishedHit(page) {
     ]}},layoutView:{scene:[{ref:'P',definition:'p'},{ref:'B',definition:'p'},
       {ref:'missing',definition:{kind:'line',width:8,color:'#ff0000',cap:'round',join:'round'}}]}}};
     const picks=[];
-    const viewer=createViewer(host,{document:doc,backend:window.patchmapBackend,pixelRatio:1,capture:true,
-      initialCamera:{pan:{x:0,y:0},zoom:1},onSelect:e=>picks.push(e.objectId)});
+    const viewer=createDiagnosticViewer(host,{document:doc,backend:window.patchmapBackend,pixelRatio:1,capture:true,
+      initialCamera:{pan:{x:0,y:0},zoom:1}});
+    viewer.on('click', e=>picks.push(e.objectId));
     await viewer.ready;
     viewer.objects.updateMany([{objectId:'missing',inputs:{label:'Connection status'}}]);
     const canvas=document.createElement('canvas');canvas.width=300;canvas.height=150;
-    const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(viewer.frameCanvas,0,0);
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(viewer.diagnostics.frameCanvas,0,0);
     const pixel=Array.from(ctx.getImageData(100,40,1,1).data);
     window.schemaHit={host,viewer,picks,pixel};
   });
@@ -120,9 +121,9 @@ export async function verifySchemaPublishedHit(page) {
     await page.mouse.click(80,40);
     await page.mouse.click(120,40);
     const result=await page.evaluate(()=>({picks:window.schemaHit.picks,pixel:window.schemaHit.pixel,
-      query:window.schemaHit.viewer.structure.object('P').width,
-      unplaced:window.schemaHit.viewer.structure.object('U').placement,
-      relationLabel:window.schemaHit.viewer.core.values('missing').label}));
+      query:window.schemaHit.viewer.structure.get('P').bounds.width,
+      unplaced:window.schemaHit.viewer.structure.get('U').placement,
+      relationLabel:window.schemaHit.viewer.diagnostics.core.values('missing').label}));
     assert.deepEqual(result.picks,['P',null]);
     assert.ok(result.pixel[0]!==255 || result.pixel[1]!==0,'Unplaced path must not bridge endpoints');
     assert.equal(result.query,20);assert.equal(result.unplaced,null);
@@ -135,7 +136,7 @@ export async function verifySchemaPublishedHit(page) {
 
 export async function verifySchemaImageReflection(page) {
   const result=await page.evaluate(async()=>{
-    const {createViewer}=await import('/src/index.mjs');
+    const {createDiagnosticViewer}=await import('/src/diagnostics.mjs');
     const host=document.createElement('div');host.style.cssText='position:fixed;left:0;top:0;width:620px;height:380px';document.body.append(host);
     const source='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60"><path fill="#ff0000" d="M0 0h30v60H0z"/><path fill="#0000ff" d="M30 0h30v60H30z"/></svg>');
     const poses=[
@@ -147,18 +148,18 @@ export async function verifySchemaImageReflection(page) {
     const doc={schemaVersion:1,structure:poses.map(({orientation,...placement},i)=>({kind:'object',id:'image'+i,placement,bounds:{width:60,height:60}})),
       appearance:{assets:{icon:{source}},definitions:{},layoutView:{scene:poses.map(({orientation},i)=>({ref:'image'+i,
         definition:{elements:[{id:'icon',kind:'image',asset:'icon',orientation}]}}))}}};
-    const viewer=createViewer(host,{document:doc,backend:window.patchmapBackend,capture:true,pixelRatio:1,
+    const viewer=createDiagnosticViewer(host,{document:doc,backend:window.patchmapBackend,capture:true,pixelRatio:1,
       initialCamera:{pan:{x:0,y:0},zoom:1}});
     try {
       await viewer.ready;
       const deadline=Date.now()+10000;
-      while(!viewer.snapshot().assets.every(a=>a.ready)) {
+      while(!viewer.diagnostics.snapshot().assets.every(a=>a.ready)) {
         if(Date.now()>deadline)throw new Error('image reflection load timeout');
         await new Promise(resolve=>requestAnimationFrame(resolve));
       }
       await new Promise(resolve=>requestAnimationFrame(resolve));
       const canvas=document.createElement('canvas');canvas.width=620;canvas.height=380;
-      const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(viewer.frameCanvas,0,0);
+      const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(viewer.diagnostics.frameCanvas,0,0);
       return poses.map(p=>{
         const a=p.angle*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
         const center={x:p.x+30*p.scaleX*c-30*p.scaleY*s,y:p.y+30*p.scaleX*s+30*p.scaleY*c};

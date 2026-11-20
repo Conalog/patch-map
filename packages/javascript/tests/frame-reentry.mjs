@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 export async function verifyFrameReentry(page) {
   const cases = await page.evaluate(async () => {
-    const {createViewer} = await import('/src/index.mjs');
+    const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const request = window.requestAnimationFrame;
     const cancel = window.cancelAnimationFrame;
     const clock = Object.getOwnPropertyDescriptor(performance, 'now');
@@ -27,7 +27,7 @@ export async function verifyFrameReentry(page) {
     host.style.cssText = 'position:fixed;left:0;top:0;width:200px;height:100px';
     document.body.append(host);
     const frames = [];
-    const viewer = createViewer(host, {
+    const viewer = createDiagnosticViewer(host, {
       backend: window.patchmapBackend, capture: true, pixelRatio: 1, animationMs: 200,
       document: {schemaVersion: 1, structure: ids.map((id, i) => ({
         kind: 'object', id, placement: {x: i * 40, y: 0}, bounds: {width: 40, height: 40},
@@ -46,14 +46,14 @@ export async function verifyFrameReentry(page) {
     });
     const context = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
     function pixels(x, y, width, height) {
-      context.drawImage(viewer.frameCanvas, x, y, width, height, 0, 0, width, height);
+      context.drawImage(viewer.diagnostics.frameCanvas, x, y, width, height, 0, 0, width, height);
       return context.getImageData(0, 0, width, height).data;
     }
     const label = () => pixels(100, 20, 40, 18);
     const equal = (a, b) => a.every((channel, i) => channel === b[i]);
     const update = (objectId, inputs) => viewer.objects.updateMany([{objectId, inputs}]);
-    const readC = () => viewer.snapshot().objects.find(o => o.id === 'C');
-    const camera = (x = 20, zoom = 1) => viewer.setCamera({animation: false, pan: {x, y: 20}, zoom});
+    const readC = () => viewer.diagnostics.snapshot().objects.find(o => o.id === 'C');
+    const camera = (x = 20, zoom = 1) => viewer.diagnostics.setCamera({animation: false, pan: {x, y: 20}, zoom});
     const result = {};
     try {
       viewer.objects.updateMany(ids.map(objectId => ({objectId, inputs: {
@@ -182,7 +182,7 @@ export async function verifyFrameReentry(page) {
       result.repeatedTarget = {text: readC().elements[1].text, applied: frames.at(-1).includes('C')};
       viewer.objects.updateMany(['B', 'C'], {visible: false});
       step();
-      result.hidden = viewer.snapshot().objects.filter(o => !o.visible).map(o => o.id).sort();
+      result.hidden = viewer.diagnostics.snapshot().objects.filter(o => !o.visible).map(o => o.id).sort();
       viewer.objects.update('C', {visible: true, inputs: {title: 'RESTORED'}});
       step();
       result.restored = {visible: readC().visible, text: readC().elements[1].text};

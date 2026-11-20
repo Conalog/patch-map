@@ -31,7 +31,7 @@ test('selection is viewer-local with unique stable logical IDs and detached read
 test('named operations publish one coherent delta in deterministic selection order', () => {
   const {model, selection, invalidations} = fixture();
   const events = [];
-  selection.onChange(event => events.push(event));
+  model.subscribe(event => events.push(event));
   selection.set(['B', 'A', 'B']);
   selection.add(['A', 'C', 'C']);
   selection.remove(['A', 'hidden']);
@@ -51,9 +51,9 @@ test('named operations publish one coherent delta in deterministic selection ord
 });
 
 test('unchanged membership neither invalidates nor notifies and preserves order', () => {
-  const {selection, invalidations} = fixture();
+  const {model, selection, invalidations} = fixture();
   const events = [];
-  selection.onChange(event => events.push(event));
+  model.subscribe(event => events.push(event));
   assert.equal(selection.clear(), false);
   selection.set(['B', 'A']);
   assert.equal(selection.set(['A', 'B']), false);
@@ -86,11 +86,11 @@ test('invalid lists, IDs and operations reject atomically before mutation or pub
   }
 });
 
-test('API never echoes to pointer channel; each committed pointer gesture reaches both', () => {
+test('selection changes report the input source and committed pointer gesture', () => {
   const {model, selection} = fixture();
   const all = [], pointer = [];
-  selection.onChange(event => all.push(event));
-  selection.onPointerChange(event => pointer.push(event));
+  model.subscribe(event => all.push(event));
+  model.subscribe(event => { if (event.source === 'pointer') pointer.push(event); });
   selection.set(['hidden']);
   model.commit(['A'], 'replace', 'point');
   model.commit(['B', 'C', 'B'], 'add', 'box');
@@ -106,16 +106,16 @@ test('API never echoes to pointer channel; each committed pointer gesture reache
 });
 
 test('event snapshots are immutable, detached and shared safely among observers', () => {
-  const {selection, invalidations} = fixture();
+  const {model, selection, invalidations} = fixture();
   const events = [];
-  selection.onChange(event => {
+  model.subscribe(event => {
     for (const key of ['selected', 'added', 'removed']) {
       assert.ok(Object.isFrozen(event[key]));
       assert.throws(() => event[key].push('C'), TypeError);
     }
     assert.throws(() => { event.source = 'pointer'; }, TypeError);
   });
-  selection.onChange(event => events.push(event));
+  model.subscribe(event => events.push(event));
   selection.set(['A']);
   selection.add(['B']);
   assert.deepEqual(events[0].selected, ['A']);
@@ -126,15 +126,15 @@ test('event snapshots are immutable, detached and shared safely among observers'
 test('reentrant API and pointer changes deliver complete events in FIFO order', () => {
   const {model, selection} = fixture();
   const received = [];
-  selection.onChange(event => {
+  model.subscribe(event => {
     received.push(['first', event.selected]);
     if (event.selected.length === 1) {
       model.commit(['B'], 'add', 'paint');
       selection.add(['C']);
     }
   });
-  selection.onPointerChange(event => received.push(['pointer', event.selected]));
-  selection.onChange(event => received.push(['last', event.selected]));
+  model.subscribe(event => { if (event.source === 'pointer') received.push(['pointer', event.selected]); });
+  model.subscribe(event => received.push(['last', event.selected]));
   selection.set(['A']);
   assert.deepEqual(received, [
     ['first', ['A']], ['last', ['A']],
@@ -144,33 +144,33 @@ test('reentrant API and pointer changes deliver complete events in FIFO order', 
 });
 
 test('replaced subscriptions only observe subsequent commits; releases are idempotent', () => {
-  const {selection} = fixture();
+  const {model, selection} = fixture();
   const received = [];
   const observer = event => received.push(event.selected);
-  selection.onChange(event => {
+  model.subscribe(event => {
     if (event.selected.length !== 1) return;
     selection.add(['B']);
     assert.equal(stop(), true);
     assert.equal(stop(), false);
-    selection.onChange(observer);
+    model.subscribe(observer);
     selection.add(['C']);
   });
-  const stop = selection.onChange(observer);
+  const stop = model.subscribe(observer);
   selection.set(['A']);
   assert.deepEqual(received, [['A', 'B', 'C']]);
 });
 
 test('subscriber failures drain queued notifications before propagating and do not replay', () => {
-  const {selection} = fixture();
+  const {model, selection} = fixture();
   const received = [];
   const failure = new Error('observer failed');
-  const stop = selection.onChange(event => {
+  const stop = model.subscribe(event => {
     if (event.selected.length === 1) {
       selection.add(['B']);
       throw failure;
     }
   });
-  selection.onChange(event => received.push(event.selected));
+  model.subscribe(event => received.push(event.selected));
   assert.throws(() => selection.set(['A']), error => error === failure);
   assert.deepEqual(received, [['A'], ['A', 'B']]);
   stop();
@@ -181,19 +181,18 @@ test('subscriber failures drain queued notifications before propagating and do n
 
 test('disposal stops current and queued delivery, releases state and rejects further access', () => {
   const {model, selection, invalidations} = fixture();
-  const stop = selection.onChange(() => {
+  const stop = model.subscribe(() => {
     selection.add(['B']);
     model.dispose();
   });
-  selection.onChange(() => assert.fail('delivery after disposal'));
-  selection.onPointerChange(() => assert.fail('pointer delivery after disposal'));
+  model.subscribe(() => assert.fail('delivery after disposal'));
   model.commit(['A'], 'replace', 'point');
   model.dispose();
   assert.equal(stop(), false);
   assert.equal(invalidations.length, 1);
   for (const action of [
     () => selection.get(), () => selection.clear(), () => selection.set(['C']),
-    () => selection.onChange(() => {}), () => selection.onPointerChange(() => {}),
+    () => model.subscribe(() => {}),
     () => model.has('A'), () => model.primary(), () => model.commit([], 'replace', 'point'),
   ]) assert.throws(action, /DISPOSED/);
 });
@@ -222,7 +221,7 @@ test('reentrant invalidation queues its delta after the current event and drains
     }
   }});
   selection = model.api;
-  selection.onChange(event => received.push(['event', event.selected]));
+  model.subscribe(event => received.push(['event', event.selected]));
   assert.throws(() => selection.set(['A']), error => error === failure);
   assert.deepEqual(received, [
     ['invalidate', ['A']], ['event', ['A']],
@@ -232,25 +231,22 @@ test('reentrant invalidation queues its delta after the current event and drains
   assert.deepEqual(selection.get(), ['A', 'B', 'C']);
 });
 
-test('listeners validate, deduplicate within each channel and aggregate independent errors', () => {
+test('listeners validate, deduplicate and aggregate independent errors', () => {
   const {model, selection} = fixture();
   for (const listener of [null, {}, 'callback']) {
-    assert.throws(() => selection.onChange(listener), /INVALID_SELECTION_LISTENER/);
-    assert.throws(() => selection.onPointerChange(listener), /INVALID_SELECTION_LISTENER/);
+    assert.throws(() => model.subscribe(listener), /INVALID_SELECTION_LISTENER/);
   }
   const events = [];
   const listener = event => events.push(event);
-  const stop = selection.onChange(listener);
-  const duplicateStop = selection.onChange(listener);
-  const pointerStop = selection.onPointerChange(listener);
+  const stop = model.subscribe(listener);
+  const duplicateStop = model.subscribe(listener);
   model.commit(['A'], 'replace', 'point');
-  assert.equal(events.length, 2);
+  assert.equal(events.length, 1);
   assert.equal(stop(), true);
   assert.equal(duplicateStop(), false);
-  assert.equal(pointerStop(), true);
   const first = new Error('first'), second = new Error('second');
-  selection.onChange(() => { throw first; });
-  selection.onChange(() => { throw second; });
+  model.subscribe(() => { throw first; });
+  model.subscribe(() => { throw second; });
   assert.throws(() => selection.add(['B']), error =>
     error instanceof AggregateError && error.errors[0] === first && error.errors[1] === second);
   assert.deepEqual(selection.get(), ['A', 'B']);

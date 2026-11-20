@@ -2,6 +2,7 @@ import {chromium} from 'playwright-core';import assert from 'node:assert/strict'
 import path from 'node:path';
 import {verifySelectionGestures, verifySelectionStroke, verifyTreeSelectionOutlines} from './selection-browser.mjs';
 import {verifyCamera} from './camera-browser.mjs';
+import {verifyViewerInterface} from './viewer-interface-browser.mjs';
 import {verifyViewHighlight} from './view-highlight-browser.mjs';
 import {verifyBackendLifetime} from './backend-lifetime.mjs';
 import {verifyFrameReentry} from './frame-reentry.mjs';
@@ -14,20 +15,20 @@ import {verifySchemaGeometry, verifySchemaPublishedHit, verifySchemaImageReflect
 
 async function verifyViewerOwnership(page) {
   const result = await page.evaluate(async () => {
-    const {createViewer} = await import('/src/index.mjs');
+    const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const host = document.body.appendChild(document.createElement('div'));
-    const viewer = createViewer(host, {document: window.fixture, backend: window.patchmapBackend});
+    const viewer = createDiagnosticViewer(host, {document: window.fixture, backend: window.patchmapBackend});
     try {
       await viewer.ready;
-      const stats = viewer.stats;
+      const stats = viewer.diagnostics.stats;
       const query = viewer.structure;
       viewer.objects.update('I1', {placement: {x: 800}});
-      query.object('I1').x = 0;
-      const observedX = query.object('I1').x;
+      query.get('I1').placement.x = 0;
+      const observedX = query.get('I1').placement.x;
       const statsProtected = !Reflect.set(stats, 'disposed', true);
-      viewer.core.dispose();
-      return {statsProtected, closed: stats.disposed && viewer.core.disposed,
-        observedX, detached: !viewer.canvas && !viewer.frameCanvas && !host.childElementCount};
+      viewer.diagnostics.core.dispose();
+      return {statsProtected, closed: stats.disposed && viewer.diagnostics.core.disposed,
+        observedX, detached: !viewer.diagnostics.canvas && !viewer.diagnostics.frameCanvas && !host.childElementCount};
     } finally {
       viewer.dispose();
       host.remove();
@@ -38,7 +39,7 @@ async function verifyViewerOwnership(page) {
 }
 async function verifyFramePublication(page) {
   await page.evaluate(async () => {
-    const {createViewer} = await import('/src/index.mjs');
+    const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const previous = {request: window.requestAnimationFrame, cancel: window.cancelAnimationFrame};
     const callbacks = new Map();
     let nextId = 0;
@@ -78,11 +79,14 @@ async function verifyFramePublication(page) {
       ]},
     };
     const selected = [];
-    const setup = input => createViewer(host, {
-      document: {schemaVersion: 1, structure, appearance: input}, backend: window.patchmapBackend, capture: true, pixelRatio: 1, animationMs: 200,
-      initialCamera: {pan: {x: 20, y: 20}, zoom: 1}, viewport: {animation: false},
-      onSelect: result => selected.push(result.objectId),
-    });
+    const setup = input => {
+      const viewer = createDiagnosticViewer(host, {
+        document: {schemaVersion: 1, structure, appearance: input}, backend: window.patchmapBackend, capture: true, pixelRatio: 1, animationMs: 200,
+        initialCamera: {pan: {x: 20, y: 20}, zoom: 1}, camera: {animate: false},
+      });
+      viewer.on('click', result => selected.push(result.objectId));
+      return viewer;
+    };
     const state = {
       viewer: setup(appearance), host, selected, setup, appearance,
       advance(ms = 16) {
@@ -93,7 +97,7 @@ async function verifyFramePublication(page) {
         }
       },
       sample(x, y) {
-        const source = state.viewer.frameCanvas;
+        const source = state.viewer.diagnostics.frameCanvas;
         const readback = document.createElement('canvas');
         readback.width = source.width;
         readback.height = source.height;
@@ -127,12 +131,12 @@ async function verifyFramePublication(page) {
 
   await pick(30, 32);
   assert.equal(await page.evaluate(() => frameTest.selected.length), 0);
-  await page.waitForFunction(() => frameTest.viewer.snapshot().assets[0]?.ready, undefined, {polling: 50});
+  await page.waitForFunction(() => frameTest.viewer.diagnostics.snapshot().assets[0]?.ready, undefined, {polling: 50});
   await page.evaluate(() => frameTest.advance());
   await sample(28, 32, [128, 0, 127, 255]);
   await sample(40, 44, [0, 128, 127, 255]);
   await sample(30, 55, [255, 0, 255, 255]);
-  assert.equal(await page.evaluate(() => frameTest.viewer.snapshot().objects[0].elements[2].text), 'TEST');
+  assert.equal(await page.evaluate(() => frameTest.viewer.diagnostics.snapshot().objects[0].elements[2].text), 'TEST');
   const labelVisible = await page.evaluate(() => {
     for (let y = 22; y < 31; y++) {
       for (let x = 21; x < 59; x++) {
@@ -146,11 +150,11 @@ async function verifyFramePublication(page) {
 
   // The outer corner joins/leaves the hit area on the same frame as the larger
   // body and its connection. Geometry changes preserve an existing selection.
-  const initialView = await page.evaluate(() => frameTest.viewer.viewport.snapshot());
+  const initialView = await page.evaluate(() => frameTest.viewer.camera.getState());
   await page.evaluate(() => frameTest.viewer.objects.update('B', {
     bounds: {width: 60, height: 70}, inputs: {label: 'INV'},
   }));
-  const displayedCaption = () => page.evaluate(() => frameTest.viewer.snapshot().objects
+  const displayedCaption = () => page.evaluate(() => frameTest.viewer.diagnostics.snapshot().objects
     .find(o => o.id === 'B').elements.find(e => e.id === 'caption'));
   assert.equal((await displayedCaption()).visible, false);
   assert.equal(await pick(73, 82), null);
@@ -167,7 +171,7 @@ async function verifyFramePublication(page) {
   assert.equal(await pick(73, 82), 'B');
   await page.evaluate(() => frameTest.advance());
   assert.deepEqual(await page.evaluate(() => frameTest.viewer.selection.get()), ['B']);
-  assert.deepEqual(await page.evaluate(() => frameTest.viewer.viewport.snapshot()), initialView);
+  assert.deepEqual(await page.evaluate(() => frameTest.viewer.camera.getState()), initialView);
   assert.equal(await pick(73, 82), null);
   await sample(73, 82, [237, 241, 247, 255]);
   await sample(65, 57, [0, 255, 0, 255]);
@@ -207,9 +211,9 @@ async function verifyFramePublication(page) {
 
   const changes = await page.evaluate(() => {
     const {viewer: v} = frameTest;
-    const read = () => v.snapshot().objects.find(o => o.id === 'A');
+    const read = () => v.diagnostics.snapshot().objects.find(o => o.id === 'A');
     const updates = inputs => v.objects.updateMany([{objectId: 'A', inputs}]);
-    const before = v.stats.orderBuilds;
+    const before = v.diagnostics.stats.orderBuilds;
     updates({level: .4});
     updates({title: '40 W'});
     updates({level: .5});
@@ -238,7 +242,7 @@ async function verifyFramePublication(page) {
     v.objects.update('A', {visible: true});
     frameTest.advance();
     const restored = read();
-    return {before, after: v.stats.orderBuilds, halfway, continued, restarted, full, zero, missing, restored};
+    return {before, after: v.diagnostics.stats.orderBuilds, halfway, continued, restarted, full, zero, missing, restored};
   });
   assert.equal(changes.halfway.display.level, .25);
   assert.equal(changes.halfway.elements[2].text, '40 W');
@@ -260,10 +264,10 @@ async function verifyFramePublication(page) {
     frameTest.viewer.objects.updateMany([{objectId: 'A', inputs: {title: 'latest'}}]);
     frameTest.advance();
   });
-  assert.equal(await page.evaluate(() => frameTest.viewer.snapshot().objects[0].elements[2].visible), false);
+  assert.equal(await page.evaluate(() => frameTest.viewer.diagnostics.snapshot().objects[0].elements[2].visible), false);
   await page.mouse.wheel(0, -2500);
   await page.evaluate(() => frameTest.advance());
-  assert.equal(await page.evaluate(() => frameTest.viewer.snapshot().objects[0].elements[2].text), 'latest');
+  assert.equal(await page.evaluate(() => frameTest.viewer.diagnostics.snapshot().objects[0].elements[2].text), 'latest');
 
   await page.evaluate(async () => {
     frameTest.viewer.dispose();
@@ -283,25 +287,25 @@ async function verifyFramePublication(page) {
     await window.waitForCanvas(frameTest.viewer);
     frameTest.advance();
   });
-  await page.waitForFunction(() => frameTest.viewer.snapshot().assets[0]?.ready, undefined, {polling: 50});
+  await page.waitForFunction(() => frameTest.viewer.diagnostics.snapshot().assets[0]?.ready, undefined, {polling: 50});
   const geometryUpdates = await page.evaluate(() => {
     frameTest.viewer.objects.updateMany([{objectId: 'A', inputs: {level: 1}}]);
     frameTest.advance();
-    return frameTest.viewer.stats.elementRefreshes;
+    return frameTest.viewer.diagnostics.stats.elementRefreshes;
   });
   await sample(40, 48, [255, 0, 0, 255]);
   await page.evaluate(() => frameTest.advance(100));
   await sample(40, 48, [255, 255, 255, 255]);
   await sample(40, 32, [255, 0, 0, 255]);
-  assert.equal(await page.evaluate(() => frameTest.viewer.stats.elementRefreshes), geometryUpdates);
+  assert.equal(await page.evaluate(() => frameTest.viewer.diagnostics.stats.elementRefreshes), geometryUpdates);
   // Freeze a real submitted intermediate frame between the source pan (20) and destination (90).
   const mid = await page.evaluate(() => {
     const v = frameTest.viewer;
-    v.viewport.animation = true;
-    v.viewport.panBy([70,0]);
+    v.camera.configure({animate: true});
+    v.camera.panBy([70,0]);
     frameTest.advance();
     frameTest.advance(60);
-    return v.snapshot().camera.pan.x;
+    return v.diagnostics.snapshot().camera.pan.x;
   });
   assert.ok(mid > 20 && mid < 83);
   const midX = Math.min(Math.round(mid) + 6, 86);
@@ -310,17 +314,17 @@ async function verifyFramePublication(page) {
   await page.evaluate(() => frameTest.advance(250));
   assert.equal(await pick(midX, 39), null);
   const beforeDrag = await page.evaluate(() => {
-    frameTest.viewer.viewport.panBy([-75,0]);
+    frameTest.viewer.camera.panBy([-75,0]);
     frameTest.advance(); frameTest.advance(80);
-    return frameTest.viewer.snapshot().camera.pan.x;
+    return frameTest.viewer.diagnostics.snapshot().camera.pan.x;
   });
   assert.ok(beforeDrag > 15 && beforeDrag < 90);
   await page.mouse.move(5,3); await page.mouse.down(); await page.mouse.move(25,3); await page.mouse.up();
   const dragPosition = await page.evaluate(() => {
     frameTest.advance();
-    const submitted = frameTest.viewer.snapshot().camera.pan.x;
+    const submitted = frameTest.viewer.diagnostics.snapshot().camera.pan.x;
     frameTest.advance(500);
-    return [submitted,frameTest.viewer.snapshot().camera.pan.x];
+    return [submitted,frameTest.viewer.diagnostics.snapshot().camera.pan.x];
   });
   for (const x of dragPosition) assert.ok(Math.abs(x - beforeDrag - 20) < 1e-7);
   await page.evaluate(() => frameTest.finish());
@@ -335,7 +339,7 @@ async function verifyLifecycle(page) {
   });
   const pendingRequest = page.waitForRequest('**/late-patchmap.svg');
   await page.evaluate(async () => {
-    const {createViewer} = await import('/src/index.mjs');
+    const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const create = source => {
       const host = document.createElement('div');
       host.style.cssText = 'position:fixed;left:0;top:0;width:100px;height:100px';
@@ -346,7 +350,7 @@ async function verifyLifecycle(page) {
         definitions: {a: {elements: [{id: 'icon', kind: 'image', asset: 'icon'}, {id: 'square', kind: 'rect'}]}},
         layoutView: {scene: [{ref: 'A', definition: 'a'}]},
       };
-      return {host, viewer: createViewer(host, {document: {schemaVersion: 1, structure, appearance}, backend: window.patchmapBackend})};
+      return {host, viewer: createDiagnosticViewer(host, {document: {schemaVersion: 1, structure, appearance}, backend: window.patchmapBackend})};
     };
     const {host, viewer} = create('/late-patchmap.svg');
     window.lifecycleTest = {host, viewer, create};
@@ -356,18 +360,18 @@ async function verifyLifecycle(page) {
     const {host, viewer} = lifecycleTest;
     viewer.dispose();
     viewer.dispose();
-    return {count: host.querySelectorAll('canvas').length, stats: {...viewer.stats}};
+    return {count: host.querySelectorAll('canvas').length, stats: {...viewer.diagnostics.stats}};
   });
   assert.equal(disposed.count, 0);
   await page.waitForTimeout(30);
   assert.ok(release);
   release();
   await page.waitForTimeout(70);
-  assert.deepEqual(await page.evaluate(() => lifecycleTest.viewer.stats), disposed.stats);
+  assert.deepEqual(await page.evaluate(() => lifecycleTest.viewer.diagnostics.stats), disposed.stats);
 
   await page.route('**/active-patchmap.svg', route => route.abort());
   await page.evaluate(() => { lifecycleTest.active = lifecycleTest.create('/active-patchmap.svg'); });
-  await page.waitForFunction(() => lifecycleTest.active.viewer.snapshot().assets.some(asset => asset.id === 'icon' && asset.failed));
+  await page.waitForFunction(() => lifecycleTest.active.viewer.diagnostics.snapshot().assets.some(asset => asset.id === 'icon' && asset.failed));
   await page.evaluate(() => {
     lifecycleTest.active.viewer.dispose();
     lifecycleTest.active.host.remove();
@@ -382,12 +386,12 @@ async function verifyLifecycle(page) {
   await successRequest;
   const beforeSuccess = await page.evaluate(() => {
     lifecycleTest.success.viewer.dispose();
-    return {...lifecycleTest.success.viewer.stats};
+    return {...lifecycleTest.success.viewer.diagnostics.stats};
   });
   assert.ok(completeSuccess);
   completeSuccess();
   await page.waitForTimeout(80);
-  assert.deepEqual(await page.evaluate(() => lifecycleTest.success.viewer.stats), beforeSuccess);
+  assert.deepEqual(await page.evaluate(() => lifecycleTest.success.viewer.diagnostics.stats), beforeSuccess);
   await page.evaluate(() => lifecycleTest.success.host.remove());
 
   const repeated = await page.evaluate(async () => {
@@ -398,11 +402,11 @@ async function verifyLifecycle(page) {
       await run.viewer.ready;
       run.host.style.width = '120px';
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      if (run.viewer.canvas.width !== 120 * Math.min(devicePixelRatio, 2)) return false;
+      if (run.viewer.diagnostics.canvas.width !== 120 * Math.min(devicePixelRatio, 2)) return false;
       run.viewer.dispose();
-      const frames = run.viewer.stats.frames;
+      const frames = run.viewer.diagnostics.stats.frames;
       await new Promise(resolve => requestAnimationFrame(resolve));
-      if (run.host.childElementCount || run.viewer.stats.frames !== frames) return false;
+      if (run.host.childElementCount || run.viewer.diagnostics.stats.frames !== frames) return false;
       run.host.remove();
     }
     const realRequest = window.requestAnimationFrame;
@@ -418,8 +422,8 @@ async function verifyLifecycle(page) {
       WebGPURenderer.prototype.render = () => { throw new Error('TEST_RENDER_FAILED'); };
       initialize(performance.now());
       try { await broken.viewer.ready; } catch (error) {
-        return error.message === 'TEST_RENDER_FAILED' && broken.viewer.stats.disposed &&
-          broken.viewer.stats.frames === 0 && broken.host.childElementCount === 0;
+        return error.message === 'TEST_RENDER_FAILED' && broken.viewer.diagnostics.stats.disposed &&
+          broken.viewer.diagnostics.stats.frames === 0 && broken.host.childElementCount === 0;
       }
       return false;
     } finally {
@@ -443,16 +447,17 @@ async function verifyConvertedSample(page, url) {
     const initialResponse = await fetch(initialUrl);
     if (!initialResponse.ok) throw new Error('Converted sample runtime inputs unavailable');
     const initial = await initialResponse.json();
-    const {createViewer} = await import('/src/index.mjs');
+    const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const host = document.createElement('div');
     host.style.cssText = 'position:fixed;left:0;top:0;width:960px;height:660px;z-index:1000';
     document.body.append(host);
     const selected = [];
-    const viewer = createViewer(host, {document: data, backend: window.patchmapBackend, capture: true, pixelRatio: 1, onSelect: event => selected.push(event.objectId)});
+    const viewer = createDiagnosticViewer(host, {document: data, backend: window.patchmapBackend, capture: true, pixelRatio: 1});
+    viewer.on('click', event => selected.push(event.objectId));
     const grid = data.structure.find(row => row.kind === 'grid');
-    const ids = [...viewer.structure.grid(grid.id).members,
+    const ids = [...viewer.structure.cellsOf(grid.id),
       ...data.structure.filter(row => row.kind === 'object' && row.placement !== null).map(row => row.id)];
-    const bounds = ids.map(id => viewer.core.object(id));
+    const bounds = ids.map(id => viewer.diagnostics.core.object(id));
     const left = Math.min(...bounds.map(o => o.x));
     const top = Math.min(...bounds.map(o => o.y));
     const width = Math.max(...bounds.map(o => o.x + o.width)) - left;
@@ -460,7 +465,7 @@ async function verifyConvertedSample(page, url) {
     const zoom = Math.min(880 / width, 580 / height);
     const x = (960 - width * zoom) / 2 - left * zoom;
     const y = (660 - height * zoom) / 2 - top * zoom;
-    viewer.setCamera({pan: {x, y}, zoom});
+    viewer.diagnostics.setCamera({pan: {x, y}, zoom});
     viewer.objects.updateMany(initial);
     const [cell] = bounds;
     viewer.objects.updateMany([{objectId: cell.id, inputs: {barVisible: true, level: .5}}]);
@@ -469,7 +474,7 @@ async function verifyConvertedSample(page, url) {
       const zoom = 2;
       const point = [130, 130];
       const pan = {x: point[0] - (object.x + object.width * u) * zoom, y: point[1] - (object.y + object.height * v) * zoom};
-      viewer.setCamera({pan, zoom, animation: false});
+      viewer.diagnostics.setCamera({pan, zoom, animation: false});
       return point;
     }
     window.convertedSample = {viewer, host, selected, focus, cell, device};
@@ -477,7 +482,7 @@ async function verifyConvertedSample(page, url) {
   }, {url, initialUrl: process.env.PATCHMAP_TEST_SCENE_INITIAL
     ? new URL(process.env.PATCHMAP_TEST_SCENE_INITIAL, url).href : url.replace(/\.json$/, '-initial.json')});
   await page.waitForFunction(() => {
-    const snapshot = convertedSample.viewer.snapshot();
+    const snapshot = convertedSample.viewer.diagnostics.snapshot();
     return snapshot.stats.frames > 0 && snapshot.assets.length > 0 && snapshot.assets.every(asset => asset.ready);
   });
   const cellPoint = await page.evaluate(async () => {
@@ -485,10 +490,10 @@ async function verifyConvertedSample(page, url) {
     const point = focus(cell, .27, .77);
     await new Promise(resolve => requestAnimationFrame(resolve));
     const readback = document.createElement('canvas');
-    readback.width = viewer.canvas.width;
-    readback.height = viewer.canvas.height;
+    readback.width = viewer.diagnostics.canvas.width;
+    readback.height = viewer.diagnostics.canvas.height;
     const context = readback.getContext('2d');
-    context.drawImage(viewer.frameCanvas, 0, 0);
+    context.drawImage(viewer.diagnostics.frameCanvas, 0, 0);
     return {point, pixel: [...context.getImageData(...point, 1, 1).data]};
   });
   assert.ok(cellPoint.pixel.every((channel, i) => Math.abs(channel - [12, 115, 191, 255][i]) <= 2), JSON.stringify(cellPoint));
@@ -498,14 +503,14 @@ async function verifyConvertedSample(page, url) {
     const point = focus(device, .5, .5);
     await new Promise(resolve => requestAnimationFrame(resolve));
     const canvas = document.createElement('canvas');
-    canvas.width = viewer.canvas.width;
-    canvas.height = viewer.canvas.height;
+    canvas.width = viewer.diagnostics.canvas.width;
+    canvas.height = viewer.diagnostics.canvas.height;
     const context = canvas.getContext('2d');
-    context.drawImage(viewer.frameCanvas, 0, 0);
+    context.drawImage(viewer.diagnostics.frameCanvas, 0, 0);
     const radius = 24;
     const [x, y] = point;
     const pixels = context.getImageData(x - radius, y - radius, 2 * radius, 2 * radius).data;
-    const snapshot = viewer.snapshot();
+    const snapshot = viewer.diagnostics.snapshot();
     let ink = 0;
     for (let i = 0; i < pixels.length; i += 4) {
       if (pixels[i] < 220 && pixels[i + 2] > pixels[i]) ink++;
@@ -528,7 +533,7 @@ async function verifyConvertedSample(page, url) {
 
 async function verifyValueQueue(page) {
   const result = await page.evaluate(async () => {
-    const {createViewer} = await import('/src/index.mjs');
+    const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const host = document.createElement('div');
     host.style.cssText = 'width:200px;height:100px';
     document.body.append(host);
@@ -542,7 +547,7 @@ async function verifyValueQueue(page) {
     window.cancelAnimationFrame = id => callbacks.delete(id);
     const ids = ['A', 'B', 'C'];
     const frames = [];
-    const viewer = createViewer(host, {
+    const viewer = createDiagnosticViewer(host, {
       document: {schemaVersion: 1, structure: ids.map((id, index) => ({kind: 'object', id, placement: {x: index * 44, y: 0}, bounds: {width: 40, height: 40}})),
       appearance: {
         definitions: {panel: {elements: [
@@ -568,17 +573,17 @@ async function verifyValueQueue(page) {
       frames.length = 0;
       let budgetTime = performance.now();
       Object.defineProperty(performance, 'now', {value: () => budgetTime += 3, configurable: true});
-      const start = viewer.stats.elementRefreshes;
+      const start = viewer.diagnostics.stats.elementRefreshes;
       viewer.objects.updateMany(ids.map(objectId => ({objectId, inputs: {level: .5, label: 'pending'}})));
       step();
-      const first = viewer.snapshot().objects;
-      const elementUpdates = viewer.stats.elementRefreshes - start;
+      const first = viewer.diagnostics.snapshot().objects;
+      const elementUpdates = viewer.diagnostics.stats.elementRefreshes - start;
       viewer.objects.updateMany([{objectId: 'B', inputs: {level: .8}}, {objectId: 'A', inputs: {level: .7}}]);
       step();
-      const second = viewer.snapshot().objects;
+      const second = viewer.diagnostics.snapshot().objects;
       step();
       step();
-      const last = viewer.snapshot().objects;
+      const last = viewer.diagnostics.snapshot().objects;
       return {frames, first, second, last, elementUpdates, pendingFrames: callbacks.size};
     } finally {
       viewer.dispose();
@@ -600,7 +605,7 @@ async function verifyValueQueue(page) {
 
 async function verifyBackendFailures(page) {
   const result = await page.evaluate(async () => {
-    const {createViewer} = await import('/src/index.mjs');
+    const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const {WebGPURenderer} = await import('three/webgpu');
     const rendererPrototype = WebGPURenderer.prototype;
     const originalInit = rendererPrototype.init;
@@ -611,7 +616,7 @@ async function verifyBackendFailures(page) {
       const host = document.createElement('div');
       host.style.cssText = 'width:80px;height:80px';
       document.body.append(host);
-      const viewer = createViewer(host, {
+      const viewer = createDiagnosticViewer(host, {
         backend, document: {schemaVersion: 1, structure: [{kind: 'object', id: 'A', placement: {x: 0, y: 0}, bounds: {width: 20, height: 20}}],
         appearance: {definitions: {a: {elements: [{id: 'solid', kind: 'rect'}]}},
           layoutView: {scene: [{ref: 'A', definition: 'a'}]}}},
@@ -628,7 +633,7 @@ async function verifyBackendFailures(page) {
       Object.defineProperty(navigator, 'gpu', {value: {requestAdapter: async () => null}, configurable: true});
       const fallback = start('auto');
       await fallback.viewer.ready;
-      const adapterFailureFallback = fallback.viewer.stats.backend;
+      const adapterFailureFallback = fallback.viewer.diagnostics.stats.backend;
       fallback.viewer.dispose();
 
       HTMLCanvasElement.prototype.getContext = function(kind, ...options) {
@@ -636,14 +641,14 @@ async function verifyBackendFailures(page) {
       };
       const broken = start('auto');
       const failure = await broken.viewer.ready.then(() => null, error => error.message);
-      const noCanvasAfterFailure = !broken.host.childElementCount && broken.viewer.stats.disposed;
+      const noCanvasAfterFailure = !broken.host.childElementCount && broken.viewer.diagnostics.stats.disposed;
 
       HTMLCanvasElement.prototype.getContext = context;
       const cancelled = start('webgl2');
       cancelled.viewer.dispose();
       const cancellation = await cancelled.viewer.ready.then(() => null, error => error.message);
       await new Promise(resolve => setTimeout(resolve, 80));
-      const noLateMount = !cancelled.host.childElementCount && !cancelled.viewer.stats.frames;
+      const noLateMount = !cancelled.host.childElementCount && !cancelled.viewer.diagnostics.stats.frames;
       let injectLoss = true;
       rendererPrototype.init = async function(...args) {
         if (injectLoss) {
@@ -654,7 +659,7 @@ async function verifyBackendFailures(page) {
       };
       const lost = start('webgl2');
       const earlyLoss = await lost.viewer.ready.then(() => null, error => error.message);
-      const earlyLossClean = lost.viewer.stats.disposed && !lost.viewer.stats.frames && !lost.host.childElementCount;
+      const earlyLossClean = lost.viewer.diagnostics.stats.disposed && !lost.viewer.diagnostics.stats.frames && !lost.host.childElementCount;
       rendererPrototype.init = originalInit;
 
       let liveRenderer;
@@ -665,7 +670,7 @@ async function verifyBackendFailures(page) {
       const live = start('webgl2');
       await live.viewer.ready;
       liveRenderer.onError({api: 'test', message: 'late error'});
-      const asyncErrorClean = live.viewer.stats.disposed && !live.host.childElementCount;
+      const asyncErrorClean = live.viewer.diagnostics.stats.disposed && !live.host.childElementCount;
       return {adapterFailureFallback, failure, noCanvasAfterFailure, cancellation, noLateMount,
         earlyLoss, earlyLossClean, asyncErrorClean};
     } finally {
@@ -701,8 +706,8 @@ await page.addInitScript(mode => {
   window.patchmapBackend = mode === 'auto-no-webgpu' ? 'auto' : mode;
   window.waitForCanvas = async viewer => {
     const deadline = Date.now() + 10000;
-    while (!viewer.canvas) {
-      if (viewer.stats.disposed) await viewer.ready;
+    while (!viewer.diagnostics.canvas) {
+      if (viewer.diagnostics.stats.disposed) await viewer.ready;
       if (Date.now() > deadline) throw new Error('Viewer initialization timed out');
       await new Promise(resolve => setTimeout(resolve, 10));
     }
@@ -715,23 +720,24 @@ try{
  await page.waitForFunction(()=>Boolean(window.viewer));
  await page.evaluate(()=>viewer.ready);
  await page.waitForTimeout(500);
- assert.equal(await page.evaluate(()=>viewer.stats.backend),actual);
- const initial=await page.evaluate(()=>viewer.snapshot());assert.equal(initial.objects.length,4);assert.equal(initial.objects.find(o=>o.id==='G1.0.2').visible,false);
+ assert.equal(await page.evaluate(()=>viewer.diagnostics.stats.backend),actual);
+ const initial=await page.evaluate(()=>viewer.diagnostics.snapshot());assert.equal(initial.objects.length,4);assert.equal(initial.objects.find(o=>o.id==='G1.0.2').visible,false);
  await fs.mkdir(artifactDir,{recursive:true});await page.screenshot({path:path.join(artifactDir,'small-viewer.png')});
- await page.click('#update');await page.waitForTimeout(350);let state=await page.evaluate(()=>viewer.snapshot());assert.equal(state.objects.find(o=>o.id==='I1').display.level,.85);
- await page.click('#zero');await page.waitForTimeout(350);state=await page.evaluate(()=>viewer.snapshot());assert.equal(state.objects.find(o=>o.id==='I1').elements.find(e=>e.id==='fill').height,0);
- await page.click('#missing');await page.waitForTimeout(100);state=await page.evaluate(()=>viewer.snapshot());assert.equal(state.objects.find(o=>o.id==='I1').display.level,undefined);assert.equal(state.objects.find(o=>o.id==='I1').elements.find(e=>e.id==='value').text,'데이터 없음');
- await page.click('#show');await page.waitForTimeout(100);state=await page.evaluate(()=>viewer.snapshot());assert.equal(state.objects.find(o=>o.id==='G1.0.2').visible,true);
+ await page.click('#update');await page.waitForTimeout(350);let state=await page.evaluate(()=>viewer.diagnostics.snapshot());assert.equal(state.objects.find(o=>o.id==='I1').display.level,.85);
+ await page.click('#zero');await page.waitForTimeout(350);state=await page.evaluate(()=>viewer.diagnostics.snapshot());assert.equal(state.objects.find(o=>o.id==='I1').elements.find(e=>e.id==='fill').height,0);
+ await page.click('#missing');await page.waitForTimeout(100);state=await page.evaluate(()=>viewer.diagnostics.snapshot());assert.equal(state.objects.find(o=>o.id==='I1').display.level,undefined);assert.equal(state.objects.find(o=>o.id==='I1').elements.find(e=>e.id==='value').text,'데이터 없음');
+ await page.click('#show');await page.waitForTimeout(100);state=await page.evaluate(()=>viewer.diagnostics.snapshot());assert.equal(state.objects.find(o=>o.id==='G1.0.2').visible,true);
  const box=await page.locator('#map').boundingBox();
- const inverterPoint=await page.evaluate(()=>{const {camera}=viewer.snapshot(),o=viewer.structure.object('I1');return{x:camera.pan.x+(o.x+o.width/2)*camera.zoom,y:camera.pan.y+(o.y+o.height/2)*camera.zoom};});
- await page.mouse.click(box.x+inverterPoint.x,box.y+inverterPoint.y);await page.waitForTimeout(100);assert.equal((await page.evaluate(()=>viewer.snapshot())).selected,'I1');
- await page.mouse.move(box.x+500,box.y+250);await page.mouse.down();await page.mouse.move(box.x+540,box.y+280,{steps:5});await page.mouse.up();await page.mouse.wheel(0,-200);await page.waitForTimeout(200);state=await page.evaluate(()=>viewer.snapshot());assert.ok(state.camera.zoom>initial.camera.zoom);assert.notEqual(state.camera.pan.x,initial.camera.pan.x);
+ const inverterPoint=await page.evaluate(()=>{const {camera}=viewer.diagnostics.snapshot(),o=viewer.structure.get('I1');return{x:camera.pan.x+(o.placement.x+o.bounds.width/2)*camera.zoom,y:camera.pan.y+(o.placement.y+o.bounds.height/2)*camera.zoom};});
+ await page.mouse.click(box.x+inverterPoint.x,box.y+inverterPoint.y);await page.waitForTimeout(100);assert.equal((await page.evaluate(()=>viewer.diagnostics.snapshot())).selected,'I1');
+ await page.mouse.move(box.x+500,box.y+250);await page.mouse.down();await page.mouse.move(box.x+540,box.y+280,{steps:5});await page.mouse.up();await page.mouse.wheel(0,-200);await page.waitForTimeout(200);state=await page.evaluate(()=>viewer.diagnostics.snapshot());assert.ok(state.camera.zoom>initial.camera.zoom);assert.notEqual(state.camera.pan.x,initial.camera.pan.x);
  // A solid red owner then semitransparent blue owner must composite in array order.
- const pixel=await page.evaluate(async()=>{const {createViewer}=await import('/src/index.mjs');const host=document.createElement('div');host.style='width:100px;height:100px';document.body.append(host);const v=createViewer(host,{backend:window.patchmapBackend,capture:true,pixelRatio:1,initialCamera:{pan:{x:20,y:20},zoom:1},document:{schemaVersion:1,structure:[{kind:'object',id:'A',placement:{x:0,y:0},bounds:{width:40,height:40}},{kind:'object',id:'B',placement:{x:0,y:0},bounds:{width:40,height:40}}],appearance:{definitions:{a:{elements:[{id:'bg',kind:'rect',fill:'#ff0000'}]},b:{elements:[{id:'bg',kind:'rect',fill:'#0000ff',opacity:.5}]}},layoutView:{scene:[{ref:'A',definition:'a'},{ref:'B',definition:'b'}]}}}});await v.ready;const c=document.createElement('canvas');c.width=100;c.height=100;const ctx=c.getContext('2d');ctx.drawImage(v.frameCanvas,0,0);const rgba=[...ctx.getImageData(35,35,1,1).data];const hit=v.core.hit(15,15);v.dispose();host.remove();return{rgba,hit};});
- const colorPixel=await page.evaluate(async()=>{const {createViewer}=await import('/src/index.mjs');const h=document.createElement('div');h.style='width:100px;height:100px';document.body.append(h);const v=createViewer(h,{backend:window.patchmapBackend,capture:true,pixelRatio:1,initialCamera:{pan:{x:20,y:20},zoom:1},document:{schemaVersion:1,structure:[{kind:'object',id:'C',placement:{x:0,y:0},bounds:{width:40,height:40}}],appearance:{definitions:{c:{elements:[{id:'bg',kind:'rect',fill:'#377ad6'}]}},layoutView:{scene:[{ref:'C',definition:'c'}]}}}});await v.ready;const c=document.createElement('canvas');c.width=c.height=100;const ctx=c.getContext('2d');ctx.drawImage(v.frameCanvas,0,0);const rgba=[...ctx.getImageData(35,35,1,1).data];v.dispose();h.remove();return rgba;});
+ const pixel=await page.evaluate(async()=>{const {createDiagnosticViewer}=await import('/src/diagnostics.mjs');const host=document.createElement('div');host.style='width:100px;height:100px';document.body.append(host);const v=createDiagnosticViewer(host,{backend:window.patchmapBackend,capture:true,pixelRatio:1,initialCamera:{pan:{x:20,y:20},zoom:1},document:{schemaVersion:1,structure:[{kind:'object',id:'A',placement:{x:0,y:0},bounds:{width:40,height:40}},{kind:'object',id:'B',placement:{x:0,y:0},bounds:{width:40,height:40}}],appearance:{definitions:{a:{elements:[{id:'bg',kind:'rect',fill:'#ff0000'}]},b:{elements:[{id:'bg',kind:'rect',fill:'#0000ff',opacity:.5}]}},layoutView:{scene:[{ref:'A',definition:'a'},{ref:'B',definition:'b'}]}}}});await v.ready;const c=document.createElement('canvas');c.width=100;c.height=100;const ctx=c.getContext('2d');ctx.drawImage(v.diagnostics.frameCanvas,0,0);const rgba=[...ctx.getImageData(35,35,1,1).data];const hit=v.diagnostics.core.hit(15,15);v.dispose();host.remove();return{rgba,hit};});
+ const colorPixel=await page.evaluate(async()=>{const {createDiagnosticViewer}=await import('/src/diagnostics.mjs');const h=document.createElement('div');h.style='width:100px;height:100px';document.body.append(h);const v=createDiagnosticViewer(h,{backend:window.patchmapBackend,capture:true,pixelRatio:1,initialCamera:{pan:{x:20,y:20},zoom:1},document:{schemaVersion:1,structure:[{kind:'object',id:'C',placement:{x:0,y:0},bounds:{width:40,height:40}}],appearance:{definitions:{c:{elements:[{id:'bg',kind:'rect',fill:'#377ad6'}]}},layoutView:{scene:[{ref:'C',definition:'c'}]}}}});await v.ready;const c=document.createElement('canvas');c.width=c.height=100;const ctx=c.getContext('2d');ctx.drawImage(v.diagnostics.frameCanvas,0,0);const rgba=[...ctx.getImageData(35,35,1,1).data];v.dispose();h.remove();return rgba;});
  assert.ok(Math.abs(colorPixel[0]-55)<=1&&Math.abs(colorPixel[1]-122)<=1&&Math.abs(colorPixel[2]-214)<=1,JSON.stringify(colorPixel));
  assert.equal(pixel.hit,'B');assert.ok(pixel.rgba[0]>70&&pixel.rgba[0]<200&&pixel.rgba[2]>70&&pixel.rgba[2]<200&&pixel.rgba[1]<20,JSON.stringify(pixel));
- const frames=state.stats.frames;await page.click('#dispose');await page.waitForTimeout(150);assert.equal(await page.locator('#map canvas').count(),0);assert.equal(await page.evaluate(()=>viewer.stats.disposed),true);const after=await page.evaluate(()=>viewer.stats.frames);await page.waitForTimeout(100);assert.equal(await page.evaluate(()=>viewer.stats.frames),after);assert.deepEqual(errors,[]);
+ const frames=state.stats.frames;await page.click('#dispose');await page.waitForTimeout(150);assert.equal(await page.locator('#map canvas').count(),0);assert.equal(await page.evaluate(()=>viewer.diagnostics.stats.disposed),true);const after=await page.evaluate(()=>viewer.diagnostics.stats.frames);await page.waitForTimeout(100);assert.equal(await page.evaluate(()=>viewer.diagnostics.stats.frames),after);assert.deepEqual(errors,[]);
+ const viewerInterface=await verifyViewerInterface(page);
  const publication=await verifyFramePublication(page);
  const lifecycle=await verifyLifecycle(page);
  const failures=await verifyBackendFailures(page);
@@ -756,5 +762,5 @@ try{
  const kuchinashi=process.env.PATCHMAP_TEST_SCENE
    ? await verifyConvertedSample(page,new URL(process.env.PATCHMAP_TEST_SCENE,baseURL).href) : undefined;
  assert.deepEqual(errors,[]);
- const result={publication,lifecycle,failures,queue,ownership,backendLifetime,reentry,offscreen,orderedImages,orderedLabels,glyphLabels,glyphResources,schemaGeometry,schemaHit,schemaImages,camera,selectionGestures,viewHighlight,kuchinashi,browser:browser.version(),initial,afterInteraction:state,pixel,colorPixel,disposed:true,pageErrors:errors,scope:'Small viewer correctness and optional actual-map sample', actual, mode};await fs.writeFile(path.join(artifactDir,'browser-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({pass:true,browser:result.browser,pixel,colorPixel,frames}));
+ const result={viewerInterface,publication,lifecycle,failures,queue,ownership,backendLifetime,reentry,offscreen,orderedImages,orderedLabels,glyphLabels,glyphResources,schemaGeometry,schemaHit,schemaImages,camera,selectionGestures,viewHighlight,kuchinashi,browser:browser.version(),initial,afterInteraction:state,pixel,colorPixel,disposed:true,pageErrors:errors,scope:'Small viewer correctness and optional actual-map sample', actual, mode};await fs.writeFile(path.join(artifactDir,'browser-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({pass:true,browser:result.browser,pixel,colorPixel,frames}));
 }finally{await browser.close();}

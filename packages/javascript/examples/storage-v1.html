@@ -74,7 +74,7 @@ function applyInteraction() {
   const activeOperation = modifiers.toggle ? 'toggle' : addBox ? 'add' : operation.value;
   const interaction = {drag: modifiers.alt ? 'paint' : addBox ? 'box' : drag.value,
     operation: activeOperation, clearOnBlankClick: activeOperation === 'add' ? 'never' : 'single'};
-  viewer?.setSelectionInteraction(interaction);
+  viewer?.interaction.configure(interaction);
   const dragLabel = {pan:'화면 이동', box:'영역 선택', paint:'칠해서 선택'}[interaction.drag];
   const operationLabel = {replace:'교체', add:'추가', remove:'제거', toggle:'반전'}[interaction.operation];
   interactionState.textContent = `현재: ${dragLabel} / ${operationLabel}`;
@@ -101,7 +101,7 @@ function editable(target) {
 function handleKey(event) {
   if (event.defaultPrevented || composing || event.isComposing || event.keyCode === 229 || editable(event.target)) return;
   if (event.type === 'keydown' && event.key === 'Escape') {
-    viewer?.cancelGesture();
+    viewer?.interaction.cancelGesture();
     event.preventDefault();
   }
   if (!['Shift', 'Alt', 'Control', 'Meta'].includes(event.key)) return;
@@ -129,7 +129,7 @@ layoutView.addEventListener('pointerdown', event => {
 addEventListener('keydown', handleKey, {signal});
 addEventListener('keyup', handleKey, {signal});
 addEventListener('blur', () => {
-  viewer?.cancelGesture();
+  viewer?.interaction.cancelGesture();
   composing = false;
   resetModifiers();
 }, {signal});
@@ -142,7 +142,11 @@ try {
   const doc = await load(real ? '/artifacts/kuchinashi/full-v1.json' : './storage-v1.json');
   const inputs = real ? await load('/artifacts/kuchinashi/full-v1-initial.json') : [{objectId:panel,inputs:{output:0.64}}];
   signal.throwIfAborted();
-  viewer = createViewer(layoutView, {document: doc, view: 'layoutView'});
+  viewer = createViewer(layoutView, {document: doc, view: 'layoutView', ariaLabel: '설비 배치도'});
+  viewer.on('error', error => {
+    cleanup();
+    selection.textContent = error.message;
+  });
   applyInteraction();
   // This example chooses the endpoints and upstream equipment of each selected panel's connections.
   function highlightConnections(selected) {
@@ -152,11 +156,11 @@ try {
       for (const ref of viewer.structure.connectionsOf(id)) connections.add(ref);
     }
     for (const ref of connections) {
-      for (const {source, target} of viewer.structure.connection(ref).links) {
+      for (const {source, target} of viewer.structure.get(ref).links) {
         targets.add(source);
         targets.add(target);
       }
-      for (let id = viewer.structure.parent(ref); id; id = viewer.structure.parent(id)) targets.add(id);
+      for (let id = viewer.structure.parentOf(ref); id; id = viewer.structure.parentOf(id)) targets.add(id);
     }
     viewer.highlight.set([...targets], {dimMultiplier: 0.32});
   }
@@ -164,7 +168,7 @@ try {
     if (relatedHighlight.checked) highlightConnections(viewer.selection.get());
     else viewer.highlight.clear();
   }, {signal});
-  viewer.selection.onChange(({selected}) => {
+  viewer.on('selectionchange', ({selected}) => {
     if (relatedHighlight.checked) highlightConnections(selected);
     const preview = selected.slice(0, 3).join(', ');
     const summary = selected.length ? `선택 ${selected.length}개 · ${preview}${selected.length > 3 ? ', …' : ''}` : '선택한 설비 없음';
@@ -178,16 +182,15 @@ try {
     focus.disabled = false;
     controls.disabled = false;
     cameraControls.disabled = false;
-    const {viewport, rotation} = viewer;
+    const {camera} = viewer;
     const animation = document.querySelector('#camera-animation');
-    animation.checked = viewport.animation;
-    animation.addEventListener('change', () => { viewport.animation = animation.checked; }, {signal});
-    focus.addEventListener('click', () => viewport.focus({targets: panel}), {signal});
-    fitSelection.addEventListener('click', () => viewport.fit({targets: viewer.selection.get()}), {signal});
-    document.querySelector('#fit-all').addEventListener('click', () => viewport.fit(), {signal});
-    document.querySelector('#zoom-in').addEventListener('click', () => viewport.zoomBy(1.25), {signal});
-    document.querySelector('#zoom-out').addEventListener('click', () => viewport.zoomBy(1 / 1.25), {signal});
-    document.querySelector('#rotate').addEventListener('click', () => rotation.rotateBy(90), {signal});
+    animation.addEventListener('change', () => { camera.configure({animate: animation.checked}); }, {signal});
+    focus.addEventListener('click', () => camera.focus(panel), {signal});
+    fitSelection.addEventListener('click', () => camera.fit(viewer.selection.get()), {signal});
+    document.querySelector('#fit-all').addEventListener('click', () => camera.fit(), {signal});
+    document.querySelector('#zoom-in').addEventListener('click', () => camera.zoomBy(1.25), {signal});
+    document.querySelector('#zoom-out').addEventListener('click', () => camera.zoomBy(1 / 1.25), {signal});
+    document.querySelector('#rotate').addEventListener('click', () => camera.rotateBy(90), {signal});
   }
 } catch (error) {
   if (!closed) {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 export async function verifyOffscreenRetention(page) {
   const result = await page.evaluate(async () => {
     const {WebGPURenderer} = await import('three/webgpu');
-    const {createViewer} = await import('/src/index.mjs');
+    const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const render = WebGPURenderer.prototype.render;
     let submittedScene;
     WebGPURenderer.prototype.render = function (scene, camera) {
@@ -29,7 +29,7 @@ export async function verifyOffscreenRetention(page) {
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     }
     try {
-      viewer = createViewer(host, {
+      viewer = createDiagnosticViewer(host, {
         backend: window.patchmapBackend, pixelRatio: 1,
         document: {schemaVersion: 1, structure: ['a', 'b'].map((id, i) =>
           ({kind: 'object', id, placement: {x: i * 50, y: 0}, bounds: {width: 40, height: 40}})),
@@ -47,19 +47,19 @@ export async function verifyOffscreenRetention(page) {
       viewer.objects.update('a', {visible: false});
       await afterFrame();
       const stillShared = releases === 0 && submittedLabelTextures().has(texture);
-      viewer.setCamera({animation: false, pan: {x: 2000, y: 2000}, zoom: 1});
+      viewer.diagnostics.setCamera({animation: false, pan: {x: 2000, y: 2000}, zoom: 1});
       await afterFrame();
       const retained = submittedLabelTextures().has(texture);
-      const before = viewer.stats.frames;
+      const before = viewer.diagnostics.stats.frames;
       for (let i = 0; i < 1000; i++) {
         viewer.objects.updateMany([{objectId: 'b', inputs: {title: String(i)}}]);
       }
-      const revision = viewer.core.revision;
+      const revision = viewer.diagnostics.core.revision;
       await afterFrame();
-      const idleFrames = viewer.stats.frames - before;
-      viewer.setCamera({animation: false, pan: {x: 20, y: 20}, zoom: 1});
+      const idleFrames = viewer.diagnostics.stats.frames - before;
+      viewer.diagnostics.setCamera({animation: false, pan: {x: 20, y: 20}, zoom: 1});
       await afterFrame();
-      const label = viewer.snapshot().objects.find(o => o.id === 'b').elements[0];
+      const label = viewer.diagnostics.snapshot().objects.find(o => o.id === 'b').elements[0];
       return {initialTextures: textures.size, stillShared, releases, retained, idleFrames,
         queued: logical.length, latestRevision: logical.at(-1)?.[1] === revision,
         restored: label.visible && label.text === '999'};

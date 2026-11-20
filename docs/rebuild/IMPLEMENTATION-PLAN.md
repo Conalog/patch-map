@@ -9,7 +9,7 @@
 | 경계 | 입력과 소유권 | 결과 |
 | --- | --- | --- |
 | 구조 해석 | `src/structure.mjs`에서 v1 객체·격자·결선·계층과 객체→결선 역참조를 한 번 구성한다. 좌표·크기·회전·ID·끝점의 유효성을 검사한다. | 구조 내 ID는 문자열이며 서로 유일하다. 빈 셀은 레코드가 없고 표현에서 숨긴 셀은 구조에 남는다. 관계의 ID와 끝점 배열 순서를 보존한다. |
-| 구조 단독 사용 | 패키지 `/core`의 `createStructure(document)`가 같은 해석을 호출한다. | `object(id)`, `grid(id)`, `connection(id)`, `connectionsOf(objectId)`로 조회한다. 없는 ID는 종류별 조회에서 `undefined`, 관계 ID 조회에서 빈 배열을 반환한다. 반환 레코드·배열은 내부 자료를 변경할 수 없다. |
+| 구조 단독 사용 | 패키지 `/core`의 `createStructure(document)`가 같은 해석을 호출한다. | `get(id)`로 구조를 읽고 `cellsOf`, `connectionsOf`, `serialMembersOf`, `parentOf`, `childrenOf`로 관계를 조회한다. 없는 ID는 종류별 조회에서 `undefined`, 관계 ID 조회에서 빈 배열을 반환한다. 반환 레코드·배열은 내부 자료를 변경할 수 없다. |
 | 뷰어 초기화 | `createDocumentCore(document, view)`가 같은 구조 해석 결과를 실행 상태로 소유한다. 표현만 별도로 검증해 구조 ID와 연결한다. `createViewer`는 이 코어로 시작한다. | 구조 해석과 표현 바인딩이 완료된 뒤 캔버스와 렌더 자원을 생성한다. 한 뷰어 안에 분석용 구조 복제본을 별도로 만들지 않는다. |
 | 렌더와 선택 | `src/three-viewer.mjs`는 코어 변경을 구독하고 실제 표시 자원·보간값과 선택에 필요한 표시 경계만 보관한다. | 우선 순위는 코어의 표현 배열에서 한 번 만든다. 뷰어가 같은 순위를 이용해 그리고 선택한다. 서비스는 조회·업무 계산·영구 저장을 담당한다. |
 
@@ -51,7 +51,7 @@
 | --- | --- | --- |
 | v1 구조, ID, 격자 점유, 결선·계층 | `src/structure.mjs` | `node --test tests/storage-structure.test.mjs` |
 | 저장 표현, 두 뷰, 기하와 입력 수락 | `src/stored-appearance.mjs`, `src/tree-view.mjs`, `src/core.mjs`, `src/geometry-reader.mjs` | `node --test tests/core.test.mjs tests/stored-views.test.mjs tests/schema-geometry.test.mjs tests/object-updates.test.mjs` |
-| 카메라와 대상 맞춤 | `src/viewport.mjs`, `src/camera-geometry.mjs`, `src/view-bounds.mjs` | `tests/camera-geometry.test.mjs`, `tests/view-bounds.test.mjs`; 화면 변경 시 `node tests/camera-browser.mjs` |
+| 카메라와 대상 맞춤 | `src/viewport.mjs`, `src/camera-geometry.mjs`, `src/view-bounds.mjs` | `tests/viewport.test.mjs`, `tests/camera-geometry.test.mjs`, `tests/view-bounds.test.mjs`. 화면 변경 시 `npm run test:browser` |
 | 선택, 포인터와 뷰별 강조 | `src/selection-*.mjs`, `src/pointer-observation.mjs`, `src/view-highlight.mjs` | 해당 `tests/*.test.mjs`; 화면 변경 시 `tests/selection-browser.mjs`, `tests/view-highlight-browser.mjs` |
 | 프레임 발행·배칭·글리프·백엔드 수명 | `src/three-viewer.mjs`, `src/rect-batch.mjs`, `src/glyph-atlas.mjs`, `src/three-backend.mjs` | `npm run test:browser`; 영향에 따라 `tests/frame-reentry.mjs`, `tests/schema-geometry-browser.mjs`, `tests/ordered-images.mjs` |
 | 운영 원본의 명시적 v1 변환 | `tools/kuchinashi.mjs`, `tools/kuchinashi-v1.mjs` | `node --test tests/kuchinashi.test.mjs tests/kuchinashi-v1.test.mjs`와 원본 변환 손실 보고 |

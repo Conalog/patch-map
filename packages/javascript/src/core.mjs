@@ -53,8 +53,9 @@ function validateFrame(frame) {
   }
 }
 
-function bindAppearance({assets, definitions, scene}) {
+function bindAppearance({assets, definitions, scene}, indexLines) {
   const bindings = new Map();
+  const lines = new Map();
   const sequence = [];
   const elementsByDefinition = new Map();
 
@@ -101,12 +102,14 @@ function bindAppearance({assets, definitions, scene}) {
       bindings.set(node.objectId, {...node, ...elementsByDefinition.get(node.definition)});
       sequence.push({type: 'object', id: node.objectId});
     } else if (node.relationId !== undefined) {
+      if (indexLines) lines.set(node.relationId, node);
       sequence.push({type: 'relation', id: node.relationId, style: node});
     } else {
+      if (indexLines) lines.set(node.id, node);
       sequence.push({type: 'decoration', id: node.id, style: node});
     }
   }
-  return {assets, bindings, sequence};
+  return {assets, bindings, lines, sequence};
 }
 
 export function createDocumentCore(document, view = 'layoutView') {
@@ -125,7 +128,9 @@ function runtimeCore(admitted, projection, view) {
   const {objects, aliases, duplicates} = projection;
   const separateObjects = objects !== admitted.objects;
   const selectedRef = id => aliases?.get(id) ?? id;
-  const {assets, bindings, sequence} = bindAppearance(projection.appearance);
+  // Tree edges are anonymous projected geometry rather than independently
+  // addressable logical objects. Only authored layout lines enter this index.
+  const {assets, bindings, lines, sequence} = bindAppearance(projection.appearance, view === 'layoutView');
   const inputs = new Map();
   const visibilityOverrides = new Map();
   const queries = Object.freeze(structureQueries(admitted, alive));
@@ -146,6 +151,29 @@ function runtimeCore(admitted, projection, view) {
 
   function isVisible(id, binding) {
     return binding !== undefined && (visibilityOverrides.get(id) ?? (binding.visible !== false));
+  }
+
+  function getObject(id) {
+    alive();
+    if (aliases?.has(id)) return undefined;
+    const ref = id;
+    const structure = queries.get(ref);
+    const binding = bindings.get(ref);
+    const line = lines.get(ref);
+    if (!structure && !binding && !line) return undefined;
+    let appearance;
+    if (binding) {
+      appearance = {kind: 'elements', visible: isVisible(ref, binding), elements: structuredClone(binding.elements)};
+    } else if (line) {
+      const style = {};
+      for (const key of ['width', 'color', 'cap', 'join', 'opacity']) {
+        if (Object.hasOwn(line, key)) style[key] = line[key];
+      }
+      appearance = {kind: line.kind === 'polyline' ? 'polyline' : 'line', visible: line.visible !== false, style};
+      if (line.kind === 'polyline') appearance.points = structuredClone(line.points);
+    }
+    const acceptsInputs = admitted.objects.has(ref) || objects.has(ref) || relations.has(ref) || grids.has(ref);
+    return {structure, appearance, inputs: acceptsInputs ? {...inputs.get(ref)} : undefined};
   }
 
   function prepareGeometry(current, patch, fields) {
@@ -200,21 +228,29 @@ function runtimeCore(admitted, projection, view) {
     if (visibilityIds) change.visibilityIds = visibilityIds;
     if (!subscriptions.length) return;
     // A listener can commit another change while this revision is being delivered.
-    notifications.push({change, recipients: subscriptions});
+    const recipients = subscriptions;
+    const finalDiagnostic = recipients.findLastIndex(entry => !entry.service);
+    // Services only need logical IDs. Capture them before a diagnostic listener
+    // is allowed to mutate its final private notification container.
+    const serviceChange = recipients.some(entry => entry.service)
+      ? Object.freeze({revision: change.revision, ids: Object.freeze([...new Set(ids.map(selectedRef))])})
+      : undefined;
+    notifications.push({change, recipients, finalDiagnostic, serviceChange});
     if (dispatching) return;
     dispatching = true;
     let failures;
     try {
       for (let index = 0; index < notifications.length; index++) {
-        const {change: committed, recipients} = notifications[index];
+        const {change: committed, recipients, finalDiagnostic, serviceChange} = notifications[index];
         for (let recipient = 0; recipient < recipients.length; recipient++) {
           const subscription = recipients[recipient];
           if (!subscription.active) continue;
           try {
-            // Notifications own their containers. Only the final recipient can
-            // mutate the original; the usual single renderer needs no copy.
+            // Services own an immutable ID summary. Only the final diagnostic
+            // recipient can mutate the original; one renderer needs no copy.
             const listener = subscription.listener;
-            listener(recipient === recipients.length - 1 ? committed : structuredClone(committed));
+            if (subscription.service) listener(serviceChange);
+            else listener(recipient === finalDiagnostic ? committed : structuredClone(committed));
           } catch (error) {
             (failures ??= []).push(error);
           }
@@ -350,6 +386,7 @@ function runtimeCore(admitted, projection, view) {
       const change = shared ? patch : update;
       if (!shared) validateObjectPatch(change, true);
       const id = shared ? update : change.objectId;
+      if (aliases?.has(id)) throw new Error(`UNKNOWN_OBJECT:${id}`);
       const owner = inputOwner(id);
       if (Object.hasOwn(change, 'inputs')) {
         prepareInputs(pendingInputs, owner, sharedInputs ?? readInputs(change.inputs));
@@ -370,11 +407,27 @@ function runtimeCore(admitted, projection, view) {
     commitObjects(pendingInputs, pendingGeometry, pendingVisibility, publishValues);
   }
 
+  function subscribe(listener, service = false) {
+    alive();
+    let subscription = subscriptions.find(entry => entry.listener === listener && entry.service === service);
+    if (!subscription) {
+      subscription = {listener, active: true, service};
+      subscriptions = [...subscriptions, subscription];
+    }
+    return () => {
+      if (!subscription.active) return false;
+      subscription.active = false;
+      subscriptions = subscriptions.filter(entry => entry !== subscription);
+      return true;
+    };
+  }
+
   const runtime = {
     get revision() { return revision; },
     get disposed() { return disposed; },
     get structure() { return queries; },
     objects: Object.freeze({
+      get: getObject,
       update(id, patch) { updateObjects([id], patch, true); },
       updateMany(updates, patch) { updateObjects(updates, patch, arguments.length > 1); },
     }),
@@ -398,20 +451,8 @@ function runtimeCore(admitted, projection, view) {
     values(id) { alive(); return {...inputs.get(inputOwner(id))}; },
     assets() { alive(); return structuredClone(assets); },
     visible(id) { alive(); object(id); return isVisible(id, bindings.get(id)); },
-    subscribe(listener) {
-      alive();
-      let subscription = subscriptions.find(entry => entry.listener === listener);
-      if (!subscription) {
-        subscription = {listener, active: true};
-        subscriptions = [...subscriptions, subscription];
-      }
-      return () => {
-        if (!subscription.active) return false;
-        subscription.active = false;
-        subscriptions = subscriptions.filter(entry => entry !== subscription);
-        return true;
-      };
-    },
+    subscribe(listener) { return subscribe(listener); },
+    onObjectsChange(listener) { return subscribe(listener, true); },
     hit(x, y) {
       alive();
       finite(x, 'hit.x');
@@ -453,6 +494,7 @@ function runtimeCore(admitted, projection, view) {
       grids.clear();
       relations.clear();
       bindings.clear();
+      lines.clear();
       for (const key of Object.keys(assets)) delete assets[key];
       inputs.clear();
       visibilityOverrides.clear();

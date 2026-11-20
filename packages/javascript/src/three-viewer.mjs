@@ -1,4 +1,5 @@
 import {createViewport} from './viewport.mjs';
+import {createViewerSignal} from './viewer-signal.mjs';
 import {intersectsLabelWindow, labelWindow} from './camera-geometry.mjs';
 import {readObjectGeometry} from './geometry-reader.mjs';
 import * as THREE from 'three';
@@ -85,12 +86,17 @@ function drawLabel(text, color, width, height) {
   return texture;
 }
 
-export function createViewer(container, options = {}) {
+export function createViewer(container, options) {
+  return mountViewer(container, options);
+}
+
+export function mountViewer(container, options = {}, diagnostics) {
   const {
-    onSelect = () => {}, animationMs = 0, selectionOutlineColor = '#ef6c00',
-    pixelRatio = Math.min(devicePixelRatio, 2), capture = false, onFrame, backend = 'auto',
+    ariaLabel, animationMs = 0, selectionOutlineColor = '#ef6c00',
+    pixelRatio = Math.min(devicePixelRatio, 2), backend = 'auto',
   } = options;
-  if (!container?.appendChild || !Number.isFinite(animationMs) || animationMs < 0 ||
+  const {capture = false, onFrame, initialCamera} = diagnostics ?? {};
+  if ((ariaLabel !== undefined && typeof ariaLabel !== 'string') || !container?.appendChild || !Number.isFinite(animationMs) || animationMs < 0 ||
       !Number.isFinite(pixelRatio) || pixelRatio <= 0 || !['auto', 'webgpu', 'webgl2'].includes(backend)) {
     throw new Error('INVALID_VIEWER_OPTIONS');
   }
@@ -99,13 +105,12 @@ export function createViewer(container, options = {}) {
   if (typeof selectionOutlineColor === 'string') outlineColor.setStyle(selectionOutlineColor.trim());
   if (!Number.isFinite(outlineColor.r)) throw new Error('INVALID_SELECTION_OUTLINE_COLOR');
 
-  const interaction = selectionInteraction(options.selectionInteraction);
+  const interaction = selectionInteraction(options.interaction);
   const core = createDocumentCore(options.document, options.view ?? 'layoutView');
   let viewDirty = true;
   let viewport;
   try {
-    viewport = createViewport({initialCamera: options.initialCamera, zoomLimits: options.zoomLimits,
-      viewport: options.viewport}, {bounds: core.viewBounds,
+    viewport = createViewport({initialCamera, camera: options.camera}, {bounds: core.viewBounds,
       request() { viewDirty = true; request(); },
       alive() { if (stats.disposed) throw new Error('DISPOSED'); },
     });
@@ -113,7 +118,6 @@ export function createViewer(container, options = {}) {
     core.dispose();
     throw error;
   }
-  const wheelModifier = options.viewport?.wheel?.activationModifier ?? 'none';
   // The standalone core owns its lifetime. A mounted core closes with its viewer.
   const releaseCore = core.dispose;
   core.dispose = () => dispose();
@@ -138,11 +142,6 @@ export function createViewer(container, options = {}) {
   const geometryDirty = new Set();
   const animations = new Set();
   const stats = {frames: 0, objectRefreshes: 0, elementRefreshes: 0, textUploads: 0, glyphPages: 0, glyphLabels: 0, glyphInstances: 0, orderBuilds: 1, assetErrors: 0, backend: null, disposed: false};
-  const publicStats = {};
-  for (const key of Object.keys(stats)) {
-    Object.defineProperty(publicStats, key, {enumerable: true, get: () => stats[key]});
-  }
-  Object.freeze(publicStats);
   const pendingView = viewport.pending;
   let published;
   let publishedAt = 0;
@@ -194,7 +193,10 @@ export function createViewer(container, options = {}) {
     },
   });
   const picker = createSelectionPicker(pickOrder, () => publishedAt, animationMs);
-  const pointer = createSelectionPointer({interaction, selection, onSelect, view: () => published, picker,
+  const clicks = createViewerSignal();
+  const errors = createViewerSignal();
+  const pointer = createSelectionPointer({interaction, selection, view: () => published, picker,
+    onClick(event) { if (clicks.observed) clicks.emit(Object.freeze(event)); },
     pan(dx, dy) { viewport.dragPanBy([dx, dy]); },
   });
   let order = 0;
@@ -261,6 +263,12 @@ export function createViewer(container, options = {}) {
     geometryDirty.clear();
     logicalChanges?.clear();
     dirty.clear();
+    clicks.clear();
+    try {
+      if (error && stats.frames > 0) errors.emit(error);
+    } finally {
+      errors.clear();
+    }
   }
 
   function meshFor(material, group, kind = 'rect', dimsWithBackground = false) {
@@ -337,7 +345,7 @@ export function createViewer(container, options = {}) {
         }
       } else {
         const lines = entry.type === 'relation'
-          ? core.structure.connection(entry.id).links
+          ? core.structure.get(entry.id).links
           : entry.style.points.slice(1).map((point, i) => ({a: entry.style.points[i], b: point}));
         const radius = entry.style.cap === 'round' ? (entry.style.width ?? 1) / 2 : 0;
         const meshes = lines.map(() => meshFor(rectMaterial(entry.style.color, radius, entry.style.opacity ?? 1), group));
@@ -800,6 +808,7 @@ export function createViewer(container, options = {}) {
       batches.prepare(now, pendingView.zoom);
       const drawStart = onFrame ? performance.now() : 0;
       const draws = drawBackend(renderer, batches.scene, camera);
+      if (stats.disposed) return;
       if (captured) {
         const canvas = renderer.domElement;
         if (captured.width !== canvas.width || captured.height !== canvas.height) {
@@ -824,9 +833,9 @@ export function createViewer(container, options = {}) {
           applied, effects, logical, pending: targetDirty.size, draws, view: {...published}});
       }
     } catch (error) {
-      const mounted = stats.frames > 0;
+      const unhandled = stats.frames > 0 && !errors.observed;
       dispose(error);
-      if (mounted) throw error;
+      if (unhandled) throw error;
     }
   }
 
@@ -847,7 +856,7 @@ export function createViewer(container, options = {}) {
 
   const listeners = {
     wheel(event) {
-      if (!pointer.wheelEnabled() || (wheelModifier === 'control' && !event.ctrlKey && !event.metaKey)) return;
+      if (!pointer.wheelEnabled() || (viewport.wheelActivationModifier === 'control' && !event.ctrlKey && !event.metaKey)) return;
       const p = point(event, pendingView);
       if (!p || !Number.isFinite(event.deltaY)) return;
       const factor = Math.exp(Math.max(-700, Math.min(700, -event.deltaY * .001)));
@@ -907,6 +916,7 @@ export function createViewer(container, options = {}) {
       captured = document.createElement('canvas');
     }
     renderer.domElement.style.cssText = 'width:100%;height:100%;display:block;touch-action:none';
+    if (ariaLabel !== undefined) renderer.domElement.setAttribute('aria-label', ariaLabel);
     container.appendChild(renderer.domElement);
     observer = new ResizeObserver(resize);
     observer.observe(container);
@@ -917,14 +927,48 @@ export function createViewer(container, options = {}) {
     resize();
   }).catch(dispose);
 
-  return {
-    core, structure: core.structure, objects: core.objects, ready, stats: publicStats,
-    selection: selection.api, pointer: pointer.api, highlight: highlight.api,
-    setSelectionInteraction: pointer.setInteraction,
-    cancelGesture: pointer.cancel,
+  const subscriptions = {
+    click: clicks.subscribe,
+    selectionchange: selection.subscribe,
+    objectschange: core.onObjectsChange,
+    gesture: pointer.api.onGesture,
+    hover: pointer.api.onHover,
+    tooltip: pointer.api.onTooltip,
+    camerasettled: viewport.onSettled,
+    error: errors.subscribe,
+  };
+  const handle = {
+    objects: core.objects,
+    structure: core.structure,
+    camera: viewport.camera,
+    selection: selection.api,
+    interaction: Object.freeze({configure: pointer.setInteraction, cancelGesture: pointer.cancel}),
+    highlight: highlight.api,
+    /**
+     * @template {keyof import('./viewer-signal.mjs').ViewerEvents} E
+     * @param {E} type
+     * @param {(event: import('./viewer-signal.mjs').ViewerEvents[E]) => void} listener
+     * @returns {() => void}
+     */
+    on(type, listener) {
+      if (stats.disposed) throw new Error('DISPOSED');
+      if (typeof type !== 'string' || !Object.hasOwn(subscriptions, type) || typeof listener !== 'function') throw new TypeError('INVALID_VIEWER_SUBSCRIPTION');
+      return subscriptions[type](listener);
+    },
+    ready,
+    dispose() { dispose(); },
+  };
+  if (!diagnostics) return Object.freeze(handle);
+
+  const publicStats = {};
+  for (const key of Object.keys(stats)) {
+    Object.defineProperty(publicStats, key, {enumerable: true, get: () => stats[key]});
+  }
+  Object.freeze(publicStats);
+  const inspection = Object.freeze({
+    core, stats: publicStats, setCamera: viewport.setCamera,
     get canvas() { return renderer?.domElement ?? null; },
     get frameCanvas() { return captured ?? renderer?.domElement ?? null; },
-    viewport: viewport.api, rotation: viewport.rotation, setCamera: viewport.setCamera,
     snapshot() {
       const view = published ?? pendingView;
       return {
@@ -949,6 +993,6 @@ export function createViewer(container, options = {}) {
         }),
       };
     },
-    dispose() { dispose(); },
-  };
+  });
+  return Object.freeze({...handle, diagnostics: inspection});
 }

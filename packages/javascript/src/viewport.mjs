@@ -123,51 +123,55 @@ function validateTransform(view, next = view) {
 }
 
 function snapshot(view) {
-  return {centerWorld: center(view), scale: view.zoom};
+  return {center: center(view), zoom: view.zoom, rotation: view.angle};
 }
 
 function state(view) {
   const result = snapshot(view);
   const halfWidth = (Math.abs(view.cos) * (view.width / view.zoom) + Math.abs(view.sin) * (view.height / view.zoom)) / 2;
   const halfHeight = (Math.abs(view.sin) * (view.width / view.zoom) + Math.abs(view.cos) * (view.height / view.zoom)) / 2;
-  const [x, y] = result.centerWorld;
-  result.screenBounds = [x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight];
-  return result;
+  const [x, y] = result.center;
+  return {camera: result, screenBounds: [x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight]};
 }
 
 /** Camera commands share the viewer's pending state and frame submission loop. */
 export function createViewport(options = {}, {bounds, request, alive}) {
-  const configuredLimits = options.zoomLimits !== undefined;
-  const limits = options.zoomLimits ?? [.1, 8];
+  const config = options.camera ?? {};
+  if (options.camera !== undefined && (!options.camera || typeof options.camera !== 'object' || Array.isArray(options.camera))) {
+    throw new TypeError('INVALID_CAMERA_OPTIONS');
+  }
+  let configuredLimits = config.zoomLimits !== undefined;
+  const limits = config.zoomLimits ?? [.1, 8];
   pair(limits, 'ZOOM_LIMITS');
   let minZoom = positive(limits[0], 'ZOOM_LIMITS');
   let maxZoom = positive(limits[1], 'ZOOM_LIMITS');
   if (minZoom > maxZoom) throw new RangeError('INVALID_ZOOM_LIMITS');
-  if (options.viewport !== undefined && (!options.viewport || typeof options.viewport !== 'object')) {
-    throw new TypeError('INVALID_VIEWPORT_OPTIONS');
+  let animationEnabled = config.animate === undefined ? true : config.animate;
+  if (typeof animationEnabled !== 'boolean') throw new TypeError('INVALID_CAMERA_ANIMATION');
+  function wheelModifier(wheel, fallback = 'none') {
+    if (wheel === undefined) return fallback;
+    if (!wheel || typeof wheel !== 'object' || Array.isArray(wheel) ||
+        (wheel.activationModifier !== undefined && !['none', 'control'].includes(wheel.activationModifier))) {
+      throw new TypeError('INVALID_WHEEL_OPTIONS');
+    }
+    return wheel.activationModifier ?? fallback;
   }
-  let animationEnabled = options.viewport?.animation === undefined ? true : options.viewport.animation;
-  if (typeof animationEnabled !== 'boolean') throw new TypeError('INVALID_VIEWPORT_ANIMATION');
-  const wheel = options.viewport?.wheel;
-  if (wheel !== undefined && (!wheel || typeof wheel !== 'object' ||
-      (wheel.activationModifier !== undefined && !['none', 'control'].includes(wheel.activationModifier)))) {
-    throw new TypeError('INVALID_WHEEL_OPTIONS');
-  }
+  let activationModifier = wheelModifier(config.wheel);
   const initialCamera = options.initialCamera;
   if (initialCamera !== undefined && (!Number.isFinite(initialCamera?.pan?.x) ||
       !Number.isFinite(initialCamera?.pan?.y) || !Number.isFinite(initialCamera?.zoom) || initialCamera.zoom <= 0)) {
     throw new Error('INVALID_INITIAL_CAMERA');
   }
-  const initial = options.viewport?.initial;
-  if (initial !== undefined) validateSnapshot(initial);
+  const initial = config.initial;
+  if (initial !== undefined) validatePose(initial);
   const pending = {x: initialCamera?.pan.x ?? 20, y: initialCamera?.pan.y ?? 20,
     zoom: initialCamera?.zoom ?? 1, width: 1, height: 1, angle: 0, cos: 1, sin: 0};
   if (configuredLimits) pending.zoom = clamp(pending.zoom);
   else includeZoom(pending.zoom);
   if (initial !== undefined) {
-    pending.zoom = configuredLimits ? clamp(initial.scale) : initial.scale;
+    pending.zoom = configuredLimits ? clamp(initial.zoom) : initial.zoom;
     includeZoom(pending.zoom);
-    Object.assign(pending, centered(pending, initial.centerWorld));
+    Object.assign(pending, centered(pending, initial.center, pending.zoom, initial.rotation));
   }
   validateTransform(pending);
   let disposed = false;
@@ -205,9 +209,13 @@ export function createViewport(options = {}, {bounds, request, alive}) {
     settleTimer = setTimeout(() => {
       settleTimer = null;
       if (disposed || animation) return;
+      // One delivery describes one settled submission, even when a callback
+      // synchronously changes the camera and publishes another frame. Each
+      // recipient still gets its own detached payload.
+      const settled = {...submitted};
       for (const listener of [...listeners]) {
         if (disposed || !listeners.has(listener)) continue;
-        try { listener(state(submitted)); }
+        try { listener(state(settled)); }
         catch (error) { console.error('HOST_CALLBACK_FAILURE', error); }
       }
     }, 100);
@@ -236,9 +244,9 @@ export function createViewport(options = {}, {bounds, request, alive}) {
   function destination() { return animation?.to ?? pending; }
   function animationChoice(input) {
     if (input === undefined) return animationEnabled;
-    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new TypeError('INVALID_VIEWPORT_ANIMATION');
-    if (input.animation !== undefined && typeof input.animation !== 'boolean') throw new TypeError('INVALID_VIEWPORT_ANIMATION');
-    return input.animation ?? animationEnabled;
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new TypeError('INVALID_CAMERA_ANIMATION');
+    if (input.animate !== undefined && typeof input.animate !== 'boolean') throw new TypeError('INVALID_CAMERA_ANIMATION');
+    return input.animate ?? animationEnabled;
   }
   function launch(next, enabled, {durationMs = 250, normalizeOnComplete = false, resolve, anchor, fit = false} = {}) {
     const to = {...destination(), ...next};
@@ -276,9 +284,9 @@ export function createViewport(options = {}, {bounds, request, alive}) {
     request();
     return {changed, current};
   }
-  function validateSnapshot(value) {
-    if (!value || typeof value !== 'object') throw new TypeError('INVALID_VIEWPORT_SNAPSHOT');
-    pair(value.centerWorld, 'VIEWPORT_SNAPSHOT'); positive(value.scale, 'VIEWPORT_SNAPSHOT');
+  function validatePose(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('INVALID_CAMERA_STATE');
+    pair(value.center, 'CAMERA_STATE'); positive(value.zoom, 'CAMERA_STATE'); finite(value.rotation, 'CAMERA_STATE');
   }
   function padding(value = 16) {
     const result = typeof value === 'number' ? [value, value] : pair(value, 'PADDING');
@@ -386,48 +394,41 @@ export function createViewport(options = {}, {bounds, request, alive}) {
   }
   page?.addEventListener?.('visibilitychange', visibilityChanged);
 
-  const api = Object.freeze({
-    get animation() { check(); return animationEnabled; },
-    set animation(value) {
-      check();
-      if (typeof value !== 'boolean') throw new TypeError('INVALID_VIEWPORT_ANIMATION');
-      if (!value && animation) {
-        apply(animation.to, false);
-        animation.final = true;
-        request();
-      }
-      animationEnabled = value;
-    },
-    focus: input => focus(input, false),
-    fit: input => focus(input, true),
-    panBy: (delta, input) => panBy(delta, input),
-    zoomBy: (factor, anchor, input) => zoomBy(factor, anchor, input),
-    snapshot() { check(); return snapshot(submitted ?? pending); },
-    restore(value, input) {
-      check(); validateSnapshot(value);
+  function onSettled(listener) {
+    check();
+    if (typeof listener !== 'function') throw new TypeError('INVALID_SETTLED_LISTENER');
+    listeners.add(listener);
+    return () => { listeners.delete(listener); if (!listeners.size) clearSettle(); };
+  }
+  const camera = Object.freeze({
+    getState() { check(); return submitted && snapshot(submitted); },
+    setState(value, input) {
+      check(); validatePose(value);
       const enabled = animationChoice(input);
-      const zoom = configuredLimits ? clamp(value.scale) : value.scale;
+      const zoom = configuredLimits ? clamp(value.zoom) : value.zoom;
       const view = destination();
-      const {changed} = launch(centered(view, value.centerWorld, zoom), enabled);
+      const {changed} = launch(centered(view, value.center, zoom, value.rotation), enabled);
       deferredFit = null;
       preserveFirstCenter = true;
       firstRawBasis = null;
       includeZoom(zoom);
       return changed;
     },
-    onSettled(listener) {
+    focus: (targets, input) => focus(targetOptions(targets, input), false),
+    fit: (targets, input) => focus(targetOptions(targets, input), true),
+    panBy: (delta, input) => panBy(delta, input),
+    zoomBy(factor, input) {
       check();
-      if (typeof listener !== 'function') throw new TypeError('INVALID_SETTLED_LISTENER');
-      listeners.add(listener);
-      return () => { listeners.delete(listener); if (!listeners.size) clearSettle(); };
+      const enabled = animationChoice(input);
+      return zoomBy(factor, input?.anchor, {animate: enabled});
     },
-  });
-  const rotation = {
-    get value() { check(); return pending.angle; },
-    set(angle, input) { check(); setRotation(angle, input); return angle; },
-    rotateBy(delta, input) { check(); finite(delta, 'ROTATION'); const angle = finite(destination().angle + delta, 'ROTATION'); setRotation(angle, input); return angle; },
-    reset(input) { check(); setRotation(0, input); return 0; },
-    animateTo(angle, input = {}) {
+    rotateBy(delta, input) {
+      check(); finite(delta, 'ROTATION');
+      const angle = finite(destination().angle + delta, 'ROTATION');
+      setRotation(angle, input);
+      return angle;
+    },
+    rotateTo(angle, input = {}) {
       check(); finite(angle, 'ROTATION');
       if (!input || typeof input !== 'object') throw new TypeError('INVALID_ROTATION_ANIMATION');
       const enabled = animationChoice(input);
@@ -457,11 +458,47 @@ export function createViewport(options = {}, {bounds, request, alive}) {
       if (rawBasis) firstRawBasis = rawBasis;
       return Object.freeze({finished, cancel() { return animation === current && stopAnimation(); }});
     },
-  };
-  Object.freeze(rotation);
+    configure(input) {
+      check();
+      if (!input || typeof input !== 'object' || Array.isArray(input)) throw new TypeError('INVALID_CAMERA_OPTIONS');
+      const enabled = animationChoice(input);
+      const modifier = wheelModifier(input.wheel, activationModifier);
+      let limits;
+      if (input.zoomLimits !== undefined) {
+        limits = pair(input.zoomLimits, 'ZOOM_LIMITS');
+        positive(limits[0], 'ZOOM_LIMITS'); positive(limits[1], 'ZOOM_LIMITS');
+        if (limits[0] > limits[1]) throw new RangeError('INVALID_ZOOM_LIMITS');
+      }
+      const view = destination();
+      const zoom = limits ? Math.max(limits[0], Math.min(limits[1], view.zoom)) : view.zoom;
+      const next = zoom === view.zoom ? view : {...view, ...centered(view, center(view), zoom)};
+      validateTransform(pending, next);
+      // Configuration validates every field before changing policy or interrupting a command.
+      if (zoom !== view.zoom) launch(next, enabled);
+      if (!enabled && animation) {
+        apply(animation.to, false);
+        animation.final = true;
+        request();
+      }
+      if (limits) { [minZoom, maxZoom] = limits; configuredLimits = true; }
+      animationEnabled = enabled;
+      activationModifier = modifier;
+    },
+  });
+  function targetOptions(targets, input) {
+    if (input !== undefined && (!input || typeof input !== 'object' || Array.isArray(input))) {
+      throw new TypeError('INVALID_VIEWPORT_TARGETS');
+    }
+    if (targets !== undefined && typeof targets !== 'string' &&
+        (!Array.isArray(targets) || targets.some(id => typeof id !== 'string'))) {
+      throw new TypeError('INVALID_VIEWPORT_TARGETS');
+    }
+    return {...input, targets};
+  }
 
   return {
-    pending, api, rotation,
+    pending, camera, onSettled,
+    get wheelActivationModifier() { check(); return activationModifier; },
     dragPanBy: delta => panBy(delta, undefined, true),
     wheelZoomBy: (factor, anchor) => zoomBy(factor, anchor, undefined, true),
     resize(width, height) {
@@ -503,7 +540,7 @@ export function createViewport(options = {}, {bounds, request, alive}) {
       if (!Number.isFinite(value?.pan?.x) || !Number.isFinite(value?.pan?.y) ||
           !Number.isFinite(value?.zoom) || value.zoom <= 0) throw new Error('INVALID_CAMERA');
       const zoom = configuredLimits ? clamp(value.zoom) : value.zoom;
-      const {changed} = launch({x: value.pan.x, y: value.pan.y, zoom}, animationChoice(value));
+      const {changed} = launch({x: value.pan.x, y: value.pan.y, zoom}, animationChoice({animate: value.animation}));
       // An explicit camera supplies an absolute screen translation, including
       // before measuring the host. Even an identical call overrides auto fit.
       deferredFit = null;

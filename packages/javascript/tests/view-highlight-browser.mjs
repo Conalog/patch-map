@@ -8,7 +8,7 @@ import {chromium} from 'playwright-core';
 // A flattened screenshot alpha would incorrectly dim overlapping body/bar pixels once.
 export async function verifyViewHighlight(page) {
   return page.evaluate(async () => {
-    const {createViewer} = await import('/src/index.mjs');
+    const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const check = (condition, message, detail) => {
       if (!condition) throw new Error(message + (detail === undefined ? '' : ': ' + JSON.stringify(detail)));
     };
@@ -28,8 +28,8 @@ export async function verifyViewHighlight(page) {
     const mount = options => {
       const host = document.body.appendChild(document.createElement('div'));
       host.style.cssText = 'position:fixed;left:0;top:0;width:320px;height:220px;z-index:10000';
-      const viewer = createViewer(host, {backend: window.patchmapBackend, capture: true, pixelRatio: 1,
-        initialCamera: {pan: {x: 0, y: 0}, zoom: 1}, viewport: {animation: false}, ...options});
+      const viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, capture: true, pixelRatio: 1,
+        initialCamera: {pan: {x: 0, y: 0}, zoom: 1}, camera: {animate: false}, ...options});
       const unit = {viewer, host};
       units.push(unit);
       return viewer;
@@ -39,7 +39,7 @@ export async function verifyViewHighlight(page) {
     const context = canvas.getContext('2d', {willReadFrequently: true});
     const pixels = viewer => {
       context.clearRect(0, 0, 320, 220);
-      context.drawImage(viewer.frameCanvas, 0, 0);
+      context.drawImage(viewer.diagnostics.frameCanvas, 0, 0);
       return context.getImageData(0, 0, 320, 220).data;
     };
     const pixel = (viewer, x, y) => Array.from(pixels(viewer).slice((y * 320 + x) * 4, (y * 320 + x) * 4 + 4));
@@ -61,8 +61,8 @@ export async function verifyViewHighlight(page) {
     };
     const waitCanvas = async viewer => {
       const deadline = Date.now() + 10000;
-      while (!viewer.canvas) {
-        if (viewer.stats.disposed) await viewer.ready;
+      while (!viewer.diagnostics.canvas) {
+        if (viewer.diagnostics.stats.disposed) await viewer.ready;
         check(Date.now() < deadline, 'canvas initialization timeout');
         await new Promise(resolve => setTimeout(resolve, 10));
       }
@@ -101,25 +101,26 @@ export async function verifyViewHighlight(page) {
           {id: 'decoration', kind: 'polyline', points: [[10, 130], [250, 130]], color: '#ff00ff', width: 4}]}});
       const changes = ids.map(objectId => ({objectId, inputs: {level: 1, color: '#ff0000', number: '12.5', korean: '발전량'}}));
       const selections = [], hovers = [];
-      const viewer = mount({document: {schemaVersion: 1, structure, appearance: appearance({})}, onSelect: event => selections.push(event.objectId)});
-      viewer.pointer.onHover(event => hovers.push(event.objectId));
-      viewer.selection.onChange(event => selections.push(event.source));
+      const viewer = mount({document: {schemaVersion: 1, structure, appearance: appearance({})}});
+      viewer.on('click', event => selections.push(event.objectId));
+      viewer.on('hover', event => hovers.push(event.objectId));
+      viewer.on('selectionchange', event => selections.push(event.source));
       const reference = mount({document: {schemaVersion: 1, structure, appearance: appearance({B: .32, C: .32, D: .32})}});
       for (const v of [viewer, reference]) v.objects.updateMany(changes);
       const input = ['A'];
       viewer.highlight.set(input, {dimMultiplier: .32});
       input.push('B'); // Caller mutation must not change the queued target set.
       await initialize(viewer, reference);
-      if (window.patchmapBackend !== 'auto') equal(viewer.stats.backend, window.patchmapBackend, 'requested backend must actually render');
+      if (window.patchmapBackend !== 'auto') equal(viewer.diagnostics.stats.backend, window.patchmapBackend, 'requested backend must actually render');
       const deadline = Date.now() + 10000;
-      while (![viewer, reference].every(v => v.snapshot().assets.every(asset => asset.ready))) {
+      while (![viewer, reference].every(v => v.diagnostics.snapshot().assets.every(asset => asset.ready))) {
         check(Date.now() < deadline, 'image initialization timeout');
         await new Promise(resolve => setTimeout(resolve, 10));
       }
       advance();
       result.elements = compare(viewer, reference, 'element alpha oracle: border, bars, numeric atlas, Korean canvas and image');
-      check(viewer.stats.glyphLabels > 0 && viewer.stats.glyphInstances > 0, 'numeric labels must actually use the glyph atlas', viewer.stats);
-      check(viewer.stats.textUploads > viewer.stats.glyphPages, 'Korean labels must use Canvas textures', viewer.stats);
+      check(viewer.diagnostics.stats.glyphLabels > 0 && viewer.diagnostics.stats.glyphInstances > 0, 'numeric labels must actually use the glyph atlas', viewer.diagnostics.stats);
+      check(viewer.diagnostics.stats.textUploads > viewer.diagnostics.stats.glyphPages, 'Korean labels must use Canvas textures', viewer.diagnostics.stats);
       const clear = pixel(viewer, 310, 210);
       // B's red body and red bar overlap here, outside its labels, icon and relation.
       const composite = 1 - (1 - .32) ** 2;
@@ -127,11 +128,11 @@ export async function verifyViewHighlight(page) {
         'each overlapping element must be dimmed before compositing');
       close(pixel(viewer, 292, 90), pixel(viewer, 112, 90), 'nonselectable equipment must still be dimmed');
       close(pixel(viewer, 101, 25), [clear[0] * .68, 255 * .32 + clear[1] * .68, clear[2] * .68, 255], 'border alpha');
-      const baseCamera = viewer.snapshot().camera;
+      const baseCamera = viewer.diagnostics.snapshot().camera;
       const baseLines = [pixel(viewer, 85, 60), pixel(viewer, 80, 130)];
-      const frames = viewer.stats.frames;
+      const frames = viewer.diagnostics.stats.frames;
       viewer.highlight.set(['A', 'A'], {dimMultiplier: .32}); advance();
-      equal(viewer.stats.frames, frames, 'equivalent set must not request another frame');
+      equal(viewer.diagnostics.stats.frames, frames, 'equivalent set must not request another frame');
       const preserved = pixels(viewer).slice();
       for (const [ids, dimMultiplier] of [[['A', 1], .2], [[''], .2], [['B'], NaN], [['B'], -1], [['B'], 1.01]]) {
         let rejected = false;
@@ -150,12 +151,12 @@ export async function verifyViewHighlight(page) {
       close(pixel(viewer, 112, 90), [255, 0, 0, 255], 'last-before-submit must retain B');
       equal(pixel(viewer, 202, 90), clear, 'last-before-submit must dim C');
       equal([pixel(viewer, 85, 60), pixel(viewer, 80, 130)], baseLines, 'relations and independent decorations must stay unchanged');
-      equal(viewer.snapshot().camera, baseCamera, 'highlight must preserve camera');
+      equal(viewer.diagnostics.snapshot().camera, baseCamera, 'highlight must preserve camera');
       equal(selections, [], 'highlight must not emit selection events');
-      const beforeHit = viewer.core.hit(22, 90);
+      const beforeHit = viewer.diagnostics.core.hit(22, 90);
       equal(beforeHit, 'A', 'zero opacity must retain core hit eligibility');
       // The reference host covers the viewer; dispatch real DOM pointer events to its canvas.
-      for (const type of ['pointermove', 'pointerdown', 'pointerup']) viewer.canvas.dispatchEvent(new PointerEvent(type,
+      for (const type of ['pointermove', 'pointerdown', 'pointerup']) viewer.diagnostics.canvas.dispatchEvent(new PointerEvent(type,
         {bubbles: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX: 22, clientY: 90,
           button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerdown' ? 1 : 0}));
       equal(viewer.selection.get(), ['A'], 'zero-opacity owner remains pointer selectable');
@@ -176,14 +177,14 @@ export async function verifyViewHighlight(page) {
       viewer.objects.updateMany([{objectId: 'C', inputs: {level: .25, color: '#0000ff', number: '98.7', korean: '최신값'}}]); advance();
       equal(pixel(viewer, 202, 90), clear, 'highlight must not reveal hidden nodes');
       viewer.objects.update('C', {visible: true}); advance();
-      const changed = viewer.snapshot().objects.find(node => node.id === 'C');
+      const changed = viewer.diagnostics.snapshot().objects.find(node => node.id === 'C');
       equal(changed.display.level, .25, 'rehydration must consume latest input');
       equal(changed.elements.find(element => element.id === 'korean').text, '최신값', 'rehydrated Korean label');
-      viewer.setCamera({pan: {x: 0, y: 0}, zoom: .2, animation: false}); advance();
-      check(!viewer.snapshot().objects.find(node => node.id === 'C').elements.find(e => e.id === 'number').visible, 'numeric LOD exit');
+      viewer.diagnostics.setCamera({pan: {x: 0, y: 0}, zoom: .2, animation: false}); advance();
+      check(!viewer.diagnostics.snapshot().objects.find(node => node.id === 'C').elements.find(e => e.id === 'number').visible, 'numeric LOD exit');
       viewer.objects.updateMany([{objectId: 'C', inputs: {number: '77.7', korean: '재진입'}}]); advance();
-      viewer.setCamera({pan: {x: 0, y: 0}, zoom: 1, animation: false}); advance();
-      const returned = viewer.snapshot().objects.find(node => node.id === 'C');
+      viewer.diagnostics.setCamera({pan: {x: 0, y: 0}, zoom: 1, animation: false}); advance();
+      const returned = viewer.diagnostics.snapshot().objects.find(node => node.id === 'C');
       equal(returned.elements.find(e => e.id === 'number').text, '77.7', 'LOD return must use latest numeric label');
       equal(returned.elements.find(e => e.id === 'korean').text, '재진입', 'LOD return must use latest canvas label');
       const latest = [{objectId: 'C', inputs: {level: .25, color: '#0000ff', number: '77.7', korean: '재진입'}}];
@@ -194,7 +195,7 @@ export async function verifyViewHighlight(page) {
       undimmed.objects.updateMany([...changes, ...latest]);
       await initialize(undimmed); advance();
       // All instances use the already resolved image source, but await its independent load.
-      while (!undimmed.snapshot().assets.every(asset => asset.ready)) await new Promise(resolve => setTimeout(resolve, 10));
+      while (!undimmed.diagnostics.snapshot().assets.every(asset => asset.ready)) await new Promise(resolve => setTimeout(resolve, 10));
       advance();
       compare(viewer, undimmed, 'clear must restore current values, text and colors');
       viewer.highlight.set(['missing-id'], {dimMultiplier: 0}); advance();
@@ -206,9 +207,9 @@ export async function verifyViewHighlight(page) {
       viewer.highlight.set(['B', 'C'], {dimMultiplier: 0}); advance();
       equal(pixel(viewer, 22, 90), clear, 'filter union replacement must remove A');
       close(pixel(viewer, 112, 90), [255, 0, 0, 255], 'filter union replacement must preserve shared B');
-      const unionFrames = viewer.stats.frames;
+      const unionFrames = viewer.diagnostics.stats.frames;
       viewer.highlight.set(['C', 'B', 'B'], {dimMultiplier: 0}); advance();
-      equal(viewer.stats.frames, unionFrames, 'reordered equivalent union must not request a frame');
+      equal(viewer.diagnostics.stats.frames, unionFrames, 'reordered equivalent union must not request a frame');
       result.runtime = {lastBeforeSubmit: true, noExtraFrame: true, zeroOpacityHitAndHover: true,
         selectionStroke: true, linesAndDecorations: true, visibilityAndLod: true, latestInputsAndClear: true};
 
@@ -225,8 +226,8 @@ export async function verifyViewHighlight(page) {
       const layout = mount({document: documentV1, view: 'layoutView'});
       const tree = mount({document: documentV1, view: 'treeView'});
       await initialize(layout, tree);
-      const occurrences = tree.snapshot().objects.filter(node => tree.core.selectionId(node.id) === shared)
-        .map(node => tree.core.object(node.id));
+      const occurrences = tree.diagnostics.snapshot().objects.filter(node => tree.diagnostics.core.selectionId(node.id) === shared)
+        .map(node => tree.diagnostics.core.object(node.id));
       equal(occurrences.length, 2, 'shared logical ID must have two actual tree occurrences');
       const centers = () => occurrences.map(node => pixel(tree, Math.floor(node.x + node.width / 2), Math.floor(node.y + node.height / 2)));
       layout.highlight.set(['grid.0.1'], {dimMultiplier: 0});
@@ -238,7 +239,7 @@ export async function verifyViewHighlight(page) {
       tree.highlight.set(['grid'], {dimMultiplier: 0}); advance();
       equal(centers(), [clear, clear], 'grid ID must not implicitly expand to cell IDs');
       tree.highlight.set(['first'], {dimMultiplier: 0}); advance();
-      const connection = tree.core.object('first');
+      const connection = tree.diagnostics.core.object('first');
       equal(pixel(tree, Math.floor(connection.x + 12), Math.floor(connection.y + 7)), [0, 0, 0, 255], 'connection rendered as a tree node is highlightable');
       const connectionEdge = pixel(tree, Math.floor(connection.x + connection.width + 1), Math.floor(connection.y + connection.height / 2));
       tree.highlight.clear(); advance();
@@ -264,33 +265,33 @@ export async function verifyLateHighlightImage(page) {
   }));
   try {
     await page.evaluate(async url => {
-      const {createViewer} = await import('/src/index.mjs');
+      const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
       const host = document.body.appendChild(document.createElement('div'));
       host.style.cssText = 'position:fixed;left:0;top:0;width:80px;height:80px';
-      const viewer = createViewer(host, {backend: window.patchmapBackend, capture: true, pixelRatio: 1,
+      const viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, capture: true, pixelRatio: 1,
         initialCamera: {pan: {x: 0, y: 0}, zoom: 1},
         document: {schemaVersion: 1, structure: [{kind: 'object', id: 'image', placement: {x: 20, y: 20}, bounds: {width: 30, height: 30}}],
         appearance: {assets: {icon: {source: url}}, definitions: {icon: {elements: [{id: 'image', kind: 'image', asset: 'icon'}]}},
           layoutView: {scene: [{ref: 'image', definition: 'icon'}]}}}});
       window.lateHighlight = {viewer, host};
       await viewer.ready;
-      const before = viewer.stats.frames;
+      const before = viewer.diagnostics.stats.frames;
       viewer.highlight.set(['not-image'], {dimMultiplier: .32});
-      while (viewer.stats.frames === before) await new Promise(requestAnimationFrame);
+      while (viewer.diagnostics.stats.frames === before) await new Promise(requestAnimationFrame);
     }, url);
     assert.ok(complete, 'late image request must already be waiting');
     await complete();
-    await page.waitForFunction(() => lateHighlight.viewer.snapshot().assets[0]?.ready);
+    await page.waitForFunction(() => lateHighlight.viewer.diagnostics.snapshot().assets[0]?.ready);
     const result = await page.evaluate(async () => {
       const {viewer} = lateHighlight;
       await new Promise(requestAnimationFrame);
       const reader = document.createElement('canvas'); reader.width = reader.height = 80;
       const context = reader.getContext('2d');
-      const sample = () => {context.drawImage(viewer.frameCanvas, 0, 0); return Array.from(context.getImageData(30, 30, 1, 1).data);};
+      const sample = () => {context.drawImage(viewer.diagnostics.frameCanvas, 0, 0); return Array.from(context.getImageData(30, 30, 1, 1).data);};
       const dimmed = sample();
-      const before = viewer.stats.frames;
+      const before = viewer.diagnostics.stats.frames;
       viewer.highlight.clear();
-      while (viewer.stats.frames === before) await new Promise(requestAnimationFrame);
+      while (viewer.diagnostics.stats.frames === before) await new Promise(requestAnimationFrame);
       return {dimmed, cleared: sample()};
     });
     const expected = alpha => [237 * (1 - alpha), 255 * alpha + 241 * (1 - alpha), 255 * alpha + 247 * (1 - alpha), 255];
@@ -309,46 +310,47 @@ export async function verifyKuchinashiHighlight(page, fixture) {
     const response = await fetch(fixture);
     if (!response.ok) throw new Error('Missing Kuchinashi v1 fixture: ' + fixture);
     const documentV1 = await response.json();
-    const {createViewer} = await import('/src/index.mjs');
+    const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const panel = 'HXuYYJMgaZG2xy9.0.5', connection = 'C29ZwIFD7KB7VO9';
     const results = [];
     for (const view of ['layoutView', 'treeView']) {
       const host = document.body.appendChild(document.createElement('div'));
       host.style.cssText = 'position:fixed;left:0;top:0;width:600px;height:400px;z-index:10000';
       const picks = [];
-      const viewer = createViewer(host, {document: documentV1, view, backend: window.patchmapBackend,
-        capture: true, pixelRatio: 1, viewport: {animation: false}, onSelect: event => picks.push(event.objectId)});
+      const viewer = createDiagnosticViewer(host, {document: documentV1, view, backend: window.patchmapBackend,
+        capture: true, pixelRatio: 1, camera: {animate: false}});
+      viewer.on('click', event => picks.push(event.objectId));
       try {
         await viewer.ready;
-        const members = viewer.structure.connection(connection).serialMembers;
+        const members = viewer.structure.serialMembersOf(connection);
         const groups = [...new Set(members.map(id => id.split('.')[0]))];
         if (members.length !== 24 || groups.length !== 2 || !members.includes(panel)) throw new Error('Expected cross-grid 24-panel connection');
         const nextFrame = async action => {
-          const before = viewer.stats.frames;
+          const before = viewer.diagnostics.stats.frames;
           action();
           const deadline = Date.now() + 20000;
-          while (viewer.stats.frames === before) {
+          while (viewer.diagnostics.stats.frames === before) {
             if (Date.now() > deadline) throw new Error('Kuchinashi highlight frame timeout');
             await new Promise(requestAnimationFrame);
           }
         };
         const reader = document.createElement('canvas'); reader.width = 600; reader.height = 400;
         const context = reader.getContext('2d', {willReadFrequently: true});
-        const pixels = () => {context.drawImage(viewer.frameCanvas, 0, 0); return context.getImageData(0, 0, 600, 400).data;};
+        const pixels = () => {context.drawImage(viewer.diagnostics.frameCanvas, 0, 0); return context.getImageData(0, 0, 600, 400).data;};
         const probe = id => {
-          const obj = viewer.core.object(id), angle = obj.angle * Math.PI / 180;
+          const obj = viewer.diagnostics.core.object(id), angle = obj.angle * Math.PI / 180;
           const dx = obj.width * .18 * (obj.scaleX ?? 1), dy = obj.height * .33 * (obj.scaleY ?? 1);
           return {x: obj.x + dx * Math.cos(angle) - dy * Math.sin(angle), y: obj.y + dx * Math.sin(angle) + dy * Math.cos(angle)};
         };
         const center = async id => {
           const p = probe(id);
-          await nextFrame(() => viewer.setCamera({pan: {x: 300 - p.x * 2, y: 200 - p.y * 2}, zoom: 2, animation: false}));
+          await nextFrame(() => viewer.diagnostics.setCamera({pan: {x: 300 - p.x * 2, y: 200 - p.y * 2}, zoom: 2, animation: false}));
         };
-        const active = [...members, connection, viewer.structure.parent(connection)];
+        const active = [...members, connection, viewer.structure.parentOf(connection)];
         await nextFrame(() => viewer.selection.set([panel]));
-        const selectedCamera = viewer.snapshot().camera;
+        const selectedCamera = viewer.diagnostics.snapshot().camera;
         await nextFrame(() => viewer.highlight.set(active, {dimMultiplier: 0}));
-        if (viewer.selection.get().length !== 1 || JSON.stringify(viewer.snapshot().camera) !== JSON.stringify(selectedCamera)) {
+        if (viewer.selection.get().length !== 1 || JSON.stringify(viewer.diagnostics.snapshot().camera) !== JSON.stringify(selectedCamera)) {
           throw new Error('Real-map highlight changed selection or camera');
         }
         const sample = () => {const data = pixels(), offset = (200 * 600 + 300) * 4; return Array.from(data.slice(offset, offset + 4));};
@@ -366,19 +368,19 @@ export async function verifyKuchinashiHighlight(page, fixture) {
         if (clearPixels !== 24) throw new Error('A highlighted Kuchinashi member contributed no probe pixel: ' + clearPixels);
         // Use a different real panel; zero alpha may not remove it from pointer selection.
         const memberSet = new Set(members);
-        const dimmed = viewer.snapshot().objects.map(node => viewer.core.selectionId(node.id))
+        const dimmed = viewer.diagnostics.snapshot().objects.map(node => viewer.diagnostics.core.selectionId(node.id))
           .find(id => id && id.includes('.') && !memberSet.has(id));
         if (!dimmed) throw new Error('No nonmember panel in ' + view);
         await center(dimmed);
         const dimmedPixel = sample();
-        const beforeCamera = viewer.snapshot().camera;
-        for (const type of ['pointerdown', 'pointerup']) viewer.canvas.dispatchEvent(new PointerEvent(type,
+        const beforeCamera = viewer.diagnostics.snapshot().camera;
+        for (const type of ['pointerdown', 'pointerup']) viewer.diagnostics.canvas.dispatchEvent(new PointerEvent(type,
           {bubbles: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX: 300, clientY: 200,
             button: 0, buttons: type === 'pointerdown' ? 1 : 0}));
         if (picks.at(-1) !== dimmed || viewer.selection.get().length !== 1) throw new Error('Dimmed real panel did not retain original selectable ID');
         await nextFrame(() => viewer.highlight.clear());
         if (sample().every((value, i) => Math.abs(value - dimmedPixel[i]) <= 5)) throw new Error('Nonmember real panel did not actually dim');
-        if (JSON.stringify(viewer.snapshot().camera) !== JSON.stringify(beforeCamera)) throw new Error('Highlight moved the real-map camera');
+        if (JSON.stringify(viewer.diagnostics.snapshot().camera) !== JSON.stringify(beforeCamera)) throw new Error('Highlight moved the real-map camera');
         results.push({view, panels: clearPixels, groups, dimmedPick: dimmed, selectionCount: 1, cameraStable: true});
       } finally {viewer.dispose(); host.remove();}
     }
