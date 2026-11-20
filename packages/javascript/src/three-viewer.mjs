@@ -151,13 +151,20 @@ export function createViewer(container, options = {}) {
   let observer;
   let unsubscribe;
   let raf = null;
-  const highlightDirty = new Set();
+  let pendingHighlights;
   const aliases = new Map();
-  function markHighlight(id) {
+  function setHighlight(id, selected) {
     const node = nodes.get(id);
-    if (node?.selectable) highlightDirty.add(node);
+    if (node?.selectable && node.selectionId === id) batches.setHighlightVisible(node.highlight, selected);
     const others = aliases.get(id);
-    if (others) for (const alias of others) highlightDirty.add(alias);
+    if (others) for (const alias of others) batches.setHighlightVisible(alias.highlight, selected);
+  }
+  function applyPendingHighlights() {
+    if (!pendingHighlights) return;
+    const {added, removed} = pendingHighlights;
+    pendingHighlights = undefined;
+    for (const id of added) setHighlight(id, true);
+    for (const id of removed) setHighlight(id, false);
   }
   const selection = createSelectionModel({
     isSelectableId(id) {
@@ -165,8 +172,10 @@ export function createViewer(container, options = {}) {
       return (node?.selectable && node.selectionId === id) || aliases.has(id);
     },
     invalidate(added, removed) {
-      for (const id of added) markHighlight(id);
-      for (const id of removed) markHighlight(id);
+      // Keep one delta until the draw. If callers edit selection again before
+      // then, fold the previous delta into the CPU instance buffer first.
+      applyPendingHighlights();
+      pendingHighlights = {added, removed};
       request();
     },
   });
@@ -202,7 +211,7 @@ export function createViewer(container, options = {}) {
     pointer.dispose();
     selection.dispose();
     aliases.clear();
-    highlightDirty.clear();
+    pendingHighlights = undefined;
     if (raf !== null) cancelAnimationFrame(raf);
     raf = null;
     unsubscribe?.();
@@ -760,11 +769,7 @@ export function createViewer(container, options = {}) {
         node.dirtyElements.clear();
       }
       elementDirty.clear();
-      for (const node of highlightDirty) {
-        node.highlight.visible = selection.has(node.selectionId);
-        batches.invalidate(node.highlight);
-      }
-      highlightDirty.clear();
+      applyPendingHighlights();
       dirty.clear();
       const refreshEnd = onFrame ? performance.now() : 0;
       batches.prepare(now, pendingView.zoom);

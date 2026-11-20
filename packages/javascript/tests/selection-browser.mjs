@@ -1,5 +1,51 @@
 import assert from 'node:assert/strict';
 
+export async function verifyTreeHighlights(page) {
+  const result = await page.evaluate(async () => {
+    const {createViewer} = await import('/src/index.mjs');
+    const host = document.body.appendChild(document.createElement('div'));
+    host.style.cssText = 'width:140px;height:150px';
+    const shared = 'grid.0.0';
+    const documentV1 = {schemaVersion: 1, structure: [
+      {kind: 'grid', id: 'grid', rows: 1, columns: 3, placement: {x: 0, y: 0},
+        cellBounds: {width: 24, height: 14}, gap: {x: 0, y: 0}},
+      {kind: 'connection', id: 'first', links: [{source: shared, target: 'grid.0.1'}]},
+      {kind: 'connection', id: 'second', links: [{source: shared, target: 'grid.0.2'}]},
+    ], appearance: {definitions: {node: {elements: [{id: 'body', kind: 'rect', fill: '#000000'}]}},
+      layoutView: {scene: []}, treeView: {roots: ['first', 'second'],
+        defaultNode: {definition: 'node', size: {width: 24, height: 14}}}}};
+    const pan = {x: 4, y: 4};
+    const viewer = createViewer(host, {document: documentV1, view: 'treeView', backend: window.patchmapBackend,
+      capture: true, pixelRatio: 1, initialCamera: {pan, zoom: 1}});
+    try {
+      await viewer.ready;
+      const occurrences = viewer.snapshot().objects.filter(node => viewer.core.selectionId(node.id) === shared)
+        .map(node => viewer.core.object(node.id));
+      const context = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
+      function highlights() {
+        return occurrences.map(({x, y, height}) => {
+          context.drawImage(viewer.frameCanvas, pan.x + x + 1, pan.y + y + height / 2, 1, 1, 0, 0, 1, 1);
+          return context.getImageData(0, 0, 1, 1).data[0] > 120;
+        });
+      }
+      const before = highlights();
+      viewer.selection.set([shared]);
+      viewer.selection.clear();
+      viewer.selection.add([shared]);
+      const pending = highlights();
+      await new Promise(requestAnimationFrame);
+      const selected = highlights();
+      viewer.selection.clear();
+      const clearing = highlights();
+      await new Promise(requestAnimationFrame);
+      return {before, pending, selected, clearing, cleared: highlights()};
+    } finally {viewer.dispose(); host.remove();}
+  });
+  assert.deepEqual(result, {before: [false, false], pending: [false, false], selected: [true, true],
+    clearing: [true, true], cleared: [false, false]});
+  return result;
+}
+
 export async function verifySelectionStroke(page) {
   const samples = await page.evaluate(async () => {
     const {createViewer} = await import('/src/index.mjs');
