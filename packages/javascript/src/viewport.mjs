@@ -49,6 +49,12 @@ function anchored(view, world, screen, zoom, angle) {
   return next;
 }
 
+function fitDurationMs(fromZoom, toZoom) {
+  const ratio = Math.max(fromZoom, toZoom) / Math.min(fromZoom, toZoom);
+  const extraDoublings = Math.max(0, Math.log2(ratio) - 1);
+  return Math.min(400, 320 + 20 * extraDoublings);
+}
+
 function fitPath(from, to, fromCenter, toCenter) {
   // Track the center of the more detailed view. It starts in the overview on
   // zoom-in, and returns to its place in the overview on zoom-out.
@@ -262,8 +268,9 @@ export function createViewport(options = {}, {bounds, request, alive}) {
       if (interrupted && !applied) scheduleSettle();
       return {changed, current: null};
     }
-    const current = {to, fromPoint, toPoint, fitPath: path, fromZoom: pending.zoom, fromAngle: pending.angle,
-      start: retargeting ? frameTime : null, durationMs, normalizeOnComplete, resolve, anchor: anchor && [...anchor], final: immediate};
+    const current = {to, fromPoint, toPoint, fit, fitPath: path, fromZoom: pending.zoom, fromAngle: pending.angle,
+      start: retargeting ? frameTime : null, durationMs: fit ? fitDurationMs(pending.zoom, to.zoom) : durationMs,
+      normalizeOnComplete, resolve, anchor: anchor && [...anchor], final: immediate};
     animation = current;
     if (immediate) apply(to, false);
     request();
@@ -515,7 +522,7 @@ export function createViewport(options = {}, {bounds, request, alive}) {
       if (animation.start === null) animation.start = now;
       const fraction = motion?.matches ? 1 : Math.max(0, Math.min(1, (now - animation.start) / animation.durationMs));
       if (fraction === 0) return false;
-      const eased = 1 - (1 - fraction) ** 3;
+      const eased = animation.fit ? fraction * fraction * (3 - 2 * fraction) : 1 - (1 - fraction) ** 3;
       const sample = fraction === 1 ? animation.to : sampleTransition(pending, animation, eased);
       const changed = apply(sample, false);
       animation.final = fraction === 1;

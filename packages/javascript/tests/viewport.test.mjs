@@ -619,16 +619,42 @@ test('an off-center panel stays in view throughout selection fit and the return 
   for (const [returning, start] of [[false, 0], [true, 500]]) {
     if (returning) api.reset();
     else api.fit({targets: 'panel'});
-    for (const elapsed of [0, 16, 48, 96, 160, 224, 250]) {
+    for (const elapsed of [0, 16, 100, 200, 300, 399, 400]) {
       model.advance(start + elapsed); publish();
       const {x, y, zoom} = model.pending;
-      const progress = 1 - (1 - elapsed / 250) ** 3;
+      const fraction = elapsed / 400;
+      const progress = fraction ** 2 * (3 - 2 * fraction);
       const overviewFraction = returning ? progress : 1 - progress;
       // The same panel travels between its original screen offset and the center in both directions.
       close(x + 2500 * zoom - 400, 250 * overviewFraction);
       close(y - 1800 * zoom - 300, -180 * overviewFraction);
       close(Math.log(zoom / initialZoom) / Math.log(fittedZoom / initialZoom), 1 - overviewFraction);
     }
+  }
+});
+
+test('fit timing follows the zoom ratio from the current view, including pan-only fits', t => {
+  const cases = [
+    [1, 320], [1.5, 320], [2, 320], [2 ** 1.5, 330],
+    [4, 340], [1 / 8, 360], [32, 400], [64, 400],
+  ];
+  for (const [ratio, duration] of cases) {
+    const halfWidth = 400 / ratio;
+    const {model, api, publish} = smooth(t, {versioned: true, viewport: {initial: {centerWorld: [0, 0], scale: 1}}},
+      {left: 100 - halfWidth, right: 100 + halfWidth, top: -1, bottom: 1});
+    // Fit must time the journey from the visible scale, even if a button zoom was just requested.
+    api.zoomBy(3);
+    api.fit({targets: 'panel', padding: 0});
+    model.advance(0); model.advance(duration / 4); publish();
+    const quarterProgress = 5 / 32;
+    if (ratio === 1) close(api.snapshot().centerWorld[0], 100 * quarterProgress);
+    else close(api.snapshot().scale, ratio ** quarterProgress);
+    model.advance(duration - 1); publish();
+    assert.equal(model.animating, true);
+    model.advance(duration); publish();
+    assert.equal(model.animating, false);
+    close(api.snapshot().scale, ratio);
+    close(api.snapshot().centerWorld[0], 100);
   }
 });
 
