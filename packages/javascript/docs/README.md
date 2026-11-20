@@ -15,7 +15,7 @@ const views = ['layoutView', 'treeView'].map(view => createViewer(
   document.getElementById(view), {document: doc, view, onSelect: ({objectId}) => console.log(objectId)}
 ));
 await Promise.all(views.map(v => v.ready));
-for (const v of views) v.setInputs([{objectId:members[1], inputs:{output:0.64}}]);
+for (const v of views) v.objects.update(members[1], {inputs: {output: 0.64}});
 // When the host unmounts, call dispose() on each viewer.
 ```
 
@@ -110,28 +110,50 @@ viewer.rotation.rotateBy(90, {animation: true});
   or `failed`. Reduced motion skips the interpolation. Rotation, pan and zoom use
   the same submitted transform for rendering, label culling and pointer selection.
 
-## Updating an object's layout
+## Updating objects
 
-Use `setGeometry` on a placed, individual object in the layout view. Supply
-`bounds` as a pair of finite positive dimensions in diagram units. Supply any
-of `x`, `y`, and `angle` in `placement`. A bounds-only update keeps the
-top-left pivot and rotation. Existing callers can keep using `setPlacement`.
+Use `viewer.objects.update(objectId, patch)` for one logical ID. Use
+`updateMany(ids, patch)` to apply the same change to a list of IDs, or
+`updateMany(rows)` when each object has its own changes. Each row is
+`{objectId, ...patch}`. The standalone core exposes the same `objects` methods.
 
 ```js
-viewer.setGeometry('INV01', {bounds: {width: 60, height: 70}});
-viewer.setGeometry('INV01', {bounds: {width: 40, height: 40}});
-viewer.setGeometry('INV01', {
-  placement: {x: 120, y: 80},
-  bounds: {width: 60, height: 70}
+viewer.objects.update('roof.0.2', {inputs: {output: 0.64}});
+viewer.objects.updateMany(viewer.structure.grid('roof').members, {visible: false});
+viewer.objects.updateMany([
+  {objectId: 'roof.0.0', inputs: {output: 0}},
+  {objectId: 'roof.0.2', inputs: {output: null}},
+]);
+
+// For an inverter whose text element reads {input: 'label'}.
+viewer.objects.update('inv', {
+  bounds: {width: 60, height: 70},
+  inputs: {label: 'INV 01'},
 });
 ```
 
-The call validates the whole patch before publishing one change. Identical
-geometry leaves the revision unchanged. The next frame uses the new geometry
-for the object's elements, selection outline, pointer hits and attached lines.
-Selection and camera stay in place. Subsequent `focus` and `fit` commands
-read the updated bounds. The caller's stored document retains its original
-values, so the host can decide which changes to save.
+| Patch field | Meaning |
+|---|---|
+| `inputs` | Values keyed by names chosen in the appearance definition. Accepts finite numbers, strings, booleans and `null`. Omitted keys retain their values, `null` clears a key, and 0 sets a numeric zero. A definition can bind an individual element's visibility or height. Unknown input names are kept until cleared. |
+| `visible` | Boolean controlling the object's entire bound representation in this view, including repeated occurrences of its logical ID in the tree. Hiding a layout object preserves its values and its connections. |
+| `placement` | A partial `{x, y, angle}` for a placed individual layout object. Each supplied coordinate must be finite. |
+| `bounds` | Both `width` and `height` in diagram units, finite and positive. Resizing uses the object's existing top-left pivot. Cells, unplaced equipment and tree nodes retain their authored or projected geometry. |
+
+Each call validates every field and ID before committing. On a validation error
+all prior values and the revision remain intact. Repeated rows for the same ID
+apply in order, with the last supplied value winning for each key or field.
+The core publishes at most one accepted revision per call. A subscriber's
+exception is reported after the accepted change. An update affects this viewer's
+runtime. The host owns persistence and can pass shared inputs to each open view.
+
+### Updating an object's layout
+
+With a compound update the object's new placement or size and its dependent
+inputs reach the same submitted frame. Numeric bars can still animate toward
+their new targets. The object's selection outline, pointer hits and attached
+lines follow the submitted geometry. Selection and camera stay in place.
+Subsequent `focus` and `fit` commands read the updated bounds. Large inputs-only
+batches may continue across several frames.
 
 ## Selection and host input
 
@@ -296,7 +318,7 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
   Pointer selection uses the placement, visibility, order and camera submitted
   by the last successful frame. The diagnostic `core.hit` reads current core state.
   The current PoC checks repeated scene entries during admission. The public policy for multiple bindings of one ref is open.
-- `setInputs([{objectId, inputs}])`: validate whole batch before changing state;
+- `objects.updateMany([{objectId, inputs}])`: validate whole batch before changing state;
   omitted input keys retain prior values; **null explicitly clears a key**;
   numeric 0 remains valid. An absent height input hides only that bar. The
   service chooses how to display missing labels and icons.
@@ -310,8 +332,9 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
   definitions share dependencies and keep independent input values. Stored
   `overrides.elements` matches by element ID, merges partial nested fields and
   preserves element order. The older PoC fixture adapter accepts shallow `elementOverrides`.
-- `setVisible(id, boolean)`, `setPlacement(id, {x?,y?,angle?})`, and
-  [`setGeometry(id, {placement?, bounds?})`](#updating-an-objects-layout).
+- Existing PoC callers of `setInputs`, `setVisible`, `setPlacement` and `setGeometry`
+  remain supported. New integrations use [`objects.update` and `updateMany`](#updating-objects).
+  The older `setPlacement` also supports positioned standalone decorations.
   Geometry edits apply to placed layout objects. Unknown fields reject the update.
   Runtime visibility overrides are removed when an object returns to its
   authored visibility. The service owns the original structure and appearance

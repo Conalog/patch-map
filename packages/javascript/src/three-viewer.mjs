@@ -866,10 +866,18 @@ export function createViewer(container, options = {}) {
       for (const id of change.ids) {
         const node = nodes.get(id);
         if (!node) continue;
-        if (change.reason === 'values') {
-          if (node.type !== 'object') continue;
-          const keys = change.keys.get(id);
-          if (updateOffscreenLabels(node, keys, change.revision)) continue;
+        const geometryChanged = change.reason === 'objects' ? change.geometryIds?.has(id)
+          : change.reason === 'geometry' || change.reason === 'placement';
+        const visibilityChanged = change.reason === 'objects' ? change.visibilityIds?.has(id)
+          : change.reason === 'visibility';
+        if (geometryChanged || visibilityChanged) dirty.add(id);
+        if (node.type !== 'object') continue;
+        if (geometryChanged) geometryDirty.add(node);
+        if (visibilityChanged) visibilityDirty.add(id);
+
+        const keys = change.keys?.get(id);
+        if (keys) {
+          if (!geometryChanged && !visibilityChanged && updateOffscreenLabels(node, keys, change.revision)) continue;
           let pending = targetDirty.get(id);
           for (const key of keys) {
             if (!node.dependencies.has(key)) continue;
@@ -880,10 +888,9 @@ export function createViewer(container, options = {}) {
             pending.revision = change.revision;
             if (!pending.keys.includes(key)) pending.keys.push(key);
           }
-        } else {
-          dirty.add(id);
-          if (change.reason === 'visibility') visibilityDirty.add(id);
-          else if (node.type === 'object') geometryDirty.add(node);
+          // A compound move and input update must reach this owner together,
+          // even when other objects exhaust the frame's value budget.
+          if (geometryChanged && pending) visibilityDirty.add(id);
         }
       }
       if (dirty.size || targetDirty.size) request();
@@ -916,7 +923,7 @@ export function createViewer(container, options = {}) {
   }).catch(dispose);
 
   return {
-    core, structure: core.structure, ready, stats: publicStats,
+    core, structure: core.structure, objects: core.objects, ready, stats: publicStats,
     selection: selection.api, pointer: pointer.api, highlight: highlight.api,
     setSelectionInteraction: pointer.setInteraction,
     cancelGesture: pointer.cancel,

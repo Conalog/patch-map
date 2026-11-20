@@ -67,7 +67,10 @@ async function verifyFramePublication(page) {
           {id: 'label', kind: 'text', text: {input: 'title'}, frame: {height: 14, anchor: 'top'}, fill: '#ffffff'},
           {id: 'icon', kind: 'image', asset: 'icon', frame: {width: 10, height: 10}},
         ]},
-        b: {elements: [{id: 'bg', kind: 'rect', fill: '#0000ff', opacity: .5}]},
+        b: {elements: [
+          {id: 'bg', kind: 'rect', fill: '#0000ff', opacity: .5},
+          {id: 'caption', kind: 'text', text: {input: 'label'}, frame: {height: 10, anchor: 'top'}},
+        ]},
       },
       scene: [
         {objectId: 'A', definition: 'a'},
@@ -146,14 +149,23 @@ async function verifyFramePublication(page) {
   // The outer corner joins/leaves the hit area on the same frame as the larger
   // body and its connection. Geometry changes preserve an existing selection.
   const initialView = await page.evaluate(() => frameTest.viewer.viewport.snapshot());
-  await page.evaluate(() => frameTest.viewer.setGeometry('B', {bounds: {width: 60, height: 70}}));
+  await page.evaluate(() => frameTest.viewer.objects.update('B', {
+    bounds: {width: 60, height: 70}, inputs: {label: 'INV'},
+  }));
+  const displayedCaption = () => page.evaluate(() => frameTest.viewer.snapshot().objects
+    .find(o => o.id === 'B').elements.find(e => e.id === 'caption'));
+  assert.equal((await displayedCaption()).visible, false);
   assert.equal(await pick(73, 82), null);
   await sample(73, 82, [237, 241, 247, 255]);
   await page.evaluate(() => frameTest.advance());
+  assert.equal((await displayedCaption()).text, 'INV');
+  assert.equal((await displayedCaption()).visible, true);
   assert.equal(await pick(73, 82), 'B');
   await sample(73, 82, [119, 121, 251, 255]);
   await sample(65, 62, [0, 255, 0, 255]);
-  await page.evaluate(() => frameTest.viewer.setGeometry('B', {bounds: {width: 40, height: 40}}));
+  await page.evaluate(() => frameTest.viewer.objects.update('B', {
+    bounds: {width: 40, height: 40}, inputs: {label: null},
+  }));
   assert.equal(await pick(73, 82), 'B');
   await page.evaluate(() => frameTest.advance());
   assert.deepEqual(await page.evaluate(() => frameTest.viewer.selection.get()), ['B']);

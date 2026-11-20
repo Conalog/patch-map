@@ -225,35 +225,41 @@ function runtimeCore(admitted, appearance, projection, view) {
     return binding !== undefined && (visibilityOverrides.get(id) ?? (binding.visible !== false));
   }
 
-  function applyGeometry(id, current, patch) {
-    if (!record(patch) || Object.keys(patch).some(key => key !== 'placement' && key !== 'bounds')) {
-      throw new Error('INVALID_GEOMETRY_PATCH');
-    }
+  function prepareGeometry(current, patch, fields) {
     if (view === 'treeView' || current.placement === null) throw new Error('VIEW_PLACEMENT_UNSUPPORTED');
     if (current.group !== undefined) throw new Error('CELL_PLACEMENT_UNSUPPORTED');
+    fields ??= validateGeometryFields(patch);
     const next = {...current};
+    if (fields.placement) {
+      const placement = fields.placement;
+      Object.assign(next, placement);
+      if (current.placement) next.placement = {...current.placement, ...placement};
+    }
+    if (fields.bounds) {
+      Object.assign(next, fields.bounds);
+      if (current.bounds) next.bounds = fields.bounds;
+    }
+    return next;
+  }
+
+  function validateGeometryFields(patch) {
+    const fields = {};
     if (Object.hasOwn(patch, 'placement')) {
       const placement = patch.placement;
       if (!record(placement) || Object.keys(placement).some(key => !['x', 'y', 'angle'].includes(key))) {
         throw new Error('PLACEMENT_FIELD_UNSUPPORTED');
       }
-      for (const [key, value] of Object.entries(placement)) next[key] = finite(value, key);
-      if (current.placement) next.placement = {...current.placement, ...placement};
+      fields.placement = {};
+      for (const [key, value] of Object.entries(placement)) fields.placement[key] = finite(value, key);
     }
     if (Object.hasOwn(patch, 'bounds')) {
       const size = patch.bounds;
       if (!record(size) || Object.keys(size).some(key => key !== 'width' && key !== 'height')) {
         throw new Error('INVALID_GEOMETRY_BOUNDS');
       }
-      const dimensions = readBounds(size);
-      Object.assign(next, dimensions);
-      if (current.bounds) next.bounds = dimensions;
+      fields.bounds = readBounds(size);
     }
-    const resized = next.width !== current.width || next.height !== current.height;
-    if (!resized && next.x === current.x && next.y === current.y && next.angle === current.angle) return;
-    objects.set(id, next);
-    if (separateObjects && admitted.objects.has(id)) admitted.objects.set(id, next);
-    emit([id, ...(reverseRelations.get(id) ?? [])], resized ? 'geometry' : 'placement');
+    return fields;
   }
 
   const bounds = createViewBounds({sequence, objects, graph: admitted, bindings, isVisible, selectedRef, duplicates, view});
@@ -264,9 +270,11 @@ function runtimeCore(admitted, appearance, projection, view) {
     return ref;
   }
 
-  function emit(ids, reason, keys) {
+  function emit(ids, reason, keys, geometryIds, visibilityIds) {
     const change = {ids, reason, revision: ++revision};
     if (keys) change.keys = keys;
+    if (geometryIds) change.geometryIds = geometryIds;
+    if (visibilityIds) change.visibilityIds = visibilityIds;
     if (!subscriptions.length) return;
     // A listener can commit another change while this revision is being delivered.
     notifications.push({change, recipients: subscriptions});
@@ -276,10 +284,14 @@ function runtimeCore(admitted, appearance, projection, view) {
     try {
       for (let index = 0; index < notifications.length; index++) {
         const {change: committed, recipients} = notifications[index];
-        for (const {listener, active} of recipients) {
-          if (!active) continue;
+        for (let recipient = 0; recipient < recipients.length; recipient++) {
+          const subscription = recipients[recipient];
+          if (!subscription.active) continue;
           try {
-            listener(committed);
+            // Notifications own their containers. Only the final recipient can
+            // mutate the original; the usual single renderer needs no copy.
+            const listener = subscription.listener;
+            listener(recipient === recipients.length - 1 ? committed : structuredClone(committed));
           } catch (error) {
             (failures ??= []).push(error);
           }
@@ -293,10 +305,154 @@ function runtimeCore(admitted, appearance, projection, view) {
     if (failures) throw new AggregateError(failures, 'SUBSCRIPTION_ERRORS');
   }
 
+  function readInputs(patch) {
+    if (!record(patch)) throw new Error('INPUTS_OBJECT_REQUIRED');
+    const entries = Object.entries(patch);
+    for (const [, value] of entries) {
+      if (value !== null && typeof value !== 'boolean' && typeof value !== 'string' && !Number.isFinite(value)) {
+        throw new Error('INVALID_INPUT');
+      }
+    }
+    return entries;
+  }
+
+  function prepareInputs(pending, id, entries) {
+    const previous = pending.get(id);
+    if (!previous) pending.set(id, entries);
+    else {
+      const merged = previous instanceof Map ? previous : new Map(previous);
+      for (const [key, value] of entries) merged.set(key, value);
+      pending.set(id, merged);
+    }
+  }
+
+  function commitInputs(pending) {
+    const changed = new Map();
+    for (const [id, patch] of pending) {
+      const current = inputs.get(id) ?? Object.create(null);
+      const keys = [];
+      for (const [key, value] of patch) {
+        if (value === null) {
+          if (Object.hasOwn(current, key)) {
+            delete current[key];
+            keys.push(key);
+          }
+        } else if (!Object.is(current[key], value)) {
+          current[key] = value;
+          keys.push(key);
+        }
+      }
+      if (!keys.length) continue;
+      inputs.set(id, current);
+      changed.set(id, keys);
+    }
+    if (duplicates?.size) {
+      for (const [id, keys] of changed) {
+        for (const displayId of duplicates.get(id) ?? []) changed.set(displayId, keys);
+      }
+    }
+    return changed;
+  }
+
+  function prepareVisibility(pending, id, visible) {
+    object(id);
+    if (!bindings.has(id) || typeof visible !== 'boolean') throw new Error('INVALID_VISIBILITY');
+    for (const key of duplicates?.get(id) ?? [id]) pending.set(key, visible);
+  }
+
+  function commitVisibility(pending, includeUnchanged = false) {
+    let changed;
+    for (const [id, visible] of pending ?? []) {
+      if (isVisible(id, bindings.get(id)) === visible) continue;
+      if ((bindings.get(id).visible !== false) === visible) visibilityOverrides.delete(id);
+      else visibilityOverrides.set(id, visible);
+      (changed ??= new Set()).add(id);
+    }
+    return changed && includeUnchanged ? new Set(pending.keys()) : changed;
+  }
+
+  function commitObjects(pendingInputs, pendingGeometry, pendingVisibility, publishValues) {
+    const keys = commitInputs(pendingInputs);
+    let geometryIds;
+    let resized = false;
+    for (const [id, next] of pendingGeometry ?? []) {
+      const current = object(id);
+      const sizeChanged = next.width !== current.width || next.height !== current.height;
+      if (!sizeChanged && next.x === current.x && next.y === current.y && next.angle === current.angle) continue;
+      resized ||= sizeChanged;
+      objects.set(id, next);
+      if (separateObjects && admitted.objects.has(id)) admitted.objects.set(id, next);
+      geometryIds ??= new Set();
+      geometryIds.add(id);
+      for (const relationId of reverseRelations.get(id) ?? []) geometryIds.add(relationId);
+      // An identical supplied input can still have work queued in the view.
+      // Preserve that owner signal so its moved frame consumes pending values.
+      if (pendingInputs.has(id) && !keys.has(id)) keys.set(id, []);
+    }
+    const visibilityIds = commitVisibility(pendingVisibility);
+    const categories = Number(keys.size > 0) + Number(!!geometryIds) + Number(!!visibilityIds);
+    if (categories > 1) {
+      const ids = new Set(keys.keys());
+      for (const id of geometryIds ?? []) ids.add(id);
+      for (const id of visibilityIds ?? []) ids.add(id);
+      emit([...ids], 'objects', keys.size ? keys : undefined, geometryIds, visibilityIds);
+    } else if (geometryIds) emit([...geometryIds], resized ? 'geometry' : 'placement');
+    else if (visibilityIds) emit([...visibilityIds], 'visibility');
+    else if (keys.size || publishValues) emit([...keys.keys()], 'values', keys);
+  }
+
+  function validateObjectPatch(patch, row = false) {
+    if (!record(patch) || Object.keys(patch).some(key =>
+      !['inputs', 'visible', 'placement', 'bounds'].includes(key) && !(row && key === 'objectId'))) {
+      throw new Error('INVALID_OBJECT_PATCH');
+    }
+  }
+
+  function updateObjects(updates, patch, shared) {
+    alive();
+    if (!Array.isArray(updates)) throw new Error('UPDATES_ARRAY_REQUIRED');
+    let sharedInputs;
+    let sharedGeometry;
+    if (shared) {
+      validateObjectPatch(patch);
+      if (Object.hasOwn(patch, 'inputs')) sharedInputs = readInputs(patch.inputs);
+      if (Object.hasOwn(patch, 'visible') && typeof patch.visible !== 'boolean') throw new Error('INVALID_VISIBILITY');
+      sharedGeometry = validateGeometryFields(patch);
+    }
+    const pendingInputs = new Map();
+    let pendingGeometry;
+    let pendingVisibility;
+    let publishValues = !updates.length;
+    for (const update of updates) {
+      const change = shared ? patch : update;
+      if (!shared) validateObjectPatch(change, true);
+      const id = shared ? update : change.objectId;
+      const owner = inputOwner(id);
+      if (Object.hasOwn(change, 'inputs')) {
+        prepareInputs(pendingInputs, owner, sharedInputs ?? readInputs(change.inputs));
+        publishValues = true;
+      }
+      if (Object.hasOwn(change, 'placement') || Object.hasOwn(change, 'bounds')) {
+        const current = pendingGeometry?.get(id) ?? admitted.objects.get(id);
+        if (!current) throw new Error(`UNKNOWN_OBJECT:${id}`);
+        const next = prepareGeometry(current, change, sharedGeometry);
+        (pendingGeometry ??= new Map()).set(id, next);
+      }
+      if (Object.hasOwn(change, 'visible')) {
+        prepareVisibility(pendingVisibility ??= new Map(), id, change.visible);
+      }
+    }
+    commitObjects(pendingInputs, pendingGeometry, pendingVisibility, publishValues);
+  }
+
   const runtime = {
     get revision() { return revision; },
     get disposed() { return disposed; },
     get structure() { return queries; },
+    objects: Object.freeze({
+      update(id, patch) { updateObjects([id], patch, true); },
+      updateMany(updates, patch) { updateObjects(updates, patch, arguments.length > 1); },
+    }),
     selectionId: selectedRef,
     viewBounds(options, angle = 0) { alive(); return bounds.measure(options, angle); },
     sequence() { alive(); return structuredClone(sequence); },
@@ -338,65 +494,32 @@ function runtimeCore(admitted, appearance, projection, view) {
       const pending = new Map();
       for (const update of updates) {
         const objectId = inputOwner(update.objectId);
-        const patch = update.inputs;
-        if (!record(patch)) throw new Error('INPUTS_OBJECT_REQUIRED');
-        const entries = Object.entries(patch);
-        for (const [, value] of entries) {
-          if (value !== null && typeof value !== 'boolean' && typeof value !== 'string' && !Number.isFinite(value)) {
-            throw new Error('INVALID_INPUT');
-          }
-        }
-        const previous = pending.get(objectId);
-        pending.set(objectId, previous ? new Map([...previous, ...entries]) : entries);
+        prepareInputs(pending, objectId, readInputs(update.inputs));
       }
-      const changed = new Map();
-      for (const [id, patch] of pending) {
-        const current = inputs.get(id) ?? Object.create(null);
-        const keys = [];
-        for (const [key, value] of patch) {
-          if (value === null) {
-            if (Object.hasOwn(current, key)) {
-              delete current[key];
-              keys.push(key);
-            }
-          } else if (!Object.is(current[key], value)) {
-            current[key] = value;
-            keys.push(key);
-          }
-        }
-        if (!keys.length) continue;
-        inputs.set(id, current);
-        changed.set(id, keys);
-      }
-      if (duplicates?.size) {
-        for (const [id, keys] of changed) {
-          for (const displayId of duplicates.get(id) ?? []) changed.set(displayId, keys);
-        }
-      }
+      const changed = commitInputs(pending);
       emit([...changed.keys()], 'values', changed);
     },
     setVisible(id, visible) {
       alive();
-      object(id);
-      const binding = bindings.get(id);
-      if (!binding || typeof visible !== 'boolean') throw new Error('INVALID_VISIBILITY');
-      const ids = duplicates?.get(id) ?? [id];
-      if (ids.every(key => isVisible(key, bindings.get(key)) === visible)) return;
-      for (const key of ids) {
-        if ((bindings.get(key).visible !== false) === visible) visibilityOverrides.delete(key);
-        else visibilityOverrides.set(key, visible);
-      }
-      emit(ids, 'visibility');
+      const pending = new Map();
+      prepareVisibility(pending, id, visible);
+      const ids = commitVisibility(pending, true);
+      if (ids) emit([...ids], 'visibility');
     },
     setPlacement(id, placement) {
       alive();
-      applyGeometry(id, object(id), {placement});
+      const next = prepareGeometry(object(id), {placement});
+      commitObjects(new Map(), new Map([[id, next]]), undefined, false);
     },
     setGeometry(id, patch) {
       alive();
       const current = admitted.objects.get(id);
       if (!current) throw new Error(`UNKNOWN_OBJECT:${id}`);
-      applyGeometry(id, current, patch);
+      if (!record(patch) || Object.keys(patch).some(key => key !== 'placement' && key !== 'bounds')) {
+        throw new Error('INVALID_GEOMETRY_PATCH');
+      }
+      const next = prepareGeometry(current, patch);
+      commitObjects(new Map(), new Map([[id, next]]), undefined, false);
     },
     hit(x, y) {
       alive();

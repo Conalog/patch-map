@@ -121,7 +121,7 @@ try {
         const shape = v.core.object(specimen.panel);
         const members = v.structure.connection(specimen.connection).serialMembers;
         // Connection values can arrive before mount and after the first published frame.
-        v.setInputs([{objectId:specimen.connection,inputs:{liveName:'initial'}}]);
+        v.objects.update(specimen.connection, {inputs: {liveName: 'initial'}});
         await v.ready;
         const firstCamera = v.snapshot().camera;
         const nextFrame = async action=>{
@@ -182,8 +182,10 @@ try {
       await page.mouse.click(300,200);
       const published = await page.evaluate(async specimen=>{
         const {v,picks,pixel,nextFrame}=window.observed;
-        v.setInputs([{objectId:specimen.connection,inputs:{liveName:'next'}}]);
-        await nextFrame(()=>v.setVisible(specimen.panel,false));
+        await nextFrame(() => v.objects.updateMany([
+          {objectId: specimen.connection, inputs: {liveName: 'next'}},
+          {objectId: specimen.panel, visible: false},
+        ]));
         const hidden=pixel(), camera=v.snapshot().camera;
         return {picks,hidden,camera,connectionValue:v.core.values(specimen.connection).liveName};
       },specimen);
@@ -211,7 +213,7 @@ try {
       assert.deepEqual(errors,[]);
       await page.evaluate(async panel=>{
         const {v,nextFrame}=window.observed;
-        await nextFrame(()=>v.setVisible(panel,true));
+        await nextFrame(() => v.objects.update(panel, {visible: true}));
       },specimen.panel);
       await page.screenshot({path:artifactDir+'/'+specimen.name+'-'+view+'.png'});
       const result={scene:specimen.name,view,selected:published.picks[0],source:mount.source,

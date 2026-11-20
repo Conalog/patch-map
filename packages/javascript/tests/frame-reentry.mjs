@@ -163,6 +163,28 @@ export async function verifyFrameReentry(page) {
       step();
       const resizedLabel = readC().elements[1];
       result.resize = {wasClipped, visible: resizedLabel.visible, text: resizedLabel.text, applied: frames.at(-1).toSorted()};
+      for (let i = 0; i < ids.length; i++) step();
+      // C is already visible. Its compound edit must present the new title with
+      // the move even when the value budget would normally stop at A.
+      viewer.objects.updateMany([
+        {objectId: 'A', inputs: {color: '#765432'}},
+        {objectId: 'B', inputs: {color: '#765432'}},
+        {objectId: 'C', placement: {x: -105}, inputs: {title: 'MOVED'}},
+      ]);
+      step();
+      result.compoundMove = {text: readC().elements[1].text, applied: frames.at(-1).toSorted()};
+      viewer.objects.updateMany(ids, {inputs: {title: 'QUEUED'}});
+      // The value is accepted but C has not displayed it. Repeating the same
+      // input in a compound edit still pairs its first display with the move.
+      viewer.objects.update('C', {placement: {x: -102}, inputs: {title: 'QUEUED'}});
+      step();
+      result.repeatedTarget = {text: readC().elements[1].text, applied: frames.at(-1).includes('C')};
+      viewer.objects.updateMany(['B', 'C'], {visible: false});
+      step();
+      result.hidden = viewer.snapshot().objects.filter(o => !o.visible).map(o => o.id).sort();
+      viewer.objects.update('C', {visible: true, inputs: {title: 'RESTORED'}});
+      step();
+      result.restored = {visible: readC().visible, text: readC().elements[1].text};
       return result;
     } finally {
       viewer.dispose();
@@ -188,9 +210,14 @@ export async function verifyFrameReentry(page) {
   assert.deepEqual(cases.lod.barPixel, [0, 0, 255, 255]);
   assert.deepEqual(cases.expandedLabel, {hasInk: true, latest: true});
   assert.deepEqual(cases.resize, {wasClipped: true, visible: true, text: 'FRESH', applied: ['A', 'C']});
+  assert.deepEqual(cases.compoundMove, {text: 'MOVED', applied: ['A', 'C']});
+  assert.deepEqual(cases.repeatedTarget, {text: 'QUEUED', applied: true});
+  assert.deepEqual(cases.hidden, ['B', 'C']);
+  assert.deepEqual(cases.restored, {visible: true, text: 'RESTORED'});
   for (const mode of ['shrink', 'delete']) {
     assert.deepEqual(cases[mode], {hadInk: true, firstFrameEmpty: true}, mode);
   }
   return {placement: true, camera: true, placementAndCamera: true, show: true, visibleMove: true,
-    lod: true, expandedLabel: true, shrink: true, delete: true, resize: true};
+    lod: true, expandedLabel: true, shrink: true, delete: true, resize: true,
+    compoundMove: true, repeatedTarget: true, restored: true};
 }
