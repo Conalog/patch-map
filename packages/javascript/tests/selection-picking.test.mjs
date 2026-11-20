@@ -620,3 +620,80 @@ test('filtered whole-group containment stops trusting bounds after nested public
     assert.deepEqual(actual, expected, `partial=${partial}, nested=${nested}`);
   }
 });
+
+test('camera-axis box and anisotropic paint match independently rotated placements, filters and alias order', () => {
+  const order = indexedScene();
+  let time = 0;
+  const picker = createSelectionPicker(order, () => time, 200);
+  for (const angle of [-135, -45, 30, 90, 180, 270]) {
+    const c = Math.cos(angle * Math.PI / 180), s = Math.sin(angle * Math.PI / 180);
+    const camera = {angle, cos: c, sin: s};
+    const transformed = order.map(target => ({...target, placement: {...target.placement,
+      x: c * target.placement.x - s * target.placement.y,
+      y: s * target.placement.x + c * target.placement.y, angle: (target.placement.angle ?? 0) + angle}}));
+    const expected = linearPicker(transformed, () => time, 200);
+    for (let i = 0; i < 36; i++) {
+      time = [0, 100, 300][i % 3];
+      const a = point(Math.sin(i * 3) * 500, Math.cos(i * 7) * 350);
+      const b = i % 9 ? point(Math.cos(i * 5) * 500, Math.sin(i * 11) * 350) : a;
+      const actualCalls = [], expectedCalls = [];
+      const filter = calls => id => { calls.push(id); return Number(id.slice(5)) % 3 !== 0; };
+      for (const partial of [true, false]) {
+        assert.deepEqual(picker.box(a, b, partial, filter(actualCalls), camera),
+          expected.box(a, b, partial, filter(expectedCalls)), `box ${angle}/${i}/${partial}`);
+        assert.deepEqual(actualCalls, expectedCalls);
+      }
+      const radius = [0, .1, 3, 15][i % 4], yScale = [.25, 1, 4][i % 3];
+      const visited = new Set(['owner11', 'owner41']), expectedVisited = new Set(visited);
+      assert.deepEqual(picker.stroke(a, b, radius, visited, filter(actualCalls), yScale, camera),
+        expected.stroke(a, b, radius, expectedVisited, filter(expectedCalls), yScale), `stroke ${angle}/${i}`);
+      assert.deepEqual(visited, expectedVisited);
+      assert.deepEqual(actualCalls, expectedCalls);
+    }
+  }
+});
+
+test('rotated box rejects camera AABB-only overlap and distinguishes full containment', () => {
+  const picker = createSelectionPicker([node('diamond', {x: -2, y: -2, width: 4, height: 4})], () => 0, 200);
+  const camera = {angle: 45};
+  assert.deepEqual(picker.box(point(2, 2), point(3, 3), true, undefined, camera), []);
+  assert.deepEqual(picker.box(point(1, 1), point(2, 2), true, undefined, camera), ['diamond']);
+  assert.deepEqual(picker.box(point(-2, -2), point(2, 2), false, undefined, camera), []);
+  assert.deepEqual(picker.box(point(-3, -3), point(3, 3), false, undefined, camera), ['diamond']);
+});
+
+test('rotated queries reuse world groups and broadphase skips distant geometry without camera rebuilds', () => {
+  let reads = 0;
+  const order = Array.from({length: 256}, (_, i) => {
+    const target = node(`owner${i}`, {x: i * 20, y: 0});
+    const placement = target.placement;
+    Object.defineProperty(target, 'placement', {get() { reads++; return placement; }});
+    return target;
+  });
+  const picker = createSelectionPicker(order, () => 0, 200);
+  picker.box(point(-1000, -1000), point(-900, -900), true);
+  reads = 0;
+  for (const angle of [30, 60, 90, 120, 180, 270]) {
+    const camera = {angle};
+    assert.deepEqual(picker.box(point(-10000, -10000), point(-9900, -9900), true, undefined, camera), []);
+    assert.deepEqual(picker.stroke(point(-10000, -10000), point(-9900, -9900), 2, new Set(), undefined, .25, camera), []);
+  }
+  assert.equal(reads, 0, 'camera queries neither rebuild world groups nor traverse distant owners');
+  assert.deepEqual(picker.box(point(-11, -1), point(1, 11), false, undefined, {angle: 90}), ['owner0']);
+  assert.ok(reads <= 32, 'near queries visit only the intersecting world group');
+});
+
+test('box and paint use bounded effective rotations for extreme finite and multi-turn cameras', () => {
+  const order = Array.from({length: 160}, (_, i) => node(`owner${i}`, {x: 1000 + i * 20, y: 1000}));
+  order[0].placement = {x: 20, y: 30, width: 10, height: 10};
+  const picker = createSelectionPicker(order, () => 0, 200);
+  for (const angle of [Number.MAX_VALUE, -Number.MAX_VALUE, 810, -630, 360, 720, 0]) {
+    const radians = (angle % 360) * Math.PI / 180;
+    const c = Math.cos(radians), s = Math.sin(radians), camera = {angle, cos: c, sin: s};
+    const center = point(25 * c - 35 * s, 25 * s + 35 * c);
+    assert.deepEqual(picker.box(...around(center), true, undefined, camera), ['owner0'], `partial ${angle}`);
+    assert.deepEqual(picker.box(...around(center, 15), false, undefined, camera), ['owner0'], `contained ${angle}`);
+    assert.deepEqual(picker.stroke(point(center.x - 20, center.y), point(center.x + 20, center.y),
+      2, new Set(), undefined, .25, camera), ['owner0'], `paint ${angle}`);
+  }
+});

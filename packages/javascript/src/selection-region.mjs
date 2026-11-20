@@ -13,6 +13,37 @@ export function worldRectangle(object, projection) {
     width, height, angle: angle + (projection?.angle ?? 0)};
 }
 
+// Region input is aligned with the camera axes before CSS scaling. Rotate
+// footprints on demand; the cached world geometry stays independent of cameras.
+export function cameraAngle(camera) {
+  const angle = (camera?.angle ?? 0) % 360;
+  return angle < 0 ? angle + 360 : angle;
+}
+
+export function cameraRectangle(rectangle, camera) {
+  const angle = cameraAngle(camera);
+  if (!angle) return rectangle;
+  const c = camera.cos ?? Math.cos(angle * Math.PI / 180);
+  const s = camera.sin ?? Math.sin(angle * Math.PI / 180);
+  return {...rectangle, cx: rectangle.cx * c - rectangle.cy * s,
+    cy: rectangle.cx * s + rectangle.cy * c,
+    angle: rectangle.angle + angle * Math.PI / 180};
+}
+
+// Conservative inverse of a camera-axis query AABB. Existing world-space
+// groups can reject distant owners without rebuilding on pan/zoom/rotation.
+export function worldQueryBounds(box, camera) {
+  const angle = cameraAngle(camera);
+  if (!angle) return box;
+  const c = camera.cos ?? Math.cos(angle * Math.PI / 180);
+  const s = camera.sin ?? Math.sin(angle * Math.PI / 180);
+  const cx = box.minX / 2 + box.maxX / 2, cy = box.minY / 2 + box.maxY / 2;
+  const hx = (box.maxX - box.minX) / 2, hy = (box.maxY - box.minY) / 2;
+  const x = c * cx + s * cy, y = -s * cx + c * cy;
+  const ex = Math.abs(c * hx) + Math.abs(s * hy), ey = Math.abs(s * hx) + Math.abs(c * hy);
+  return {minX: x - ex, minY: y - ey, maxX: x + ex, maxY: y + ey};
+}
+
 // Roundoff allowance only; interaction tolerance is an explicit brush radius.
 function roundoff(a = 0, b = 0, c = 0, d = 0, e = 0, f = 0, g = 0, h = 0) {
   return Number.EPSILON * 16 * Math.max(1, Math.abs(a), Math.abs(b), Math.abs(c),

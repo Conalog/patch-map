@@ -1,6 +1,8 @@
 import {deliverNotifications} from './selection-model.mjs';
 import {createPointerObservation} from './pointer-observation.mjs';
 import {createSelectionPreview} from './selection-preview.mjs';
+import {screenToWorld} from './camera-geometry.mjs';
+import {cameraAngle} from './selection-region.mjs';
 
 const operations = ['replace', 'add', 'remove', 'toggle'];
 const defaults = Object.freeze({drag: 'pan', operation: 'replace', partialIntersection: true,
@@ -25,6 +27,9 @@ function withinSlop(a, b) { return Math.abs(a.x - b.x) <= 4 && Math.abs(a.y - b.
 function screenAt(event, rect) { return {x: event.clientX - rect.left, y: event.clientY - rect.top}; }
 function inside(p, rect) { return p.x >= 0 && p.x < rect.width && p.y >= 0 && p.y < rect.height; }
 function world(p, rect, view) {
+  return screenToWorld(view, p.x * view.width / rect.width, p.y * view.height / rect.height);
+}
+function regionPoint(p, rect, view) {
   return {x: (p.x * view.width / rect.width - view.x) / view.zoom,
     y: (p.y * view.height / rect.height - view.y) / view.zoom};
 }
@@ -33,7 +38,8 @@ function modifiers(event) {
   return Object.freeze({ctrl: event.ctrlKey, meta: event.metaKey, shift: event.shiftKey, alt: event.altKey});
 }
 function sameView(a, b) {
-  return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height && a.zoom === b.zoom;
+  return !!b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height &&
+    a.zoom === b.zoom && cameraAngle(a) === cameraAngle(b);
 }
 function sameSurface(a, b) {
   return a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height;
@@ -127,8 +133,8 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     const right = Math.min(rect.width, Math.max(start.x, last.x));
     const bottom = Math.min(rect.height, Math.max(start.y, last.y));
     if (left > right || top > bottom) return [];
-    return picker.box(world({x: left, y: top}, rect, g.view), world({x: right, y: bottom}, rect, g.view),
-      g.policy.partialIntersection, g.filter);
+    return picker.box(regionPoint({x: left, y: top}, rect, g.view), regionPoint({x: right, y: bottom}, rect, g.view),
+      g.policy.partialIntersection, g.filter, g.view);
   }
   function step(g, event) {
     const rect = canvas.getBoundingClientRect();
@@ -185,8 +191,8 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
       if (!segment) return;
       const [a, b] = segment;
       g.preview.draw(a, b);
-      const ids = picker.stroke(world(a, rect, g.view), world(b, rect, g.view),
-        g.radius, g.visited, g.filter, g.yScale);
+      const ids = picker.stroke(regionPoint(a, rect, g.view), regionPoint(b, rect, g.view),
+        g.radius, g.visited, g.filter, g.yScale, g.view);
       if (active === g && ids.length) notify(g, 'update', ids);
     }
   }

@@ -1,6 +1,6 @@
 import {contains} from './core.mjs';
 import {containsProjection} from './element-geometry.mjs';
-import {worldRectangle, rectangleContainedByBox, rectangleIntersectsBox, rectangleSegmentEntry} from './selection-region.mjs';
+import {worldRectangle, cameraAngle, cameraRectangle, worldQueryBounds, rectangleContainedByBox, rectangleIntersectsBox, rectangleSegmentEntry} from './selection-region.mjs';
 
 const groupSize = 32;
 const indexThreshold = groupSize * 4;
@@ -50,6 +50,28 @@ function overlaps(group, box, metric = 1) {
     group.minY <= box.maxY + epsilon && group.maxY >= box.minY - epsilon;
 }
 
+function strokeBand(a, b, radius, yScale, camera) {
+  const angle = cameraAngle(camera);
+  if (!angle) return null;
+  const c = camera.cos ?? Math.cos(angle * Math.PI / 180);
+  const s = camera.sin ?? Math.sin(angle * Math.PI / 180);
+  const dx = b.x - a.x, dy = (b.y - a.y) * yScale;
+  return {x: c * dy - s * yScale * dx, y: -s * dy - c * yScale * dx,
+    offset: -a.x * dy + a.y * yScale * dx, radius: radius * Math.hypot(dx, dy)};
+}
+
+function overlapsBand(group, band) {
+  if (!band || group.unbounded) return true;
+  const x = band.x * (group.minX / 2 + group.maxX / 2);
+  const y = band.y * (group.minY / 2 + group.maxY / 2);
+  const support = Math.abs(band.x) * (group.maxX - group.minX) / 2 +
+    Math.abs(band.y) * (group.maxY - group.minY) / 2 + band.radius;
+  const epsilon = Number.EPSILON * 128 * Math.max(1, Math.abs(x), Math.abs(y), Math.abs(band.offset), support);
+  // The inverse AABB of a long diagonal can cover the entire map. A second
+  // conservative separating axis rejects distant groups without body queries.
+  return Math.abs(x + y + band.offset) <= support + epsilon;
+}
+
 // A mesh can move on the GPU between two JS updates. Use the submitted frame's
 // time and the same signed height and anchor shift as the renderer.
 function projection(mesh, time, duration) {
@@ -67,6 +89,7 @@ function projection(mesh, time, duration) {
 
 export function createSelectionPicker(order, frameTime, duration) {
   let bodyBounds = new WeakMap();
+  let cameraBounds = new WeakMap();
   let groups;
   let memberships;
   let indexedLength = 0;
@@ -109,7 +132,7 @@ export function createSelectionPicker(order, frameTime, duration) {
     }
     return false;
   }
-  function body(node) {
+  function body(node, camera) {
     // The renderer replaces the placement on publication. Only region queries
     // need this cache, and retired placements can be collected immediately.
     const placement = node.placement;
@@ -118,7 +141,17 @@ export function createSelectionPicker(order, frameTime, duration) {
       bounds = worldRectangle(placement);
       bodyBounds.set(placement, bounds);
     }
-    return bounds;
+    const angle = cameraAngle(camera);
+    if (!angle) return bounds;
+    // Pan/zoom do not change camera-axis geometry. Reuse touched footprints
+    // throughout a stroke instead of rotating/allocating them on every sample.
+    let projected = cameraBounds.get(placement);
+    if (!projected || projected.cameraAngle !== angle) {
+      projected = cameraRectangle(bounds, camera);
+      projected.cameraAngle = angle;
+      cameraBounds.set(placement, projected);
+    }
+    return projected;
   }
   return {
     // Placement is replaced by the existing frame owner. This method does no
@@ -135,6 +168,7 @@ export function createSelectionPicker(order, frameTime, duration) {
       groups = memberships = undefined;
       indexedLength = 0;
       bodyBounds = new WeakMap();
+      cameraBounds = new WeakMap();
     },
     point({x, y}) {
       for (let i = order.length - 1; i >= 0; i--) {
@@ -146,7 +180,8 @@ export function createSelectionPicker(order, frameTime, duration) {
       }
       return null;
     },
-    box(a, b, partial, filter) {
+    box(a, b, partial, filter, camera) {
+      const rotated = !!cameraAngle(camera);
       const box = {minX: Math.min(a.x, b.x), minY: Math.min(a.y, b.y),
         maxX: Math.max(a.x, b.x), maxY: Math.max(a.y, b.y)};
       const ids = new Set();
@@ -156,56 +191,62 @@ export function createSelectionPicker(order, frameTime, duration) {
           if (!filter || filter(node.selectionId)) ids.add(node.selectionId);
           return;
         }
-        const region = body(node);
+        const region = body(node, camera);
         const matches = partial
           ? rectangleIntersectsBox(region, box) || (node.hitElements && extensions(node,
-            pose => rectangleIntersectsBox(worldRectangle(node.placement, pose), box)))
+            pose => rectangleIntersectsBox(cameraRectangle(worldRectangle(node.placement, pose), camera), box)))
           : rectangleContainedByBox(region, box) && !(node.hitElements && extensions(node,
-            pose => !rectangleContainedByBox(worldRectangle(node.placement, pose), box)));
+            pose => !rectangleContainedByBox(cameraRectangle(worldRectangle(node.placement, pose), camera), box)));
         if (matches && (!filter || filter(node.selectionId))) ids.add(node.selectionId);
       }
-      const indexed = safeBounds(box.minX, box.minY, box.maxX, box.maxY) ? regionGroups() : null;
+      const query = worldQueryBounds(box, camera);
+      const indexed = safeBounds(query.minX, query.minY, query.maxX, query.maxY) ? regionGroups() : null;
       if (!indexed) for (const node of order) visit(node);
       else for (const group of indexed) {
         refreshGroup(group);
-        if (!overlaps(group, box) && (!filter || !group.extensions.length)) {
+        if (!overlaps(group, query) && (!filter || !group.extensions.length)) {
           for (const i of group.extensions) visit(order[i]);
         } else {
           // Containment implies both intersection and full containment. A host
           // filter may publish placements and reenter: version persists even
           // if that nested query already refreshed the group's dirty bounds.
           const version = group.version;
-          const contained = !group.unbounded && group.minX >= box.minX && group.maxX <= box.maxX &&
-            group.minY >= box.minY && group.maxY <= box.maxY;
+          const contained = !group.unbounded && (rotated
+            ? rectangleContainedByBox(cameraRectangle({cx: group.minX / 2 + group.maxX / 2,
+              cy: group.minY / 2 + group.maxY / 2, width: group.maxX - group.minX,
+              height: group.maxY - group.minY, angle: 0}, camera), box)
+            : group.minX >= box.minX && group.maxX <= box.maxX && group.minY >= box.minY && group.maxY <= box.maxY);
           for (let i = group.start; i < group.end; i++) visit(order[i], contained && group.version === version);
         }
       }
       return [...ids];
     },
-    stroke(a, b, radius, visited, filter, yScale = 1) {
+    stroke(a, b, radius, visited, filter, yScale = 1, camera) {
       const hits = [];
       // Stable sort retains the topmost occurrence for simultaneous contacts.
       function visit(node) {
         if (!node || !node.visible || !node.selectable || visited.has(node.selectionId)) return;
-        let t = rectangleSegmentEntry(body(node), a, b, radius, yScale);
+        let t = rectangleSegmentEntry(body(node, camera), a, b, radius, yScale);
         if (t !== 0 && node.hitElements) extensions(node, pose => {
-          t = Math.min(t, rectangleSegmentEntry(worldRectangle(node.placement, pose), a, b, radius, yScale));
+          t = Math.min(t, rectangleSegmentEntry(cameraRectangle(worldRectangle(node.placement, pose), camera), a, b, radius, yScale));
           return t === 0;
         });
         if (Number.isFinite(t) && (!filter || filter(node.selectionId))) hits.push({t, id: node.selectionId});
       }
       const indexable = safeBounds(a.x, a.y, b.x, b.y) &&
         Math.max(radius, yScale, 1 / yScale) <= broadPhaseLimit;
-      const indexed = indexable ? regionGroups() : null;
+      const box = indexable && order.length > indexThreshold ? worldQueryBounds({
+        minX: Math.min(a.x, b.x) - radius, maxX: Math.max(a.x, b.x) + radius,
+        minY: Math.min(a.y, b.y) - radius / yScale, maxY: Math.max(a.y, b.y) + radius / yScale}, camera) : null;
+      const indexed = box && safeBounds(box.minX, box.minY, box.maxX, box.maxY) ? regionGroups() : null;
       if (!indexed) for (let i = order.length - 1; i >= 0; i--) visit(order[i]);
       else {
-        const box = {minX: Math.min(a.x, b.x) - radius, maxX: Math.max(a.x, b.x) + radius,
-          minY: Math.min(a.y, b.y) - radius / yScale, maxY: Math.max(a.y, b.y) + radius / yScale};
         const metric = Math.max(1, yScale, 1 / yScale);
+        const band = strokeBand(a, b, radius, yScale, camera);
         for (let index = indexed.length - 1; index >= 0 && index < indexed.length; index--) {
           const group = indexed[index];
           refreshGroup(group);
-          if (!overlaps(group, box, metric) && (!filter || !group.extensions.length)) {
+          if ((!overlaps(group, box, metric) || (band && !overlapsBand(group, band))) && (!filter || !group.extensions.length)) {
             for (let i = group.extensions.length - 1; i >= 0; i--) visit(order[group.extensions[i]]);
           } else for (let i = group.end - 1; i >= group.start; i--) visit(order[i]);
         }
