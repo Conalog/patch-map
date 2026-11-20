@@ -112,7 +112,7 @@ color for all selected objects in that view, for example
 `createViewer(host, {document: doc, selectionOutlineColor: '#2563eb'})`.
 It accepts a Three.js color string and defaults to orange (`#ef6c00`).
 The selection outline is drawn inside the object bounds. Its screen width is
-`clamp(3 × zoom, 1, 3)` CSS pixels, so it measures 1.5 px at 50% zoom and
+`clamp(3 × zoom, 2, 3)` CSS pixels, so it measures 2 px at 50% zoom and
 stays at 3 px from 100% zoom upward. Picking uses the same object geometry at every zoom.
 
 ```js

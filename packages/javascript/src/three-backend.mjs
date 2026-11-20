@@ -130,7 +130,7 @@ export function rectangleLayer(labelMap = null, {time = uniform(0), zoom = unifo
   // Filled rectangles (0) and texture slots (-1) keep their original size and tag.
   const units = shape.w.greaterThan(0).select(zoom, 1);
   const size = varying(abs(vec2(bounds.z, height)).mul(units));
-  const strokeWidth = min(shape.w, max(1, shape.w.mul(zoom)));
+  const strokeWidth = min(shape.w, max(2, shape.w.mul(zoom)));
   const shapeStyle = varying(vec2(shape.z, strokeWidth));
   const fill = varying(attribute('rectFill', 'vec4'));
   const border = varying(attribute('rectBorder', 'vec4'));

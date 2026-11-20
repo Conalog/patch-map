@@ -70,7 +70,7 @@ export async function verifySelectionStroke(page) {
         try {
           await viewer.ready;
           viewer.selection.set(['grid.0.0']);
-          for (const zoom of [.25, 2 / 3, 1, 4, .5]) {
+          for (const zoom of [.25, 2 / 3, 5 / 6, 1, 4, .5]) {
             viewer.setCamera({pan, zoom, animation: false});
             await new Promise(requestAnimationFrame);
             const x = pan.x * pixelRatio, y = (pan.y + 20 * zoom) * pixelRatio;
@@ -88,7 +88,7 @@ export async function verifySelectionStroke(page) {
     return samples;
   });
   for (const {pixelRatio, zoom, width, rgb} of samples) {
-    const expected = Math.min(3, Math.max(1, zoom * 3)) * pixelRatio;
+    const expected = Math.min(3, Math.max(2, zoom * 3)) * pixelRatio;
     assert.ok(Math.abs(width - expected) <= .5,
       `selection at zoom ${zoom}, DPR ${pixelRatio}: measured ${width}, expected ${expected} physical pixels`);
     if (zoom === 1) assert.ok(rgb.every((channel, i) => Math.abs(channel - [239, 108, 0][i]) <= 1),
