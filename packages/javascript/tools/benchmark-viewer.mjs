@@ -147,7 +147,7 @@ async function measure(page, fixture, mode) {
     }
 
     function delay(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
-    viewer.setInputs(initial);
+    viewer.objects.updateMany(initial);
     cameraAt(0);
     await viewer.ready;
     viewer.canvas.addEventListener('webglcontextlost', () => { contextLost = true; }, {once: true});
@@ -247,7 +247,7 @@ async function measure(page, fixture, mode) {
                 ...(usesText ? {valueText: `${value} W`} : {}),
               }});
             }
-            viewer.setInputs(updates);
+            viewer.objects.updateMany(updates);
             delivered += updates.length;
             apiMs += performance.now() - start;
           } catch (error) { reject(error); }

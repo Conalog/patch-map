@@ -6,9 +6,17 @@
 
 배치와 트리에서 클릭·다중·범위·페인트 선택이 기존 시야를 유지한다. 서비스가 단축키와 연관 설비 규칙을 정하고 두 뷰의 선택 변경을 구독할 수 있다. [사용법과 이벤트](../../packages/javascript/docs/README.md#selection-and-host-input) 공개 편집 API와 트리 초기 펼침, 정밀 hit는 후속 범위다. 지도 좌표 변환은 호스트 경계로 남아 있다. 장시간 사용과 모든 부하·기기 조합의 성능 인증은 별도다.
 
-## 배치 객체의 위치·크기 변경
+## 객체 상태 변경
 
-`viewer.setGeometry(id, {placement?, bounds?})`로 개별 배치 객체의 위치와 크기를 한 번에 바꿀 수 있다. 크기만 바꾸면 회전 전 좌상단을 유지한다. 잘못된 위치나 크기가 포함되면 전체 변경을 거절한다. 원래 크기를 다시 전달하면 복원된다. 원본 도면에 저장할 변경은 서비스가 반영한다. [API와 예시](../../packages/javascript/docs/README.md#updating-an-objects-layout)
+단일 객체에는 `viewer.objects.update(id, patch)`를 쓴다. 여러 객체가 같은 변경을 받으면 `updateMany(ids, patch)`, 서로 다른 변경을 받으면 `updateMany(rows)`를 쓴다. 한 patch에서 `inputs`, `visible`, `placement`, `bounds`를 함께 전달할 수 있다. 어느 한 행이라도 유효하지 않으면 묶음 전체를 거절한다. 원본 도면에 저장할 변경은 서비스가 반영한다. [API와 예시](../../packages/javascript/docs/README.md#updating-objects)
+
+Chrome 158의 WebGL2와 WebGPU에서 인버터 크기·라벨·클릭 영역·연결선이 같은 제출 프레임에 반영됐다. 대기 중인 라벨의 목표값을 이동과 함께 다시 보내는 경우에도 첫 이동 프레임이 새 라벨을 표시했다. 합성 도면과 실제 기준 도면 배치도·트리에서 같은 셀 ID가 선택됐고 숨김·복원 동작도 확인했다. [프레임 검사](../../packages/javascript/tests/frame-reentry.mjs) · [두 뷰 검사](../../packages/javascript/tests/stored-views-browser.mjs)
+
+기준 도면 v1 9,336패널을 같은 WebGL2 실행표로 변경 전후 각 2회 측정했다. 혼합 부하의 프레임 간격 p95는 16.7–16.8 → 16.7ms, 가시 변경의 첫 제출 p95는 99.6–122.7 → 105.6–124.2ms였다. 200ms 전수 갱신의 프레임 간격 p95는 16.7 → 16.7–16.8ms, 첫 제출 p95는 202.8–203.2 → 200.9–201.8ms였다. 전수 입력 한 묶음을 구성·전달하는 평균 비용은 10.8–11.1 → 11.6–12.5ms였다. 네 조건 모두 미완료 및 최종 값 불일치가 0건이었다. [혼합 결과](../../packages/javascript/artifacts/benchmark/2026-11-20T14-43-30.710Z.json) · [전수 결과](../../packages/javascript/artifacts/benchmark/2026-11-20T14-42-53.701Z.json)
+
+### 배치 객체의 위치·크기 변경
+
+배치 객체의 크기만 바꾸면 회전 전 좌상단을 유지한다. 원래 크기를 다시 전달하면 복원된다.
 
 기준 도면의 INV01을 선택해 40×40 → 60×70 → 40×40으로 바꿨다. WebGL2·WebGPU에서 확대된 모서리의 클릭·부분 범위·페인트 선택과 선택 테두리 픽셀이 새 크기를 따랐다. 두 전환 모두 시야와 선택 ID를 유지했고, 객체 갱신은 인버터 1개, 그리기 순서 재구성은 0회였다. 선택 맞춤은 각 크기의 새 중심과 배율을 사용했다. 연결선이 있는 합성 도면에서는 제출 프레임 전후에 클릭 결과·배경 픽셀·연결선이 함께 바뀌는 것을 확인했다. [실제 도면 측정](../../packages/javascript/artifacts/inverter-bounds-check/full-map-results.json) · [프레임 검증](../../packages/javascript/tests/browser.mjs) · [조회값이 대기 중인 라벨 검증](../../packages/javascript/tests/frame-reentry.mjs)
 

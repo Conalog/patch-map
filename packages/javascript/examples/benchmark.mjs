@@ -132,7 +132,7 @@ function startRun(workload, protocol, data) {
         return;
       }
       const updates = decodeBenchmarkInputs(input.updates, data);
-      viewer.setInputs(updates);
+      viewer.objects.updateMany(updates);
       current.batches++;
       current.updates += updates.length;
       updateCounts(current);
@@ -194,7 +194,7 @@ async function mount(start, {allPanels = false} = {}) {
         structure: fixture.structure, appearance: fixture.appearance, backend,
         pixelRatio: protocol.dpr, animationMs: protocol.animationMs, onFrame: recordFrame, onSelect,
       });
-      viewer.setInputs(data.initial);
+      viewer.objects.updateMany(data.initial);
       setCamera(viewer, camera.x, camera.y, camera.zoom);
       await viewer.ready;
     }

@@ -172,7 +172,7 @@ try {
     selection.title = summary;
     fitSelection.disabled = !selected.length;
   });
-  viewer.setInputs(inputs);
+  viewer.objects.updateMany(inputs);
   await viewer.ready;
   if (!closed) {
     focus.disabled = false;

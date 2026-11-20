@@ -8,11 +8,11 @@ import {createViewer} from '../src/index.mjs';
 const fixture=await fetch('./small.json').then(r=>r.json());
 const backend=new URL(location.href).searchParams.get("backend")??"auto";
 const viewer=createViewer(document.querySelector('#map'),{...fixture,backend,capture:true,animationMs:200,onSelect:e=>document.querySelector('#info').textContent='선택 이벤트: '+JSON.stringify(e)});
-viewer.setInputs(fixture.initial);window.viewer=viewer;window.fixture=fixture;let shown=false,moved=false;
-update.onclick=()=>viewer.setInputs([{objectId:'I1',inputs:{level:.85,valueText:'85\nkW',warningVisible:false}},{objectId:'E1',inputs:{level:.5,valueText:'50%',warningVisible:false}}]);
-zero.onclick=()=>viewer.setInputs([{objectId:'I1',inputs:{level:0,valueText:'0\nkW',warningVisible:false}}]);
-missing.onclick=()=>viewer.setInputs([{objectId:'I1',inputs:{level:null,valueText:'데이터 없음',warningVisible:true}}]);
-show.onclick=()=>viewer.setVisible('G1.0.2',shown=!shown);move.onclick=()=>viewer.setPlacement('I1',{x:(moved=!moved)?210:180});
+viewer.objects.updateMany(fixture.initial);window.viewer=viewer;window.fixture=fixture;let shown=false,moved=false;
+update.onclick=()=>viewer.objects.updateMany([{objectId:'I1',inputs:{level:.85,valueText:'85\nkW',warningVisible:false}},{objectId:'E1',inputs:{level:.5,valueText:'50%',warningVisible:false}}]);
+zero.onclick=()=>viewer.objects.update('I1',{inputs:{level:0,valueText:'0\nkW',warningVisible:false}});
+missing.onclick=()=>viewer.objects.update('I1',{inputs:{level:null,valueText:'데이터 없음',warningVisible:true}});
+show.onclick=()=>viewer.objects.update('G1.0.2',{visible:shown=!shown});move.onclick=()=>viewer.objects.update('I1',{placement:{x:(moved=!moved)?210:180}});
 dispose.onclick=()=>{viewer.dispose();document.querySelector('#info').textContent='해제됨';};
 viewer.ready.then(() => { document.querySelector('#info').textContent=viewer.stats.backend+' · ID 갱신 / 배열 순서 / 빈칸·숨김'; }, error => { document.querySelector('#info').textContent=error.message; });
 </script></html>

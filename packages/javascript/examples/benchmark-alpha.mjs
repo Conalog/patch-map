@@ -145,7 +145,7 @@ export async function createAlphaBenchmarkViewer(stage, {fixture, data, backend,
     throw error;
   }
   return {
-    canvas, stats, setInputs: apply, dispose,
+    canvas, stats, objects: {updateMany: apply}, dispose,
     setCamera({zoom, pan}) {
       map.viewport.restore({
         centerWorld: [(stage.clientWidth / 2 - pan.x) / zoom, (stage.clientHeight / 2 - pan.y) / zoom], scale: zoom,
