@@ -15,7 +15,7 @@ export async function verifyTreeHighlights(page) {
       layoutView: {scene: []}, treeView: {roots: ['first', 'second'],
         defaultNode: {definition: 'node', size: {width: 24, height: 14}}}}};
     const pan = {x: 4, y: 4};
-    const viewer = createViewer(host, {document: documentV1, view: 'treeView', backend: window.patchmapBackend,
+    const viewer = createViewer(host, {document: documentV1, view: 'treeView', selectionOutlineColor: '#2563eb', backend: window.patchmapBackend,
       capture: true, pixelRatio: 1, initialCamera: {pan, zoom: 1}});
     try {
       await viewer.ready;
@@ -25,7 +25,8 @@ export async function verifyTreeHighlights(page) {
       function highlights() {
         return occurrences.map(({x, y, height}) => {
           context.drawImage(viewer.frameCanvas, pan.x + x + 1, pan.y + y + height / 2, 1, 1, 0, 0, 1, 1);
-          return context.getImageData(0, 0, 1, 1).data[0] > 120;
+          const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+          return Math.abs(r - 37) <= 1 && Math.abs(g - 99) <= 1 && Math.abs(b - 235) <= 1;
         });
       }
       const before = highlights();

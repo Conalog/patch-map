@@ -83,13 +83,17 @@ function drawLabel(text, color, width, height) {
 
 export function createViewer(container, options = {}) {
   const {
-  structure, appearance, onSelect = () => {}, animationMs = 0,
-  pixelRatio = Math.min(devicePixelRatio, 2), capture = false, onFrame, backend = 'auto',
+    structure, appearance, onSelect = () => {}, animationMs = 0, selectionOutlineColor = '#ef6c00',
+    pixelRatio = Math.min(devicePixelRatio, 2), capture = false, onFrame, backend = 'auto',
   } = options;
   if (!container?.appendChild || !Number.isFinite(animationMs) || animationMs < 0 ||
       !Number.isFinite(pixelRatio) || pixelRatio <= 0 || !['auto', 'webgpu', 'webgl2'].includes(backend)) {
     throw new Error('INVALID_VIEWER_OPTIONS');
   }
+  // Three leaves the previous channels untouched for an unrecognized color string.
+  const outlineColor = new THREE.Color(NaN, NaN, NaN);
+  if (typeof selectionOutlineColor === 'string') outlineColor.setStyle(selectionOutlineColor.trim());
+  if (!Number.isFinite(outlineColor.r)) throw new Error('INVALID_SELECTION_OUTLINE_COLOR');
 
   const storedDocument = Object.hasOwn(options, 'document') ? options.document : (Object.hasOwn(options, 'schemaVersion') ? {
     schemaVersion: options.schemaVersion, structure, appearance,
@@ -302,7 +306,7 @@ export function createViewer(container, options = {}) {
           return {definition, mesh, image, tint: definition.kind === 'rect' && definition.tint
             ? new THREE.Color(definition.tint) : null, text: undefined, textColor: undefined};
         });
-        const highlight = meshFor(rectMaterial('#ef6c00', 0, 1, 3), group);
+        const highlight = meshFor(rectMaterial(outlineColor, 0, 1, 3), group);
         highlight.visible = false;
         const gpuHeightKeys = new Set();
         for (const [key, indices] of binding.dependencies) {
