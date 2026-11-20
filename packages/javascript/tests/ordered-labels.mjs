@@ -227,7 +227,7 @@ export async function verifyOrderedLabels(page) {
     assert.equal(transitions.sharedAgain.drawCalls, 1);
     assert.equal(transitions.lodHidden.retained, 0, 'hidden mixed material retains a label map');
     assert.equal(transitions.lodHidden.releases, 1);
-    // B's structural transparent area wins over A, and its trailing highlight is ordered last.
+    // B's structural transparent area wins over A, and its selection outline is ordered last.
     await page.mouse.click(115, 65);
     await page.mouse.click(415, 65);
     const selected = await page.evaluate(() => {

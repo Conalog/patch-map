@@ -27,7 +27,7 @@ test('selection toggles preserve the ordered instance data produced by a full re
   }
   const actual = setup(), reference = setup();
   function select(target, state) {
-    actual.batches.setHighlightVisible(actual[target], state);
+    actual.batches.setSelectionOutlineVisible(actual[target], state);
     reference[target].visible = state;
     reference.batches.invalidate(reference[target]);
   }

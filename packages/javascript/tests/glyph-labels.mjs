@@ -265,13 +265,13 @@ export async function verifyGlyphLabels(page) {
         test.step();
         return {picked: test.picked, selected: test.viewer.snapshot().selected,
           referenceSelected: test.reference.snapshot().selected,
-          actualHighlight: test.overlapPixel(test.viewer, 206, 150),
-          expectedHighlight: test.overlapPixel(test.reference, 206, 150)};
+          actualOutline: test.overlapPixel(test.viewer, 206, 150),
+          expectedOutline: test.overlapPixel(test.reference, 206, 150)};
       });
       assert.deepEqual(selection.picked, ['B']);
       assert.equal(selection.selected, 'B');
       assert.equal(selection.referenceSelected, 'B');
-      assert.ok(selection.actualHighlight.every((value, i) => Math.abs(value - selection.expectedHighlight[i]) <= 2), JSON.stringify(selection));
+      assert.ok(selection.actualOutline.every((value, i) => Math.abs(value - selection.expectedOutline[i]) <= 2), JSON.stringify(selection));
       results.push({...result, selection});
     } catch (error) {
       failures.push(error.message);

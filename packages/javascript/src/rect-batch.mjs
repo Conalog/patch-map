@@ -98,7 +98,7 @@ function makeRun(plane, material) {
       return index;
     },
     write,
-    setHighlightSize(index, width, height) {
+    setSelectionOutlineSize(index, width, height) {
       const offset = index * stride;
       const values = buffer.array;
       values[offset + 2] = width;
@@ -184,15 +184,15 @@ export function createOrderedBatches(plane) {
     pendingBlocks.add(block);
   }
 
-  // A highlight keeps its painter-order slot. A selection delta changes only its
+  // A selection outline keeps its painter-order slot. A selection delta changes only its
   // dimensions in the CPU buffer. prepare() publishes the range on the next draw.
-  function setHighlightVisible(source, selected) {
+  function setSelectionOutlineVisible(source, selected) {
     if (source.visible === selected) return;
     source.visible = selected;
     const entry = entries.get(source);
     if (!entry.run || entry.block.rebuild) return; // Rebuild reads source.visible.
     const visible = selected && source.parent.visible && source.scale.x !== 0 && source.scale.y !== 0;
-    entry.run.setHighlightSize(entry.index, visible ? source.scale.x : 0, visible ? -source.scale.y : 0);
+    entry.run.setSelectionOutlineSize(entry.index, visible ? source.scale.x : 0, visible ? -source.scale.y : 0);
     pendingBlocks.add(entry.block);
   }
 
@@ -353,7 +353,7 @@ export function createOrderedBatches(plane) {
   }
 
   return {
-    scene, prepare, track, invalidate, reserveGlyphs, setHighlightVisible,
+    scene, prepare, track, invalidate, reserveGlyphs, setSelectionOutlineVisible,
     dispose() {
       for (const block of blocks) {
         for (const run of block.runs) run.mesh.geometry.dispose();

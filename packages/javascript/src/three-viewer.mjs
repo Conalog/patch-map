@@ -156,20 +156,20 @@ export function createViewer(container, options = {}) {
   let observer;
   let unsubscribe;
   let raf = null;
-  let pendingHighlights;
+  let pendingSelectionOutlines;
   const aliases = new Map();
-  function setHighlight(id, selected) {
+  function setSelectionOutline(id, selected) {
     const node = nodes.get(id);
-    if (node?.selectable && node.selectionId === id) batches.setHighlightVisible(node.highlight, selected);
+    if (node?.selectable && node.selectionId === id) batches.setSelectionOutlineVisible(node.selectionOutline, selected);
     const others = aliases.get(id);
-    if (others) for (const alias of others) batches.setHighlightVisible(alias.highlight, selected);
+    if (others) for (const alias of others) batches.setSelectionOutlineVisible(alias.selectionOutline, selected);
   }
-  function applyPendingHighlights() {
-    if (!pendingHighlights) return;
-    const {added, removed} = pendingHighlights;
-    pendingHighlights = undefined;
-    for (const id of added) setHighlight(id, true);
-    for (const id of removed) setHighlight(id, false);
+  function applyPendingSelectionOutlines() {
+    if (!pendingSelectionOutlines) return;
+    const {added, removed} = pendingSelectionOutlines;
+    pendingSelectionOutlines = undefined;
+    for (const id of added) setSelectionOutline(id, true);
+    for (const id of removed) setSelectionOutline(id, false);
   }
   const selection = createSelectionModel({
     isSelectableId(id) {
@@ -179,8 +179,8 @@ export function createViewer(container, options = {}) {
     invalidate(added, removed) {
       // Keep one delta until the draw. If callers edit selection again before
       // then, fold the previous delta into the CPU instance buffer first.
-      applyPendingHighlights();
-      pendingHighlights = {added, removed};
+      applyPendingSelectionOutlines();
+      pendingSelectionOutlines = {added, removed};
       request();
     },
   });
@@ -212,7 +212,7 @@ export function createViewer(container, options = {}) {
     picker.dispose();
     selection.dispose();
     aliases.clear();
-    pendingHighlights = undefined;
+    pendingSelectionOutlines = undefined;
     if (raf !== null) cancelAnimationFrame(raf);
     raf = null;
     unsubscribe?.();
@@ -302,8 +302,8 @@ export function createViewer(container, options = {}) {
           return {definition, mesh, image, tint: definition.kind === 'rect' && definition.tint
             ? new THREE.Color(definition.tint) : null, text: undefined, textColor: undefined};
         });
-        const highlight = meshFor(rectMaterial(outlineColor, 0, 1, 3), group);
-        highlight.visible = false;
+        const selectionOutline = meshFor(rectMaterial(outlineColor, 0, 1, 3), group);
+        selectionOutline.visible = false;
         const gpuHeightKeys = new Set();
         for (const [key, indices] of binding.dependencies) {
           if ([...indices].every(index => {
@@ -311,7 +311,7 @@ export function createViewer(container, options = {}) {
             return element.kind === 'rect' && element.frame?.heightFraction?.input === key;
           })) gpuHeightKeys.add(key);
         }
-        const node = {...entry, group, elements, highlight, selectable: binding.selectable !== false,
+        const node = {...entry, group, elements, selectionOutline, selectable: binding.selectable !== false,
           selectionId: core.selectionId?.(entry.id) ?? entry.id,
           dependencies: binding.dependencies, gpuHeightKeys, visible: false, placement: null,
           display: Object.create(null), target: {}, tweens: new Map(), dirtyElements: new Set()};
@@ -625,10 +625,10 @@ export function createViewer(container, options = {}) {
     } else {
       for (const element of node.elements) refreshElement(node, element);
     }
-    placeMesh(node.highlight, {x: 0, y: 0, width: object.width, height: object.height});
-    orientMesh(node.highlight, object, {});
-    node.highlight.visible = node.selectable && selection.has(node.selectionId);
-    batches.invalidate(node.highlight);
+    placeMesh(node.selectionOutline, {x: 0, y: 0, width: object.width, height: object.height});
+    orientMesh(node.selectionOutline, object, {});
+    node.selectionOutline.visible = node.selectable && selection.has(node.selectionId);
+    batches.invalidate(node.selectionOutline);
   }
 
   function updateOffscreenLabels(node, keys, revision) {
@@ -773,7 +773,7 @@ export function createViewer(container, options = {}) {
         node.dirtyElements.clear();
       }
       elementDirty.clear();
-      applyPendingHighlights();
+      applyPendingSelectionOutlines();
       dirty.clear();
       const refreshEnd = onFrame ? performance.now() : 0;
       batches.prepare(now, pendingView.zoom);

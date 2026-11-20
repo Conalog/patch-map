@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-export async function verifyTreeHighlights(page) {
+export async function verifyTreeSelectionOutlines(page) {
   const result = await page.evaluate(async () => {
     const {createViewer} = await import('/src/index.mjs');
     const host = document.body.appendChild(document.createElement('div'));
@@ -22,24 +22,24 @@ export async function verifyTreeHighlights(page) {
       const occurrences = viewer.snapshot().objects.filter(node => viewer.core.selectionId(node.id) === shared)
         .map(node => viewer.core.object(node.id));
       const context = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
-      function highlights() {
+      function selectionOutlines() {
         return occurrences.map(({x, y, height}) => {
           context.drawImage(viewer.frameCanvas, pan.x + x + 1, pan.y + y + height / 2, 1, 1, 0, 0, 1, 1);
           const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
           return Math.abs(r - 37) <= 1 && Math.abs(g - 99) <= 1 && Math.abs(b - 235) <= 1;
         });
       }
-      const before = highlights();
+      const before = selectionOutlines();
       viewer.selection.set([shared]);
       viewer.selection.clear();
       viewer.selection.add([shared]);
-      const pending = highlights();
+      const pending = selectionOutlines();
       await new Promise(requestAnimationFrame);
-      const selected = highlights();
+      const selected = selectionOutlines();
       viewer.selection.clear();
-      const clearing = highlights();
+      const clearing = selectionOutlines();
       await new Promise(requestAnimationFrame);
-      return {before, pending, selected, clearing, cleared: highlights()};
+      return {before, pending, selected, clearing, cleared: selectionOutlines()};
     } finally {viewer.dispose(); host.remove();}
   });
   assert.deepEqual(result, {before: [false, false], pending: [false, false], selected: [true, true],
@@ -629,15 +629,15 @@ export async function verifySelectionGestures(page) {
     result.cancel = true;
 
     await reset();
-    const highlight = await page.evaluate(() => {
+    const outlinePixels = await page.evaluate(() => {
       const before = selectionTest.pixels();
       selectionTest.viewer.selection.set(['roof.1.3']); selectionTest.advance();
       const after = selectionTest.pixels();
       return before.reduce((count, value, i) => count + (i % 4 === 0 &&
         before.slice(i, i + 4).some((channel, offset) => channel !== after[i + offset]) ? 1 : 0), 0);
     });
-    assert.ok(highlight > 0, 'selection must change rendered pixels around the selected owner');
-    result.highlightPixels = highlight;
+    assert.ok(outlinePixels > 0, 'selection must change rendered pixels around the selected owner');
+    result.selectionOutlinePixels = outlinePixels;
 
     // The last group contains the distant grid and one movable object. Its
     // cached bounds exclude the new location until the new placement is drawn.

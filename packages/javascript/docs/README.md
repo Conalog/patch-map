@@ -136,7 +136,7 @@ release();
 - `selection.get()` returns a detached ID array. `set/add/remove/toggle(ids)` and
   `clear()` validate and apply the change once. IDs must refer to selectable
   objects bound in this view. API calls can select hidden objects. Repeated tree
-  occurrences share one ID and highlight. A membership change emits
+  occurrences share one ID and selection outline. A membership change emits
   `{selected, added, removed, source, gesture}`. `onChange` receives all changes,
   `onPointerChange` only pointer commits. Both return an unsubscribe function.
   A repeated click still calls the original `onSelect({objectId})` even when
@@ -303,7 +303,7 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
   The viewer detaches its canvas and clears both canvas getters synchronously.
   Backend teardown releases the owned WebGL2 context or WebGPU device and
   canvas configuration. A retained `viewer.stats` is a read-only live view.
-- Browser pan/wheel zoom, structural object selection event, highlight,
+- Browser pan/wheel zoom, structural object selection event, selection outline,
   resize, optional numeric slot animation and idempotent dispose.
   An interrupted animation begins from the last rendered number. A hidden
   object's first visible frame and text returning from LOD use the latest value.
