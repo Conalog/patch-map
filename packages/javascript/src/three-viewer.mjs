@@ -1,10 +1,13 @@
 import {readObjectGeometry} from './geometry-reader.mjs';
 import * as THREE from 'three';
-import {contains, createCore, createDocumentCore, layout, resolve, transformPoint} from './core.mjs';
-import {containsProjection, labelRectangle, projectElement} from './element-geometry.mjs';
+import {createCore, createDocumentCore, layout, resolve, transformPoint} from './core.mjs';
+import {labelRectangle, projectElement} from './element-geometry.mjs';
 import {createOrderedBatches, meshBounds} from './rect-batch.mjs';
 import {createGlyphAtlas} from './glyph-atlas.mjs';
 import {drawBackend, openBackend} from './three-backend.mjs';
+import {createSelectionModel} from './selection-model.mjs';
+import {createSelectionPicker} from './selection-picking.mjs';
+import {createSelectionPointer, selectionInteraction} from './selection-pointer.mjs';
 
 const layer = {side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false};
 
@@ -93,6 +96,7 @@ export function createViewer(container, options = {}) {
     ...(Object.hasOwn(options, 'metadata') ? {metadata: options.metadata} : {}),
   } : undefined);
   const versioned = Object.hasOwn(options, 'document') || Object.hasOwn(options, 'schemaVersion');
+  const interaction = selectionInteraction(options.selectionInteraction);
   const initialCamera = options.initialCamera;
   if (initialCamera !== undefined && (!Number.isFinite(initialCamera?.pan?.x) ||
       !Number.isFinite(initialCamera.pan?.y) || !Number.isFinite(initialCamera.zoom) || initialCamera.zoom <= 0)) {
@@ -147,8 +151,34 @@ export function createViewer(container, options = {}) {
   let observer;
   let unsubscribe;
   let raf = null;
-  let selected = null;
-  let drag = null;
+  const highlightDirty = new Set();
+  const aliases = new Map();
+  function markHighlight(id) {
+    const node = nodes.get(id);
+    if (node?.selectable) highlightDirty.add(node);
+    const others = aliases.get(id);
+    if (others) for (const alias of others) highlightDirty.add(alias);
+  }
+  const selection = createSelectionModel({
+    isSelectableId(id) {
+      const node = nodes.get(id);
+      return (node?.selectable && node.selectionId === id) || aliases.has(id);
+    },
+    invalidate(added, removed) {
+      for (const id of added) markHighlight(id);
+      for (const id of removed) markHighlight(id);
+      request();
+    },
+  });
+  const pointer = createSelectionPointer({interaction, selection, onSelect, view: () => published,
+    picker: createSelectionPicker(pickOrder, () => publishedAt, animationMs),
+    pan(dx, dy) {
+      pendingView.x += dx;
+      pendingView.y += dy;
+      viewDirty = true;
+      request();
+    },
+  });
   let order = 0;
   let viewDirty = true;
   let labelViewport;
@@ -169,7 +199,10 @@ export function createViewer(container, options = {}) {
     rejectReady(error);
     stats.disposed = true;
     published = undefined;
-    drag = null;
+    pointer.dispose();
+    selection.dispose();
+    aliases.clear();
+    highlightDirty.clear();
     if (raf !== null) cancelAnimationFrame(raf);
     raf = null;
     unsubscribe?.();
@@ -273,8 +306,13 @@ export function createViewer(container, options = {}) {
           dependencies: binding.dependencies, gpuHeightKeys, visible: false, placement: null,
           display: Object.create(null), target: {}, tweens: new Map(), dirtyElements: new Set()};
         nodes.set(entry.id, node);
+        if (node.selectable && node.selectionId !== node.id) {
+          if (!aliases.has(node.selectionId)) aliases.set(node.selectionId, []);
+          aliases.get(node.selectionId).push(node);
+        }
         pickOrder.push(node);
         for (const [index, element] of elements.entries()) {
+          if (element.definition.extendHitArea) (node.hitElements ??= []).push(element);
           if (element.definition.kind === 'text') labels.push({node, element, index});
         }
       } else {
@@ -579,7 +617,7 @@ export function createViewer(container, options = {}) {
     }
     placeMesh(node.highlight, {x: 0, y: 0, width: object.width, height: object.height});
     orientMesh(node.highlight, object, {});
-    node.highlight.visible = node.id === selected;
+    node.highlight.visible = node.selectable && selection.has(node.selectionId);
     batches.invalidate(node.highlight);
   }
 
@@ -722,6 +760,11 @@ export function createViewer(container, options = {}) {
         node.dirtyElements.clear();
       }
       elementDirty.clear();
+      for (const node of highlightDirty) {
+        node.highlight.visible = selection.has(node.selectionId);
+        batches.invalidate(node.highlight);
+      }
+      highlightDirty.clear();
       dirty.clear();
       const refreshEnd = onFrame ? performance.now() : 0;
       batches.prepare(now);
@@ -787,69 +830,9 @@ export function createViewer(container, options = {}) {
     return {x: x * view.width / box.width, y: y * view.height / box.height};
   }
 
-  function hit(x, y) {
-    for (let index = pickOrder.length - 1; index >= 0; index--) {
-      const node = pickOrder[index];
-      if (!node.visible || !node.selectable) continue;
-      if (contains(node.placement, x, y)) return node.id;
-      for (const element of node.elements) {
-        if (!element.definition.extendHitArea || !element.mesh.visible) continue;
-        const {mesh} = element;
-        const projection = {x: mesh.position.x, y: mesh.position.y, angle: mesh.rotation.z,
-          width: mesh.scale.x, height: -mesh.scale.y};
-        const motion = mesh.userData.heightMotion;
-        if (motion) {
-          const progress = Math.max(0, Math.min(1, (publishedAt - motion.start) / animationMs));
-          projection.height += (motion.height - projection.height) * progress;
-          const shift = motion.shiftY * progress;
-          projection.x -= Math.sin(projection.angle) * shift;
-          projection.y += Math.cos(projection.angle) * shift;
-        }
-        if (containsProjection(node.placement, projection, x, y)) return node.id;
-      }
-    }
-    return null;
-  }
-
   const listeners = {
-    pointerdown(event) {
-      if (!published || drag || event.button !== 0) return;
-      const {clientX: x, clientY: y, pointerId} = event;
-      drag = {x, y, startX: x, startY: y, moved: false, pointerId};
-      renderer.domElement.setPointerCapture(pointerId);
-    },
-    pointermove(event) {
-      if (drag?.pointerId !== event.pointerId) return;
-      const {clientX: x, clientY: y} = event;
-      if (Math.hypot(x - drag.startX, y - drag.startY) > 3) drag.moved = true;
-      if (drag.moved) {
-        pendingView.x += x - drag.x;
-        pendingView.y += y - drag.y;
-        viewDirty = true;
-        request();
-      }
-      Object.assign(drag, {x, y});
-    },
-    pointerup(event) {
-      if (drag?.pointerId !== event.pointerId) return;
-      const {moved} = drag;
-      drag = null;
-      if (moved || !published) return;
-      const position = point(event, published);
-      if (!position) return;
-      const id = hit((position.x - published.x) / published.zoom, (position.y - published.y) / published.zoom);
-      if (selected !== id) {
-        if (selected) dirty.add(selected);
-        if (id) dirty.add(id);
-        selected = id;
-        request();
-      }
-      onSelect({objectId: id === null ? null : nodes.get(id).selectionId});
-    },
-    pointercancel(event) {
-      if (drag?.pointerId === event.pointerId) drag = null;
-    },
     wheel(event) {
+      if (!pointer.wheelEnabled()) return;
       const p = point(event, pendingView);
       if (!p) return;
       event.preventDefault();
@@ -912,6 +895,7 @@ export function createViewer(container, options = {}) {
     container.appendChild(renderer.domElement);
     observer = new ResizeObserver(resize);
     observer.observe(container);
+    pointer.mount(renderer.domElement);
     for (const [name, listener] of Object.entries(listeners)) {
       renderer.domElement.addEventListener(name, listener, {passive: name !== 'wheel'});
     }
@@ -920,6 +904,9 @@ export function createViewer(container, options = {}) {
 
   return {
     core, structure: core.structure, ready, stats: publicStats,
+    selection: selection.api, pointer: pointer.api,
+    setSelectionInteraction: pointer.setInteraction,
+    cancelGesture: pointer.cancel,
     get canvas() { return renderer?.domElement ?? null; },
     get frameCanvas() { return captured ?? renderer?.domElement ?? null; },
     setInputs: updates => core.setInputs(updates),
@@ -939,7 +926,8 @@ export function createViewer(container, options = {}) {
     snapshot() {
       const view = published ?? pendingView;
       return {
-        stats: {...stats}, selected: selected === null ? null : nodes.get(selected).selectionId,
+        stats: {...stats}, selected: stats.disposed ? null : selection.primary(),
+        selectedIds: stats.disposed ? [] : selection.api.get(),
         camera: {zoom: view.zoom, pan: {x: view.x, y: view.y}},
         renderer: {...renderer?.info.memory},
         assets: [...images].map(([id, image]) => ({id, ready: image.ready, failed: image.failed})),

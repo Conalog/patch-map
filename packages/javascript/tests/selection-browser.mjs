@@ -1,0 +1,451 @@
+import assert from 'node:assert/strict';
+
+// Called by browser.mjs so this uses its Chrome, backend, page-error collection
+// and worktree-identity check. Only frame submission is controlled by the test.
+export async function verifySelectionGestures(page) {
+  await page.evaluate(async () => {
+    const {createViewer} = await import('/src/index.mjs');
+    const previous = {request: window.requestAnimationFrame, cancel: window.cancelAnimationFrame};
+    const callbacks = new Map();
+    let serial = 0, time = performance.now();
+    window.requestAnimationFrame = callback => {callbacks.set(++serial, callback); return serial;};
+    window.cancelAnimationFrame = id => callbacks.delete(id);
+    const host = document.body.appendChild(document.createElement('div'));
+    host.style.cssText = 'position:fixed;left:0;top:0;width:320px;height:190px;z-index:100000';
+    host.tabIndex = 0;
+    const documentV1 = {schemaVersion: 1, structure: [
+      {kind: 'grid', id: 'roof', rows: 2, columns: 4, emptyCells: [[0, 1]],
+        placement: {x: 20, y: 30}, cellBounds: {width: 30, height: 30}, gap: {x: 10, y: 20}},
+      ...['bottom', 'top', 'cover', 'hidden'].map(id => ({kind: 'object', id,
+        placement: {x: id === 'cover' ? 20 : id === 'hidden' ? 100 : 210, y: 30},
+        bounds: {width: 30, height: 30}})),
+    ], appearance: {definitions: {panel: {elements: [{id: 'body', kind: 'rect', fill: '#31557a'}]}},
+      layoutView: {scene: [
+        {ref: 'roof', definition: 'panel'}, {ref: 'bottom', definition: 'panel'},
+        {ref: 'top', definition: 'panel'},
+        {ref: 'cover', definition: 'panel', selectable: false},
+        {ref: 'hidden', definition: 'panel', visible: false},
+      ]}}};
+    const changes = [], pointers = [], legacy = [], gestures = [], hover = [], tooltips = [], resolverCalls = [];
+    let viewer;
+    const state = {host, changes, pointers, legacy, gestures, hover, tooltips, resolverCalls, extraDisposers: [],
+      advance(ms = 16) {
+        time += ms;
+        for (const [id, callback] of [...callbacks]) if (callbacks.delete(id)) callback(time);
+      },
+      resetEvents() {
+        for (const events of [changes, pointers, legacy, gestures, hover, tooltips, resolverCalls]) events.length = 0;
+      },
+      pixels() {
+        const canvas = document.createElement('canvas');
+        canvas.width = 320; canvas.height = 190;
+        const context = canvas.getContext('2d');
+        context.drawImage(viewer.frameCanvas, 0, 0);
+        return Array.from(context.getImageData(135, 75, 40, 40).data);
+      },
+      finish() {
+        for (const release of [state.disposeChange, state.disposePointer, state.disposeGesture,
+          state.disposeHover, state.disposeTooltip, ...state.extraDisposers]) release?.();
+        host.removeEventListener('keydown', keydown); host.removeEventListener('keyup', keyup);
+        viewer?.dispose(); host.remove();
+        window.requestAnimationFrame = previous.request;
+        window.cancelAnimationFrame = previous.cancel;
+        delete window.selectionTest;
+      },
+    };
+    // Modifier and Escape policy belongs to the host application.
+    function keydown(event) {
+      if (event.key === 'Shift') viewer.setSelectionInteraction({drag: 'box', operation: 'add'});
+      if (event.key === 'Escape') viewer.cancelGesture();
+    }
+    function keyup(event) {
+      if (event.key === 'Shift') viewer.setSelectionInteraction({drag: 'pan', operation: 'replace'});
+    }
+    window.selectionTest = state;
+    try {
+      viewer = state.viewer = createViewer(host, {document: documentV1, backend: window.patchmapBackend,
+        capture: true, pixelRatio: 1, initialCamera: {pan: {x: 0, y: 0}, zoom: 1},
+        onSelect: event => legacy.push(event.objectId)});
+      state.disposeChange = viewer.selection.onChange(event => changes.push(structuredClone(event)));
+      state.disposePointer = viewer.selection.onPointerChange(event => pointers.push(structuredClone(event)));
+      state.disposeGesture = viewer.pointer.onGesture(event => gestures.push(structuredClone(event)));
+      state.disposeHover = viewer.pointer.onHover(event => hover.push(structuredClone(event)));
+      state.disposeTooltip = viewer.pointer.onTooltip(event => tooltips.push(structuredClone(event)));
+      host.addEventListener('keydown', keydown); host.addEventListener('keyup', keyup);
+      await window.waitForCanvas(viewer);
+      viewer.canvas.addEventListener('pointerdown', event => {state.pointerId = event.pointerId;});
+      state.advance();
+      await viewer.ready;
+    } catch (error) {state.finish(); throw error;}
+  });
+
+  const read = () => page.evaluate(() => ({selected: selectionTest.viewer.selection.get(),
+    snapshot: selectionTest.viewer.snapshot().selectedIds, changes: selectionTest.changes,
+    pointers: selectionTest.pointers, legacy: selectionTest.legacy,
+    gestures: selectionTest.gestures, hover: selectionTest.hover, tooltips: selectionTest.tooltips,
+    resolverCalls: selectionTest.resolverCalls,
+    camera: selectionTest.viewer.snapshot().camera}));
+  const sorted = ids => [...ids].sort();
+  const selected = async ids => {
+    const state = await read();
+    assert.deepEqual(sorted(state.selected), sorted(ids));
+    assert.deepEqual(sorted(state.snapshot), sorted(ids), 'snapshot must report every selected ID');
+    return state;
+  };
+  const reset = async (ids = [], interaction = {drag: 'pan', operation: 'replace'}) => {
+    await page.evaluate(({ids, interaction}) => {
+      const {viewer} = selectionTest;
+      viewer.cancelGesture();
+      viewer.selection.set(ids);
+      viewer.setSelectionInteraction({drag: 'pan', operation: 'replace', partialIntersection: false,
+        paintRadius: 2, clearOnBlankClick: 'single', deselectOnTargetDoubleClick: false,
+        pinOnContextMenu: false, hoverDuringPress: false, wheelZoom: true,
+        resolvePointSelection: null, resolveOperation: null, isSelectable: null, ...interaction});
+      viewer.setCamera({pan: {x: 0, y: 0}, zoom: 1});
+      selectionTest.advance(); selectionTest.resetEvents();
+    }, {ids, interaction});
+  };
+  const drag = async (from, to, options = {}) => {
+    await page.mouse.move(...from); await page.mouse.down(options);
+    await page.mouse.move(...to); await page.mouse.up(options);
+  };
+  const event = (actual, expected) => {
+    assert.deepEqual({selected: sorted(actual.selected), added: sorted(actual.added), removed: sorted(actual.removed),
+      source: actual.source, gesture: actual.gesture}, {...expected,
+      selected: sorted(expected.selected), added: sorted(expected.added), removed: sorted(expected.removed)});
+  };
+  const result = {};
+  try {
+    const api = await page.evaluate(() => {
+      const {viewer, changes, pointers, legacy} = selectionTest;
+      viewer.selection.set(['roof.0.0', 'roof.0.2']);
+      viewer.selection.add(['roof.0.3']);
+      viewer.selection.remove(['roof.0.0']);
+      viewer.selection.toggle(['roof.0.2', 'roof.1.0']);
+      const beforeClear = viewer.selection.get();
+      viewer.selection.clear();
+      return {beforeClear, changes, pointers, legacy};
+    });
+    assert.deepEqual(sorted(api.beforeClear), ['roof.0.3', 'roof.1.0']);
+    assert.equal(api.changes.length, 5);
+    event(api.changes[0], {selected: ['roof.0.0', 'roof.0.2'], added: ['roof.0.0', 'roof.0.2'], removed: [], source: 'api', gesture: null});
+    event(api.changes[3], {selected: ['roof.0.3', 'roof.1.0'], added: ['roof.1.0'], removed: ['roof.0.2'], source: 'api', gesture: null});
+    assert.deepEqual(api.pointers, []); assert.deepEqual(api.legacy, []);
+    await selected([]);
+    result.api = true;
+
+    await reset();
+    for (const [point, id] of [[[225, 45], 'top'], [[25, 45], 'roof.0.0'], [[105, 45], 'roof.0.2'], [[65, 45], null]]) {
+      await page.mouse.click(...point);
+      await selected(id ? [id] : []);
+    }
+    let state = await read();
+    assert.deepEqual(state.legacy, ['top', 'roof.0.0', 'roof.0.2', null]);
+    assert.equal(state.changes.length, 4); assert.deepEqual(state.pointers, state.changes);
+    event(state.pointers[0], {selected: ['top'], added: ['top'], removed: [], source: 'pointer', gesture: 'point'});
+    event(state.pointers[3], {selected: [], added: [], removed: ['roof.0.2'], source: 'pointer', gesture: 'point'});
+    result.point = true;
+
+    await reset();
+    await page.mouse.click(25, 45); await page.mouse.click(25, 45);
+    await page.mouse.dblclick(25, 45);
+    state = await selected(['roof.0.0']);
+    assert.equal(state.changes.length, 1, 'default repeated target clicks must preserve membership');
+    assert.deepEqual(state.legacy, Array(4).fill('roof.0.0'), 'legacy point notification repeats even without a selection change');
+    await reset(['roof.0.0'], {clearOnBlankClick: 'double'});
+    await page.mouse.click(65, 45); await selected(['roof.0.0']);
+    await page.waitForTimeout(550); // The preceding single click is a separate sequence.
+    await page.mouse.dblclick(65, 45); state = await selected([]);
+    assert.equal(state.changes.length, 1, 'double blank policy clears once');
+    await reset(['roof.0.0'], {clearOnBlankClick: 'never'});
+    await page.mouse.click(65, 45); await page.mouse.dblclick(65, 45);
+    state = await selected(['roof.0.0']); assert.deepEqual(state.changes, []);
+    await reset(['roof.0.0'], {deselectOnTargetDoubleClick: true});
+    await page.mouse.click(25, 45); await selected(['roof.0.0']);
+    await page.waitForTimeout(550);
+    await page.mouse.dblclick(25, 45); state = await selected([]);
+    assert.equal(state.changes.length, 1, 'target double-click policy deselects once');
+    result.repeatedClicks = true;
+
+    await reset();
+    await page.evaluate(() => selectionTest.viewer.setSelectionInteraction({resolvePointSelection: query => {
+      selectionTest.resolverCalls.push(structuredClone(query));
+      if (query.objectId === 'roof.0.0' && query.modifiers.ctrl) return ['roof.0.0', 'roof.0.2'];
+      if (query.objectId === 'top') return [];
+      return undefined;
+    }}));
+    await page.keyboard.down('Control');
+    await page.mouse.click(25, 45);
+    await page.keyboard.up('Control');
+    state = await selected(['roof.0.0', 'roof.0.2']);
+    const query = state.resolverCalls[0];
+    assert.equal(query.objectId, 'roof.0.0'); assert.deepEqual(query.selected, []);
+    assert.equal(query.operation, 'replace');
+    assert.deepEqual(query.modifiers, {ctrl: true, meta: false, shift: false, alt: false});
+    await page.mouse.click(145, 45); state = await selected(['roof.0.3']);
+    assert.deepEqual(sorted(state.resolverCalls[1].selected), ['roof.0.0', 'roof.0.2']);
+    await page.mouse.click(225, 45); state = await selected([]);
+    assert.deepEqual(state.legacy, ['roof.0.0', 'roof.0.3', 'top']);
+    assert.ok(state.changes.every(change => change.source === 'pointer' && change.gesture === 'point'));
+    result.pointResolver = true;
+
+    await reset([], {pinOnContextMenu: true});
+    await page.mouse.move(350, 150); // Begin with no hovered owner.
+    await page.evaluate(() => selectionTest.resetEvents());
+    await page.mouse.move(25, 45); await page.mouse.move(26, 46); await page.mouse.move(105, 45);
+    state = await read();
+    assert.deepEqual(state.hover.map(({objectId, phase}) => [objectId, phase]), [
+      ['roof.0.0', 'hover'], ['roof.0.0', 'move'], ['roof.0.0', 'leave'], ['roof.0.2', 'hover'],
+    ]);
+    assert.deepEqual(state.hover[0].screen, {x: 25, y: 45});
+    assert.deepEqual(state.hover[0].world, {x: 25, y: 45});
+    assert.equal(state.hover[0].pointerType, 'mouse');
+    assert.deepEqual(state.tooltips.map(({objectId, phase}) => [objectId, phase]), [
+      ['roof.0.0', 'show'], ['roof.0.0', 'move'], ['roof.0.2', 'show'],
+    ]);
+    await page.mouse.click(105, 45, {button: 'right'});
+    state = await selected([]);
+    assert.deepEqual(state.changes, []); assert.deepEqual(state.legacy, []);
+    assert.equal(state.tooltips.at(-1).phase, 'pin'); assert.equal(state.tooltips.at(-1).pinned, true);
+    const pinnedCount = state.tooltips.length;
+    await page.mouse.move(225, 45); await page.mouse.move(350, 150);
+    state = await read(); assert.equal(state.tooltips.length, pinnedCount, 'hover and leave must preserve pinned tooltip');
+    await page.mouse.click(225, 45); state = await selected(['top']);
+    assert.equal(state.tooltips.at(-1).objectId, 'top');
+    assert.equal(state.tooltips.at(-1).phase, 'show'); assert.equal(state.tooltips.at(-1).pinned, false);
+    await page.mouse.move(350, 150); state = await read();
+    assert.equal(state.tooltips.at(-1).phase, 'hide');
+    result.hoverTooltip = true;
+
+    await reset(['roof.1.0']);
+    await drag([260, 130], [280, 145]);
+    await page.evaluate(() => selectionTest.advance());
+    state = await selected(['roof.1.0']);
+    assert.deepEqual(state.changes, []); assert.deepEqual(state.legacy, []);
+    assert.notDeepEqual(state.camera.pan, {x: 0, y: 0});
+    await reset(['roof.1.0'], {drag: 'box', operation: 'replace'});
+    await drag([260, 130], [280, 145], {button: 'middle'});
+    await page.evaluate(() => selectionTest.advance());
+    state = await selected(['roof.1.0']);
+    assert.deepEqual(state.changes, []); assert.deepEqual(state.legacy, []);
+    assert.notDeepEqual(state.camera.pan, {x: 0, y: 0});
+    result.pan = true;
+
+    await reset(['roof.1.0']);
+    await page.evaluate(() => selectionTest.host.focus());
+    await page.keyboard.down('Shift');
+    await page.mouse.move(15, 25); await page.mouse.down(); await page.mouse.move(90, 65);
+    assert.deepEqual((await read()).changes, [], 'box must commit only on release');
+    await page.keyboard.up('Shift'); // Host changes to pan/replace during this box/add gesture.
+    await page.mouse.move(175, 65); await page.mouse.up();
+    state = await selected(['roof.1.0', 'roof.0.0', 'roof.0.2', 'roof.0.3']);
+    assert.equal(state.changes.length, 1); assert.deepEqual(state.pointers, state.changes);
+    assert.deepEqual(state.legacy, []);
+    event(state.changes[0], {selected: state.selected, added: ['roof.0.0', 'roof.0.2', 'roof.0.3'], removed: [], source: 'pointer', gesture: 'box'});
+    assert.deepEqual(state.camera.pan, {x: 0, y: 0});
+    result.hostModifiers = true;
+
+    for (const partialIntersection of [false, true]) {
+      await reset(['roof.1.0'], {drag: 'box', operation: 'replace', partialIntersection});
+      await drag([15, 25], [35, 45]);
+      await selected(partialIntersection ? ['roof.0.0'] : []);
+    }
+    await reset(['roof.0.0', 'roof.0.2', 'roof.1.0'], {drag: 'box', operation: 'remove'});
+    await drag([15, 25], [175, 65]);
+    state = await selected(['roof.1.0']);
+    event(state.changes[0], {selected: ['roof.1.0'], added: [], removed: ['roof.0.0', 'roof.0.2'], source: 'pointer', gesture: 'box'});
+    result.box = true;
+
+    await reset(['roof.1.1'], {drag: 'paint', operation: 'toggle', paintRadius: 2});
+    await page.mouse.move(25, 95); await page.mouse.down();
+    await page.mouse.move(165, 95); // One event spans all four cells.
+    await page.mouse.move(25, 95); await page.mouse.move(350, 95);
+    state = await selected(['roof.1.1']); assert.deepEqual(state.changes, []);
+    await page.mouse.up();
+    state = await selected(['roof.1.0', 'roof.1.2', 'roof.1.3']);
+    assert.equal(state.changes.length, 1); assert.deepEqual(state.pointers, state.changes);
+    assert.deepEqual(state.legacy, []);
+    event(state.changes[0], {selected: state.selected, added: state.selected, removed: ['roof.1.1'], source: 'pointer', gesture: 'paint'});
+    result.paint = true;
+
+    await reset([], {drag: 'paint', operation: 'replace', paintRadius: 2});
+    await page.mouse.move(165, 95); await page.mouse.down();
+    await page.mouse.move(25, 95); await page.mouse.move(165, 95); await page.mouse.move(25, 95);
+    state = await read(); assert.deepEqual(state.changes, []);
+    await page.mouse.up();
+    state = await selected(['roof.1.3', 'roof.1.2', 'roof.1.1', 'roof.1.0']);
+    const paintEvents = state.gestures.filter(event => event.gesture === 'paint');
+    assert.equal(paintEvents[0].phase, 'start'); assert.deepEqual(paintEvents[0].ids, []);
+    assert.equal(paintEvents[0].objectId, 'roof.1.3');
+    assert.equal(paintEvents.at(-1).phase, 'end');
+    const ordered = ['roof.1.3', 'roof.1.2', 'roof.1.1', 'roof.1.0'];
+    assert.deepEqual(paintEvents.filter(event => event.phase === 'update').flatMap(event => event.ids), ordered,
+      'updates must report only newly touched IDs in directed stroke order');
+    assert.deepEqual(paintEvents.at(-1).ids, ordered, 'end must retain the full first-touch order');
+    assert.equal(paintEvents.filter(event => event.phase === 'start').length, 1);
+    assert.equal(paintEvents.filter(event => event.phase === 'end').length, 1);
+    assert.deepEqual(state.selected, ordered, 'paint replace must preserve first-touch order');
+    result.orderedPaint = true;
+
+    await reset(['roof.0.0'], {drag: 'paint', operation: 'replace'});
+    await page.evaluate(() => {
+      const {viewer, extraDisposers} = selectionTest;
+      selectionTest.reentry = [];
+      extraDisposers.push(viewer.pointer.onGesture(event => {
+        selectionTest.reentry.push('first:' + event.phase);
+        if (event.phase === 'start') viewer.cancelGesture();
+      }));
+      extraDisposers.push(viewer.pointer.onGesture(event => selectionTest.reentry.push('second:' + event.phase)));
+    });
+    await drag([165, 95], [25, 95]);
+    state = await selected(['roof.0.0']);
+    assert.deepEqual(state.changes, []);
+    assert.deepEqual(state.gestures.map(event => event.phase), ['start', 'cancel']);
+    assert.deepEqual(await page.evaluate(() => selectionTest.reentry),
+      ['first:start', 'second:start', 'first:cancel', 'second:cancel'],
+      'reentrant cancellation must finish delivering start before delivering cancel');
+    await page.evaluate(() => selectionTest.extraDisposers.splice(0).forEach(release => release()));
+    result.gestureReentry = true;
+
+    await reset();
+    await page.evaluate(() => selectionTest.viewer.setSelectionInteraction({
+      isSelectable: id => id.startsWith('roof.') && id !== 'roof.0.2' && id !== 'roof.1.1',
+    }));
+    await page.evaluate(() => selectionTest.viewer.selection.set(['roof.0.2']));
+    await selected(['roof.0.2']); // The host predicate filters pointer candidates only.
+    await page.mouse.click(225, 45); await selected([]);
+    await page.mouse.click(105, 45); state = await selected([]);
+    assert.equal(state.tooltips.at(-1).objectId, 'roof.0.2', 'a filtered owner still supplies its tooltip');
+    await page.evaluate(() => selectionTest.viewer.setSelectionInteraction({isSelectable: id => id !== 'top'}));
+    await page.mouse.click(225, 45); state = await selected([]);
+    assert.equal(state.tooltips.at(-1).objectId, 'top', 'filtered topmost owner prevents selecting through it');
+    await page.evaluate(() => selectionTest.viewer.setSelectionInteraction({
+      isSelectable: id => id.startsWith('roof.') && id !== 'roof.0.2' && id !== 'roof.1.1',
+    }));
+    await page.mouse.click(25, 45); await selected(['roof.0.0']);
+    await page.evaluate(() => selectionTest.viewer.setSelectionInteraction({drag: 'box'}));
+    await drag([15, 25], [175, 65]); await selected(['roof.0.0', 'roof.0.3']);
+    await page.evaluate(() => selectionTest.viewer.setSelectionInteraction({drag: 'paint'}));
+    await drag([165, 95], [25, 95]); await selected(['roof.1.3', 'roof.1.2', 'roof.1.0']);
+    result.selectableFilter = true;
+
+    await reset(['roof.1.0', 'roof.1.1', 'roof.1.2', 'roof.1.3'], {drag: 'paint', operation: 'add'});
+    await page.evaluate(() => {
+      selectionTest.operationCalls = [];
+      selectionTest.viewer.setSelectionInteraction({resolveOperation: query => {
+        selectionTest.operationCalls.push(structuredClone(query));
+        return query.selected.includes(query.objectId) ? 'remove' : 'add';
+      }});
+    });
+    await drag([165, 95], [25, 95]);
+    state = await selected([]);
+    assert.ok(state.gestures.every(event => event.operation === 'remove'));
+    await drag([165, 95], [25, 95]);
+    state = await selected(['roof.1.3', 'roof.1.2', 'roof.1.1', 'roof.1.0']);
+    const operationCalls = await page.evaluate(() => selectionTest.operationCalls);
+    assert.equal(operationCalls.length, 2, 'operation resolver runs once per pointerdown');
+    assert.equal(operationCalls[0].objectId, 'roof.1.3');
+    assert.equal(operationCalls[0].drag, 'paint'); assert.equal(operationCalls[0].operation, 'add');
+    assert.deepEqual(operationCalls[1].selected, []);
+    assert.equal(state.gestures.at(-1).operation, 'add');
+    result.operationResolver = true;
+
+    for (const hoverDuringPress of [false, true]) {
+      await reset([], {drag: 'box', hoverDuringPress});
+      await page.mouse.move(25, 45); await page.mouse.down();
+      await page.evaluate(() => selectionTest.resetEvents());
+      await page.mouse.move(105, 45);
+      state = await read();
+      if (hoverDuringPress) {
+        assert.equal(state.hover.at(-1).objectId, 'roof.0.2');
+        assert.equal(state.tooltips.at(-1).objectId, 'roof.0.2');
+      } else {
+        assert.deepEqual(state.hover, []); assert.deepEqual(state.tooltips, []);
+      }
+      await page.mouse.up();
+    }
+    await reset([], {wheelZoom: false});
+    const wheel = await page.evaluate(() => {
+      const {viewer} = selectionTest;
+      const dispatch = () => {
+        const event = new WheelEvent('wheel', {clientX: 100, clientY: 100, deltaY: -100,
+          bubbles: true, cancelable: true});
+        const propagated = viewer.canvas.dispatchEvent(event);
+        selectionTest.advance();
+        return {propagated, prevented: event.defaultPrevented, camera: viewer.snapshot().camera};
+      };
+      const disabled = dispatch();
+      viewer.setSelectionInteraction({wheelZoom: true});
+      return {disabled, enabled: dispatch()};
+    });
+    assert.deepEqual(wheel.disabled, {propagated: true, prevented: false, camera: {pan: {x: 0, y: 0}, zoom: 1}},
+      'disabled wheel zoom must leave the event available to the host');
+    assert.equal(wheel.enabled.propagated, false); assert.equal(wheel.enabled.prevented, true);
+    assert.ok(wheel.enabled.camera.zoom > 1);
+    result.hostControls = true;
+
+    for (const cancellation of ['escape', 'pointercancel', 'lostcapture', 'blur']) {
+      await reset(['roof.0.0'], {drag: 'paint', operation: 'replace', paintRadius: 2});
+      await page.evaluate(() => selectionTest.host.focus());
+      await page.mouse.move(25, 95); await page.mouse.down(); await page.mouse.move(165, 95);
+      if (cancellation === 'escape') await page.keyboard.press('Escape');
+      else await page.evaluate(cancellation => {
+        const {viewer, pointerId} = selectionTest;
+        if (cancellation === 'pointercancel') viewer.canvas.dispatchEvent(new PointerEvent('pointercancel', {pointerId, bubbles: true}));
+        if (cancellation === 'lostcapture') viewer.canvas.releasePointerCapture(pointerId);
+        if (cancellation === 'blur') window.dispatchEvent(new Event('blur'));
+      }, cancellation);
+      await page.mouse.move(164, 95); // Flush pending capture loss before release.
+      await page.mouse.up();
+      state = await selected(['roof.0.0']);
+      assert.deepEqual(state.changes, [], cancellation); assert.deepEqual(state.pointers, [], cancellation);
+      assert.deepEqual(state.legacy, [], cancellation);
+      assert.equal(state.gestures.at(-1).phase, 'cancel', cancellation);
+      assert.equal(state.gestures.filter(event => event.phase === 'end').length, 0, cancellation);
+    }
+    result.cancel = true;
+
+    await reset();
+    const highlight = await page.evaluate(() => {
+      const before = selectionTest.pixels();
+      selectionTest.viewer.selection.set(['roof.1.3']); selectionTest.advance();
+      const after = selectionTest.pixels();
+      return before.reduce((count, value, i) => count + (i % 4 === 0 &&
+        before.slice(i, i + 4).some((channel, offset) => channel !== after[i + offset]) ? 1 : 0), 0);
+    });
+    assert.ok(highlight > 0, 'selection must change rendered pixels around the selected owner');
+    result.highlightPixels = highlight;
+
+    // Current core mutations must not affect a pointer until a frame publishes them.
+    await reset();
+    await page.evaluate(() => selectionTest.viewer.setVisible('top', false));
+    await page.mouse.click(225, 45); await selected(['top']);
+    await page.evaluate(() => selectionTest.advance());
+    await page.mouse.click(225, 45); await selected(['bottom']);
+    await page.evaluate(() => selectionTest.viewer.setPlacement('bottom', {x: 250}));
+    await page.mouse.click(225, 45); await selected(['bottom']);
+    await page.evaluate(() => selectionTest.advance());
+    await page.mouse.click(225, 45); await selected([]);
+    await page.mouse.click(265, 45); await selected(['bottom']);
+    await page.evaluate(() => selectionTest.viewer.setCamera({pan: {x: -100, y: 0}, zoom: 1}));
+    await page.mouse.click(265, 45); await selected(['bottom']);
+    await page.evaluate(() => selectionTest.advance());
+    await page.mouse.click(165, 45); await selected(['bottom']);
+    result.publication = true;
+
+    await page.evaluate(() => {
+      selectionTest.disposeChange(); selectionTest.disposePointer(); selectionTest.resetEvents();
+      selectionTest.viewer.selection.clear();
+    });
+    await page.mouse.click(165, 45);
+    state = await selected(['bottom']);
+    assert.deepEqual(state.changes, []); assert.deepEqual(state.pointers, []);
+    assert.deepEqual(state.legacy, ['bottom']);
+    result.disposers = true;
+    return result;
+  } finally {
+    await page.mouse.up().catch(() => {});
+    await page.keyboard.up('Shift').catch(() => {});
+    await page.evaluate(() => window.selectionTest?.finish());
+  }
+}

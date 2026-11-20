@@ -1,5 +1,6 @@
 import {chromium} from 'playwright-core';import assert from 'node:assert/strict';import fs from 'node:fs/promises';
 import path from 'node:path';
+import {verifySelectionGestures} from './selection-browser.mjs';
 import {verifyBackendLifetime} from './backend-lifetime.mjs';
 import {verifyFrameReentry} from './frame-reentry.mjs';
 import {verifyOffscreenRetention} from './offscreen.mjs';
@@ -673,9 +674,10 @@ try{
  const schemaGeometry = await verifySchemaGeometry(page);
  const schemaHit = await verifySchemaPublishedHit(page);
  const schemaImages = await verifySchemaImageReflection(page);
+ const selectionGestures = await verifySelectionGestures(page);
  assert.deepEqual(errors,[]);
  const kuchinashi=process.env.PATCHMAP_TEST_SCENE
    ? await verifyLegacySample(page,new URL(process.env.PATCHMAP_TEST_SCENE,baseURL).href) : undefined;
  assert.deepEqual(errors,[]);
- const result={publication,lifecycle,failures,queue,ownership,backendLifetime,reentry,offscreen,orderedLabels,glyphLabels,glyphResources,schemaGeometry,schemaHit,schemaImages,kuchinashi,browser:browser.version(),initial,afterInteraction:state,pixel,colorPixel,disposed:true,pageErrors:errors,scope:'Small viewer correctness and optional actual-map sample', actual, mode};await fs.writeFile(path.join(artifactDir,'browser-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({pass:true,browser:result.browser,pixel,colorPixel,frames}));
+ const result={publication,lifecycle,failures,queue,ownership,backendLifetime,reentry,offscreen,orderedLabels,glyphLabels,glyphResources,schemaGeometry,schemaHit,schemaImages,selectionGestures,kuchinashi,browser:browser.version(),initial,afterInteraction:state,pixel,colorPixel,disposed:true,pageErrors:errors,scope:'Small viewer correctness and optional actual-map sample', actual, mode};await fs.writeFile(path.join(artifactDir,'browser-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({pass:true,browser:result.browser,pixel,colorPixel,frames}));
 }finally{await browser.close();}

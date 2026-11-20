@@ -25,6 +25,71 @@ mount. Input patches and panel clicks preserve the camera. Tree node coordinates
 and size belong to the projected view. `viewer.structure` continues to query the
 source graph. The [interactive example](../examples/storage-v1.html) opens both views.
 
+## Selection and host input
+
+Each mounted view keeps its own runtime selection of logical IDs. Clicking a grid
+cell returns its generated ID in either view. The camera stays in place.
+
+```js
+// Called by the service's toolbar or shortcut handler.
+viewer.setSelectionInteraction({drag: 'box', operation: 'add', partialIntersection: true});
+const release = viewer.selection.onPointerChange(({selected, added, removed, gesture}) => {
+  updateInspector(selected);
+});
+viewer.selection.set(['roof.0.0', 'roof.0.2']); // API changes reach onChange subscribers.
+viewer.cancelGesture();                       // For example, the host handled Escape.
+release();
+```
+
+- `selection.get()` returns a detached ID array. `set/add/remove/toggle(ids)` and
+  `clear()` validate and apply the change once. IDs must refer to selectable
+  objects bound in this view. API calls can select hidden objects. Repeated tree
+  occurrences share one ID and highlight. A membership change emits
+  `{selected, added, removed, source, gesture}`. `onChange` receives all changes,
+  `onPointerChange` only pointer commits. Both return an unsubscribe function.
+  A repeated click still calls the original `onSelect({objectId})` even when
+  membership stays the same. `snapshot().selectedIds` lists the selection and
+  `selected` gives its last ID or `null`.
+- Pass `selectionInteraction` on mount or patch it with `setSelectionInteraction`.
+  Primary drag defaults to `pan`. Use `box` or `paint` for region selection.
+  Middle drag pans in all modes. The four operations are `replace` (default),
+  `add`, `remove` and `toggle`. The active pointer keeps the policy from its
+  press. The service handles keyboard events, shortcut scope and toolbar state.
+- A point click requires a press and release on the same topmost owner. Moving
+  more than four CSS pixels on either axis starts a drag. Box selection includes
+  intersecting footprints by default. Set `partialIntersection: false` for full
+  containment. Paint visits owners in first-contact order along continuous
+  segments, including between pointer events. `paintRadius` is in CSS pixels
+  and defaults to 0. Box and paint preview during the drag and commit once on
+  release. Cancellation, lost capture and window blur discard the preview.
+- `pointer.onGesture(fn)` reports `gesture` (box or paint), `phase`
+  (`start/update/end/cancel`), `objectId` at press, `operation`, press
+  `modifiers`, pointer identity, and `screen/world` coordinates. An update’s
+  `ids` are the current box candidates or newly encountered paint IDs. An end
+  carries the complete hit list, including when selection membership stayed
+  the same. Start and cancel carry an empty list. The host can preview a wire
+  from paint updates and finalize it on end.
+- `isSelectable(id)` filters selection candidates. A rejected click follows the blank-click policy. Hover and tooltip events still identify the hit owner. `resolveOperation` receives
+  `{objectId, selected, operation, drag, modifiers}` on primary press. It can
+  choose, for example, to remove panels if the first panel already belongs to
+  the string. A `resolvePointSelection({objectId, selected, operation, modifiers})`
+  callback can return the complete selection for a target click, or return
+  `undefined` for the configured operation. The host owns the relation lookup.
+  Modifier flags are `ctrl/meta/shift/alt`. `clearOnBlankClick` accepts
+  `single` (default), `double` or `never`. `deselectOnTargetDoubleClick: true`
+  removes a target already selected before a pair of ordinary replace clicks. A result returned by the host resolver takes precedence.
+- `pointer.onHover(fn)` emits `hover/move/leave`; `pointer.onTooltip(fn)` emits
+  `show/move/hide/pin` with `pinned`. Both include the logical `objectId`,
+  canvas-local CSS `screen`, map `world`, `pointerId`, `pointerType` and
+  `modifiers`. Set `hoverDuringPress: true` to receive hover while dragging
+  and `pinOnContextMenu: true` for right-click pinning. A subsequent point
+  interaction releases the pin. The host renders the tooltip. Set
+  `wheelZoom: false` to leave wheel scrolling to the host. Each subscription
+  returns a release function.
+
+The [two-view example](../examples/storage-v1.html) implements toolbar modes,
+Shift for box selection, Alt for paint, Ctrl/⌘ for toggling and Escape to cancel.
+
 ## Run
 
 Use Node 22, then from `packages/javascript`:

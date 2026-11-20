@@ -3,13 +3,29 @@
 <title>PatchMap 배치와 트리</title>
 <style>
   body { margin: 20px; color: #17324c; font: 16px system-ui; }
-  header { display: flex; gap: 1em; align-items: center; }
+  header { display: flex; flex-wrap: wrap; gap: 1em; align-items: center; }
   h1 { font-size: 20px; } h2 { font-size: 16px; }
+  fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0; }
+  button, select { min-height: 32px; font: inherit; }
+  #selection { overflow-wrap: anywhere; }
+  #interaction-help { margin: 0; color: #405a70; font-size: 14px; }
   main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px),1fr)); gap: 16px; }
   .view { height: 52vh; background: #edf2f7; }
 </style>
 <script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/webgpu":"/node_modules/three/build/three.webgpu.js","three/tsl":"/node_modules/three/build/three.tsl.js"}}</script>
-<header><h1>PatchMap</h1><button id="focus" type="button" disabled>대표 패널 보기</button><output id="selection" aria-live="polite">선택한 설비 없음</output></header>
+<header>
+ <h1>PatchMap</h1><button id="focus" type="button" disabled>대표 패널 보기</button>
+ <fieldset id="interaction-controls" disabled aria-describedby="interaction-help">
+  <legend>선택 조작</legend>
+  <label for="drag-mode">드래그</label>
+  <select id="drag-mode"><option value="pan">화면 이동</option><option value="box">영역 선택</option><option value="paint">칠해서 선택</option></select>
+  <label for="selection-operation">선택 연산</label>
+  <select id="selection-operation"><option value="replace">교체</option><option value="add">추가</option><option value="remove">제거</option><option value="toggle">반전</option></select>
+  <output id="interaction-state" aria-live="off"></output>
+ </fieldset>
+ <p id="interaction-help">클릭으로 객체 선택 · Shift: 영역 · Alt: 칠하기 · Ctrl/⌘: 반전 · Escape: 진행 중 조작 취소. 위 컨트롤로 키 없이도 선택할 수 있습니다.</p>
+ <output id="selection" aria-live="polite">선택한 설비 없음</output>
+</header>
 <main>
  <section><h2>배치</h2><div class="view" id="layoutView"></div></section>
  <section><h2>결선 트리</h2><div class="view" id="treeView"></div></section>
@@ -19,37 +35,116 @@ import {createViewer} from '../src/index.mjs';
 const real = new URL(location.href).searchParams.get('fixture') === 'kuchinashi';
 const panel = real ? 'HXuYYJMgaZG2xy9.0.5' : 'roof.0.2';
 const focus = document.querySelector('#focus');
+const controls = document.querySelector('#interaction-controls');
+const drag = document.querySelector('#drag-mode');
+const operation = document.querySelector('#selection-operation');
+const interactionState = document.querySelector('#interaction-state');
+const lifetime = new AbortController();
+const {signal} = lifetime;
 async function load(path) {
-  const response = await fetch(path);
+  const response = await fetch(path, {signal});
   if (!response.ok) throw new Error(path + ' 파일을 열 수 없습니다.');
   return response.json();
 }
 const selection = document.querySelector('#selection');
 const viewers = [];
+const releases = [];
+const summaries = new Map();
+let modifiers = {shift: false, alt: false, toggle: false};
+let composing = false;
+let closed = false;
+
+function applyInteraction() {
+  const interaction = {drag: modifiers.alt ? 'paint' : modifiers.shift ? 'box' : drag.value,
+    operation: modifiers.toggle ? 'toggle' : operation.value};
+  for (const viewer of viewers) viewer.setSelectionInteraction(interaction);
+  const dragLabel = {pan:'화면 이동', box:'영역 선택', paint:'칠해서 선택'}[interaction.drag];
+  const operationLabel = {replace:'교체', add:'추가', remove:'제거', toggle:'반전'}[interaction.operation];
+  interactionState.textContent = `현재: ${dragLabel} / ${operationLabel}`;
+}
+
+function resetModifiers() {
+  modifiers = {shift: false, alt: false, toggle: false};
+  applyInteraction();
+}
+
+function editable(target) {
+  return target instanceof Element && (target.closest('input,textarea,select,[role="textbox"]') ||
+    target.isContentEditable);
+}
+
+// Keyboard policy belongs to this host, rather than to the viewer library.
+function handleKey(event) {
+  if (event.defaultPrevented || composing || event.isComposing || event.keyCode === 229 || editable(event.target)) return;
+  if (event.type === 'keydown' && event.key === 'Escape') {
+    for (const viewer of viewers) viewer.cancelGesture();
+    event.preventDefault();
+  }
+  if (!['Shift', 'Alt', 'Control', 'Meta'].includes(event.key)) return;
+  modifiers = {shift: event.shiftKey, alt: event.altKey, toggle: event.ctrlKey || event.metaKey};
+  applyInteraction();
+}
+
+function cleanup() {
+  if (closed) return;
+  closed = true;
+  lifetime.abort();
+  for (const release of releases.splice(0)) release();
+  for (const viewer of viewers.splice(0)) viewer.dispose();
+  summaries.clear();
+  controls.disabled = true;
+  focus.disabled = true;
+}
+
+drag.addEventListener('change', applyInteraction, {signal});
+operation.addEventListener('change', applyInteraction, {signal});
+addEventListener('keydown', handleKey, {signal});
+addEventListener('keyup', handleKey, {signal});
+addEventListener('blur', () => {
+  for (const viewer of viewers) viewer.cancelGesture();
+  composing = false;
+  resetModifiers();
+}, {signal});
+addEventListener('focusin', event => { if (editable(event.target)) resetModifiers(); }, {signal});
+addEventListener('compositionstart', () => { composing = true; resetModifiers(); }, {signal});
+addEventListener('compositionend', () => { composing = false; }, {signal});
+addEventListener('pagehide', cleanup, {once:true, signal});
+applyInteraction();
 try {
   const doc = await load(real ? '/artifacts/kuchinashi/full-v1.json' : './storage-v1.json');
   const inputs = real ? await load('/artifacts/kuchinashi/full-v1-initial.json') : [{objectId:panel,inputs:{output:0.64}}];
   for (const view of ['layoutView','treeView']) {
+    if (closed) break;
     const viewer = createViewer(document.getElementById(view), {
       document: doc, view,
-      onSelect: ({objectId}) => { selection.textContent = objectId ?? '선택한 설비 없음'; },
     });
     viewers.push(viewer);
+    applyInteraction();
+    releases.push(viewer.selection.onChange(({selected}) => {
+      // Keep only a count and a short preview, including for large real maps.
+      const preview = selected.slice(0, 3).join(', ');
+      summaries.set(view, selected.length ? `${selected.length}개 — ${preview}${selected.length > 3 ? ', …' : ''}` : '없음');
+      selection.textContent = `배치: ${summaries.get('layoutView') ?? '없음'} · 트리: ${summaries.get('treeView') ?? '없음'}`;
+    }));
     viewer.setInputs(inputs);
     await viewer.ready;
   }
-  focus.disabled = false;
-  focus.onclick = () => {
-    for (const v of viewers) {
-      const {x,y,width,height} = v.core.object(panel);
-      const host = v.canvas.parentElement;
-      const zoom = Math.min(3, host.clientWidth/(width*2), host.clientHeight/(height*2));
-      v.setCamera({zoom,pan:{x:host.clientWidth/2-(x+width/2)*zoom,y:host.clientHeight/2-(y+height/2)*zoom}});
-    }
-  };
+  if (!closed) {
+    focus.disabled = false;
+    controls.disabled = false;
+    focus.addEventListener('click', () => {
+      for (const v of viewers) {
+        const {x,y,width,height} = v.core.object(panel);
+        const host = v.canvas.parentElement;
+        const zoom = Math.min(3, host.clientWidth/(width*2), host.clientHeight/(height*2));
+        v.setCamera({zoom,pan:{x:host.clientWidth/2-(x+width/2)*zoom,y:host.clientHeight/2-(y+height/2)*zoom}});
+      }
+    }, {signal});
+  }
 } catch (error) {
-  viewers.forEach(viewer => viewer.dispose());
-  selection.textContent = error.message;
+  if (!closed) {
+    cleanup();
+    selection.textContent = error.message;
+  }
 }
-addEventListener('pagehide', () => viewers.forEach(viewer => viewer.dispose()), {once:true});
 </script></html>

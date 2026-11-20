@@ -327,7 +327,8 @@ const record = {
   },
 };
 for (const file of ['core.mjs', 'structure.mjs', 'stored-appearance.mjs', 'tree-view.mjs', 'view-bounds.mjs', 'element-geometry.mjs', 'geometry-reader.mjs',
-  'three-viewer.mjs', 'rect-batch.mjs', 'three-backend.mjs', 'glyph-atlas.mjs']) {
+  'selection-model.mjs', 'selection-region.mjs', 'selection-picking.mjs', 'selection-pointer.mjs',
+  'selection-preview.mjs', 'pointer-observation.mjs', 'three-viewer.mjs', 'rect-batch.mjs', 'three-backend.mjs', 'glyph-atlas.mjs']) {
   record.hashes[file] = createHash('sha256').update(await readFile(new URL(`../src/${file}`, import.meta.url))).digest('hex');
 }
 const output = new URL(`${id}.json`, resultDir);
