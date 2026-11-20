@@ -19,7 +19,6 @@ export function createSelectionPreview(canvas, bounds, mode, radius) {
     context.lineJoin = context.lineCap = 'round';
     if (mode === 'box') {
       context.fillStyle = 'rgba(20,100,190,.12)';
-      context.setLineDash([4, 3]);
     } else {
       context.globalAlpha = .55;
       context.lineWidth = Math.max(2, radius * 2);

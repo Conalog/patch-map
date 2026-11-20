@@ -17,7 +17,7 @@ test('invalid interaction patches leave the captured policy intact', () => {
 function mountedPointer({interaction = {drag: 'box'}, picker = {}, onSelect = () => {}} = {}) {
   const listeners = new Map();
   let captured = false, removed = false;
-  const context = {setTransform() {}, setLineDash() {}, clearRect() {}, strokeRect() {}, fillRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}};
+  const context = {setTransform() {}, clearRect() {}, strokeRect() {}, fillRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}};
   const overlay = {style: {}, setAttribute() {}, getContext: () => context, remove() { removed = true; }};
   const canvas = {
     ownerDocument: {defaultView: new EventTarget(), body: {appendChild() {}}, createElement: () => overlay},
