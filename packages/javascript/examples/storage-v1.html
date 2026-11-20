@@ -25,7 +25,7 @@
    <label>선택 연산 <select id="selection-operation"><option value="replace">교체</option><option value="add">추가</option><option value="remove">제거</option><option value="toggle">반전</option></select></label>
   </fieldset>
  </div>
- <p id="interaction-help">클릭으로 객체 선택 · Shift로 영역 선택 · Alt로 칠하기 · Ctrl/⌘로 선택 반전 · Esc로 취소</p>
+ <p id="interaction-help">클릭으로 객체 선택 · Shift 드래그로 영역 추가 · Alt로 칠하기 · Ctrl/⌘로 선택 반전 · Esc로 취소</p>
  <div class="status">
   <output id="selection" aria-live="polite">선택한 설비 없음</output>
   <output id="interaction-state" aria-live="off"></output>
@@ -56,8 +56,10 @@ let composing = false;
 let closed = false;
 
 function applyInteraction() {
-  const interaction = {drag: modifiers.alt ? 'paint' : modifiers.shift ? 'box' : drag.value,
-    operation: modifiers.toggle ? 'toggle' : operation.value};
+  const addBox = modifiers.shift && !modifiers.alt;
+  const activeOperation = modifiers.toggle ? 'toggle' : addBox ? 'add' : operation.value;
+  const interaction = {drag: modifiers.alt ? 'paint' : addBox ? 'box' : drag.value,
+    operation: activeOperation, clearOnBlankClick: activeOperation === 'add' ? 'never' : 'single'};
   viewer?.setSelectionInteraction(interaction);
   const dragLabel = {pan:'화면 이동', box:'영역 선택', paint:'칠해서 선택'}[interaction.drag];
   const operationLabel = {replace:'교체', add:'추가', remove:'제거', toggle:'반전'}[interaction.operation];
@@ -66,6 +68,13 @@ function applyInteraction() {
 
 function resetModifiers() {
   modifiers = {shift: false, alt: false, toggle: false};
+  applyInteraction();
+}
+
+function syncModifiers(event) {
+  const shift = event.shiftKey, alt = event.altKey, toggle = event.ctrlKey || event.metaKey;
+  if (modifiers.shift === shift && modifiers.alt === alt && modifiers.toggle === toggle) return;
+  modifiers = {shift, alt, toggle};
   applyInteraction();
 }
 
@@ -82,8 +91,7 @@ function handleKey(event) {
     event.preventDefault();
   }
   if (!['Shift', 'Alt', 'Control', 'Meta'].includes(event.key)) return;
-  modifiers = {shift: event.shiftKey, alt: event.altKey, toggle: event.ctrlKey || event.metaKey};
-  applyInteraction();
+  syncModifiers(event);
 }
 
 function cleanup() {
@@ -98,6 +106,11 @@ function cleanup() {
 
 drag.addEventListener('change', applyInteraction, {signal});
 operation.addEventListener('change', applyInteraction, {signal});
+// A modifier may have been pressed while a toolbar select had keyboard focus.
+// Read the pointer's keys before the viewer captures this gesture's policy.
+layoutView.addEventListener('pointerdown', event => {
+  if (!composing) syncModifiers(event);
+}, {capture: true, signal});
 addEventListener('keydown', handleKey, {signal});
 addEventListener('keyup', handleKey, {signal});
 addEventListener('blur', () => {

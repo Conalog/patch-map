@@ -92,8 +92,10 @@ release();
   `wheelZoom: false` to leave wheel scrolling to the host. Each subscription
   returns a release function.
 
-The [layout example](../examples/storage-v1.html) implements toolbar modes,
-Shift for box selection, Alt for paint, Ctrl/⌘ for toggling and Escape to cancel.
+In the [layout example](../examples/storage-v1.html), holding Shift adds panels
+with each box drag. Repeated hits and empty space preserve the accumulated
+selection. Releasing Shift restores the toolbar mode and operation. Alt enables
+paint, Ctrl/⌘ toggles membership, and Escape cancels the active gesture.
 
 ## Run
 

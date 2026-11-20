@@ -38,6 +38,36 @@ async function verifyExampleLayout() {
     await page.mouse.click(2, box.y + 2);
     assert.equal(await selection.innerText(), empty);
     assert.deepEqual(await canvas.boundingBox(), box);
+
+    await page.locator('#focus').click();
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    // The example focuses roof.0.2 at 3x. Brush two CSS pixels into the left
+    // edge of each row, with Shift already held on leaving the toolbar.
+    const left = box.x + box.width / 2 - 40 * 3 / 2;
+    const firstY = box.y + box.height / 2;
+    const secondY = firstY + (56 + 6) * 3;
+    const drag = async (x1, y1, x2, y2) => {
+      await page.mouse.move(x1, y1); await page.mouse.down();
+      await page.mouse.move(x2, y2); await page.mouse.up();
+    };
+    await page.locator('#selection-operation').focus();
+    await page.keyboard.down('Shift');
+    await drag(left - 4, firstY, left + 2, firstY + 8);
+    assert.equal(await selection.innerText(), '선택 1개 · roof.0.2');
+    assert.match(await page.locator('#interaction-state').innerText(), /영역 선택 \/ 추가/);
+    await drag(left + 2, secondY + 8, left - 4, secondY);
+    const both = '선택 2개 · roof.0.2, roof.1.2';
+    assert.equal(await selection.innerText(), both);
+    await drag(left - 4, firstY, left + 2, firstY + 8);
+    assert.equal(await selection.innerText(), both, 'a repeated hit adds no duplicate');
+    await drag(left - 6, firstY, left - 2, firstY + 8);
+    assert.equal(await selection.innerText(), both, 'an empty additive box preserves selection');
+    await page.mouse.click(left - 3, firstY);
+    assert.equal(await selection.innerText(), both, 'a blank Shift press below drag threshold preserves selection');
+    await page.keyboard.up('Shift');
+    assert.match(await page.locator('#interaction-state').innerText(), /화면 이동 \/ 교체/);
+    await page.mouse.click(left - 3, firstY);
+    assert.equal(await selection.innerText(), empty);
   } finally {
     await page.close();
   }
