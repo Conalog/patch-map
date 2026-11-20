@@ -110,6 +110,11 @@ The core publishes at most one accepted revision per call. A subscriber's
 exception is reported after the accepted change. An update affects this viewer's
 runtime. The host owns persistence and can pass shared inputs to each open view.
 
+The viewer option `animationMs` sets how long a rectangle or image takes to
+reach a new numeric `frame.heightFraction`. It defaults to 0 (immediate).
+A text label shows the new value on the first frame that applies the update,
+even when a bar uses the same input. A change used only for text ends there.
+
 Subscribe with `viewer.on('objectschange', ({revision, ids}) => …)` to refresh an open inspector. Each event gives the accepted revision and distinct logical IDs. Reentrant changes are delivered in revision order. A query inside a listener reads the latest accepted state. All `viewer.on` calls return an unsubscribe function. Post-mount rendering failures raise `error` with the error object and close the view. Startup failures reject `ready`.
 
 ### Updating an object's layout
@@ -332,8 +337,8 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
   Backend teardown releases the owned WebGL2 context or WebGPU device and
   canvas configuration.
 - Browser pan/wheel zoom, structural object selection event, selection outline,
-  resize, optional numeric slot animation and idempotent dispose.
-  An interrupted animation begins from the last rendered number. A hidden
+  resize and idempotent dispose.
+  An interrupted height animation begins from the last rendered value. A hidden
   object's first visible frame and text returning from LOD use the latest value.
   Failed images are omitted and reported by asset ID in `diagnostics.snapshot().assets`.
 - Benchmarks import `createDiagnosticViewer` from `@conalog/patch-map/diagnostics`. It returns the same service handle with an additional `diagnostics` property providing live read-only stats, the mounted canvas, captured frame, core inspection and `snapshot()`. Set `capture` or pass `onFrame` to that factory to enable readback or frame instrumentation. With an `onFrame` observer, `logical` reports the latest

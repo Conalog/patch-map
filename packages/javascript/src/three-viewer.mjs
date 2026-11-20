@@ -25,6 +25,20 @@ function normalized(value) {
   return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
 }
 
+function animatedHeightInputs({elements, dependencies}) {
+  const inputs = new Map();
+  for (const [key, uses] of dependencies) {
+    const indices = [...uses].filter(index => {
+      const element = elements[index];
+      return element.kind !== 'text' && element.frame?.heightFraction?.input === key;
+    });
+    if (!indices.length) continue;
+    const gpu = indices.length === uses.size && indices.every(index => elements[index].kind === 'rect');
+    inputs.set(key, {indices, gpu});
+  }
+  return inputs;
+}
+
 function rectMaterial(color = '#ffffff', radius = 0, opacity = 1, selectionStrokeCssPx = 0, border = {}) {
   const material = new THREE.MeshBasicMaterial(layer);
   material.userData.rectangle = {radius, color: new THREE.Color(color), opacity, selectionStrokeCssPx,
@@ -305,6 +319,7 @@ export function mountViewer(container, options = {}, diagnostics) {
 
   function buildScene() {
     const {sequence, bindings} = core.paintPlan();
+    const heightsByDefinition = new Map();
     for (const entry of sequence) {
       const group = new THREE.Group();
       scene.add(group);
@@ -322,16 +337,14 @@ export function mountViewer(container, options = {}, diagnostics) {
         });
         const selectionOutline = meshFor(rectMaterial(outlineColor, 0, 1, 3), group);
         selectionOutline.visible = false;
-        const gpuHeightKeys = new Set();
-        for (const [key, indices] of binding.dependencies) {
-          if ([...indices].every(index => {
-            const element = elements[index].definition;
-            return element.kind === 'rect' && element.frame?.heightFraction?.input === key;
-          })) gpuHeightKeys.add(key);
+        let heightInputs = heightsByDefinition.get(binding.elements);
+        if (!heightInputs) {
+          heightInputs = animatedHeightInputs(binding);
+          heightsByDefinition.set(binding.elements, heightInputs);
         }
         const node = {...entry, group, elements, selectionOutline, decoration: binding.decoration, selectable: binding.selectable !== false,
           selectionId: core.selectionId?.(entry.id) ?? entry.id,
-          dependencies: binding.dependencies, gpuHeightKeys, visible: false, placement: null,
+          dependencies: binding.dependencies, heightInputs, visible: false, placement: null,
           display: Object.create(null), target: {}, tweens: new Map(), dirtyElements: new Set()};
         nodes.set(entry.id, node);
         if (node.selectionId !== node.id) {
@@ -383,10 +396,11 @@ export function mountViewer(container, options = {}, diagnostics) {
         if (Object.is(value, node.target[key]) && Object.hasOwn(node.target, key)) continue;
         const previous = node.tweens.get(key);
         const from = previous?.gpu ? interpolate(previous, publishedAt, animationMs) : node.display[key];
-        if (animationMs > 0 && typeof value === 'number' && typeof from === 'number' && from !== value) {
+        const height = node.heightInputs.get(key);
+        if (height && animationMs > 0 && typeof value === 'number' && typeof from === 'number' && from !== value) {
           node.display[key] = from;
-          const gpu = node.gpuHeightKeys.has(key) && from >= 0 && from <= 1 && value >= 0 && value <= 1;
-          node.tweens.set(key, {from, to: value, start: now, revision, started: false, gpu});
+          const gpu = height.gpu && from >= 0 && from <= 1 && value >= 0 && value <= 1;
+          node.tweens.set(key, {from, to: value, start: now, revision, started: false, gpu, indices: height.indices});
         } else {
           node.display[key] = value;
           node.tweens.delete(key);
@@ -418,7 +432,7 @@ export function mountViewer(container, options = {}, diagnostics) {
         const value = interpolate(tween, now, animationMs);
         if (!Object.is(value, node.display[key])) {
           node.display[key] = value;
-          markElements(node, key);
+          for (const index of tween.indices) markElement(node, index);
           if (effects && !tween.started) {
             effects.push([node.id, tween.revision, key]);
             tween.started = true;

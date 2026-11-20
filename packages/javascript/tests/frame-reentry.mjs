@@ -27,19 +27,21 @@ export async function verifyFrameReentry(page) {
     host.style.cssText = 'position:fixed;left:0;top:0;width:200px;height:100px';
     document.body.append(host);
     const frames = [];
+    const bar = {id: 'bar', kind: 'rect', fill: {input: 'color'},
+      frame: {width: 12, height: 20, heightFraction: {input: 'level'}, anchor: 'bottom'}};
+    const title = {id: 'title', kind: 'text', text: {input: 'title'},
+      frame: {height: 18, anchor: 'top', heightFraction: {input: 'titleSize'}}};
     const viewer = createDiagnosticViewer(host, {
       backend: window.patchmapBackend, capture: true, pixelRatio: 1, animationMs: 200,
       document: {schemaVersion: 1, structure: ids.map((id, i) => ({
         kind: 'object', id, placement: {x: i * 40, y: 0}, bounds: {width: 40, height: 40},
       })),
       appearance: {
-        definitions: {panel: {elements: [
-          {id: 'bar', kind: 'rect', fill: {input: 'color'},
-            frame: {width: 12, height: 20, heightFraction: {input: 'level'}, anchor: 'bottom'}},
-          {id: 'title', kind: 'text', text: {input: 'title'},
-            frame: {height: 18, anchor: 'top', heightFraction: {input: 'titleSize'}}},
-        ]}},
-        layoutView: {scene: ids.map(ref => ({ref, definition: 'panel'}))},
+        definitions: {
+          panel: {elements: [bar, title]},
+          labeledBar: {elements: [bar, title, {id: 'value', kind: 'text', text: {input: 'level'}}]},
+        },
+        layoutView: {scene: ids.map(ref => ({ref, definition: ref === 'A' ? 'labeledBar' : 'panel'}))},
       },
       }, initialCamera: {pan: {x: 20, y: 20}, zoom: 1},
       onFrame: frame => frames.push(frame.applied.map(([id]) => id)),
@@ -63,6 +65,47 @@ export async function verifyFrameReentry(page) {
       step();
       await viewer.ready;
       const latest = label();
+      update('C', {title: 1});
+      step();
+      const beforeLabel = frames.length;
+      update('C', {title: 2});
+      step();
+      const submitted = readC();
+      for (let i = 0; i < 15; i++) step();
+      result.numericLabel = {text: submitted.elements[1].text, visible: submitted.elements[1].visible,
+        display: submitted.display.title, frames: frames.length - beforeLabel};
+
+      update('C', {title: 3});
+      step();
+      viewer.objects.update('C', {placement: {x: 500}});
+      step();
+      const beforeOffscreen = frames.length;
+      update('C', {title: 0});
+      step(250);
+      const offscreen = readC();
+      result.offscreenLabel = {text: offscreen.elements[1].text, visible: offscreen.elements[1].visible,
+        display: offscreen.display.title, frames: frames.length - beforeOffscreen};
+      viewer.objects.update('C', {placement: {x: 80}});
+      step();
+      const returned = readC().elements[1];
+      result.offscreenLabel.onReturn = returned.visible && returned.text;
+
+      const readShared = () => {
+        const {elements} = viewer.diagnostics.snapshot().objects.find(node => node.id === 'A');
+        return [elements[0].height, elements[2].visible && elements[2].text];
+      };
+      update('A', {level: .75});
+      step();
+      const first = readShared();
+      const beforeMidpoint = viewer.diagnostics.stats.elementRefreshes;
+      step(100);
+      const middle = readShared();
+      const midpointRefreshes = viewer.diagnostics.stats.elementRefreshes - beforeMidpoint;
+      step(100);
+      result.sharedLevel = {first, middle, end: readShared(), midpointRefreshes};
+      update('A', {level: .25});
+      step();
+      step(200);
       Object.defineProperty(performance, 'now', {value: () => budget += 3, configurable: true});
 
       for (const mode of ['placement', 'camera', 'placementAndCamera', 'show']) {
@@ -196,6 +239,11 @@ export async function verifyFrameReentry(page) {
       window.cancelAnimationFrame = cancel;
     }
   });
+  assert.deepEqual(cases.numericLabel, {text: '2', visible: true, display: 2, frames: 1});
+  assert.deepEqual(cases.offscreenLabel, {text: '0', visible: false, display: 0, frames: 0, onReturn: '0'});
+  const {midpointRefreshes, ...samples} = cases.sharedLevel;
+  assert.deepEqual(samples, {first: [5, '0.75'], middle: [10, '0.75'], end: [15, '0.75']});
+  assert.ok(midpointRefreshes <= 1, 'Only the bar can require an element refresh during interpolation');
   for (const mode of ['placement', 'camera', 'placementAndCamera', 'show']) {
     const observed = cases[mode];
     assert.ok(observed.distinguishesTitles, mode);
@@ -220,5 +268,6 @@ export async function verifyFrameReentry(page) {
   }
   return {placement: true, camera: true, placementAndCamera: true, show: true, visibleMove: true,
     lod: true, expandedLabel: true, shrink: true, delete: true, resize: true,
-    compoundMove: true, repeatedTarget: true, restored: true};
+    compoundMove: true, repeatedTarget: true, restored: true, numericLabel: cases.numericLabel,
+    offscreenLabel: cases.offscreenLabel, sharedLevel: cases.sharedLevel};
 }
