@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import {rectangleLayer, textureLayer} from './three-backend.mjs';
 
 const names = ['rectBounds', 'rectShape', 'rectFill', 'rectBorder', 'rectTiming'];
-const stride = names.length * 4;
+const dimOffset = names.length * 4;
+const stride = dimOffset + 1;
 function place(source, frame) {
   const group = source.parent;
   const angle = group.rotation.z;
@@ -35,7 +36,8 @@ function makeRun(plane, material) {
   let firstChange = Infinity;
   let lastChange = -1;
 
-  function write(index, frame, source, glyph) {
+  function write(index, frame, entry, glyph) {
+    const {source} = entry;
     const bounds = index * stride;
     const shape = bounds + 4;
     const color = shape + 4;
@@ -69,6 +71,7 @@ function makeRun(plane, material) {
     values[timing + 1] = motion?.shiftY ?? 0;
     values[timing + 2] = motion?.start ?? 0;
     values[timing + 3] = motion?.end ?? 0;
+    values[bounds + dimOffset] = entry.dimsWithBackground;
     firstChange = Math.min(firstChange, index);
     lastChange = Math.max(lastChange, index);
   }
@@ -80,7 +83,7 @@ function makeRun(plane, material) {
       mesh.renderOrder = order;
       mesh.visible = true;
     },
-    push(frame, source, glyph) {
+    push(frame, entry, glyph) {
       if (count === capacity) {
         capacity = Math.max(16, capacity * 2);
         const geometry = new THREE.InstancedBufferGeometry().copy(plane);
@@ -90,11 +93,12 @@ function makeRun(plane, material) {
         for (const [index, name] of names.entries()) {
           geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(buffer, 4, index * 4));
         }
+        geometry.setAttribute('dimBackground', new THREE.InterleavedBufferAttribute(buffer, 1, dimOffset));
         mesh.geometry.dispose();
         mesh.geometry = geometry;
       }
       const index = count++;
-      write(index, frame, source, glyph);
+      write(index, frame, entry, glyph);
       return index;
     },
     write,
@@ -129,7 +133,7 @@ export function createOrderedBatches(plane) {
   let atlasLayer;
   const frame = {};
 
-  function track(source, kind) {
+  function track(source, kind, dimsWithBackground = false) {
     let block = blocks.at(-1);
     if (!block || block.entries.length === 512) {
       block = {entries: [], runs: [], changed: new Set(), rebuild: true,
@@ -138,7 +142,7 @@ export function createOrderedBatches(plane) {
       blocks.push(block);
       pendingBlocks.add(block);
     }
-    const entry = {source, kind, block, map: null, reserved: 0, glyphCount: 0, active: false, alias: null, run: null};
+    const entry = {source, kind, block, dimsWithBackground, map: null, reserved: 0, glyphCount: 0, active: false, alias: null, run: null};
     block.entries.push(entry);
     entries.set(source, entry);
   }
@@ -196,13 +200,20 @@ export function createOrderedBatches(plane) {
     pendingBlocks.add(entry.block);
   }
 
+  function setHighlightTarget(source, highlighted) {
+    const entry = entries.get(source);
+    entry.dimsWithBackground = !highlighted;
+    entry.block.changed.add(entry);
+    pendingBlocks.add(entry.block);
+  }
+
   function isVisible(source) {
     return source.visible && source.parent.visible && source.scale.x !== 0 && source.scale.y !== 0;
   }
 
   function placeAlias(entry) {
     const {alias, source} = entry;
-    entry.texture.sync();
+    entry.texture.sync(source.material.map, entry.dimsWithBackground);
     place(source, frame);
     alias.position.set(frame.x, frame.y, 0);
     alias.rotation.z = frame.angle;
@@ -265,15 +276,15 @@ export function createOrderedBatches(plane) {
     place(source, frame);
     const glyphs = source.userData.glyphLabel?.glyphs;
     if (!glyphs) {
-      if (append) entry.index = run.push(frame, source);
-      else run.write(entry.index, frame, source);
+      if (append) entry.index = run.push(frame, entry);
+      else run.write(entry.index, frame, entry);
       return;
     }
     for (let i = 0; i < glyphs.length; i++) {
       if (append) {
-        const slot = run.push(frame, source, glyphs[i]);
+        const slot = run.push(frame, entry, glyphs[i]);
         if (!i) entry.index = slot;
-      } else run.write(entry.index + i, frame, source, glyphs[i]);
+      } else run.write(entry.index + i, frame, entry, glyphs[i]);
     }
   }
 
@@ -321,7 +332,7 @@ export function createOrderedBatches(plane) {
         }
         activeRun = null;
         if (!entry.alias) {
-          entry.texture = textureLayer(source.material);
+          entry.texture = textureLayer(source.material, rectangles.dimMultiplier);
           entry.alias = new THREE.Mesh(plane, entry.texture.material);
           entry.alias.renderOrder = source.renderOrder;
           scene.add(entry.alias);
@@ -353,7 +364,8 @@ export function createOrderedBatches(plane) {
   }
 
   return {
-    scene, prepare, track, invalidate, reserveGlyphs, setSelectionOutlineVisible,
+    scene, prepare, track, invalidate, reserveGlyphs, setSelectionOutlineVisible, setHighlightTarget,
+    setDimMultiplier(value) { rectangles.dimMultiplier.value = value; },
     dispose() {
       for (const block of blocks) {
         for (const run of block.runs) run.mesh.geometry.dispose();

@@ -1,6 +1,6 @@
 # 뷰어 하이라이트 설계안
 
-서비스의 선택·필터 결과를 도면에서 읽기 위한 런타임 표현을 제안한다. 아래 API 이름과 동작은 검토안이다.
+서비스의 선택·필터 결과를 도면에서 읽기 위한 런타임 표현 설계다. Three.js 뷰어의 `viewer.highlight`로 구현했다. [구현된 API](../../packages/javascript/docs/README.md#highlighting-objects-in-a-view) · [검증 결과](STATUS.md#뷰별-하이라이트)
 
 ## 서비스에서 확인한 동작
 

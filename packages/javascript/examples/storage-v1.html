@@ -33,6 +33,7 @@
    <legend>선택 조작</legend>
    <label>드래그 <select id="drag-mode"><option value="pan">화면 이동</option><option value="box">영역 선택</option><option value="paint">칠해서 선택</option></select></label>
    <label>선택 연산 <select id="selection-operation"><option value="replace">교체</option><option value="add">추가</option><option value="remove">제거</option><option value="toggle">반전</option></select></label>
+   <label><input id="related-highlight" type="checkbox"> 패널 결선 설비 강조</label>
   </fieldset>
  </div>
  <p id="interaction-help">클릭으로 객체 선택 · Shift 드래그로 영역 추가 · Alt로 칠하기 · Ctrl/⌘로 선택 반전 · Esc로 취소</p>
@@ -52,6 +53,7 @@ const fitSelection = document.querySelector('#fit-selection');
 const controls = document.querySelector('#interaction-controls');
 const drag = document.querySelector('#drag-mode');
 const operation = document.querySelector('#selection-operation');
+const relatedHighlight = document.querySelector('#related-highlight');
 const interactionState = document.querySelector('#interaction-state');
 const lifetime = new AbortController();
 const {signal} = lifetime;
@@ -142,7 +144,28 @@ try {
   signal.throwIfAborted();
   viewer = createViewer(layoutView, {document: doc, view: 'layoutView'});
   applyInteraction();
+  // This example chooses the endpoints and upstream equipment of each selected panel's connections.
+  function highlightConnections(selected) {
+    const targets = new Set(selected);
+    const connections = new Set();
+    for (const id of selected) {
+      for (const ref of viewer.structure.relatedRelationIds(id)) connections.add(ref);
+    }
+    for (const ref of connections) {
+      for (const {source, target} of viewer.structure.connection(ref).links) {
+        targets.add(source);
+        targets.add(target);
+      }
+      for (let id = viewer.structure.parent(ref); id; id = viewer.structure.parent(id)) targets.add(id);
+    }
+    viewer.highlight.set([...targets], {dimMultiplier: 0.32});
+  }
+  relatedHighlight.addEventListener('change', () => {
+    if (relatedHighlight.checked) highlightConnections(viewer.selection.get());
+    else viewer.highlight.clear();
+  }, {signal});
   viewer.selection.onChange(({selected}) => {
+    if (relatedHighlight.checked) highlightConnections(selected);
     const preview = selected.slice(0, 3).join(', ');
     const summary = selected.length ? `선택 ${selected.length}개 · ${preview}${selected.length > 3 ? ', …' : ''}` : '선택한 설비 없음';
     selection.textContent = summary;

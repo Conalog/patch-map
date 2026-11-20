@@ -6,6 +6,14 @@
 
 배치와 트리에서 클릭·다중·범위·페인트 선택이 기존 시야를 유지한다. 서비스가 단축키와 연관 설비 규칙을 정하고 두 뷰의 선택 변경을 구독할 수 있다. [사용법과 이벤트](../../packages/javascript/docs/README.md#selection-and-host-input) 공개 편집 API와 트리 초기 펼침, 정밀 hit는 후속 범위다. 지도 좌표 변환은 호스트 경계로 남아 있다. 장시간 사용과 모든 부하·기기 조합의 성능 인증은 별도다.
 
+## 뷰별 하이라이트
+
+서비스가 `viewer.highlight.set(ids, {dimMultiplier})`로 선명하게 남길 논리 ID를 전달한다. 선택 테두리·결선 선·독립 장식은 자신의 표현을 유지한다. 배치도 예제의 **패널 결선 설비 강조**는 호스트에서 선택한 패널의 결선 끝점과 상위 설비를 조회한다. [API](../../packages/javascript/docs/README.md#highlighting-objects-in-a-view) · [수동 예제](../../packages/javascript/examples/storage-v1.html)
+
+Chrome 158의 WebGL2와 WebGPU에서 원래 알파에 배율을 적용한 기준 도면과 픽셀을 비교했다. 사각형·막대·숫자·한글·아이콘이 있는 합성 도면의 최대 채널 차이는 1이었다. 기준 도면에서 두 격자에 걸친 24개 패널의 강조, 배치도와 트리에서 배율 0인 다른 패널을 클릭했을 때의 원래 ID와 시야 유지를 확인했다. [양쪽 백엔드 검사](../../packages/javascript/tests/view-highlight-browser.mjs)
+
+기준 도면 9,336패널의 WebGL2 mixed 부하에서 직전 구현과 강조 진입·교체·해제를 포함한 구현을 각각 새 페이지로 2회 측정했다. 프레임 간격 p95는 16.8ms에서 16.7ms, 가시 값 제출 p95는 105.5–107.6ms에서 96.5–102.9ms였다. 두 조건 모두 미완료와 최종 값 불일치가 0건이었다. 강조 호출 10건은 다음 프레임에 제출됐고 걸린 시간은 10.0–19.4ms였다. [기준 측정](../../packages/javascript/artifacts/highlight-perf/baseline/artifacts/benchmark/2026-11-20T09-27-11.662Z.json) · [강조 부하 측정](../../packages/javascript/artifacts/highlight-perf/candidate/artifacts/benchmark/2026-11-20T09-29-18.827Z.json)
+
 ## 카메라 검증
 
 `focus`는 대상 중앙으로 현재 배율을 유지하며 이동하고, `fit`은 대상을 화면 여백 안에 맞춘다. 실제 기준 도면 스트링을 기준으로 배치도에서는 24개 패널의 외곽, 트리에서는 스트링 노드의 외곽과 카메라 결과를 대조했다. Chrome 158의 WebGL2·WebGPU에서 회전된 본체 픽셀, 라벨의 화면 진입·이탈, 모서리 범위 선택, 페인트 방문 순서가 일치했다. [카메라 사용법](../../packages/javascript/docs/README.md#camera-and-viewport) · [회전 브라우저 검사](../../packages/javascript/tests/camera-browser.mjs)

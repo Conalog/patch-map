@@ -10,6 +10,7 @@ import {drawBackend, openBackend} from './three-backend.mjs';
 import {createSelectionModel} from './selection-model.mjs';
 import {createSelectionPicker} from './selection-picking.mjs';
 import {createSelectionPointer, selectionInteraction} from './selection-pointer.mjs';
+import {createViewHighlight} from './view-highlight.mjs';
 
 const layer = {side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false};
 
@@ -162,7 +163,9 @@ export function createViewer(container, options = {}) {
     const node = nodes.get(id);
     if (node?.selectable && node.selectionId === id) batches.setSelectionOutlineVisible(node.selectionOutline, selected);
     const others = aliases.get(id);
-    if (others) for (const alias of others) batches.setSelectionOutlineVisible(alias.selectionOutline, selected);
+    if (others) for (const alias of others) {
+      if (alias.selectable) batches.setSelectionOutlineVisible(alias.selectionOutline, selected);
+    }
   }
   function applyPendingSelectionOutlines() {
     if (!pendingSelectionOutlines) return;
@@ -174,7 +177,7 @@ export function createViewer(container, options = {}) {
   const selection = createSelectionModel({
     isSelectableId(id) {
       const node = nodes.get(id);
-      return (node?.selectable && node.selectionId === id) || aliases.has(id);
+      return (node?.selectable && node.selectionId === id) || aliases.get(id)?.some(alias => alias.selectable);
     },
     invalidate(added, removed) {
       // Keep one delta until the draw. If callers edit selection again before
@@ -182,6 +185,17 @@ export function createViewer(container, options = {}) {
       applyPendingSelectionOutlines();
       pendingSelectionOutlines = {added, removed};
       request();
+    },
+  });
+  function setNodeHighlight(node, highlighted) {
+    for (const element of node.elements) batches.setHighlightTarget(element.mesh, highlighted);
+  }
+  const highlight = createViewHighlight({request, setDimMultiplier: batches.setDimMultiplier,
+    setTarget(id, highlighted) {
+      const node = nodes.get(id);
+      if (node?.selectionId === id && !node.decoration) setNodeHighlight(node, highlighted);
+      const others = aliases.get(id);
+      if (others) for (const alias of others) setNodeHighlight(alias, highlighted);
     },
   });
   const picker = createSelectionPicker(pickOrder, () => publishedAt, animationMs);
@@ -211,6 +225,7 @@ export function createViewer(container, options = {}) {
     pointer.dispose();
     picker.dispose();
     selection.dispose();
+    highlight.dispose();
     aliases.clear();
     pendingSelectionOutlines = undefined;
     if (raf !== null) cancelAnimationFrame(raf);
@@ -253,12 +268,12 @@ export function createViewer(container, options = {}) {
     dirty.clear();
   }
 
-  function meshFor(material, group, kind = 'rect') {
+  function meshFor(material, group, kind = 'rect', dimsWithBackground = false) {
     const mesh = new THREE.Mesh(plane, material);
     mesh.renderOrder = order++;
     mesh.frustumCulled = false;
     group.add(mesh);
-    batches.track(mesh, kind);
+    batches.track(mesh, kind, dimsWithBackground);
     return mesh;
   }
 
@@ -296,7 +311,7 @@ export function createViewer(container, options = {}) {
           const material = definition.kind === 'rect'
             ? rectMaterial(typeof definition.fill === 'string' ? definition.fill : '#ffffff', definition.radius, definition.opacity, 0, definition.border)
             : new THREE.MeshBasicMaterial({...layer, color: definition.tint ?? '#ffffff'});
-          const mesh = meshFor(material, group, definition.kind);
+          const mesh = meshFor(material, group, definition.kind, !binding.decoration);
           const image = definition.kind === 'image' ? loadImage(definition.asset, entry.id) : null;
           if (image) mesh.material.map = image.texture;
           return {definition, mesh, image, tint: definition.kind === 'rect' && definition.tint
@@ -311,12 +326,12 @@ export function createViewer(container, options = {}) {
             return element.kind === 'rect' && element.frame?.heightFraction?.input === key;
           })) gpuHeightKeys.add(key);
         }
-        const node = {...entry, group, elements, selectionOutline, selectable: binding.selectable !== false,
+        const node = {...entry, group, elements, selectionOutline, decoration: binding.decoration, selectable: binding.selectable !== false,
           selectionId: core.selectionId?.(entry.id) ?? entry.id,
           dependencies: binding.dependencies, gpuHeightKeys, visible: false, placement: null,
           display: Object.create(null), target: {}, tweens: new Map(), dirtyElements: new Set()};
         nodes.set(entry.id, node);
-        if (node.selectable && node.selectionId !== node.id) {
+        if (node.selectionId !== node.id) {
           if (!aliases.has(node.selectionId)) aliases.set(node.selectionId, []);
           aliases.get(node.selectionId).push(node);
         }
@@ -774,6 +789,7 @@ export function createViewer(container, options = {}) {
       }
       elementDirty.clear();
       applyPendingSelectionOutlines();
+      highlight.apply();
       dirty.clear();
       const refreshEnd = onFrame ? performance.now() : 0;
       batches.prepare(now, pendingView.zoom);
@@ -891,7 +907,7 @@ export function createViewer(container, options = {}) {
 
   return {
     core, structure: core.structure, ready, stats: publicStats,
-    selection: selection.api, pointer: pointer.api,
+    selection: selection.api, pointer: pointer.api, highlight: highlight.api,
     setSelectionInteraction: pointer.setInteraction,
     cancelGesture: pointer.cancel,
     get canvas() { return renderer?.domElement ?? null; },

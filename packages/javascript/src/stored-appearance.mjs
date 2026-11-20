@@ -184,7 +184,7 @@ export function compileStoredAppearance(input, graph, selectedView) {
       style = binding({definition:{elements:[{...element,id:'content'}]},visible});
     }
     decorations.set(name, {id:name, ...placement, angle:placement.angle ?? 0, ...bounds});
-    layoutScene.push({objectId:name,...style,selectable:false});
+    layoutScene.push({objectId:name,...style,selectable:false,decoration:true});
   }
   if (appearance.layoutView !== undefined) {
     allowed(appearance.layoutView, ['scene'], 'INVALID_LAYOUT_VIEW');

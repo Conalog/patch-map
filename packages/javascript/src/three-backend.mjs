@@ -112,7 +112,7 @@ export function drawBackend(renderer, scene, camera) {
   }
 }
 
-export function rectangleLayer(labelMap = null, {time = uniform(0), zoom = uniform(1)} = {}) {
+export function rectangleLayer(labelMap = null, {time = uniform(0), zoom = uniform(1), dimMultiplier = uniform(1)} = {}) {
   const material = new MeshBasicNodeMaterial(orderedLayer);
   const bounds = attribute('rectBounds', 'vec4');
   const shape = attribute('rectShape', 'vec4');
@@ -133,6 +133,7 @@ export function rectangleLayer(labelMap = null, {time = uniform(0), zoom = unifo
   const strokeWidth = min(shape.w, max(2, shape.w.mul(zoom)));
   const shapeStyle = varying(vec2(shape.z, strokeWidth));
   const fill = varying(attribute('rectFill', 'vec4'));
+  const alpha = fill.a.mul(varying(mix(1, dimMultiplier, attribute('dimBackground', 'float'))));
   const border = varying(attribute('rectBorder', 'vec4'));
   const radius = min(shapeStyle.x, min(size.x, size.y).mul(.5));
   const q = abs(uv().sub(.5).mul(size)).sub(size.mul(.5).sub(radius));
@@ -142,7 +143,7 @@ export function rectangleLayer(labelMap = null, {time = uniform(0), zoom = unifo
   const stroke = mix(float(1), smoothstep(shapeStyle.y.negate().sub(aa), aa.sub(shapeStyle.y), distance),
     step(.0001, shapeStyle.y));
   const outline = smoothstep(border.a.negate().sub(aa), aa.sub(border.a), distance).mul(step(.0001, border.a));
-  const rectangle = vec4(sRGBTransferOETF(mix(fill.rgb, border.rgb, outline)), fill.a.mul(coverage).mul(stroke));
+  const rectangle = vec4(sRGBTransferOETF(mix(fill.rgb, border.rgb, outline)), alpha.mul(coverage).mul(stroke));
   const labelUV = uv().mul(border.zw).add(border.xy);
   let label = labelMap ? texture(labelMap, labelUV) : null;
   if (labelMap?.userData.glyphAtlas) {
@@ -153,15 +154,19 @@ export function rectangleLayer(labelMap = null, {time = uniform(0), zoom = unifo
   // Labels use the whole texture and encode their kind in the unused stroke width.
   // Keep the plain rectangle pipeline free of texture sampling.
   material.colorNode = label
-    ? mix(vec4(sRGBTransferOETF(label.rgb.mul(fill.rgb)), label.a.mul(fill.a)), rectangle, step(0, shapeStyle.y))
+    ? mix(vec4(sRGBTransferOETF(label.rgb.mul(fill.rgb)), label.a.mul(alpha)), rectangle, step(0, shapeStyle.y))
     : rectangle;
-  return {material, time, zoom, label};
+  return {material, time, zoom, dimMultiplier, label};
 }
 
-export function textureLayer(source) {
+export function textureLayer(source, dimMultiplier) {
   const material = new MeshBasicNodeMaterial(orderedLayer);
   const image = texture(source.map, uv());
   const tint = uniform(source.color);
-  material.colorNode = vec4(sRGBTransferOETF(image.rgb.mul(tint)), image.a);
-  return {material, sync(map = source.map) { image.value = map; }};
+  const dimsWithBackground = uniform(0);
+  material.colorNode = vec4(sRGBTransferOETF(image.rgb.mul(tint)), image.a.mul(mix(1, dimMultiplier, dimsWithBackground)));
+  return {material, sync(map, dimmed = false) {
+    image.value = map;
+    dimsWithBackground.value = Number(dimmed);
+  }};
 }

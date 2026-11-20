@@ -195,6 +195,34 @@ with each box drag. Repeated hits and empty space preserve the accumulated
 selection. Releasing Shift restores the toolbar mode and operation. Alt enables
 paint, Ctrl/⌘ toggles membership, and Escape cancels the active gesture.
 
+## Highlighting objects in a view
+
+`viewer.highlight.set(ids, {dimMultiplier})` keeps the supplied logical IDs at
+their current opacity and dims the other rendered nodes. The service chooses
+the IDs and combines selection, filters, and related equipment as needed.
+For example, two panels can stay prominent while only one has a selection outline.
+
+```js
+viewer.highlight.set(['roof.0.0', 'roof.0.2'], {dimMultiplier: 0.32});
+viewer.highlight.clear();
+```
+
+Each call replaces the set in this view. ID order and duplicates have no effect.
+An empty array clears it. A nonempty array with no rendered matches dims every
+eligible node. IDs must be nonempty strings and the multiplier must be a finite
+number from 0 through 1. Invalid input preserves the previous highlight.
+
+The multiplier applies to each object's or grid cell's elements in paint order,
+including text and images. A tree node uses its original structural ID for
+every occurrence. In the layout, callers list the cells they want to highlight.
+Selection outlines, independent decorations and connecting lines keep their
+original appearance. A dimmed node retains its existing hit behavior even at
+zero opacity. Highlighting is local to each mounted view and leaves selection,
+camera and stored data intact. The next submitted frame uses the latest set.
+The layout example's **패널 결선 설비 강조** checkbox uses the selected panels to
+look up connection endpoints and parent equipment in the host. Unchecking it
+clears the highlight while keeping the selection.
+
 ## Run
 
 Use Node 22, then from `packages/javascript`:
@@ -207,6 +235,8 @@ npm run serve
 npm run test:storage-browser
 node tests/alpha-orientation.mjs   # optional comparison with the local alpha.12 Git tag
 npm run test:browser   # server running; installed Google Chrome required
+# Both highlight backends; optionally set PATCHMAP_TEST_FULL_V1=/artifacts/kuchinashi/full-v1.json.
+node tests/view-highlight-browser.mjs
 ```
 
 Server and browser tests default to port 4319. For another port use the same `PORT`
