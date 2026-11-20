@@ -49,6 +49,38 @@ function anchored(view, world, screen, zoom, angle) {
   return next;
 }
 
+function fitPath(from, to, fromCenter, toCenter) {
+  // Track the center of the more detailed view. It starts in the overview on
+  // zoom-in, and returns to its place in the overview on zoom-out.
+  const zoomingIn = to.zoom > from.zoom;
+  const subject = zoomingIn ? toCenter : fromCenter;
+  const overview = zoomingIn ? from : to;
+  const overviewCenter = zoomingIn ? fromCenter : toCenter;
+  const dx = (subject[0] - overviewCenter[0]) * overview.zoom;
+  const dy = (subject[1] - overviewCenter[1]) * overview.zoom;
+  const logStart = Math.log(from.zoom);
+  return {subject, zoomingIn, logStart, logSpan: Math.log(to.zoom) - logStart,
+    offsetX: finite(overview.cos * dx - overview.sin * dy, 'VIEWPORT'),
+    offsetY: finite(overview.sin * dx + overview.cos * dy, 'VIEWPORT')};
+}
+
+function sampleTransition(view, animation, eased) {
+  const angle = animation.fromAngle + (animation.to.angle - animation.fromAngle) * eased;
+  const path = animation.fitPath;
+  if (path) {
+    const zoom = Math.exp(path.logStart + path.logSpan * eased);
+    const sample = centered(view, path.subject, zoom, angle);
+    const offsetFraction = path.zoomingIn ? 1 - eased : eased;
+    sample.x += path.offsetX * offsetFraction;
+    sample.y += path.offsetY * offsetFraction;
+    return sample;
+  }
+  const zoom = animation.fromZoom + (animation.to.zoom - animation.fromZoom) * eased;
+  const point = [animation.fromPoint[0] + (animation.toPoint[0] - animation.fromPoint[0]) * eased,
+    animation.fromPoint[1] + (animation.toPoint[1] - animation.fromPoint[1]) * eased];
+  return animation.anchor ? anchored(view, point, animation.anchor, zoom, angle) : centered(view, point, zoom, angle);
+}
+
 // Validate the renderer's actual division/subtraction order as well as the
 // inverse used by snapshots and picking. Finite inputs alone are insufficient:
 // tiny scales overflow on division, and huge translations collapse the frustum.
@@ -202,7 +234,7 @@ export function createViewport(options = {}, {bounds, request, alive}) {
     if (input.animation !== undefined && typeof input.animation !== 'boolean') throw new TypeError('INVALID_VIEWPORT_ANIMATION');
     return input.animation ?? animationEnabled;
   }
-  function launch(next, enabled, {durationMs = 250, normalizeOnComplete = false, resolve, anchor} = {}) {
+  function launch(next, enabled, {durationMs = 250, normalizeOnComplete = false, resolve, anchor, fit = false} = {}) {
     const to = {...destination(), ...next};
     for (const key of fields) finite(to[key], 'VIEWPORT');
     validateTransform(pending, to);
@@ -213,13 +245,14 @@ export function createViewport(options = {}, {bounds, request, alive}) {
     }
     const immediate = !enabled || !submitted || !sized || motion?.matches || durationMs === 0 ||
       fields.every(key => to[key] === pending[key]);
-    let fromPoint, toPoint;
+    let fromPoint, toPoint, path;
     if (!immediate) {
       fromPoint = anchor ? worldAt(pending, anchor) : center(pending);
       toPoint = anchor ? worldAt(to, anchor) : center(to);
       finite(to.angle - pending.angle, 'ROTATION_PATH_RANGE');
       finite(toPoint[0] - fromPoint[0], 'VIEWPORT');
       finite(toPoint[1] - fromPoint[1], 'VIEWPORT');
+      if (fit && pending.zoom !== to.zoom) path = fitPath(pending, to, fromPoint, toPoint);
     }
     const retargeting = animation && !animation.final && animation.start !== null;
     const interrupted = stopAnimation();
@@ -229,7 +262,7 @@ export function createViewport(options = {}, {bounds, request, alive}) {
       if (interrupted && !applied) scheduleSettle();
       return {changed, current: null};
     }
-    const current = {to, fromPoint, toPoint, fromZoom: pending.zoom, fromAngle: pending.angle,
+    const current = {to, fromPoint, toPoint, fitPath: path, fromZoom: pending.zoom, fromAngle: pending.angle,
       start: retargeting ? frameTime : null, durationMs, normalizeOnComplete, resolve, anchor: anchor && [...anchor], final: immediate};
     animation = current;
     if (immediate) apply(to, false);
@@ -271,7 +304,7 @@ export function createViewport(options = {}, {bounds, request, alive}) {
     const enabled = animationChoice(input);
     const next = planFocus(input, fit);
     if (!next) return {status: 'empty', changed: false};
-    const {changed} = launch(next, enabled);
+    const {changed} = launch(next, enabled, {fit});
     // Explicit navigation establishes an absolute center even if its current
     // 1×1 placeholder projection happens to be identical to the default view.
     deferredFit = null;
@@ -481,13 +514,9 @@ export function createViewport(options = {}, {bounds, request, alive}) {
       if (!animation || animation.final) return false;
       if (animation.start === null) animation.start = now;
       const fraction = motion?.matches ? 1 : Math.max(0, Math.min(1, (now - animation.start) / animation.durationMs));
+      if (fraction === 0) return false;
       const eased = 1 - (1 - fraction) ** 3;
-      const angle = animation.fromAngle + (animation.to.angle - animation.fromAngle) * eased;
-      const zoom = animation.fromZoom + (animation.to.zoom - animation.fromZoom) * eased;
-      const point = [animation.fromPoint[0] + (animation.toPoint[0] - animation.fromPoint[0]) * eased,
-        animation.fromPoint[1] + (animation.toPoint[1] - animation.fromPoint[1]) * eased];
-      const sample = fraction === 1 ? animation.to : animation.anchor
-        ? anchored(pending, point, animation.anchor, zoom, angle) : centered(pending, point, zoom, angle);
+      const sample = fraction === 1 ? animation.to : sampleTransition(pending, animation, eased);
       const changed = apply(sample, false);
       animation.final = fraction === 1;
       return changed;

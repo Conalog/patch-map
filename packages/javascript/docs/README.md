@@ -63,6 +63,9 @@ viewer.rotation.rotateBy(90, {animation: true});
   next transition where the last one was displayed. Wheel zoom keeps the point under
   the cursor fixed. A drag takes over the current camera and follows the pointer
   directly. Initial framing and reduced-motion preferences use the final pose immediately.
+- During an animated fit, the selected bounds' center moves straight toward the screen center
+  as the view zooms in. Scale changes by equal ratios for equal progress along that path.
+  Fitting back out to the overview carries the previous center to its place in the overview.
 
 - `focus` and `fit` accept one logical ID, an `{id}` or an array of either. Omit
   `targets` for the scene extent. Unknown or unplaced IDs contribute no geometry.

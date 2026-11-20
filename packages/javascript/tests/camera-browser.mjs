@@ -83,7 +83,11 @@ export async function verifyCamera(page) {
       const {v,host,flush,motion} = cameraTest;
       const focusing = await motion(() => v.viewport.focus({targets:'east'}));
       const focus = v.viewport.snapshot();
+      v.viewport.restore({centerWorld:[-40,-40],scale:.2},{animation:false}); await flush();
       const fitting = await motion(() => v.viewport.fit({targets:'east',padding:10}));
+      // At 90°, the east panel's world center (26, 0) projects to (x, y + 26 × zoom).
+      const distances = fitting.map(view => Math.hypot(view.x - view.width / 2,
+        view.y + 26 * view.zoom - view.height / 2));
       const fit = v.viewport.snapshot();
       const wheel = (deltaY, mods = {}) => {
         const event = new WheelEvent('wheel',{clientX:200,clientY:100,deltaY,cancelable:true,...mods});
@@ -105,7 +109,7 @@ export async function verifyCamera(page) {
       const resized = v.viewport.snapshot();
       const interrupted = v.rotation.animateTo(0,{durationMs:400});
       v.rotation.rotateBy(15);
-      return {focus,fit,
+      return {focus,fit,distances,
         focusIntermediate:focusing.some(view => view.y < 100 && view.y > 48),
         fitIntermediate:fitting.some(view => view.zoom > 2 && view.zoom < 4),
         wheelIntermediate:wheeling.some(view => view.zoom < 4 && view.zoom > anchor.scale),
@@ -115,6 +119,12 @@ export async function verifyCamera(page) {
     });
     const near = (values,expected) => values.every((v,i) => Math.abs(v - expected[i]) < 1e-8);
     assert.ok(controls.focusIntermediate && controls.fitIntermediate && controls.wheelIntermediate);
+    let previous = Math.hypot(66,40) * .2;
+    for (const d of controls.distances) {
+      assert.ok(d <= previous + 1e-7, 'fit must move the off-center panel toward the center on each submitted frame');
+      previous = d;
+    }
+    assert.ok(previous < 1e-7);
     assert.ok(controls.anchorError < 1e-8, 'the point under the wheel cursor stays fixed throughout the animation');
     assert.ok(near(controls.focus.centerWorld,[26,0]));
     assert.equal(controls.focus.scale,2);

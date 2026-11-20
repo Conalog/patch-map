@@ -610,6 +610,28 @@ test('fit then rotate retains the fitted destination center and scale', t => {
   assert.equal(rotation.value, 90);
 });
 
+test('an off-center panel stays in view throughout selection fit and the return to overview', t => {
+  const overview = {left: -3840, right: 3840, top: -2840, bottom: 2840};
+  const panel = {left: 2490, right: 2510, top: -1820, bottom: -1780};
+  const {api, model, publish} = smooth(t, {versioned: true, viewport: {initial: {centerWorld: [0, 0], scale: .1}}},
+    ({targets}) => targets ? panel : overview);
+  const initialZoom = model.pending.zoom, fittedZoom = (600 - 32) / 40;
+  for (const [returning, start] of [[false, 0], [true, 500]]) {
+    if (returning) api.reset();
+    else api.fit({targets: 'panel'});
+    for (const elapsed of [0, 16, 48, 96, 160, 224, 250]) {
+      model.advance(start + elapsed); publish();
+      const {x, y, zoom} = model.pending;
+      const progress = 1 - (1 - elapsed / 250) ** 3;
+      const overviewFraction = returning ? progress : 1 - progress;
+      // The same panel travels between its original screen offset and the center in both directions.
+      close(x + 2500 * zoom - 400, 250 * overviewFraction);
+      close(y - 1800 * zoom - 300, -180 * overviewFraction);
+      close(Math.log(zoom / initialZoom) / Math.log(fittedZoom / initialZoom), 1 - overviewFraction);
+    }
+  }
+});
+
 test('animated zoom retains the same cursor world point at every intermediate scale', t => {
   const {model, api, rotation, publish} = smooth(t);
   rotation.set(37, {animation: false}); publish();
