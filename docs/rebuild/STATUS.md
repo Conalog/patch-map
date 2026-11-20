@@ -6,6 +6,10 @@
 
 배치와 트리에서 클릭·다중·범위·페인트 선택이 기존 시야를 유지한다. 서비스가 단축키와 연관 설비 규칙을 정하고 두 뷰의 선택 변경을 구독할 수 있다. [사용법과 이벤트](../../packages/javascript/docs/README.md#selection-and-host-input) 공개 편집 API와 트리 초기 펼침, 정밀 hit는 후속 범위다. 지도 좌표 변환은 호스트 경계로 남아 있다. 장시간 사용과 모든 부하·기기 조합의 성능 인증은 별도다.
 
+## 뷰어 인터페이스 확정
+
+2026-11-21 D37에서 `createViewer`의 명칭과 반환 인터페이스가 확정됐다. 새 인터페이스로의 이식은 후속 작업이다. 현재 로컬 패키지의 루트는 `createViewer`, `createStructure`, `createDocumentCore`, `createCore`를 내보낸다. [확정 설계](VIEWER-API-PROPOSAL.md) · [현재 루트 진입점](../../packages/javascript/src/index.mjs)
+
 ## 객체 상태 변경
 
 단일 객체에는 `viewer.objects.update(id, patch)`를 쓴다. 여러 객체가 같은 변경을 받으면 `updateMany(ids, patch)`, 서로 다른 변경을 받으면 `updateMany(rows)`를 쓴다. 한 patch에서 `inputs`, `visible`, `placement`, `bounds`를 함께 전달할 수 있다. 어느 한 행이라도 유효하지 않으면 묶음 전체를 거절한다. 원본 도면에 저장할 변경은 서비스가 반영한다. [API와 예시](../../packages/javascript/docs/README.md#updating-objects)

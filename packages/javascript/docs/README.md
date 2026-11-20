@@ -1,7 +1,7 @@
 # Local viewer vertical slice
 
 The private Three.js PoC reads the agreed [v1 stored document](../../../docs/rebuild/STORAGE-V1.md).
-The local JavaScript calls below describe this checkout. Public SDK signatures and package release qualification remain open.
+The calls below describe this checkout. The [approved viewer interface](../../../docs/rebuild/VIEWER-API-PROPOSAL.md) defines the target for the next implementation. Package release qualification is pending.
 
 ## Open a stored document
 
