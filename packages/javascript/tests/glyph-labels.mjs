@@ -147,7 +147,7 @@ export async function verifyGlyphLabels(page) {
         viewer.setInputs(changes); reference.setInputs(changes);
       }
       function camera(zoom, clipped = false) {
-        for (const unit of [viewer, reference]) unit.setCamera({zoom,
+        for (const unit of [viewer, reference]) unit.setCamera({animation: false, zoom,
           pan: {x: clipped ? width - 50 * zoom : width / 2 - 50 * zoom,
             y: clipped ? -32 * zoom : height / 2 - 32 * zoom}});
       }

@@ -186,7 +186,7 @@ export function createViewer(container, options = {}) {
   });
   const picker = createSelectionPicker(pickOrder, () => publishedAt, animationMs);
   const pointer = createSelectionPointer({interaction, selection, onSelect, view: () => published, picker,
-    pan(dx, dy) { viewport.api.panBy([dx, dy]); },
+    pan(dx, dy) { viewport.dragPanBy([dx, dy]); },
   });
   let order = 0;
   let labelViewport;
@@ -830,7 +830,7 @@ export function createViewer(container, options = {}) {
       const p = point(event, pendingView);
       if (!p || !Number.isFinite(event.deltaY)) return;
       const factor = Math.exp(Math.max(-700, Math.min(700, -event.deltaY * .001)));
-      if (viewport.api.zoomBy(factor, [p.x, p.y])) event.preventDefault();
+      if (viewport.wheelZoomBy(factor, [p.x, p.y])) event.preventDefault();
     },
   };
 

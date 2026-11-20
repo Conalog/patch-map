@@ -48,7 +48,7 @@ export async function verifyGlyphResources(page) {
           {id: 'text', kind: 'text', fit: 'contain', text: {input: 'label'}, fill: {input: 'fill'}},
         ]}}, scene: ids.map(objectId => ({objectId, definition: 'panel'}))},
       });
-      const camera = zoom => viewer.setCamera({zoom, pan: {x: 10, y: 10}});
+      const camera = zoom => viewer.setCamera({animation: false, zoom, pan: {x: 10, y: 10}});
       camera(.4);
       // Keep glyphs small enough to avoid the independent magnification fallback.
       update('1234567890\nW', '#254b72');

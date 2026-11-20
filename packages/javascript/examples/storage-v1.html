@@ -27,6 +27,7 @@
    <button id="zoom-in" aria-label="확대" type="button">＋</button>
    <button id="zoom-out" aria-label="축소" type="button">−</button>
    <button id="rotate" type="button">90° 회전</button>
+   <label><input id="camera-animation" type="checkbox" checked> 애니메이션</label>
   </fieldset>
   <fieldset id="interaction-controls" disabled aria-describedby="interaction-help">
    <legend>선택 조작</legend>
@@ -155,6 +156,9 @@ try {
     controls.disabled = false;
     cameraControls.disabled = false;
     const {viewport, rotation} = viewer;
+    const animation = document.querySelector('#camera-animation');
+    animation.checked = viewport.animation;
+    animation.addEventListener('change', () => { viewport.animation = animation.checked; }, {signal});
     focus.addEventListener('click', () => viewport.focus({targets: panel}), {signal});
     fitSelection.addEventListener('click', () => viewport.fit({targets: viewer.selection.get()}), {signal});
     document.querySelector('#fit-all').addEventListener('click', () => viewport.reset(), {signal});

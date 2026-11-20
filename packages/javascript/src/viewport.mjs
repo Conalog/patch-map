@@ -1,3 +1,5 @@
+import {screenToWorld} from './camera-geometry.mjs';
+
 const fields = ['x', 'y', 'zoom', 'width', 'height', 'angle', 'cos', 'sin'];
 
 function finite(value, name) {
@@ -22,9 +24,8 @@ function bearing(angle) {
 }
 
 function center(view) {
-  const x = (view.width / 2 - view.x) / view.zoom;
-  const y = (view.height / 2 - view.y) / view.zoom;
-  return [finite(view.cos * x + view.sin * y, 'VIEWPORT'), finite(-view.sin * x + view.cos * y, 'VIEWPORT')];
+  const point = screenToWorld(view, view.width / 2, view.height / 2);
+  return [finite(point.x, 'VIEWPORT'), finite(point.y, 'VIEWPORT')];
 }
 
 function centered(view, point, zoom = view.zoom, angle = view.angle) {
@@ -34,6 +35,18 @@ function centered(view, point, zoom = view.zoom, angle = view.angle) {
   const y = view.height / 2 - zoom * (sin * point[0] + cos * point[1]);
   finite(x, 'VIEWPORT'); finite(y, 'VIEWPORT');
   return {x, y, zoom, angle, cos, sin};
+}
+
+function worldAt(view, point) {
+  const world = screenToWorld(view, point[0], point[1]);
+  return [finite(world.x, 'VIEWPORT'), finite(world.y, 'VIEWPORT')];
+}
+
+function anchored(view, world, screen, zoom, angle) {
+  const next = centered(view, world, zoom, angle);
+  next.x += screen[0] - view.width / 2;
+  next.y += screen[1] - view.height / 2;
+  return next;
 }
 
 // Validate the renderer's actual division/subtraction order as well as the
@@ -95,6 +108,8 @@ export function createViewport(options = {}, {bounds, request, alive}) {
   if (options.viewport !== undefined && (!options.viewport || typeof options.viewport !== 'object')) {
     throw new TypeError('INVALID_VIEWPORT_OPTIONS');
   }
+  let animationEnabled = options.viewport?.animation === undefined ? true : options.viewport.animation;
+  if (typeof animationEnabled !== 'boolean') throw new TypeError('INVALID_VIEWPORT_ANIMATION');
   const wheel = options.viewport?.wheel;
   if (wheel !== undefined && (!wheel || typeof wheel !== 'object' ||
       (wheel.activationModifier !== undefined && !['none', 'control'].includes(wheel.activationModifier)))) {
@@ -125,6 +140,7 @@ export function createViewport(options = {}, {bounds, request, alive}) {
   let firstRawBasis = null;
   let deferredFit = options.versioned && initial === undefined && initialCamera === undefined ? {padding: 24} : null;
   let animation = null;
+  let frameTime = null;
   let settleTimer = null;
   const listeners = new Set();
   const motion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -162,11 +178,11 @@ export function createViewport(options = {}, {bounds, request, alive}) {
     if (!animation) return false;
     const previous = animation;
     animation = null;
-    previous.resolve({status, angle: pending.angle});
+    previous.resolve?.({status, angle: pending.angle});
     scheduleSettle();
     return true;
   }
-  function apply(next, manual = true, notify = true) {
+  function apply(next, notify = true) {
     let changed = false;
     for (const key in next) {
       finite(next[key], 'VIEWPORT');
@@ -174,15 +190,51 @@ export function createViewport(options = {}, {bounds, request, alive}) {
     }
     if (!changed) return false;
     validateTransform(pending, next);
-    if (manual) {
-      stopAnimation();
-      deferredFit = null;
-      preserveFirstCenter = true;
-    }
     clearSettle();
     Object.assign(pending, next);
     if (notify) request();
     return true;
+  }
+  function destination() { return animation?.to ?? pending; }
+  function animationChoice(input) {
+    if (input === undefined) return animationEnabled;
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new TypeError('INVALID_VIEWPORT_ANIMATION');
+    if (input.animation !== undefined && typeof input.animation !== 'boolean') throw new TypeError('INVALID_VIEWPORT_ANIMATION');
+    return input.animation ?? animationEnabled;
+  }
+  function launch(next, enabled, {durationMs = 250, normalizeOnComplete = false, resolve, anchor} = {}) {
+    const to = {...destination(), ...next};
+    for (const key of fields) finite(to[key], 'VIEWPORT');
+    validateTransform(pending, to);
+    const changed = fields.some(key => to[key] !== destination()[key]);
+    if (!changed && !resolve) {
+      if (!enabled && animation) { stopAnimation(); apply(to); }
+      return {changed: false, current: animation};
+    }
+    const immediate = !enabled || !submitted || !sized || motion?.matches || durationMs === 0 ||
+      fields.every(key => to[key] === pending[key]);
+    let fromPoint, toPoint;
+    if (!immediate) {
+      fromPoint = anchor ? worldAt(pending, anchor) : center(pending);
+      toPoint = anchor ? worldAt(to, anchor) : center(to);
+      finite(to.angle - pending.angle, 'ROTATION_PATH_RANGE');
+      finite(toPoint[0] - fromPoint[0], 'VIEWPORT');
+      finite(toPoint[1] - fromPoint[1], 'VIEWPORT');
+    }
+    const retargeting = animation && !animation.final && animation.start !== null;
+    const interrupted = stopAnimation();
+    clearSettle();
+    if (immediate && !resolve) {
+      const applied = apply(to);
+      if (interrupted && !applied) scheduleSettle();
+      return {changed, current: null};
+    }
+    const current = {to, fromPoint, toPoint, fromZoom: pending.zoom, fromAngle: pending.angle,
+      start: retargeting ? frameTime : null, durationMs, normalizeOnComplete, resolve, anchor: anchor && [...anchor], final: immediate};
+    animation = current;
+    if (immediate) apply(to, false);
+    request();
+    return {changed, current};
   }
   function validateSnapshot(value) {
     if (!value || typeof value !== 'object') throw new TypeError('INVALID_VIEWPORT_SNAPSHOT');
@@ -193,7 +245,7 @@ export function createViewport(options = {}, {bounds, request, alive}) {
     for (const component of result) if (finite(component, 'PADDING') < 0) throw new RangeError('INVALID_PADDING');
     return result;
   }
-  function planFocus(input = {}, fit = false, view = pending) {
+  function planFocus(input = {}, fit = false, view = destination()) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new TypeError('INVALID_VIEWPORT_TARGETS');
     if (input.filter !== undefined && typeof input.filter !== 'function') throw new TypeError('INVALID_VIEWPORT_FILTER');
     const [padX, padY] = padding(input.padding);
@@ -216,9 +268,10 @@ export function createViewport(options = {}, {bounds, request, alive}) {
   }
   function focus(input, fit) {
     check();
+    const enabled = animationChoice(input);
     const next = planFocus(input, fit);
     if (!next) return {status: 'empty', changed: false};
-    const changed = apply(next);
+    const {changed} = launch(next, enabled);
     // Explicit navigation establishes an absolute center even if its current
     // 1×1 placeholder projection happens to be identical to the default view.
     deferredFit = null;
@@ -228,26 +281,65 @@ export function createViewport(options = {}, {bounds, request, alive}) {
     if (fit && !sized) deferredFit = {...input};
     return {status: 'applied', changed};
   }
-  function setRotation(angle, manual = true, notify = true) {
+  function setRotation(angle, input) {
     finite(angle, 'ROTATION');
-    if (angle === pending.angle) {
-      if (manual) stopAnimation();
+    const enabled = animationChoice(input);
+    const view = destination();
+    if (angle === view.angle) {
+      if (!enabled && animation) { stopAnimation(); apply(view); }
       return false;
     }
-    const next = centered(pending, center(pending), pending.zoom, angle);
-    validateTransform(pending, next);
+    const next = centered(view, center(view), view.zoom, angle);
     const rawBasis = !sized && !preserveFirstCenter && !deferredFit && !firstRawBasis ? {...pending} : null;
-    if (manual) stopAnimation();
-    // Rotation is persisted separately and can be restored before initial fit.
-    const changed = apply(next, false, notify);
+    const {changed} = launch(next, enabled);
     if (rawBasis) firstRawBasis = rawBasis;
+    return changed;
+  }
+  function panBy(delta, input, drag = false) {
+    check(); pair(delta, 'PAN');
+    const enabled = drag ? false : animationChoice(input);
+    if (delta[0] === 0 && delta[1] === 0) return false;
+    const view = drag ? pending : destination();
+    let rawChange;
+    if (firstRawBasis) {
+      const cos = view.cos * firstRawBasis.cos + view.sin * firstRawBasis.sin;
+      const sin = view.sin * firstRawBasis.cos - view.cos * firstRawBasis.sin;
+      rawChange = {x: firstRawBasis.x + cos * delta[0] + sin * delta[1],
+        y: firstRawBasis.y - sin * delta[0] + cos * delta[1]};
+      validateTransform(firstRawBasis, rawChange);
+    }
+    const {changed} = launch({...view, x: view.x + delta[0], y: view.y + delta[1]}, enabled);
+    if (changed) {
+      deferredFit = null;
+      if (rawChange) Object.assign(firstRawBasis, rawChange);
+    }
+    return changed;
+  }
+  function zoomBy(factor, anchor, input, wheel = false) {
+    check(); positive(factor, 'ZOOM_FACTOR');
+    if (anchor !== undefined && !Array.isArray(anchor)) {
+      if (input !== undefined) throw new TypeError('INVALID_ZOOM_ANCHOR');
+      input = anchor; anchor = undefined;
+    }
+    const enabled = animationChoice(input);
+    const point = anchor === undefined ? [pending.width / 2, pending.height / 2] : pair(anchor, 'ZOOM_ANCHOR');
+    const view = destination();
+    const zoom = clamp(view.zoom * factor);
+    if (zoom === view.zoom) return false;
+    const world = worldAt(wheel ? pending : view, point);
+    const next = anchored(view, world, point, zoom, view.angle);
+    const {changed} = launch(next, enabled, {anchor: point});
+    if (changed) { deferredFit = null; preserveFirstCenter = true; firstRawBasis = null; }
     return changed;
   }
   function visibilityChanged() {
     const now = globalThis.performance.now();
     if (page.hidden) hiddenAt = now;
     else {
-      if (animation && animation.start !== null && hiddenAt !== null) animation.start += now - hiddenAt;
+      if (hiddenAt !== null) {
+        if (animation && animation.start !== null) animation.start += now - hiddenAt;
+        if (frameTime !== null) frameTime += now - hiddenAt;
+      }
       hiddenAt = null;
       if (animation) request();
     }
@@ -255,41 +347,29 @@ export function createViewport(options = {}, {bounds, request, alive}) {
   page?.addEventListener?.('visibilitychange', visibilityChanged);
 
   const api = Object.freeze({
+    get animation() { check(); return animationEnabled; },
+    set animation(value) {
+      check();
+      if (typeof value !== 'boolean') throw new TypeError('INVALID_VIEWPORT_ANIMATION');
+      if (!value && animation) {
+        apply(animation.to, false);
+        animation.final = true;
+        request();
+      }
+      animationEnabled = value;
+    },
     focus: input => focus(input, false),
     fit: input => focus(input, true),
     reset: input => focus(input, true),
-    panBy(delta) {
-      check(); pair(delta, 'PAN');
-      const keepCenter = preserveFirstCenter;
-      let rawChange;
-      if (firstRawBasis) {
-        // The gesture is screen-relative in the new bearing. Carry its delta
-        // back into the original bearing used to establish the first center.
-        const cos = pending.cos * firstRawBasis.cos + pending.sin * firstRawBasis.sin;
-        const sin = pending.sin * firstRawBasis.cos - pending.cos * firstRawBasis.sin;
-        rawChange = {x: firstRawBasis.x + cos * delta[0] + sin * delta[1],
-          y: firstRawBasis.y - sin * delta[0] + cos * delta[1]};
-        validateTransform(firstRawBasis, rawChange);
-      }
-      const changed = apply({x: pending.x + delta[0], y: pending.y + delta[1]});
-      if (!sized) preserveFirstCenter = keepCenter;
-      if (changed && rawChange) Object.assign(firstRawBasis, rawChange);
-      return changed;
-    },
-    zoomBy(factor, anchor) {
-      check(); positive(factor, 'ZOOM_FACTOR');
-      const point = anchor === undefined ? [pending.width / 2, pending.height / 2] : pair(anchor, 'ZOOM_ANCHOR');
-      const zoom = clamp(pending.zoom * factor);
-      if (zoom === pending.zoom) return false;
-      const ratio = zoom / pending.zoom;
-      return apply({x: point[0] - (point[0] - pending.x) * ratio,
-        y: point[1] - (point[1] - pending.y) * ratio, zoom});
-    },
+    panBy: (delta, input) => panBy(delta, input),
+    zoomBy: (factor, anchor, input) => zoomBy(factor, anchor, input),
     snapshot() { check(); return snapshot(submitted ?? pending); },
-    restore(value) {
+    restore(value, input) {
       check(); validateSnapshot(value);
+      const enabled = animationChoice(input);
       const zoom = configuredLimits || !options.versioned ? clamp(value.scale) : value.scale;
-      const changed = apply(centered(pending, value.centerWorld, zoom));
+      const view = destination();
+      const {changed} = launch(centered(view, value.centerWorld, zoom), enabled);
       deferredFit = null;
       preserveFirstCenter = true;
       firstRawBasis = null;
@@ -306,39 +386,37 @@ export function createViewport(options = {}, {bounds, request, alive}) {
   const rotation = {
     get value() { check(); return pending.angle; },
     set value(angle) { check(); setRotation(angle); },
-    set(angle) { check(); setRotation(angle); return pending.angle; },
-    rotateBy(delta) { check(); finite(delta, 'ROTATION'); setRotation(finite(pending.angle + delta, 'ROTATION')); return pending.angle; },
-    reset() { check(); setRotation(0); return pending.angle; },
+    set(angle, input) { check(); setRotation(angle, input); return angle; },
+    rotateBy(delta, input) { check(); finite(delta, 'ROTATION'); const angle = finite(destination().angle + delta, 'ROTATION'); setRotation(angle, input); return angle; },
+    reset(input) { check(); setRotation(0, input); return 0; },
     animateTo(angle, input = {}) {
       check(); finite(angle, 'ROTATION');
       if (!input || typeof input !== 'object') throw new TypeError('INVALID_ROTATION_ANIMATION');
+      const enabled = animationChoice(input);
       const {durationMs = 250, path = 'raw', normalizeOnComplete = false} = input;
       if (finite(durationMs, 'ROTATION_DURATION') < 0) throw new RangeError('INVALID_ROTATION_DURATION');
       if (!['raw', 'clockwise', 'counterclockwise', 'shortest'].includes(path)) throw new TypeError('INVALID_ROTATION_PATH');
       if (typeof normalizeOnComplete !== 'boolean') throw new TypeError('INVALID_ROTATION_NORMALIZE');
       let target = angle;
+      const view = destination();
       if (path !== 'raw') {
         const clockwise = bearing(bearing(angle) - bearing(pending.angle));
         const delta = path === 'clockwise' ? clockwise : path === 'counterclockwise'
           ? (clockwise === 0 ? 0 : clockwise - 360) : (clockwise > 180 ? clockwise - 360 : clockwise);
         target = pending.angle + delta;
+        const requestedBearing = bearing(angle);
+        target = requestedBearing + 360 * Math.round((target - requestedBearing) / 360);
         const error = Math.abs(bearing(target) - bearing(angle));
         if (Math.abs(pending.angle) > Number.MAX_SAFE_INTEGER || Math.abs(target) > Number.MAX_SAFE_INTEGER ||
             Math.min(error, 360 - error) > 1e-7) throw new RangeError('INVALID_ROTATION_PATH_RANGE');
       }
       // Validate the final transform before interrupting a running request.
-      validateTransform(pending, centered(pending, center(pending), pending.zoom, target));
-      finite(target - pending.angle, 'ROTATION_PATH_RANGE');
-      stopAnimation(); clearSettle();
       let resolve;
       const finished = new Promise(complete => { resolve = complete; });
-      const current = {from: pending.angle, target, durationMs, normalizeOnComplete, start: null, resolve, final: false};
-      animation = current;
-      if (durationMs === 0 || target === pending.angle || motion?.matches) {
-        setRotation(target, false);
-        current.final = true;
-      }
-      request();
+      const rawBasis = !sized && !preserveFirstCenter && !deferredFit && !firstRawBasis ? {...pending} : null;
+      const {current} = launch(centered(view, center(view), view.zoom, target), enabled,
+        {durationMs, normalizeOnComplete, resolve});
+      if (rawBasis) firstRawBasis = rawBasis;
       return Object.freeze({finished, cancel() { return animation === current && stopAnimation(); }});
     },
   };
@@ -346,6 +424,8 @@ export function createViewport(options = {}, {bounds, request, alive}) {
 
   return {
     pending, api, rotation,
+    dragPanBy: delta => panBy(delta, undefined, true),
+    wheelZoomBy: (factor, anchor) => zoomBy(factor, anchor, undefined, true),
     resize(width, height) {
       check(); finite(width, 'VIEWPORT_SIZE'); finite(height, 'VIEWPORT_SIZE');
       if (width < 0 || height < 0) throw new RangeError('INVALID_VIEWPORT_SIZE');
@@ -353,13 +433,29 @@ export function createViewport(options = {}, {bounds, request, alive}) {
       if (width === 0 || height === 0) return false;
       if (sized && width === pending.width && height === pending.height) return false;
       const view = {...pending, width, height};
+      let resizedTarget;
+      if (animation && !animation.final) {
+        resizedTarget = {...animation.to, width, height,
+          ...centered(view, center(animation.to), animation.to.zoom, animation.to.angle)};
+        validateTransform(pending, resizedTarget);
+      }
       let next;
       if (deferredFit) {
         next = planFocus(deferredFit, true, view);
       } else if (!sized && !preserveFirstCenter && firstRawBasis) {
         next = centered(view, center({...firstRawBasis, width, height}));
       } else if (sized || preserveFirstCenter) next = centered(view, center(pending));
-      const changed = apply({width, height, ...next}, false);
+      // Initialization and reduced-motion handles already accepted their final
+      // pose. Initial fit/resize becomes that pose before its first submission.
+      if (animation?.final) resizedTarget = {...pending, width, height, ...next};
+      const changed = apply({width, height, ...next});
+      if (animation) {
+        if (animation.anchor) {
+          animation.anchor[0] += (width - animation.to.width) / 2;
+          animation.anchor[1] += (height - animation.to.height) / 2;
+        }
+        animation.to = resizedTarget;
+      }
       if (next && options.versioned) includeZoom(next.zoom);
       deferredFit = null; firstRawBasis = null; sized = true;
       return changed;
@@ -369,7 +465,7 @@ export function createViewport(options = {}, {bounds, request, alive}) {
       if (!Number.isFinite(value?.pan?.x) || !Number.isFinite(value?.pan?.y) ||
           !Number.isFinite(value?.zoom) || value.zoom <= 0) throw new Error('INVALID_CAMERA');
       const zoom = configuredLimits ? clamp(value.zoom) : value.zoom;
-      const changed = apply({x: value.pan.x, y: value.pan.y, zoom});
+      const {changed} = launch({x: value.pan.x, y: value.pan.y, zoom}, animationChoice(value));
       // Legacy setCamera supplies an absolute screen translation, including
       // before measuring the host. Even an identical call overrides auto fit.
       deferredFit = null;
@@ -379,13 +475,20 @@ export function createViewport(options = {}, {bounds, request, alive}) {
       return changed;
     },
     advance(now) {
-      if (disposed || !animation || animation.final || page?.hidden) return false;
+      if (disposed || page?.hidden) return false;
       finite(now, 'FRAME_TIME');
+      frameTime = now;
+      if (!animation || animation.final) return false;
       if (animation.start === null) animation.start = now;
       const fraction = motion?.matches ? 1 : Math.max(0, Math.min(1, (now - animation.start) / animation.durationMs));
       const eased = 1 - (1 - fraction) ** 3;
-      const angle = fraction === 1 ? animation.target : animation.from + (animation.target - animation.from) * eased;
-      const changed = setRotation(angle, false, false);
+      const angle = animation.fromAngle + (animation.to.angle - animation.fromAngle) * eased;
+      const zoom = animation.fromZoom + (animation.to.zoom - animation.fromZoom) * eased;
+      const point = [animation.fromPoint[0] + (animation.toPoint[0] - animation.fromPoint[0]) * eased,
+        animation.fromPoint[1] + (animation.toPoint[1] - animation.fromPoint[1]) * eased];
+      const sample = fraction === 1 ? animation.to : animation.anchor
+        ? anchored(pending, point, animation.anchor, zoom, angle) : centered(pending, point, zoom, angle);
+      const changed = apply(sample, false);
       animation.final = fraction === 1;
       return changed;
     },
@@ -399,14 +502,14 @@ export function createViewport(options = {}, {bounds, request, alive}) {
         submitted ??= {};
         for (const key of fields) submitted[key] = view[key];
       }
-      if (animation?.final && view.angle === animation.target) {
+      if (animation?.final && fields.every(key => view[key] === animation.to[key])) {
         const complete = animation;
         animation = null;
         if (complete.normalizeOnComplete) {
           pending.angle = bearing(pending.angle);
           submitted.angle = bearing(submitted.angle);
         }
-        complete.resolve({status: 'completed', angle: pending.angle});
+        complete.resolve?.({status: 'completed', angle: pending.angle});
         scheduleSettle();
       } else if (changed) scheduleSettle();
     },

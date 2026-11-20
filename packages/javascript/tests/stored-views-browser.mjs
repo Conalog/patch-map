@@ -39,6 +39,9 @@ async function verifyExampleLayout() {
     assert.equal(await selection.innerText(), empty);
     assert.deepEqual(await canvas.boundingBox(), box);
 
+    const animation = page.getByRole('checkbox', {name: '애니메이션'});
+    assert.equal(await animation.isChecked(), true);
+    await animation.uncheck();
     await page.locator('#focus').click();
     await page.evaluate(() => new Promise(requestAnimationFrame));
     // Initial scene spans x=15..242 and y=18..162 in this authored fixture.
@@ -83,6 +86,13 @@ async function verifyExampleLayout() {
     const rotatedZoom = Math.min((box.width - 32) / (162 - 18), (box.height - 32) / (242 - 15));
     await page.mouse.click(centerX - (46 - 90) * rotatedZoom, firstY + (38 - 128.5) * rotatedZoom);
     assert.equal(await selection.innerText(), '선택 1개 · roof.0.0');
+
+    await animation.check();
+    await page.locator('#focus').click();
+    await animation.uncheck();
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    await page.mouse.click(centerX, firstY);
+    assert.equal(await selection.innerText(), '선택 1개 · roof.0.2');
   } finally {
     await page.close();
   }
@@ -123,7 +133,18 @@ try {
             await new Promise(resolve=>requestAnimationFrame(resolve));
           }
         };
-        await nextFrame(()=>v.canvas.dispatchEvent(new WheelEvent('wheel',{
+        const navigate = async action => {
+          let off, timeout;
+          try {
+            const settled = new Promise((resolve,reject) => {
+              off = v.viewport.onSettled(resolve);
+              timeout = setTimeout(() => reject(new Error('Camera did not settle')), 5000);
+            });
+            action();
+            await settled;
+          } finally { clearTimeout(timeout); off(); }
+        };
+        await navigate(()=>v.canvas.dispatchEvent(new WheelEvent('wheel',{
           clientX:300,clientY:200,deltaY:-20,cancelable:true})));
         const afterWheel=v.snapshot().camera.zoom;
         // Independently project authored corners for this serial connection.
@@ -137,15 +158,15 @@ try {
         const xs = corners.map(p => p[0]), ys = corners.map(p => p[1]);
         const left = Math.min(...xs), top = Math.min(...ys), right = Math.max(...xs), bottom = Math.max(...ys);
         const expectedFit = {centerWorld:[(left+right)/2,(top+bottom)/2],scale:Math.min(562/(right-left),378/(bottom-top))};
-        await nextFrame(() => v.viewport.fit({targets:specimen.connection,padding:[19,11]}));
+        await navigate(() => v.viewport.fit({targets:specimen.connection,padding:[19,11]}));
         const fitted = v.viewport.snapshot();
-        await nextFrame(() => v.viewport.focus({targets:specimen.panel}));
+        await navigate(() => v.viewport.focus({targets:specimen.panel}));
         const focused = v.viewport.snapshot();
         const zoom=2, angle=shape.angle*Math.PI/180;
         const u=shape.width*.18*(shape.scaleX??1), w=shape.height*.33*(shape.scaleY??1);
         const x=shape.x+u*Math.cos(angle)-w*Math.sin(angle), y=shape.y+u*Math.sin(angle)+w*Math.cos(angle);
         const camera = {pan:{x:300-x*zoom,y:200-y*zoom},zoom};
-        await nextFrame(()=>v.setCamera(camera));
+        await nextFrame(()=>v.setCamera({...camera,animation:false}));
         const pixel=()=>{
           const c=document.createElement('canvas'); c.width=c.height=1;
           const ctx=c.getContext('2d'); ctx.drawImage(v.frameCanvas,300,200,1,1,0,0,1,1);

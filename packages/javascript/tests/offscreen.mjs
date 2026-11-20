@@ -46,7 +46,7 @@ export async function verifyOffscreenRetention(page) {
       viewer.setVisible('a', false);
       await afterFrame();
       const stillShared = releases === 0 && submittedLabelTextures().has(texture);
-      viewer.setCamera({pan: {x: 2000, y: 2000}, zoom: 1});
+      viewer.setCamera({animation: false, pan: {x: 2000, y: 2000}, zoom: 1});
       await afterFrame();
       const retained = submittedLabelTextures().has(texture);
       const before = viewer.stats.frames;
@@ -56,7 +56,7 @@ export async function verifyOffscreenRetention(page) {
       const revision = viewer.core.revision;
       await afterFrame();
       const idleFrames = viewer.stats.frames - before;
-      viewer.setCamera({pan: {x: 20, y: 20}, zoom: 1});
+      viewer.setCamera({animation: false, pan: {x: 20, y: 20}, zoom: 1});
       await afterFrame();
       const label = viewer.snapshot().objects.find(o => o.id === 'b').elements[0];
       return {initialTextures: textures.size, stillShared, releases, retained, idleFrames,

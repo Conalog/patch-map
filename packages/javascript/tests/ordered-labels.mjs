@@ -96,7 +96,7 @@ export async function verifyOrderedLabels(page) {
       reference.setInputs(changes);
     }
     function camera(zoom) {
-      for (const unit of [viewer, reference]) unit.setCamera({pan: {x: 20, y: 20}, zoom});
+      for (const unit of [viewer, reference]) unit.setCamera({animation: false, pan: {x: 20, y: 20}, zoom});
     }
     function textures() {
       const found = new Set();

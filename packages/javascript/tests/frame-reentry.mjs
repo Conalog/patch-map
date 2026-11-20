@@ -52,7 +52,7 @@ export async function verifyFrameReentry(page) {
     const equal = (a, b) => a.every((channel, i) => channel === b[i]);
     const update = (objectId, inputs) => viewer.setInputs([{objectId, inputs}]);
     const readC = () => viewer.snapshot().objects.find(o => o.id === 'C');
-    const camera = (x = 20, zoom = 1) => viewer.setCamera({pan: {x, y: 20}, zoom});
+    const camera = (x = 20, zoom = 1) => viewer.setCamera({animation: false, pan: {x, y: 20}, zoom});
     const result = {};
     try {
       viewer.setInputs(ids.map(objectId => ({objectId, inputs: {

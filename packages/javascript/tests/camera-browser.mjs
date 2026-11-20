@@ -11,10 +11,26 @@ export async function verifyCamera(page) {
       appearance:{definitions:{body:{elements:[{id:'body',kind:'rect',fill:'#dd4444'}]},
         label:{elements:[{id:'label',kind:'text',fit:'contain',text:'88',fill:'#0055ff'}]}},
         layoutView:{scene:rows.map(([ref], i) => ({ref,definition:i < 2 ? 'body' : 'label'}))}}};
+    const frames = [];
     const viewer = createViewer(host, {document:doc, backend:window.patchmapBackend, capture:true, pixelRatio:1,
+      onFrame: ({view}) => frames.push(view),
       viewport:{initial:{centerWorld:[0,0],scale:2}, wheel:{activationModifier:'control'}}, zoomLimits:[.2,4]});
     await viewer.ready;
-    window.cameraTest = {v:viewer, host, async flush() { await new Promise(requestAnimationFrame); },
+    window.cameraTest = {v:viewer, host,
+      async motion(action) {
+        frames.length = 0;
+        let off, timeout;
+        try {
+          const settled = new Promise((resolve, reject) => {
+            off = viewer.viewport.onSettled(resolve);
+            timeout = setTimeout(() => reject(new Error('Camera did not settle')), 5000);
+          });
+          action();
+          await settled;
+          return frames.slice();
+        } finally { clearTimeout(timeout); off(); }
+      },
+      async flush() { await new Promise(requestAnimationFrame); },
       pixel(x,y) {
         const ctx = document.createElement('canvas').getContext('2d');
         ctx.drawImage(viewer.frameCanvas, x, y, 1, 1, 0, 0, 1, 1);
@@ -28,12 +44,14 @@ export async function verifyCamera(page) {
   const selected = () => page.evaluate(() => cameraTest.v.selection.get());
   try {
     const at45 = await page.evaluate(async () => {
-      const {v,flush,pixel,label} = cameraTest;
+      const {v,motion,pixel,label} = cameraTest;
       const before = [label('south'), label('farEast')];
-      v.rotation.set(45); await flush();
-      return {before, pixel:pixel(197,137)};
+      const path = await motion(() => v.rotation.set(45));
+      return {before, angles:path.map(view => view.angle), pixel:pixel(197,137)};
     });
     assert.deepEqual(at45.before, [false,true]);
+    assert.ok(at45.angles.some(angle => angle > 0 && angle < 45));
+    assert.equal(at45.angles.at(-1),45);
     assert.deepEqual(at45.pixel,[221,68,68,255]);
     await page.mouse.click(197,137);
     assert.deepEqual(await selected(),['east']);
@@ -62,10 +80,10 @@ export async function verifyCamera(page) {
     await drag(160,28,160,161);
     assert.deepEqual(await selected(),['west','east']);
     const controls = await page.evaluate(async () => {
-      const {v,host,flush} = cameraTest;
-      v.viewport.focus({targets:'east'}); await flush();
+      const {v,host,flush,motion} = cameraTest;
+      const focusing = await motion(() => v.viewport.focus({targets:'east'}));
       const focus = v.viewport.snapshot();
-      v.viewport.fit({targets:'east',padding:10}); await flush();
+      const fitting = await motion(() => v.viewport.fit({targets:'east',padding:10}));
       const fit = v.viewport.snapshot();
       const wheel = (deltaY, mods = {}) => {
         const event = new WheelEvent('wheel',{clientX:200,clientY:100,deltaY,cancelable:true,...mods});
@@ -74,9 +92,10 @@ export async function verifyCamera(page) {
       };
       const ignored = wheel(100);
       const atLimit = wheel(-200,{ctrlKey:true});
-      const accepted = wheel(200,{metaKey:true}); await flush();
+      let accepted;
+      const wheeling = await motion(() => { accepted = wheel(200,{metaKey:true}); });
       const anchor = v.viewport.snapshot();
-      v.viewport.restore(focus); await flush();
+      v.viewport.restore(focus,{animation:false}); await flush();
       host.style.width='380px';
       const deadline = performance.now() + 5000;
       while (v.frameCanvas.width !== 380) {
@@ -86,10 +105,17 @@ export async function verifyCamera(page) {
       const resized = v.viewport.snapshot();
       const interrupted = v.rotation.animateTo(0,{durationMs:400});
       v.rotation.rotateBy(15);
-      return {focus,fit,wheel:[ignored,atLimit,accepted],anchor,resized,selected:v.selection.get(),
+      return {focus,fit,
+        focusIntermediate:focusing.some(view => view.y < 100 && view.y > 48),
+        fitIntermediate:fitting.some(view => view.zoom > 2 && view.zoom < 4),
+        wheelIntermediate:wheeling.some(view => view.zoom < 4 && view.zoom > anchor.scale),
+        anchorError:Math.max(...wheeling.map(view => Math.abs((200 - view.x)/view.zoom - 10))),
+        wheel:[ignored,atLimit,accepted],anchor,resized,selected:v.selection.get(),
         cancelled:await interrupted.finished};
     });
     const near = (values,expected) => values.every((v,i) => Math.abs(v - expected[i]) < 1e-8);
+    assert.ok(controls.focusIntermediate && controls.fitIntermediate && controls.wheelIntermediate);
+    assert.ok(controls.anchorError < 1e-8, 'the point under the wheel cursor stays fixed throughout the animation');
     assert.ok(near(controls.focus.centerWorld,[26,0]));
     assert.equal(controls.focus.scale,2);
     assert.equal(controls.fit.scale,4);
@@ -100,8 +126,15 @@ export async function verifyCamera(page) {
     assert.equal(controls.resized.scale,2);
     assert.deepEqual(controls.selected,['west','east']);
     assert.equal(controls.cancelled.status,'cancelled');
+    await page.emulateMedia({reducedMotion:'reduce'});
+    const reducedAngles = await page.evaluate(async () => {
+      const {v,motion} = cameraTest;
+      return (await motion(() => v.rotation.set(225))).map(view => view.angle);
+    });
+    assert.deepEqual([...new Set(reducedAngles)],[225]);
     return {rotatedPixel:at90.body, labelsAt90:at90.labels, paint:controls.selected, fitScale:controls.fit.scale};
   } finally {
+    await page.emulateMedia({reducedMotion:null});
     await page.evaluate(() => {cameraTest.v.dispose(); cameraTest.host.remove(); delete window.cameraTest;});
   }
 }

@@ -43,9 +43,31 @@ const stop = viewer.viewport.onSettled(({centerWorld, scale, screenBounds}) => {
 stop();                                                      // Unsubscribe.
 ```
 
+Camera commands and wheel zoom ease out over 250 ms by default. Set the default at mount,
+change it while the viewer is open, or override it for one command.
+
+```js
+const viewer = createViewer(host, {document: doc, viewport: {animation: false}});
+viewer.viewport.animation = true;
+viewer.viewport.fit({targets: 'roof', animation: false});
+viewer.viewport.zoomBy(1.25, [120, 80], {animation: false});
+viewer.rotation.rotateBy(90, {animation: true});
+```
+
+- `focus`, `fit`, `reset` and `setCamera` take `animation` in their input object.
+  `panBy`, `restore`, `rotation.set` and `rotateBy` take a trailing options object.
+  `zoomBy` accepts options with or without an anchor. `rotation.reset({animation: false})`
+  returns to zero immediately. Setting `viewport.animation = false` during a transition
+  brings the camera to its destination on the next submitted frame.
+- Repeated relative commands accumulate their destinations. The viewer starts the
+  next transition where the last one was displayed. Wheel zoom keeps the point under
+  the cursor fixed. A drag takes over the current camera and follows the pointer
+  directly. Initial framing and reduced-motion preferences use the final pose immediately.
+
 - `focus` and `fit` accept one logical ID, an `{id}` or an array of either. Omit
   `targets` for the scene extent. Unknown or unplaced IDs contribute no geometry.
-  The return value is `{status: 'applied' | 'empty', changed: boolean}`. An empty
+  The return value is `{status: 'applied' | 'empty', changed: boolean}`.
+  `changed` reports whether the requested destination changed. An empty
   selection leaves the view in place. A synchronous `filter({id, kind, visible})`
   can limit the targets, for example `filter: target => target.visible`. Kinds are
   `object`, `cell`, `grid`, `connection` and `decoration`. The default
@@ -76,7 +98,8 @@ stop();                                                      // Unsubscribe.
   degrees. Save the angle separately. `rotation.animateTo(degrees, {durationMs, path,
   normalizeOnComplete})` returns a handle with `cancel()` and a `finished` promise.
   Paths are `raw` (default), `clockwise`, `counterclockwise` and `shortest`. The default
-  duration is 250 ms with cubic ease-out. The promise reports `completed`, `cancelled`
+  duration is 250 ms with cubic ease-out. `animateTo` also accepts the per-call
+  `animation` override. The promise reports `completed`, `cancelled`
   or `failed`. Reduced motion skips the interpolation. Rotation, pan and zoom use
   the same submitted transform for rendering, label culling and pointer selection.
 

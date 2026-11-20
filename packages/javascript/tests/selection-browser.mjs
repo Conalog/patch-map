@@ -71,7 +71,7 @@ export async function verifySelectionStroke(page) {
           await viewer.ready;
           viewer.selection.set(['grid.0.0']);
           for (const zoom of [.25, 2 / 3, 1, 4, .5]) {
-            viewer.setCamera({pan, zoom});
+            viewer.setCamera({pan, zoom, animation: false});
             await new Promise(requestAnimationFrame);
             const x = pan.x * pixelRatio, y = (pan.y + 20 * zoom) * pixelRatio;
             context.drawImage(viewer.frameCanvas, x, y, 8 * pixelRatio, 1, 0, 0, 8 * pixelRatio, 1);
@@ -164,7 +164,7 @@ export async function verifySelectionGestures(page) {
     }
     window.selectionTest = state;
     try {
-      viewer = state.viewer = createViewer(host, {document: documentV1, backend: window.patchmapBackend,
+      viewer = state.viewer = createViewer(host, {document: documentV1, backend: window.patchmapBackend, viewport: {animation: false},
         capture: true, pixelRatio: 1, initialCamera: {pan: {x: 0, y: 0}, zoom: 1},
         onSelect: event => legacy.push(event.objectId)});
       state.disposeChange = viewer.selection.onChange(event => changes.push(structuredClone(event)));

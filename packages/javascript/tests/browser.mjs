@@ -77,6 +77,7 @@ async function verifyFramePublication(page) {
     const selected = [];
     const setup = input => createViewer(host, {
       structure, appearance: input, backend: window.patchmapBackend, capture: true, pixelRatio: 1, animationMs: 200,
+      viewport: {animation: false},
       onSelect: result => selected.push(result.objectId),
     });
     const state = {
@@ -262,6 +263,35 @@ async function verifyFramePublication(page) {
   await sample(40, 48, [255, 255, 255, 255]);
   await sample(40, 32, [255, 0, 0, 255]);
   assert.equal(await page.evaluate(() => frameTest.viewer.stats.elementRefreshes), geometryUpdates);
+  // Freeze a real submitted intermediate frame between the source pan (20) and destination (90).
+  const mid = await page.evaluate(() => {
+    const v = frameTest.viewer;
+    v.viewport.animation = true;
+    v.viewport.panBy([70,0]);
+    frameTest.advance();
+    frameTest.advance(60);
+    return v.snapshot().camera.pan.x;
+  });
+  assert.ok(mid > 20 && mid < 83);
+  const midX = Math.min(Math.round(mid) + 6, 86);
+  await sample(midX, 39, [255, 0, 0, 255]);
+  assert.equal(await pick(midX, 39), 'A');
+  await page.evaluate(() => frameTest.advance(250));
+  assert.equal(await pick(midX, 39), null);
+  const beforeDrag = await page.evaluate(() => {
+    frameTest.viewer.viewport.panBy([-75,0]);
+    frameTest.advance(); frameTest.advance(80);
+    return frameTest.viewer.snapshot().camera.pan.x;
+  });
+  assert.ok(beforeDrag > 15 && beforeDrag < 90);
+  await page.mouse.move(5,3); await page.mouse.down(); await page.mouse.move(25,3); await page.mouse.up();
+  const dragPosition = await page.evaluate(() => {
+    frameTest.advance();
+    const submitted = frameTest.viewer.snapshot().camera.pan.x;
+    frameTest.advance(500);
+    return [submitted,frameTest.viewer.snapshot().camera.pan.x];
+  });
+  for (const x of dragPosition) assert.ok(Math.abs(x - beforeDrag - 20) < 1e-7);
   await page.evaluate(() => frameTest.finish());
   return {beforeHiddenDraw: 'B', afterHiddenDraw: 'A', placementAndLine: true, resize: true, mixedOrder: true, lod: true, gpuBarTween: true};
 }
@@ -403,7 +433,7 @@ async function verifyLegacySample(page, url) {
       const zoom = 2;
       const point = [130, 130];
       const pan = {x: point[0] - (object.x + object.width * u) * zoom, y: point[1] - (object.y + object.height * v) * zoom};
-      viewer.setCamera({pan, zoom});
+      viewer.setCamera({pan, zoom, animation: false});
       return point;
     }
     window.legacySample = {viewer, host, selected, focus, cell, device};

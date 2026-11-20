@@ -6,7 +6,11 @@ function fixture(t, options = {}, box = {left: 0, top: 0, right: 100, bottom: 50
   let requests = 0;
   let dead = false;
   const calls = [];
-  const model = createViewport(options, {
+  // These regression cases exercise immediate commands explicitly. New smooth
+  // navigation cases opt in, and one separate case checks the public default.
+  const configured = options.viewport !== undefined && (!options.viewport || typeof options.viewport !== 'object')
+    ? options : {...options, viewport: {animation: false, ...options.viewport}};
+  const model = createViewport(configured, {
     bounds(input, angle) { calls.push({input, angle}); return typeof box === 'function' ? box(input, angle) : box; },
     request() { requests++; },
     alive() { if (dead) throw new Error('DISPOSED'); },
@@ -225,7 +229,7 @@ test('invalid values and overflow leave pending state, requests, and active anim
 });
 
 test('animation uses existing advance loop and finishes only after final submission', async t => {
-  const view = fixture(t);
+  const view = fixture(t, {viewport: {animation: true}});
   const {model, rotation, publish} = view;
   model.resize(800, 600); publish();
   const handle = rotation.animateTo(90, {durationMs: 200});
@@ -268,17 +272,17 @@ test('directed paths retain turns, tie clockwise, and normalize only after submi
 test('only effective manual commands cancel, resize preserves animation, retarget starts at applied angle', async t => {
   const {model, api, rotation, publish} = fixture(t);
   model.resize(800, 600); publish();
-  const first = rotation.animateTo(90, {durationMs: 200});
+  const first = rotation.animateTo(90, {durationMs: 200, animation: true});
   model.advance(0); model.advance(100);
   assert.equal(api.panBy([0, 0]), false);
   assert.equal(api.zoomBy(1), false);
   model.resize(1000, 800);
   assert.equal(model.animating, true);
   const angle = rotation.value;
-  const second = rotation.animateTo(180, {durationMs: 100});
+  const second = rotation.animateTo(180, {durationMs: 100, animation: true});
   assert.deepEqual(await first.finished, {status: 'cancelled', angle});
   assert.equal(first.cancel(), false);
-  model.advance(200); model.advance(250);
+  model.advance(125); model.advance(150);
   close(rotation.value, angle + (180 - angle) * .875);
   api.panBy([1, 0]);
   assert.equal((await second.finished).status, 'cancelled');
@@ -289,7 +293,8 @@ test('zero duration and reduced motion jump to final angle but await submission'
   const media = {matches: true};
   Object.defineProperty(globalThis, 'matchMedia', {configurable: true, value: () => media});
   t.after(() => original ? Object.defineProperty(globalThis, 'matchMedia', original) : delete globalThis.matchMedia);
-  const {model, rotation, publish} = fixture(t);
+  const {model, rotation, publish} = fixture(t, {viewport: {animation: true}});
+  model.resize(800, 600);
   const first = rotation.animateTo(90);
   assert.equal(rotation.value, 90);
   assert.equal(model.animating, true);
@@ -332,7 +337,8 @@ test('settled events follow submissions, coalesce for 100ms, isolate failures an
 
 test('settled notifications wait for animation completion and normalize first', async t => {
   t.mock.timers.enable({apis: ['setTimeout']});
-  const {model, api, rotation, publish} = fixture(t);
+  const {model, api, rotation, publish} = fixture(t, {viewport: {animation: true}});
+  model.resize(800, 600); publish();
   const angles = [];
   api.onSettled(() => angles.push(rotation.value));
   const handle = rotation.animateTo(720, {normalizeOnComplete: true});
@@ -348,8 +354,8 @@ test('dispose resolves outstanding animation, clears timers and rejects every pu
   const {model, api, rotation, publish, kill} = fixture(t);
   let notified = false;
   api.onSettled(() => { notified = true; });
-  publish();
-  const handle = rotation.animateTo(90);
+  model.resize(800, 600); publish();
+  const handle = rotation.animateTo(90, {animation: true});
   kill();
   assert.deepEqual(await handle.finished, {status: 'cancelled', angle: 0});
   assert.equal(handle.cancel(), false);
@@ -394,7 +400,8 @@ test('a v1 snapshot below wheel defaults restores on a fresh zero-sized viewer',
 test('immediate rotation set to its current angle cancels travel without requesting a redraw', async t => {
   const view = fixture(t);
   const {model, rotation} = view;
-  const handle = rotation.animateTo(90);
+  view.publish();
+  const handle = rotation.animateTo(90, {animation: true});
   model.advance(0); model.advance(100);
   const requests = view.requests;
   const current = rotation.value;
@@ -429,7 +436,8 @@ test('hidden page time is excluded and its visibility listener is removed on dis
   let now = 0;
   t.mock.method(performance, 'now', () => now);
   const {model, rotation, publish} = fixture(t);
-  const handle = rotation.animateTo(90, {durationMs: 200});
+  model.resize(800, 600); publish();
+  const handle = rotation.animateTo(90, {durationMs: 200, animation: true});
   model.advance(0); model.advance(50);
   const angle = rotation.value;
   page.hidden = true; now = 50; page.dispatchEvent(new Event('visibilitychange'));
@@ -485,7 +493,7 @@ test('derived camera rejection is atomic for commands, resize and an active anim
   const {model, api, rotation, publish} = view;
   model.resize(800, 600); publish();
   const saved = api.snapshot();
-  const handle = rotation.animateTo(90);
+  const handle = rotation.animateTo(90, {animation: true});
   model.advance(0); model.advance(100);
   const before = {...model.pending};
   const requests = view.requests;
@@ -549,4 +557,326 @@ test('rotation before first size matches rotation after first size for raw and a
   before.model.resize(800, 600); before.publish();
   after.model.resize(800, 600); after.rotation.set(90); after.api.panBy([7, -11]); after.publish();
   before.api.snapshot().centerWorld.forEach((coordinate, index) => close(coordinate, after.api.snapshot().centerWorld[index]));
+});
+
+function smooth(t, options = {}, box) {
+  const view = fixture(t, {...options, viewport: {animation: true, ...options.viewport}}, box);
+  view.model.resize(800, 600); view.publish();
+  return view;
+}
+
+test('animation is enabled by default but initialization remains immediate', t => {
+  const model = createViewport({}, {bounds: () => null, request() {}, alive() {}});
+  t.after(() => model.dispose());
+  assert.equal(model.api.animation, true);
+  model.api.panBy([100, 0]);
+  model.rotation.set(90);
+  assert.equal(model.pending.angle, 90);
+  assert.equal(model.animating, false);
+  model.resize(800, 600);
+  model.published({...model.pending});
+  const x = model.pending.x;
+  model.api.panBy([100, 0]);
+  assert.equal(model.pending.x, x);
+  model.advance(0); model.advance(125);
+  close(model.pending.x, x + 87.5);
+  model.advance(250); model.published({...model.pending});
+  close(model.pending.x, x + 100);
+  assert.equal(model.animating, false);
+});
+
+test('relative commands compose destinations and rotation returns its requested target', t => {
+  const {model, api, rotation, publish} = smooth(t);
+  const x = model.pending.x;
+  api.panBy([100, 0]); api.panBy([100, 0]);
+  model.advance(0); model.advance(125);
+  close(model.pending.x, x + 175);
+  assert.equal(rotation.rotateBy(90), 90);
+  assert.equal(rotation.rotateBy(90), 180);
+  assert.equal(rotation.value, 0);
+  model.advance(375); publish();
+  assert.equal(rotation.value, 180);
+  const expected = fixture(t);
+  expected.model.resize(800, 600); expected.api.panBy([200, 0]); expected.rotation.set(180); expected.publish();
+  api.snapshot().centerWorld.forEach((coordinate, index) => close(coordinate, expected.api.snapshot().centerWorld[index]));
+});
+
+test('fit then rotate retains the fitted destination center and scale', t => {
+  const {model, api, rotation, publish} = smooth(t, {versioned: true, initialCamera: {pan: {x: 0, y: 0}, zoom: 1}});
+  api.fit(); rotation.rotateBy(90);
+  model.advance(0); model.advance(250); publish();
+  close(api.snapshot().scale, 7.68);
+  close(api.snapshot().centerWorld[0], 50); close(api.snapshot().centerWorld[1], 25);
+  assert.equal(rotation.value, 90);
+});
+
+test('animated zoom retains the same cursor world point at every intermediate scale', t => {
+  const {model, api, rotation, publish} = smooth(t);
+  rotation.set(37, {animation: false}); publish();
+  const cursor = [211, 157], anchor = world(model.pending, cursor);
+  api.zoomBy(2, cursor); api.zoomBy(2, cursor);
+  for (const now of [0, 16, 50, 125, 200, 250]) {
+    model.advance(now);
+    world(model.pending, cursor).forEach((coordinate, index) => close(coordinate, anchor[index]));
+  }
+  publish(); close(model.pending.zoom, 4);
+});
+
+test('wheel bursts keep advancing and pin the visible world point at each new cursor', t => {
+  const {model, publish} = smooth(t);
+  model.advance(0);
+  for (let index = 0; index < 15; index++) {
+    const cursor = [100 + index * 11, 170 - index * 3];
+    const anchor = world(model.pending, cursor), zoom = model.pending.zoom;
+    model.wheelZoomBy(1.05, cursor);
+    model.advance((index + 1) * 16);
+    world(model.pending, cursor).forEach((coordinate, axis) => close(coordinate, anchor[axis]));
+    if (index > 0) assert.ok(model.pending.zoom > zoom, 'retargeting must advance on every subsequent frame');
+    publish();
+  }
+  model.advance(1000); publish();
+  close(model.pending.zoom, 1.05 ** 15);
+});
+
+test('an idle frame timestamp does not instantly finish a later navigation command', t => {
+  const {model, api} = smooth(t);
+  model.advance(0);
+  const x = model.pending.x;
+  api.panBy([100, 0]);
+  model.advance(10000);
+  assert.equal(model.pending.x, x);
+  model.advance(10016);
+  assert.ok(model.pending.x > x && model.pending.x < x + 100);
+});
+
+test('per-command animation overrides cover every navigation entry point and zoom overload', t => {
+  const actions = [
+    view => view.api.focus({animation: false}),
+    view => view.api.fit({animation: false}),
+    view => view.api.reset({animation: false}),
+    view => view.api.panBy([10, 20], {animation: false}),
+    view => view.api.zoomBy(2, {animation: false}),
+    view => view.api.zoomBy(2, [100, 100], {animation: false}),
+    view => view.api.restore({centerWorld: [5, 10], scale: 2}, {animation: false}),
+    view => view.rotation.set(90, {animation: false}),
+    view => view.rotation.rotateBy(90, {animation: false}),
+    view => { view.rotation.set(90, {animation: false}); view.rotation.reset({animation: false}); },
+    view => view.model.setCamera({pan: {x: 100, y: 200}, zoom: 2, animation: false}),
+  ];
+  for (const action of actions) {
+    const view = smooth(t);
+    action(view);
+    assert.equal(view.model.animating, false);
+  }
+  const view = fixture(t); view.model.resize(800, 600); view.publish();
+  view.api.panBy([100, 0], {animation: true});
+  assert.equal(view.model.animating, true);
+});
+
+test('turning animation off finishes its destination and handle after submission, then settles', async t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const {model, api, rotation, publish} = smooth(t);
+  const angles = [];
+  api.onSettled(() => angles.push(rotation.value));
+  const handle = rotation.animateTo(720, {normalizeOnComplete: true});
+  model.advance(0); model.advance(100); publish();
+  api.animation = false;
+  assert.equal(rotation.value, 720);
+  assert.equal(model.animating, true);
+  t.mock.timers.tick(500); assert.deepEqual(angles, []);
+  publish();
+  assert.deepEqual(await handle.finished, {status: 'completed', angle: 0});
+  assert.equal(model.animating, false);
+  t.mock.timers.tick(100); assert.deepEqual(angles, [0]);
+  api.animation = true;
+  api.panBy([100, 0]); assert.equal(model.animating, true);
+});
+
+test('an immediate repeat of an outstanding absolute destination snaps instead of returning early', t => {
+  for (const action of [
+    (view, animation) => view.api.fit({animation}),
+    (view, animation) => view.rotation.set(90, {animation}),
+    (view, animation) => view.model.setCamera({pan: {x: 100, y: 200}, zoom: 2, animation}),
+  ]) {
+    const view = smooth(t);
+    action(view, true);
+    view.model.advance(0); view.model.advance(50);
+    assert.equal(view.model.animating, true);
+    action(view, false);
+    assert.equal(view.model.animating, false);
+  }
+});
+
+test('drag pan interrupts from the visible sample rather than the outstanding destination', async t => {
+  const {model, rotation, publish} = smooth(t);
+  const handle = rotation.animateTo(90);
+  model.advance(0); model.advance(100); publish();
+  const before = {...model.pending};
+  model.dragPanBy([11, -7]);
+  close(model.pending.x, before.x + 11); close(model.pending.y, before.y - 7);
+  close(model.pending.angle, before.angle);
+  assert.equal(model.animating, false);
+  assert.deepEqual(await handle.finished, {status: 'cancelled', angle: before.angle});
+});
+
+test('resizing an animated camera immediately preserves current center and retains its destination', t => {
+  const {model, api, rotation, publish} = smooth(t);
+  api.restore({centerWorld: [100, 50], scale: 2}); rotation.set(90);
+  model.advance(0); model.advance(100); publish();
+  const before = api.snapshot();
+  model.resize(1200, 800); publish();
+  api.snapshot().centerWorld.forEach((coordinate, axis) => close(coordinate, before.centerWorld[axis]));
+  close(api.snapshot().scale, before.scale);
+  model.advance(250); publish();
+  close(api.snapshot().centerWorld[0], 100); close(api.snapshot().centerWorld[1], 50);
+  close(api.snapshot().scale, 2); close(rotation.value, 90);
+});
+
+test('directed rotation retargeting uses displayed angle rather than the previous destination', async t => {
+  const {model, rotation, publish} = smooth(t);
+  const first = rotation.animateTo(-300);
+  model.advance(0); model.advance(3);
+  const displayed = rotation.value;
+  assert.ok(displayed < 0 && displayed > -20);
+  const second = rotation.animateTo(10, {path: 'clockwise'});
+  assert.deepEqual(await first.finished, {status: 'cancelled', angle: displayed});
+  model.advance(19);
+  assert.ok(rotation.value > displayed && rotation.value < 10);
+  model.advance(253); publish();
+  assert.deepEqual(await second.finished, {status: 'completed', angle: 10});
+});
+
+test('invalid animation controls reject atomically without interrupting a camera transition', t => {
+  assert.throws(() => smooth(t, {viewport: {animation: null}}), /INVALID_VIEWPORT_ANIMATION/);
+  const view = smooth(t), {model, api, rotation} = view;
+  api.panBy([100, 0]); model.advance(0); model.advance(100);
+  const before = {...model.pending}, requests = view.requests;
+  for (const action of [
+    () => { api.animation = null; },
+    () => api.panBy([1, 2], {animation: 1}),
+    () => api.zoomBy(2, {animation: null}),
+    () => api.fit({animation: 'yes'}),
+    () => api.restore({centerWorld: [1, 2], scale: 2}, {animation: 0}),
+    () => rotation.set(90, {animation: null}),
+    () => rotation.animateTo(90, {animation: 1}),
+    () => model.setCamera({pan: {x: 1, y: 2}, zoom: 2, animation: null}),
+  ]) {
+    assert.throws(action, /INVALID_VIEWPORT_ANIMATION/);
+    assert.deepEqual(model.pending, before); assert.equal(view.requests, requests);
+    assert.equal(model.animating, true);
+  }
+});
+
+test('pre-size animateTo preserves the raw camera center and finalizes its resized normalized target', async t => {
+  for (const angle of [90, 720]) {
+    const view = fixture(t, {initialCamera: {pan: {x: 0, y: 0}, zoom: 1}});
+    const handle = view.rotation.animateTo(angle, {animation: true, durationMs: 0, normalizeOnComplete: true});
+    view.model.resize(800, 600); view.publish();
+    close(view.api.snapshot().centerWorld[0], 400); close(view.api.snapshot().centerWorld[1], 300);
+    assert.deepEqual(await handle.finished, {status: 'completed', angle: angle % 360});
+    assert.equal(view.model.animating, false);
+  }
+});
+
+test('a fresh same-turn command burst after idle does not reuse the previous transition timestamp', t => {
+  const {model, rotation, publish} = smooth(t);
+  rotation.rotateBy(90); model.advance(0); model.advance(250); publish();
+  assert.equal(rotation.value, 90);
+  rotation.rotateBy(90); rotation.rotateBy(90);
+  model.advance(1250);
+  assert.equal(rotation.value, 90);
+  model.advance(1266);
+  assert.ok(rotation.value > 90 && rotation.value < 270);
+  model.advance(1500); publish(); assert.equal(rotation.value, 270);
+});
+
+test('camera animation respects reduced motion initially and when changed during travel', t => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'matchMedia');
+  const media = {matches: true};
+  Object.defineProperty(globalThis, 'matchMedia', {configurable: true, value: () => media});
+  t.after(() => original ? Object.defineProperty(globalThis, 'matchMedia', original) : delete globalThis.matchMedia);
+  const {model, api, publish} = smooth(t);
+  api.panBy([100, 0]); assert.equal(model.animating, false);
+  const first = model.pending.x;
+  media.matches = false;
+  api.panBy([100, 0]); api.zoomBy(2);
+  model.advance(0); model.advance(100); publish();
+  assert.ok(model.pending.zoom > 1 && model.pending.zoom < 2);
+  media.matches = true;
+  model.advance(116); publish();
+  assert.equal(model.pending.zoom, 2);
+  assert.equal(model.animating, false);
+  assert.notEqual(model.pending.x, first);
+});
+
+test('resizing during anchored zoom preserves current center and shifts the retained anchor with the host center', t => {
+  const {model, api, publish} = smooth(t);
+  const cursor = [100, 150], fixed = world(model.pending, cursor);
+  api.zoomBy(2, cursor); model.advance(0); model.advance(100); publish();
+  const before = api.snapshot();
+  model.resize(1200, 800); publish();
+  api.snapshot().centerWorld.forEach((coordinate, axis) => close(coordinate, before.centerWorld[axis]));
+  model.advance(150);
+  world(model.pending, [300, 250]).forEach((coordinate, axis) => close(coordinate, fixed[axis]));
+  model.advance(250); publish();
+  close(model.pending.zoom, 2);
+});
+
+test('rotation value assignment uses the default and immediate animateTo override still waits for publication', async t => {
+  const {model, api, rotation, publish} = smooth(t);
+  rotation.value = 90;
+  assert.equal(rotation.value, 0); assert.equal(model.animating, true);
+  const handle = rotation.animateTo(180, {animation: false});
+  assert.equal(rotation.value, 180); assert.equal(model.animating, true);
+  publish(); assert.deepEqual(await handle.finished, {status: 'completed', angle: 180});
+  api.animation = false;
+  rotation.value = 0;
+  assert.equal(rotation.value, 0); assert.equal(model.animating, false);
+});
+
+test('stopping at the already submitted pose still settles the cancelled viewport burst', t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  for (const [rotate, stop] of [
+    [false, view => view.model.setCamera({pan: {x: view.model.pending.x, y: view.model.pending.y}, zoom: view.model.pending.zoom, animation: false})],
+    [false, view => view.api.restore(view.api.snapshot(), {animation: false})],
+    [true, view => view.rotation.set(view.rotation.value, {animation: false})],
+  ]) {
+    const view = smooth(t);
+    let settled = 0;
+    view.api.onSettled(() => settled++);
+    // Both position and rotation destinations differ, but no new sample has
+    // been submitted when the host returns to the displayed pose.
+    if (rotate) view.rotation.set(90);
+    else view.api.panBy([100, 0]);
+    stop(view);
+    assert.equal(view.model.animating, false);
+    t.mock.timers.tick(100);
+    assert.equal(settled, 1);
+  }
+});
+
+test('pre-size rotation handle adopts initial v1 auto fit and completes on its first fitted submission', async t => {
+  const view = fixture(t, {versioned: true, viewport: {animation: true}});
+  const handle = view.rotation.animateTo(90, {normalizeOnComplete: true});
+  view.model.resize(800, 600); view.publish();
+  assert.equal(view.model.animating, false);
+  assert.deepEqual(await handle.finished, {status: 'completed', angle: 90});
+  const expected = fixture(t, {versioned: true});
+  expected.rotation.set(90); expected.model.resize(800, 600); expected.publish();
+  assert.deepEqual(view.api.snapshot(), expected.api.snapshot());
+});
+
+test('a submitted zero-host placeholder remains initialization until the first measured size', async t => {
+  const view = fixture(t, {versioned: true, viewport: {animation: true}});
+  view.model.resize(0, 0); view.publish();
+  const handle = view.rotation.animateTo(450, {normalizeOnComplete: true});
+  assert.equal(view.rotation.value, 450);
+  view.model.advance(0); view.model.advance(125);
+  assert.equal(view.rotation.value, 450);
+  view.model.resize(800, 600); view.publish();
+  assert.equal(view.model.animating, false);
+  assert.deepEqual(await handle.finished, {status: 'completed', angle: 90});
+  const fitted = view.api.snapshot();
+  view.model.advance(500); view.publish();
+  assert.deepEqual(view.api.snapshot(), fitted);
 });

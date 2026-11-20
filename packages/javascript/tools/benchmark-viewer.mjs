@@ -89,6 +89,8 @@ async function measure(page, fixture, mode) {
 
     const viewer = createViewer(host, {
       ...(fixture.document ? {document: fixture.document} : fixture), backend: requestedBackend, pixelRatio: protocol.dpr, animationMs: protocol.animationMs,
+      // The protocol supplies an absolute camera sample for each scheduled frame.
+      viewport: {animation: false},
       onSelect(event) { selected = event.objectId; },
       onFrame(frame) {
         view = frame.view;
