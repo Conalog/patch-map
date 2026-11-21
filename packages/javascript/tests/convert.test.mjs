@@ -9,7 +9,8 @@ test('standalone images, labels and rectangles own their placement exactly once'
   const size = {width: 100, height: 40};
   const children = [
     {id: 'roof', type: 'image', source: '/roof.png', attrs, size},
-    {id: 'label', type: 'text', text: 'Roof', attrs, size},
+    {id: 'label', type: 'text', text: 'Roof', attrs, size,
+      style: {fontSize: 12, fontFamily: 'FiraCode', wordWrap: true, fill: '#334455'}},
     {id: 'box', type: 'rect', fill: 'red', attrs, size},
     {id: 'item', type: 'item', attrs, size, components: [
       {id: 'icon', type: 'icon', source: '/roof.png', attrs: {x: 3, y: -7}},
@@ -32,8 +33,19 @@ test('standalone images, labels and rectangles own their placement exactly once'
       const [element] = appearance.elements;
       assert.deepEqual([element.frame.x, element.frame.y], [0, 0]);
       assert.notEqual(element.orientation, 'readable');
-      assert.equal(document.appearance.definitions['definition:' + id].elements[0].opacity, 0.3);
+      const stored = document.appearance.definitions['definition:' + id].elements[0];
+      if (id === 'box') assert.equal(stored.opacity, 0.3);
+      else {
+        assert.equal(Object.hasOwn(stored, 'opacity'), false);
+        assert.ok(losses.some(entry => entry.id === id && entry.field.endsWith('.opacity')));
+      }
     }
+    const label = core.objects.get('label');
+    assert.deepEqual(Object.keys(label.appearance.elements[0]).sort(),
+      ['fill', 'fit', 'frame', 'id', 'kind', 'text', 'visible']);
+    assert.equal(label.inputs['component:content:fill'], '#334455');
+    assert.equal(label.inputs['component:content:text'], 'Roof');
+    assert.ok(losses.some(entry => entry.id === 'label' && entry.reason.includes('font size')));
     const icon = core.objects.get('item').appearance.elements[0];
     assert.deepEqual([icon.frame.x, icon.frame.y], [3, -7]);
     assert.ok(!losses.some(entry => entry.reason.includes('rotation/reflection')));
@@ -47,7 +59,7 @@ test('converted grid shares input definitions and preserves connections and loca
       {id: 'grid', type: 'grid', attrs: {x: 10, y: 5}, cells: [[1, null, 2]], gap: 2,
         item: {size: 20, components: [{type: 'bar', tint: 'brand', source: {fill: 'white'}}]}},
     ]},
-    {id: 'wire', type: 'relations', links: [{source: 'grid.0.0', target: 'grid.0.2'}]},
+    {id: 'wire', type: 'relations', links: [{source: 'grid.0.0', target: 'grid.0.2', zIndex: 3}]},
   ];
   const {document, initialInputs, targets} = convertBlueprint(source, {
     resolveColor: token => token === 'brand' ? '#ff0000' : token,
@@ -63,6 +75,23 @@ test('converted grid shares input definitions and preserves connections and loca
     assert.equal(initialInputs[0].inputs, initialInputs[1].inputs);
     assert.throws(() => convertBlueprint(document), /legacy blueprint/);
   } finally { core.dispose(); }
+});
+
+test('host frame and image variants emit v1 fields and bindings only', () => {
+  const input = [{id: 'p', type: 'item', components: [{type: 'icon', source: '/icon.svg'}]}];
+  const {document, initialInputs} = convertBlueprint(input, {componentStyle: () => ({
+    frame: {fontSize: 12, inset: {left: 2, unknown: 10}},
+    imageVariants: [{source: '/warning.svg', frame: {fontFamily: 'sans-serif', margin: {right: 3}}}],
+  })});
+  const elements = document.appearance.definitions['definition:p'].elements;
+  assert.deepEqual(elements.map(element => element.frame.inset), [
+    {left: 2}, {top: 0, right: 3, bottom: 0, left: 2},
+  ]);
+  for (const {frame} of elements) {
+    assert.deepEqual(Object.keys(frame).sort(), ['anchor', 'height', 'inset', 'width', 'x', 'y']);
+  }
+  assert.deepEqual(Object.keys(initialInputs[0].inputs), elements.map(element => element.visible.input));
+  createDocumentCore(document).dispose();
 });
 
 test('background fills the owner unless the host explicitly supplies an inset', () => {

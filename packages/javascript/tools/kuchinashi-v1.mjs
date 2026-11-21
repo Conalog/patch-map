@@ -117,25 +117,24 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
       const opacity = number(record.attrs?.alpha ?? 1,id,'attrs.alpha',0) * number(attrs.alpha ?? 1,id,`${field}.attrs.alpha`,0);
       if (opacity > 1) fail(id,field,'opacity must be at most 1');
       const base = {id: component.id, frame, visible: component.show !== false,
-        ...(upright && component.type !== 'background' ? {orientation:'readable'} : {}),
-        ...(opacity === 1 ? {} : {opacity})};
+        ...(upright && component.type !== 'background' ? {orientation:'readable'} : {})};
       if (component.type === 'icon') {
-        if (opacity !== 1) loss(id,`${field}.opacity`,'Stored image opacity is ignored by the current image renderer');
+        if (opacity !== 1) loss(id,`${field}.opacity`,'Authored image opacity omitted');
         return {...base, kind:'image',
           asset:imageAsset(component.source?.src,id,`${field}.source.src`),
           tint:cssColor(component.tint ?? 0xffffff,colors,id,`${field}.tint`)};
       }
       if (component.type === 'text') {
         const style = component.style ?? {};
-        loss(id,field,'Legacy text font metrics and wrapping require authored layout verification');
-        if (opacity !== 1) loss(id,`${field}.opacity`,'Stored text opacity is ignored by the current text renderer');
+        loss(id,field,'v1 fits existing lines with contain; authored font size, family, weight, line height and wrapping are omitted');
+        if (opacity !== 1) loss(id,`${field}.opacity`,'Authored text opacity omitted');
         return {...base,kind:'text',text:component.text ?? '',fill:cssColor(component.tint ?? style.fill ?? '#000000',colors,id,`${field}.style.fill`),
-          fontSize:number(style.fontSize ?? 14,id,`${field}.style.fontSize`,Number.MIN_VALUE), fit:'contain',
+          fit:'contain',
           ...(frame.anchor && frame.anchor !== 'center' ? {fitAlign:frame.anchor === 'none' ? 'left-top' : frame.anchor} : {})};
       }
       if (!['background','bar'].includes(component.type) || ![undefined,'rect'].includes(component.source?.type)) fail(id,field,'unsupported legacy component');
       const source = component.source ?? {};
-      const element = {...base,kind:'rect',fill:cssColor(source.fill ?? '#ffffff',colors,id,`${field}.source.fill`),
+      const element = {...base,kind:'rect',...(opacity !== 1 ? {opacity} : {}),fill:cssColor(source.fill ?? '#ffffff',colors,id,`${field}.source.fill`),
         tint:cssColor(component.tint ?? 0xffffff,colors,id,`${field}.tint`),radius:number(source.radius ?? 0,id,`${field}.source.radius`,0)};
       if ((source.borderWidth ?? 0) > 0) {
         element.border = {width:number(source.borderWidth,id,`${field}.source.borderWidth`,0),
@@ -245,7 +244,7 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
   appearance.treeView.defaultNode.definition = treeDefinition;
   appearance.definitions[treeDefinition] = {elements:[
     {id:'body',kind:'rect',fill:'#e6edf5',radius:5},
-    {id:'label',kind:'text',text:'Panel',fill:'#1f2937',fontSize:14,fit:'contain',frame:{inset:5}},
+    {id:'label',kind:'text',text:'Panel',fill:'#1f2937',fit:'contain',frame:{inset:5}},
   ]};
   const treeRefs = new Set();
   for (const row of document.structure.filter(row=>row.kind === 'hierarchy')) treeRefs.add(row.source);

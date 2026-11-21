@@ -55,7 +55,10 @@ use the viewer's object APIs. Inspect `losses` (entries with `id`, `field` and
 `reason`) for approximations or omitted content. The importer supports groups,
 layers, grids, items, standalone images/text/rectangles and connections. Standalone
 primitive transforms belong to their owner. An actual child component retains
-its local offset. An image's authored opacity is reported as a rendering limitation.
+its local offset. Text is stored with its content and fill bindings and the v1
+contain-fit layout. The importer reports omitted font sizing, typography and
+wrapping in `losses`. It also reports authored opacity on text and images.
+Rectangle opacity is preserved in the document.
 
 Use `frame.inset` for element spacing in v1. A number applies to all sides and an
 object supplies individual `top/right/bottom/left` values in local units. A negative
@@ -69,7 +72,7 @@ and automatic line wrapping still differ from Pixi.
 
 Hosts may supply `lineColor` for unstyled connections and
 `componentStyle(item, component)` to return optional sizing `bounds`, `inset`,
-partial `frame`, `fontSize`, or `imageVariants` (each with `source`, optional
+partial `frame`, or `imageVariants` (each with `source`, optional
 `tint` and partial `frame`). Host-specific approximations can append
 `losses: [{field, reason}]`. Import also returns a `targets` Map keyed by the
 original IDs with component bindings for applying later source-format updates.

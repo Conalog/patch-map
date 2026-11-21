@@ -53,6 +53,24 @@ function pixels(size, available) {
   return typeof size === 'number' ? size : Number.parseFloat(size) * available / 100;
 }
 
+// Host frame overrides also cross the storage boundary. Keep only v1 fields
+// after folding the older margin spelling into inset.
+function overrideFrame(base, override) {
+  if (!override) return base;
+  const frame = normalizeFrameInset({...base, ...override});
+  const stored = {};
+  for (const key of ['x', 'y', 'anchor', 'width', 'height', 'inset', 'heightFraction']) {
+    if (frame[key] !== undefined) stored[key] = frame[key];
+  }
+  if (plain(stored.inset)) {
+    const inset = stored.inset;
+    stored.inset = Object.fromEntries(SIDES.filter(side => inset[side] !== undefined)
+      .map(side => [side, inset[side]]));
+  }
+  if (plain(stored.heightFraction)) stored.heightFraction = {input: stored.heightFraction.input};
+  return stored;
+}
+
 function cssColor(value) {
   if (Number.isInteger(value) && value >= 0 && value <= 0xffffff)
     return `#${value.toString(16).padStart(6, '0')}`;
@@ -178,11 +196,11 @@ export function convertBlueprint(data, options = {}) {
       const maxHeight = !bar ? height : typeof height === 'number'
         ? Math.max(contentHeight, height) : `${Math.max(100, Number.parseFloat(height))}%`;
       const frameHeight = pixels(maxHeight, contentHeight);
-      const frame = normalizeFrameInset({
+      const frame = overrideFrame({
         ...blueprintFrame(component.type, component.placement, inset, margin, component.attrs),
         ...(component.type === 'background' && style.inset !== undefined ? {inset} : {}),
-        width, height: maxHeight, ...style.frame,
-      });
+        width, height: maxHeight,
+      }, style.frame);
       const binding = {
         ...component,
         id: componentId,
@@ -198,14 +216,12 @@ export function convertBlueprint(data, options = {}) {
       const base = {
         id: componentId,
         frame,
-        visible: bind('visible', component.show !== false),
         ...(item.contentOrientation === 'follow-item' || component.type === 'background'
           ? {}
           : { orientation: 'readable' }),
       };
-      const opacity = alpha * (component.attrs?.alpha ?? 1);
+      const opacity = finite(alpha * (component.attrs?.alpha ?? 1), id, 'opacity', 0);
       if (opacity > 1) fail(id, 'opacity', 'expected opacity at most 1');
-      if (opacity !== 1) base.opacity = finite(opacity, id, 'opacity', 0);
       if (
         component.attrs?.angle ||
         (component.attrs?.scaleX ?? 1) !== 1 ||
@@ -233,7 +249,7 @@ export function convertBlueprint(data, options = {}) {
           id: `${componentId}:asset:${Object.keys(binding.variants).length}`,
           kind: 'image',
           asset,
-          frame: variant?.frame ? normalizeFrameInset({ ...frame, ...variant.frame }) : frame,
+          frame: overrideFrame(frame, variant?.frame),
           visible: { input: visibleKey },
           tint: resolveColor(variant?.tint ?? component.tint ?? 0xffffff),
         });
@@ -249,22 +265,19 @@ export function convertBlueprint(data, options = {}) {
         if (opacity !== 1)
           loss(id, `components.${componentId}.opacity`, 'v1 text does not apply authored opacity');
         const textStyle = component.style ?? {};
-        const fontSize = style.fontSize ?? (Number.isFinite(Number(textStyle.fontSize)) && Number(textStyle.fontSize) > 0
-          ? Number(textStyle.fontSize)
-          : (textStyle.autoFont?.max ?? 14));
         elements.push({
           ...base,
           kind: 'text',
+          visible: bind('visible', component.show !== false),
           text: bind('text', String(component.text ?? '')),
           fill: bind('fill', resolveColor(textStyle.fill ?? component.tint ?? 'black')),
-          fontSize,
           fit: 'contain',
           ...(frame.anchor && frame.anchor !== 'center' ? {fitAlign: frame.anchor === 'none' ? 'left-top' : frame.anchor} : {}),
         });
         loss(
           id,
           `components.${componentId}.style`,
-          'v1 uses bounded contain text; font family, weight, wrapping and dynamic font size differ',
+          'v1 fits existing lines with contain; authored font size, family, weight, line height and wrapping are omitted',
         );
       } else if (['bar', 'background'].includes(component.type)) {
         const fill = resolveColor(
@@ -274,6 +287,8 @@ export function convertBlueprint(data, options = {}) {
         const element = {
           ...base,
           kind: 'rect',
+          visible: bind('visible', component.show !== false),
+          ...(opacity !== 1 ? {opacity} : {}),
           fill: bind('fill', compositeColor(fill, tint)),
           radius: typeof source.radius === 'number' ? source.radius : 0,
         };
@@ -473,7 +488,7 @@ export function convertBlueprint(data, options = {}) {
     const links = (item.links ?? []).filter(
       (link) =>
         objectIds.has(link.source) && objectIds.has(link.target) && link.source !== link.target,
-    );
+    ).map(({source, target}) => ({source, target}));
     if (!links.length) {
       loss(item.id, 'links', 'empty, singleton, or unresolved relation omitted');
       continue;

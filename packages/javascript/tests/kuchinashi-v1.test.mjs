@@ -192,6 +192,12 @@ test('arbitrary IDs and authored icon order preserve safe dictionaries and URL-t
   const {definitions,assets}=result.document.appearance;
   assert.equal(Object.getPrototypeOf(definitions),null);
   assert.ok(Object.hasOwn(definitions,'__proto__'));
+  for (const definition of Object.values(definitions)) {
+    for (const element of definition.elements ?? []) {
+      assert.equal(Object.hasOwn(element, 'fontSize'), false);
+      if (['text','image'].includes(element.kind)) assert.equal(Object.hasOwn(element, 'opacity'), false);
+    }
+  }
   assert.deepEqual(definitions.__proto__.elements.map(row=>row.id),['text','second','first']);
   for(const element of definitions.__proto__.elements.filter(row=>row.kind==='image')) {
     const original=element.id==='first' ? first:second;
