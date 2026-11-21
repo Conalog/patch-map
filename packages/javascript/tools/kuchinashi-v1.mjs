@@ -1,7 +1,7 @@
 import {createDocumentCore} from '../src/core.mjs';
-import {blueprintFrame} from '../src/blueprint-frame.mjs';
+import {blueprintFrame, blueprintRotation} from '../src/blueprint-frame.mjs';
 import {frameAnchors} from '../src/element-geometry.mjs';
-import {blueprintText} from '../src/blueprint-text.mjs';
+import {blueprintText, blueprintTextColor} from '../src/blueprint-text.mjs';
 
 const sides = ['top', 'right', 'bottom', 'left'];
 
@@ -85,13 +85,13 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
     const {id, attrs = {}} = record;
     const item = record.type === 'grid' ? record.item : record;
     if (record.type === 'grid' && Object.entries(item.attrs ?? {}).some(([key,value]) =>
-      ['x','y','angle'].includes(key) ? value !== 0 : ['scaleX','scaleY'].includes(key) && value !== 1)) {
+      ['x','y','angle','rotation'].includes(key) ? value !== 0 : ['scaleX','scaleY'].includes(key) && value !== 1)) {
       fail(id,'item.attrs','per-cell template transforms require explicit conversion');
     }
     const upright = item.contentOrientation !== 'follow-item';
     if (![undefined, 'upright', 'follow-item'].includes(item.contentOrientation)) fail(id, 'contentOrientation', 'unsupported orientation');
     const placement = attrs.x === null && attrs.y === null ? null : {
-      x: number(attrs.x ?? 0, id, 'attrs.x'), y: number(attrs.y ?? 0, id, 'attrs.y'), angle: number(attrs.angle ?? 0, id, 'attrs.angle'),
+      x: number(attrs.x ?? 0, id, 'attrs.x'), y: number(attrs.y ?? 0, id, 'attrs.y'), angle: number(blueprintRotation(attrs), id, 'attrs.angle'),
       ...(attrs.scaleX === undefined ? {} : {scaleX: number(attrs.scaleX, id, 'attrs.scaleX')}),
       ...(attrs.scaleY === undefined ? {} : {scaleY: number(attrs.scaleY, id, 'attrs.scaleY')}),
     };
@@ -112,7 +112,7 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
         height: fullSize ? '100%' : dimension(component.size?.height ?? {unit:'%',value:100}, id, `${field}.size.height`),
         ...blueprintFrame(component.type, placement, padding, margin, offsets),
       };
-      if ((attrs.angle ?? 0) !== 0 || (attrs.scaleX ?? 1) !== 1 || (attrs.scaleY ?? 1) !== 1) {
+      if (blueprintRotation(attrs) !== 0 || (attrs.scaleX ?? 1) !== 1 || (attrs.scaleY ?? 1) !== 1) {
         fail(id, `${field}.attrs`, 'component rotation and reflection require explicit conversion');
       }
       const opacity = number(record.attrs?.alpha ?? 1,id,'attrs.alpha',0) * number(attrs.alpha ?? 1,id,`${field}.attrs.alpha`,0);
@@ -131,7 +131,7 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
         for (const entry of text.losses) loss(id,`${field}.style.${entry.field}`,entry.reason);
         if (component.split) loss(id,`${field}.split`,'Alpha fixed-character split is not represented by the v1 wrap policy');
         if (opacity !== 1) loss(id,`${field}.opacity`,'Authored text opacity omitted');
-        return {...base,kind:'text',text:component.text ?? '',fill:cssColor(component.tint ?? style.fill ?? '#000000',colors,id,`${field}.style.fill`),
+        return {...base,kind:'text',text:component.text ?? '',fill:cssColor(blueprintTextColor(component),colors,id,`${field}.style.fill`),
           ...text.policy,
           ...(frame.anchor && frame.anchor !== 'center' ? {fitAlign:frame.anchor === 'none' ? 'left-top' : frame.anchor} : {})};
       }
@@ -154,7 +154,7 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
     });
     appearance.definitions[id] = {elements};
     const attributes = structuredClone(attrs);
-    for (const key of ['x','y','angle','scaleX','scaleY','zIndex','alpha']) delete attributes[key];
+    for (const key of ['x','y','angle','rotation','scaleX','scaleY','zIndex','alpha']) delete attributes[key];
     if (record.label !== undefined) attributes.label = record.label;
     const row = {kind:record.type === 'grid' ? 'grid':'object',id,placement,...(Object.keys(attributes).length ? {attributes}: {})};
     function addCell(cellId) {

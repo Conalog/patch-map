@@ -42,7 +42,8 @@ test('standalone images, labels and rectangles own their placement exactly once'
     }
     const label = core.objects.get('label');
     assert.deepEqual(Object.keys(label.appearance.elements[0]).sort(),
-      ['fill', 'font', 'frame', 'id', 'kind', 'overflow', 'text', 'visible', 'wrap']);
+      ['fill', 'fitAlign', 'font', 'frame', 'id', 'kind', 'overflow', 'text', 'visible', 'wrap']);
+    assert.equal(label.appearance.elements[0].fitAlign, 'left-top');
     assert.deepEqual(label.appearance.elements[0].font,{size:12});
     assert.equal(label.appearance.elements[0].wrap,'word');
     assert.equal(label.inputs['component:content:fill'], '#334455');
@@ -91,17 +92,18 @@ test('standalone overflow remains distinct from component style overflow and omi
   createDocumentCore(document).dispose();
 });
 
-test('Pixi text components prefer tint over style fill, including numeric black',()=>{
+test('Pixi text components use tint, default to white, and preserve numeric black',()=>{
   const {document,initialInputs}=convertBlueprint([{id:'item',type:'item',size:40,components:[
     {id:'tint',type:'text',text:'A',tint:'#00ff00',style:{fill:'#ff0000'}},
     {id:'black',type:'text',text:'B',tint:0,style:{fill:'#ff0000'}},
     {id:'fill',type:'text',text:'C',style:{fill:'#ff0000'}},
+    {id:'default',type:'text',text:'D'},
   ]}]);
   const core=createDocumentCore(document);
   try {
     core.objects.updateMany(initialInputs);
     const object=core.objects.get('item');
-    assert.deepEqual(object.appearance.elements.map(element=>object.inputs[element.fill.input]),['#00ff00','#000000','#ff0000']);
+    assert.deepEqual(object.appearance.elements.map(element=>object.inputs[element.fill.input]),['#00ff00','#000000','#ffffff','#ffffff']);
   } finally { core.dispose(); }
 });
 
@@ -124,15 +126,47 @@ test('unsupported standalone style overflow is not imported over the top-level s
   createDocumentCore(document).dispose();
 });
 
-test('standalone natural-size text reports its bounded 40×40 conversion approximation',()=>{
-  const {document,losses}=convertBlueprint([
-    {id:'natural',type:'text',text:'A title wider than the default frame',style:{fontSize:16}},
+test('unsized standalone text becomes a positioned text decoration with a natural frame',()=>{
+  const {document,initialInputs,losses,targets}=convertBlueprint([
+    {id:'natural',type:'text',attrs:{x:20,y:16},text:'A title wider than the default frame',
+      style:{fontSize:16,autoFont:{min:12,max:24}}},
     {id:'bounded',type:'text',text:'A title',size:{width:160,height:20},style:{fontSize:16}},
   ]);
-  assert.deepEqual(document.structure.find(row=>row.id==='natural').bounds,{width:40,height:40});
-  const loss=losses.find(row=>row.id==='natural'&&row.field==='size');
-  assert.match(loss.reason,/natural content.*40×40.*clip or ellipsize/);
-  assert.equal(losses.some(row=>row.id==='bounded'&&row.field==='size'),false);
+  assert.deepEqual(document.structure.map(row=>row.id), ['bounded']);
+  assert.deepEqual(document.structure[0].bounds,{width:160,height:20});
+  assert.deepEqual(document.appearance.layoutView.scene[0],
+    {id:'natural',placement:{x:20,y:16,angle:0,scaleX:1,scaleY:1},definition:'definition:natural',visible:true});
+  assert.equal(losses.some(row=>row.field==='size'),false);
+  assert.equal(targets.get('natural').size, undefined);
+  const core = createDocumentCore(document);
+  try {
+    core.objects.updateMany(initialInputs);
+    const {appearance,inputs} = core.objects.get('natural');
+    const [label] = appearance.elements;
+    assert.equal(label.frame.width, undefined);
+    assert.equal(label.frame.height, undefined);
+    assert.equal(label.font.size, 12);
+    assert.equal(label.fitAlign, 'left-top');
+    assert.equal(inputs[label.text.input], 'A title wider than the default frame');
+    assert.equal(inputs[label.fill.input], '#000000');
+  } finally { core.dispose(); }
+});
+
+test('Pixi standalone and parent rotations accept radians while child-local rotations report a loss', () => {
+  const {document, losses} = convertBlueprint([
+    {id:'group', type:'group', attrs:{rotation:Math.PI/2}, children:[
+      {id:'title',type:'text',size:{width:120,height:40},attrs:{x:15,y:0,rotation:Math.PI/2},text:'A'},
+      {id:'unit',type:'item',size:20,components:[{id:'label',type:'text',text:'PV',attrs:{rotation:Math.PI/2}}]},
+    ]},
+  ]);
+  const [title, unit] = document.structure;
+  assert.equal(title.placement.angle, 180);
+  assert.ok(Math.abs(title.placement.x) < 1e-10);
+  assert.equal(title.placement.y, 15);
+  assert.equal(unit.placement.angle, 90);
+  assert.ok(!Object.hasOwn(title.attributes, 'rotation'));
+  assert.deepEqual(losses.filter(row=>row.field.endsWith('.attrs')).map(row=>[row.id,row.field]),
+    [['unit','components.label.attrs']]);
   createDocumentCore(document).dispose();
 });
 

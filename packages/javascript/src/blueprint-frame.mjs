@@ -1,5 +1,9 @@
 import {frameAnchors} from './element-geometry.mjs';
 
+export function blueprintRotation(attrs = {}) {
+  return attrs.angle ?? (attrs.rotation ?? 0) * 180 / Math.PI;
+}
+
 // Pixi sizes bars and icons in the padded box, then applies margin only to anchored
 // edges. Text also uses all margins for fitting, but still centers on the padded box.
 export function blueprintFrame(type, placement, padding, margin, attrs = {}) {

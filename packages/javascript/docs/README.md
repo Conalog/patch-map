@@ -53,15 +53,19 @@ await viewer.ready;
 authored text, fills, bars and visibility before the first frame. Later changes
 use the viewer's object APIs. Inspect `losses` (entries with `id`, `field` and
 `reason`) for approximations or omitted content. The importer supports groups,
-layers, grids, items, standalone images/text/rectangles and connections. Standalone
-primitive transforms belong to their owner. An actual child component retains
-its local offset. A valid legacy `autoFont: {min, max}` becomes a size range,
-and a positive numeric `style.fontSize` becomes a fixed size. An omitted Pixi size
-converts to its default of 16. `wordWrap: true` enables word wrapping,
+layers, grids, items, standalone images/text/rectangles and connections. Owner
+transforms accept `attrs.angle` in degrees and `attrs.rotation` in radians.
+Child components retain their local offsets, and unsupported child rotations are
+reported in `losses`. Standalone text starts at its authored origin and uses
+`style.fill` with a black default. Item and grid text use `tint` with a white
+default. A valid legacy `autoFont: {min, max}` becomes a size range,
+and a positive numeric `style.fontSize` becomes a fixed size. An omitted font size
+uses Pixi's default of 16. `wordWrap: true` enables word wrapping,
 or character wrapping with `breakWords: true`. Legacy ellipsis maps to v1
 ellipsis. Inspect `losses` for differences such as a visible overflow, an
 independent wrap width, custom fonts and line metrics. Standalone Pixi text with
-no authored size receives a 40×40 frame and a size loss because it can clip.
+no authored size becomes a content-sized decoration and a legacy auto-font
+range uses its minimum size, as it does in Pixi without a content frame.
 The importer also reports
 authored opacity on text and images and preserves rectangle opacity.
 

@@ -1,16 +1,21 @@
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const positive = value => Number.isFinite(value) && value > 0;
 
+export function blueprintTextColor(component, standalone = false) {
+  return standalone ? component.style?.fill ?? 0 : component.tint ?? 0xffffff;
+}
+
 // Alpha.11/12 use 16px when fontSize is omitted or invalid, and only
 // interpret numeric fontSize and complete integer autoFont bounds.
-export function blueprintText(style = {}, override = {}) {
+export function blueprintText(style = {}, override = {}, naturalSize = false) {
   const losses = [];
   const loss = (field, reason) => losses.push({field, reason});
   let size = 16;
   const range = style.autoFont;
   const validRange = record(range) && Number.isSafeInteger(range.min) && range.min > 0 &&
     Number.isSafeInteger(range.max) && range.max >= range.min;
-  if (validRange) size = {min:range.min,max:range.max};
+  // Pixi's fit probe requires a content frame, so unsized primitives use the minimum.
+  if (validRange) size = naturalSize ? range.min : {min:range.min,max:range.max};
   else {
     if (range !== undefined) loss('autoFont','Invalid alpha autoFont bounds were ignored; both positive integer bounds are required');
     if (positive(style.fontSize)) size = style.fontSize;

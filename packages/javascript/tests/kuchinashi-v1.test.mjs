@@ -116,7 +116,7 @@ test('fixture text tint precedence and omitted style alpha follow the shared Pix
     {id:'opaque',type:'text',text:'C',style:{fill:'#ff0000',alpha:1,overflow:'hidden'}},
   ]}]);
   const elements=document.appearance.definitions.item.elements;
-  assert.deepEqual(elements.map(element=>element.fill),['#000000','#00ff00','#ff0000']);
+  assert.deepEqual(elements.map(element=>element.fill),['#000000','#00ff00','#ffffff']);
   assert.deepEqual(elements.map(element=>element.overflow),['clip','ellipsis','clip']);
   assert.deepEqual(losses.filter(row=>row.field.endsWith('.style.alpha')).map(row=>row.field),[
     'components.0.style.alpha','components.1.style.alpha',

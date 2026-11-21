@@ -1,6 +1,6 @@
 import chroma from 'chroma-js';
-import {blueprintFrame} from './blueprint-frame.mjs';
-import {blueprintText} from './blueprint-text.mjs';
+import {blueprintFrame, blueprintRotation} from './blueprint-frame.mjs';
+import {blueprintText, blueprintTextColor} from './blueprint-text.mjs';
 const SIDES = ['top', 'right', 'bottom', 'left'];
 const plain = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const sourceKey = (source) => (typeof source === 'string' ? source : source?.src);
@@ -96,7 +96,7 @@ function multiply(a, b) {
 }
 
 function matrix(attrs = {}) {
-  const angle = ((attrs.angle ?? 0) * Math.PI) / 180;
+  const angle = blueprintRotation(attrs) * Math.PI / 180;
   const x = attrs.scaleX ?? 1,
     y = attrs.scaleY ?? 1;
   return [
@@ -166,6 +166,8 @@ export function convertBlueprint(data, options = {}) {
       seen = new Set();
     const authored = item.components ?? [];
     const padding = spacing(item.padding);
+    const standaloneText = item.type === 'text';
+    const naturalSize = standaloneText && item.size === undefined;
     for (const [index, component] of order(authored).entries()) {
       let componentId = component.id ?? component.type;
       if (seen.has(componentId))
@@ -181,8 +183,8 @@ export function convertBlueprint(data, options = {}) {
       const style = options.componentStyle?.(item, component) ?? {};
       const componentBounds = style.bounds ?? bounds;
       const inset = spacing(style.inset ?? (component.type === 'background' ? 0 : padding));
-      const contentWidth = Math.max(0, componentBounds.width - inset.left - inset.right);
-      const contentHeight = Math.max(0, componentBounds.height - inset.top - inset.bottom);
+      const contentWidth = Math.max(0, (componentBounds.width ?? 0) - inset.left - inset.right);
+      const contentHeight = Math.max(0, (componentBounds.height ?? 0) - inset.top - inset.bottom);
       const sized = component.type === 'bar' || component.type === 'icon';
       const requested = size(sized ? component.size : undefined, '100%');
       const width = dimension(requested.width, id);
@@ -198,7 +200,7 @@ export function convertBlueprint(data, options = {}) {
       const frame = overrideFrame({
         ...blueprintFrame(component.type, component.placement, inset, margin, component.attrs),
         ...(component.type === 'background' && style.inset !== undefined ? {inset} : {}),
-        width, height: maxHeight,
+        ...(naturalSize ? {} : {width, height: maxHeight}),
       }, style.frame);
       const binding = {
         ...component,
@@ -222,7 +224,7 @@ export function convertBlueprint(data, options = {}) {
       const opacity = finite(alpha * (component.attrs?.alpha ?? 1), id, 'opacity', 0);
       if (opacity > 1) fail(id, 'opacity', 'expected opacity at most 1');
       if (
-        component.attrs?.angle ||
+        blueprintRotation(component.attrs) !== 0 ||
         (component.attrs?.scaleX ?? 1) !== 1 ||
         (component.attrs?.scaleY ?? 1) !== 1
       )
@@ -264,16 +266,17 @@ export function convertBlueprint(data, options = {}) {
         if (opacity !== 1)
           loss(id, `components.${componentId}.opacity`, 'v1 text does not apply authored opacity');
         const textStyle = component.style ?? {};
-        const text = blueprintText(textStyle,style);
+        const text = blueprintText(textStyle, style, naturalSize);
+        const fitAlign = style.fitAlign ?? (standaloneText ? 'left-top' :
+          frame.anchor === 'none' ? 'left-top' : frame.anchor);
         elements.push({
           ...base,
           kind: 'text',
           visible: bind('visible', component.show !== false),
           text: bind('text', String(component.text ?? '')),
-          fill: bind('fill', resolveColor(component.tint ?? textStyle.fill ?? 'black')),
+          fill: bind('fill', resolveColor(blueprintTextColor(component, standaloneText))),
           ...text.policy,
-          ...(style.fitAlign !== undefined ? {fitAlign:style.fitAlign} :
-            frame.anchor && frame.anchor !== 'center' ? {fitAlign: frame.anchor === 'none' ? 'left-top' : frame.anchor} : {}),
+          ...(style.fitAlign !== undefined || (fitAlign && fitAlign !== 'center') ? {fitAlign} : {}),
         });
         for (const entry of text.losses) loss(id,`components.${componentId}.style.${entry.field}`,entry.reason);
         if (component.split) loss(id,`components.${componentId}.split`,'Alpha fixed-character split is not represented by the v1 wrap policy');
@@ -362,10 +365,9 @@ export function convertBlueprint(data, options = {}) {
         continue;
       }
       let template = grid ? (item.item ?? {}) : item;
-      if (item.type === 'text' && item.size === undefined)
-        loss(id, 'size', 'Standalone alpha text without size uses natural content; v1 uses a 40×40 frame and may clip or ellipsize');
+      const naturalText = item.type === 'text' && item.size === undefined;
       const requestedBounds = size(template.size);
-      const bounds = {
+      const bounds = naturalText ? undefined : {
         width: finite(requestedBounds.width, id, 'size.width', Number.MIN_VALUE),
         height: finite(requestedBounds.height, id, 'size.height', Number.MIN_VALUE),
       };
@@ -397,12 +399,12 @@ export function convertBlueprint(data, options = {}) {
             },
           ],
         };
-      const converted = components(template, id, bounds, opacity);
+      const converted = components(template, id, bounds ?? {}, opacity);
       target.componentBindings = converted.bindings;
       const definition = `definition:${id}`;
       appearance.definitions[definition] = { elements: converted.elements };
       const attrs = { ...(item.attrs ?? {}) };
-      for (const key of ['x', 'y', 'angle', 'scaleX', 'scaleY', 'zIndex', 'alpha'])
+      for (const key of ['x', 'y', 'angle', 'rotation', 'scaleX', 'scaleY', 'zIndex', 'alpha'])
         delete attrs[key];
       if (item.label !== undefined) attrs.label = item.label;
       const row = {
@@ -472,9 +474,15 @@ export function convertBlueprint(data, options = {}) {
           visible: shown,
           ...(hidden.length ? { cellOverrides: hidden } : {}),
         });
+      } else if (naturalText && row.placement !== null) {
+        if (typeof item.attrs?.metadata?.parent === 'string') {
+          loss(id, 'attrs.metadata.parent', 'Text decorations do not participate in v1 structure hierarchies');
+        }
+        sceneById.set(id, {id, placement:row.placement, definition, visible:shown});
+        initialInputs.push({objectId:id, inputs:converted.inputs});
       } else {
         objectIds.add(id);
-        document.structure.push({ ...row, bounds });
+        document.structure.push(bounds === undefined ? row : { ...row, bounds });
         sceneById.set(id, {
           ref: id,
           definition,
