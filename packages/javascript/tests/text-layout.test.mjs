@@ -126,3 +126,30 @@ test('the v1 reader admits canonical text options and rejects unsupported fields
   }
   assert.equal(read({font:{size:'contain'}}).font.size, 'contain');
 });
+
+
+test('the v1 reader validates stored text literals and input bindings', () => {
+  const doc = {schemaVersion:1, structure:[{kind:'object',id:'p',placement:{x:0,y:0},bounds:{width:40,height:80}}],
+    appearance:{definitions:{d:{elements:[{id:'label',kind:'text'}]}},
+      layoutView:{scene:[{ref:'p',definition:'d'}]}}};
+  const element = doc.appearance.definitions.d.elements[0];
+  for (const value of ['', 'label', {input:'name'}]) {
+    element.text = value;
+    const core = createDocumentCore(doc);
+    assert.deepEqual(core.objects.get('p').appearance.elements[0].text, value);
+    core.dispose();
+  }
+  delete element.text;
+  const core = createDocumentCore(doc);
+  core.dispose();
+  for (const value of [null, 0, false, [], {}, {input:''}, {input:0}, {input:'name',extra:true}, {other:'name'}]) {
+    element.text = value;
+    assert.throws(() => createDocumentCore(doc), /INVALID_TEXT_VALUE/);
+  }
+  element.text = 'base';
+  doc.appearance.layoutView.scene[0].overrides = {elements:[{id:'label',text:{input:'name',extra:true}}]};
+  assert.throws(() => createDocumentCore(doc), /INVALID_TEXT_VALUE/);
+  delete doc.appearance.layoutView.scene[0].overrides;
+  doc.appearance.layoutView.scene.push({id:'decoration',kind:'text',text:0,placement:{x:0,y:0},bounds:{width:10,height:10}});
+  assert.throws(() => createDocumentCore(doc), /INVALID_TEXT_VALUE/);
+});

@@ -26,7 +26,9 @@ function nonnegative(value) {
 }
 
 function validateTextPolicy(element) {
-  const {font, fitAlign, wrap, overflow} = element;
+  const {text, font, fitAlign, wrap, overflow} = element;
+  if (text !== undefined && typeof text !== 'string' &&
+      !(slot(text) && Object.keys(text).length === 1)) throw new Error('INVALID_TEXT_VALUE');
   if (font !== undefined) {
     if (!record(font) || Object.keys(font).some(key => key !== 'size')) throw new Error('INVALID_TEXT_FONT');
     const size = font.size;
