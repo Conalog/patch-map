@@ -109,7 +109,7 @@ test('fixture text writer preserves numeric and service auto-font policies with 
   assert.ok(!losses.some(row=>row.field==='components.1.style.fontSize'||row.field==='components.1.style.wordWrapWidth'));
 });
 
-test('fixture text tint precedence and omitted style alpha follow the shared Pixi component policy',()=>{
+test('fixture text tint and style alpha follow the shared Pixi component policy',()=>{
   const {document,losses}=convertKuchinashiV1([{id:'item',type:'item',attrs:{x:0,y:0},size:{width:40,height:80},components:[
     {id:'zero',type:'text',text:'A',tint:0,style:{fill:'#ff0000',alpha:0}},
     {id:'partial',type:'text',text:'B',tint:'#00ff00',style:{fill:'#ff0000',alpha:.5,overflow:'ellipsis'}},
@@ -118,10 +118,8 @@ test('fixture text tint precedence and omitted style alpha follow the shared Pix
   const elements=document.appearance.definitions.item.elements;
   assert.deepEqual(elements.map(element=>element.fill),['#000000','#00ff00','#ffffff']);
   assert.deepEqual(elements.map(element=>element.overflow),['clip','ellipsis','clip']);
-  assert.deepEqual(losses.filter(row=>row.field.endsWith('.style.alpha')).map(row=>row.field),[
-    'components.0.style.alpha','components.1.style.alpha',
-  ]);
-  assert.ok(elements.every(element=>!Object.hasOwn(element,'opacity')));
+  assert.deepEqual(elements.map(element=>element.opacity),[0,.5,undefined]);
+  assert.ok(!losses.some(row=>row.field.endsWith('.alpha') || row.field.endsWith('.opacity')));
 });
 
 test('legacy numeric and axis spacing, including signed sides, normalize into the sole inset field',()=>{
@@ -229,16 +227,16 @@ test('arbitrary IDs and authored icon order preserve safe dictionaries and URL-t
   for (const definition of Object.values(definitions)) {
     for (const element of definition.elements ?? []) {
       assert.equal(Object.hasOwn(element, 'fontSize'), false);
-      if (['text','image'].includes(element.kind)) assert.equal(Object.hasOwn(element, 'opacity'), false);
     }
   }
   assert.deepEqual(definitions.__proto__.elements.map(row=>row.id),['text','second','first']);
+  assert.deepEqual(definitions.__proto__.elements.map(row=>row.opacity),[.5,.5,.5]);
   for(const element of definitions.__proto__.elements.filter(row=>row.kind==='image')) {
     const original=element.id==='first' ? first:second;
     assert.equal(element.asset,result.resources.get(original));
     assert.equal(assets[element.asset].source,`/artifacts/kuchinashi/assets/${element.asset}`);
   }
-  assert.equal(result.losses.filter(row=>row.field.endsWith('.opacity')).length,3);
+  assert.ok(!result.losses.some(row=>row.field.endsWith('.opacity')));
 });
 
 test('round join with butt caps is reported when separate segments share endpoints',()=>{

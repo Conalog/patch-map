@@ -1,4 +1,4 @@
-import {frameAnchors, layout} from '../src/element-geometry.mjs';
+import {frameAnchors, layout, resolve} from '../src/element-geometry.mjs';
 
 async function loadAlphaPackage() {
   try {
@@ -43,7 +43,9 @@ export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}, animati
       const [alignX, alignY] = frameAnchors[anchor];
       const x = rectangle.x - (anchor === 'none' ? 0 : reference.x + (reference.width - rectangle.width) * alignX);
       const y = rectangle.y - (anchor === 'none' ? 0 : reference.y + (reference.height - rectangle.height) * alignY);
-      const attrs = {...(x === 0 ? {} : {x}), ...(y === 0 ? {} : {y})};
+      const opacity = resolve(element.opacity, inputs ?? {});
+      const attrs = {...(x === 0 ? {} : {x}), ...(y === 0 ? {} : {y}),
+        ...(Number.isFinite(opacity) && opacity !== 1 ? {alpha: Math.max(0, Math.min(1, opacity))} : {})};
       if (element.kind === 'text') {
         // Native alpha text metrics remain the comparison baseline; its fit
         // box and glyph alignment still follow the same v1 element rectangle.
@@ -65,7 +67,7 @@ export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}, animati
         components.push({
           id: element.id, type: 'text', show: usesText, text: formatText(500), placement: textAnchor,
           tint: element.fill, margin: {left: horizontal, right: horizontal, top: vertical, bottom: vertical},
-          attrs: {x: rectangle.x - reference.x - horizontal,
+          attrs: {...attrs, x: rectangle.x - reference.x - horizontal,
             y: rectangle.y - reference.y - vertical}, style: {
             fontFamily: 'sans-serif', fontWeight: 600, align: 'center',
             wordWrap: wrap !== 'none', ...(wrap === 'none' ? {} : {breakWords:wrap === 'char'}),
@@ -93,7 +95,7 @@ export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}, animati
         // partial v1 rectangle bounds; alpha's radius/stroke under nonuniform
         // scaling remains a comparison approximation, as do its native metrics.
         components.push({...base, type: 'background', source,
-          attrs: {x: rectangle.x, y: rectangle.y,
+          attrs: {...attrs, x: rectangle.x, y: rectangle.y,
             ...(rectangle.width === size.width ? {} : {scaleX:rectangle.width / size.width}),
             ...(rectangle.height === size.height ? {} : {scaleY:rectangle.height / size.height})}});
       }
@@ -126,7 +128,8 @@ export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}, animati
     if (row.kind === 'connection') {
       const style = definition(entry.definition);
       return {id: row.id, type: 'relations', links: row.links, show: entry.visible !== false,
-        style: {color: style.color, width: style.width, cap: style.cap, join: style.join}};
+        style: {color: style.color, width: style.width, cap: style.cap, join: style.join,
+          ...(style.opacity !== undefined ? {alpha: style.opacity} : {})}};
     }
     throw new Error('alpha comparison does not support this layout entry');
   });

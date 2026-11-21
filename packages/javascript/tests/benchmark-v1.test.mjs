@@ -186,11 +186,14 @@ test('alpha reverse maps v1 default font and explicit text policies',()=>{
 test('alpha comparison retains partial static rectangle bounds and authored paint attributes',()=>{
   const fixture=storedFixture();
   const body=fixture.document.appearance.definitions.panel.elements[0];
-  Object.assign(body,{radius:3,border:{width:2,color:'#111'},frame:{inset:4,width:'50%',height:20,anchor:'bottom',x:2,y:-3}});
+  Object.assign(body,{radius:3,opacity:.5,border:{width:2,color:'#111'},frame:{inset:4,width:'50%',height:20,anchor:'bottom',x:2,y:-3}});
+  fixture.document.appearance.layoutView.scene[1].definition.opacity = .25;
   const {records}=adaptV1ToAlpha(fixture,{usesBar:true,usesText:false,formatText:String},200);
   const item=records[0].item;
   const component=item.components.find(row=>row.id==='body');
   assert.equal(component.type,'background');
+  assert.equal(component.attrs.alpha,.5);
+  assert.equal(records.find(row=>row.id==='S').style.alpha,.25);
   assert.deepEqual({x:component.attrs.x,y:component.attrs.y,width:item.size.width*component.attrs.scaleX,
     height:item.size.height*component.attrs.scaleY},{x:14,y:53,width:16,height:20});
   assert.deepEqual(component.source,{type:'rect',fill:'#fff',radius:3,borderWidth:2,borderColor:'#111'});

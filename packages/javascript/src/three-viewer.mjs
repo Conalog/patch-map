@@ -44,7 +44,8 @@ function animatedHeightInputs({elements, dependencies}) {
 
 function rectMaterial(color = '#ffffff', radius = 0, opacity = 1, selectionStrokeCssPx = 0, border = {}) {
   const material = new THREE.MeshBasicMaterial(layer);
-  material.userData.rectangle = {radius, color: new THREE.Color(color), opacity, selectionStrokeCssPx,
+  material.opacity = opacity;
+  material.userData.rectangle = {radius, color: new THREE.Color(color), selectionStrokeCssPx,
     borderColor: new THREE.Color(border.color ?? '#ffffff'), borderWidth: border.width ?? 0};
   return material;
 }
@@ -320,9 +321,10 @@ export function mountViewer(container, options = {}, diagnostics) {
         const binding = bindings.get(entry.id);
         const object = readObjectGeometry(core, entry.id);
         const elements = binding.elements.map(definition => {
+          const opacity = typeof definition.opacity === 'number' ? definition.opacity : 1;
           const material = definition.kind === 'rect'
-            ? rectMaterial(typeof definition.fill === 'string' ? definition.fill : '#ffffff', definition.radius, definition.opacity, 0, definition.border)
-            : new THREE.MeshBasicMaterial(layer);
+            ? rectMaterial(typeof definition.fill === 'string' ? definition.fill : '#ffffff', definition.radius, opacity, 0, definition.border)
+            : new THREE.MeshBasicMaterial({...layer, opacity});
           if (definition.kind === 'image' && definition.tint != null) material.color.set(definition.tint);
           const mesh = meshFor(material, group, definition.kind, !binding.decoration);
           const image = definition.kind === 'image' ? loadImage(definition.asset, entry.id) : null;
@@ -612,6 +614,10 @@ export function mountViewer(container, options = {}, diagnostics) {
     const {definition, mesh, image, tint} = element;
     const isText = definition.kind === 'text';
     const inputs = isText ? node.target : node.display;
+    if (definition.opacity?.input !== undefined) {
+      const opacity = resolve(definition.opacity, node.target);
+      mesh.material.opacity = Number.isFinite(opacity) ? Math.max(0, Math.min(1, opacity)) : 1;
+    }
     const fractionSource = definition.frame?.heightFraction;
     const text = isText ? String(resolve(definition.text, inputs) ?? '') : undefined;
     const autoLabel = element.autoFrame ? prepareAutoLabel(element, node.placement, inputs, text) : undefined;

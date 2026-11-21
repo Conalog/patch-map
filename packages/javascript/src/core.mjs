@@ -9,9 +9,9 @@ function record(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-const commonFields = ['id', 'kind', 'frame', 'visible', 'orientation', 'extendHitArea'];
+const commonFields = ['id', 'kind', 'frame', 'visible', 'orientation', 'extendHitArea', 'opacity'];
 const elementFields = {
-  rect: new Set([...commonFields, 'fill', 'border', 'radius', 'opacity', 'tint']),
+  rect: new Set([...commonFields, 'fill', 'border', 'radius', 'tint']),
   text: new Set([...commonFields, 'text', 'fill', 'font', 'wrap', 'overflow', 'fitAlign']),
   image: new Set([...commonFields, 'asset', 'tint']),
 };
@@ -50,7 +50,7 @@ function validateTextPolicy(element) {
 function inputDependencies(elements) {
   const dependencies = new Map();
   for (const [index, element] of elements.entries()) {
-    for (const value of [element.frame?.heightFraction, element.fill, element.text, element.visible]) {
+    for (const value of [element.frame?.heightFraction, element.fill, element.text, element.visible, element.opacity]) {
       if (!slot(value)) continue;
       if (!dependencies.has(value.input)) dependencies.set(value.input, new Set());
       dependencies.get(value.input).add(index);
@@ -103,8 +103,9 @@ function bindAppearance({assets, definitions, scene}, indexLines) {
     if (element.fill !== undefined && typeof element.fill !== 'string' && !slot(element.fill)) {
       throw new Error('INVALID_ELEMENT_FILL');
     }
+    if (element.opacity !== undefined && !slot(element.opacity) &&
+        (!nonnegative(element.opacity) || element.opacity > 1)) throw new Error('INVALID_ELEMENT_OPACITY');
     if (element.kind === 'rect' && ((element.radius !== undefined && !nonnegative(element.radius)) ||
-        (element.opacity !== undefined && (!nonnegative(element.opacity) || element.opacity > 1)) ||
         (element.border !== undefined && (!record(element.border) || !nonnegative(element.border.width) ||
           typeof element.border.color !== 'string')))) throw new Error('INVALID_RECT_STYLE');
     if (element.kind === 'image' && (!Object.hasOwn(assets, element.asset) ||

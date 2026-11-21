@@ -70,7 +70,7 @@ function makeRun(plane, material) {
     values[color] = fill.r * (label?.color.r ?? 1);
     values[color + 1] = fill.g * (label?.color.g ?? 1);
     values[color + 2] = fill.b * (label?.color.b ?? 1);
-    values[color + 3] = uniforms?.opacity ?? label?.opacity ?? 1;
+    values[color + 3] = label ? source.material.opacity * label.opacity : source.material.opacity;
     values[outline] = uniforms?.borderColor.r ?? glyph?.u ?? 0;
     values[outline + 1] = uniforms?.borderColor.g ?? glyph?.v ?? 0;
     values[outline + 2] = uniforms?.borderColor.b ?? glyph?.du ?? 1;

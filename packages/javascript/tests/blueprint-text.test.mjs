@@ -49,12 +49,11 @@ test('unrepresented font, line, wrap-width and visible-overflow behavior is repo
   ]);
 });
 
-test('unsupported text style alpha reports zero and partial opacity without treating one as a loss',()=>{
-  for(const alpha of [0,.5,1,undefined]) {
-    const {policy,losses}=blueprintText({fontSize:12,overflow:'hidden',alpha});
-    assert.equal(losses.filter(row=>row.field==='alpha').length,alpha!==undefined&&alpha!==1 ? 1 : 0);
-    assert.equal(Object.hasOwn(policy,'alpha'),false);
-    assert.equal(Object.hasOwn(policy,'opacity'),false);
+test('Pixi text style alpha contributes a bounded opacity multiplier',()=>{
+  for(const [alpha,expected] of [[0,0],[.5,.5],[1,1],[undefined,1],[-.5,0],[1.5,1],['0.5',1]]) {
+    const {opacity,losses}=blueprintText({fontSize:12,overflow:'hidden',alpha});
+    assert.equal(opacity,expected);
+    assert.equal(losses.some(row=>row.field==='alpha'), typeof alpha === 'string');
   }
 });
 

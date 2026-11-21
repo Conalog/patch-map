@@ -30,6 +30,12 @@ Chrome 158의 WebGL2와 WebGPU에서 화면 밖 라벨이 길어지면 나타나
 
 Pixi 변환에서 독립 텍스트의 작성 원점과 `attrs.rotation`을 반영하고, 크기가 없는 독립 텍스트를 내용 크기의 장식으로 옮긴다. Pixi 장비 라벨의 `tint`는 v1 텍스트의 최종 색인 `fill`로 옮기며, 원본에서 생략하면 흰색으로 변환한다. Chrome 158에서 Pixi alpha.12와 대조한 결과, WebGL2와 WebGPU 모두 2배 확대 시 독립 라벨의 왼쪽 잉크 경계가 Pixi와 같은 x=16px이었다. 크기 없는 라벨의 전체 문구, 중앙 라벨의 흰색과 90° 회전도 확인했다. [변환기 계약](../../packages/javascript/docs/README.md#import-an-existing-blueprint)
 
+## 요소 투명도
+
+D43의 `opacity`를 사각형·텍스트·이미지에 적용했다. Chrome 158의 WebGL2와 WebGPU에서 고정 선 투명도와 요소 입력을 `0.5` → `0` → 삭제로 바꾸는 경우를 비교했다. 픽셀은 연속 알파 합성 기준에서 채널당 최대 0.5 차이였고, 텍스트 텍스처 업로드는 0회였다. [브라우저 검사](../../packages/javascript/tests/element-opacity-browser.mjs)
+
+기존 9,336패널 혼합 부하의 WebGL2 프레임 간격 p95는 변경 전후 모두 16.7–16.8ms였다. 순서를 바꾼 재실행을 포함한 가시 변경 첫 제출 p95는 기준 95.2–121.9ms, 변경 후 89.6–120.9ms였고 실행 예산과 최종 값 일치 검사도 통과했다.
+
 ## 객체 상태 변경
 
 단일 객체에는 `viewer.objects.update(id, patch)`를 쓴다. 여러 객체가 같은 변경을 받으면 `updateMany(ids, patch)`, 서로 다른 변경을 받으면 `updateMany(rows)`를 쓴다. 한 patch에서 `inputs`, `visible`, `placement`, `bounds`를 함께 전달할 수 있다. 어느 한 행이라도 유효하지 않으면 묶음 전체를 거절한다. 원본 도면에 저장할 변경은 서비스가 반영한다. [API와 예시](../../packages/javascript/docs/README.md#updating-objects)

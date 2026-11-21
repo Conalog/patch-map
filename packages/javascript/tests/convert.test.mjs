@@ -34,15 +34,11 @@ test('standalone images, labels and rectangles own their placement exactly once'
       assert.deepEqual([element.frame.x, element.frame.y], [0, 0]);
       assert.notEqual(element.orientation, 'readable');
       const stored = document.appearance.definitions['definition:' + id].elements[0];
-      if (id === 'box') assert.equal(stored.opacity, 0.3);
-      else {
-        assert.equal(Object.hasOwn(stored, 'opacity'), false);
-        assert.ok(losses.some(entry => entry.id === id && entry.field.endsWith('.opacity')));
-      }
+      assert.equal(stored.opacity, 0.3);
     }
     const label = core.objects.get('label');
     assert.deepEqual(Object.keys(label.appearance.elements[0]).sort(),
-      ['fill', 'fitAlign', 'font', 'frame', 'id', 'kind', 'overflow', 'text', 'visible', 'wrap']);
+      ['fill', 'fitAlign', 'font', 'frame', 'id', 'kind', 'opacity', 'overflow', 'text', 'visible', 'wrap']);
     assert.equal(label.appearance.elements[0].fitAlign, 'left-top');
     assert.deepEqual(label.appearance.elements[0].font,{size:12});
     assert.equal(label.appearance.elements[0].wrap,'word');
@@ -170,21 +166,23 @@ test('Pixi standalone and parent rotations accept radians while child-local rota
   createDocumentCore(document).dispose();
 });
 
-test('standalone and component text style alpha omissions are explicit, including zero',()=>{
+test('Pixi group, owner, component and text style alpha combine into element opacity',()=>{
   const {document,losses}=convertBlueprint([
     {id:'title',type:'text',text:'Title',size:{width:40,height:20},style:{fontSize:9,alpha:0}},
-    {id:'item',type:'item',size:40,components:[
-      {id:'partial',type:'text',text:'A',attrs:{alpha:.5},style:{alpha:.5}},
-      {id:'opaque',type:'text',text:'B',style:{alpha:1}},
+    {id:'group',type:'group',attrs:{alpha:.5},children:[
+      {id:'item',type:'item',attrs:{alpha:.5},size:40,components:[
+        {id:'partial',type:'text',text:'A',attrs:{alpha:.5},style:{alpha:.5}},
+        {id:'icon',type:'icon',source:'/status.svg',attrs:{alpha:.5}},
+      ]},
+      {id:'link',type:'relations',attrs:{alpha:.5},style:{alpha:.5},links:[{source:'item',target:'title'}]},
     ]},
+    {id:'opaque',type:'text',text:'B',style:{alpha:1}},
   ]);
-  assert.deepEqual(losses.filter(row=>row.field.endsWith('.style.alpha')).map(row=>[row.id,row.field]),[
-    ['title','components.content.style.alpha'],['item','components.partial.style.alpha'],
-  ]);
-  assert.ok(losses.some(row=>row.id==='item'&&row.field==='components.partial.opacity'));
-  for(const definition of Object.values(document.appearance.definitions)) for(const element of definition.elements) {
-    assert.equal(Object.hasOwn(element,'opacity'),false);
-  }
+  assert.equal(document.appearance.definitions['definition:title'].elements[0].opacity,0);
+  assert.deepEqual(document.appearance.definitions['definition:item'].elements.map(row=>row.opacity),[.0625,.125]);
+  assert.equal(document.appearance.definitions['definition:opaque'].elements[0].opacity,undefined);
+  assert.equal(document.appearance.layoutView.scene.find(row=>row.ref==='link').definition.opacity,.125);
+  assert.ok(!losses.some(row=>row.field.endsWith('.alpha') || row.field.endsWith('.opacity')));
   createDocumentCore(document).dispose();
 });
 

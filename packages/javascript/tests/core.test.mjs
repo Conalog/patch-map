@@ -2,6 +2,28 @@ import test from 'node:test';import assert from 'node:assert/strict';import fs f
 import {layout} from '../src/element-geometry.mjs';
 import {transformPoint} from '../src/structure.mjs';
 const fixture=()=>JSON.parse(fs.readFileSync(new URL('../examples/small.json',import.meta.url),'utf8'));
+
+test('rectangle, text and image opacity accept fixed values and input bindings', () => {
+  const kinds = ['rect', 'text', 'image'];
+  function read(opacity) {
+    const elements = kinds.map(kind => ({id: kind, kind, opacity, ...(kind === 'image' ? {asset: 'icon'} : {})}));
+    const source = {schemaVersion: 1, structure: [], appearance: {
+      assets: {icon: {source: '/icon.svg'}},
+      layoutView: {scene: [{id: 'labels', placement: {x: 0, y: 0}, bounds: {width: 20, height: 20},
+        definition: {elements}}]},
+    }};
+    const core = createDocumentCore(source);
+    try {
+      return core.objects.get('labels').appearance.elements.map(element => element.opacity);
+    } finally { core.dispose(); }
+  }
+  for (const opacity of [0, .5, 1, {input: 'alpha'}]) {
+    assert.deepEqual(read(opacity), [opacity, opacity, opacity]);
+  }
+  for (const opacity of [-.01, 1.01, Infinity, null, '0.5', {input: ''}]) {
+    assert.throws(() => read(opacity), /INVALID_ELEMENT_OPACITY/);
+  }
+});
 test('core imports in Node without DOM or Three; immutable admission, empty/hidden distinction',()=>{const f=fixture(),c=createDocumentCore(f);f.structure[0].placement.x=999;assert.equal(c.object('I1').x,180);assert.throws(()=>c.object('G1.0.1'),/UNKNOWN/);assert.ok(c.object('G1.0.2'));assert.equal(c.visible('G1.0.2'),false);assert.equal(c.structure.get('R1').links.length,3);const o=c.object('G1.0.2'),p=transformPoint(o,20,40);assert.notEqual(c.hit(p.x,p.y),'G1.0.2');c.objects.update('G1.0.2', {visible: true});assert.equal(c.hit(p.x,p.y),'G1.0.2');});
 test('batch validation atomic; independent input state; explicit null clears but zero persists',()=>{const f=fixture(),c=createDocumentCore(f);assert.throws(()=>c.objects.updateMany([{objectId:'I1',inputs:{level:.8}},{objectId:'missing',inputs:{}}]));assert.deepEqual(c.values('I1'),{});c.objects.updateMany([{objectId:'I1',inputs:{level:0,valueText:'0'}}]);assert.equal(c.values('I1').level,0);assert.deepEqual(c.values('E1'),{});c.objects.updateMany([{objectId:'I1',inputs:{level:null}}]);assert.equal(c.values('I1').level,undefined);assert.equal(c.values('I1').valueText,'0');});
 test('value dirty excludes other objects; placement includes related relation; IDs stable',()=>{const f=fixture(),c=createDocumentCore(f),changes=[];c.subscribe(x=>changes.push(x));c.objects.updateMany([{objectId:'I1',inputs:{level:.4}}]);assert.deepEqual(changes.at(-1).ids,['I1']);c.objects.update('I1', {placement: {x:200}});assert.deepEqual(changes.at(-1).ids,['I1','R1']);assert.equal(c.object('G1.0.2').id,'G1.0.2');});

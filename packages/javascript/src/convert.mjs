@@ -239,8 +239,6 @@ export function convertBlueprint(data, options = {}) {
           loss(id, `components.${componentId}.source`, 'unresolved image asset');
           return false;
         }
-        if (opacity !== 1)
-          loss(id, `components.${componentId}.opacity`, 'v1 images do not apply authored opacity');
         const key = sourceKey(source);
         const visibleKey = `${keyPrefix}asset:${key}:visible`;
         inputs[visibleKey] = !variant && component.show !== false;
@@ -250,6 +248,7 @@ export function convertBlueprint(data, options = {}) {
           id: `${componentId}:asset:${Object.keys(binding.variants).length}`,
           kind: 'image',
           asset,
+          ...(opacity !== 1 ? {opacity} : {}),
           frame: overrideFrame(frame, variant?.frame),
           visible: { input: visibleKey },
           tint: resolveColor(variant?.tint ?? component.tint ?? 0xffffff),
@@ -263,10 +262,9 @@ export function convertBlueprint(data, options = {}) {
       ) {
         addImage(source);
       } else if (component.type === 'text') {
-        if (opacity !== 1)
-          loss(id, `components.${componentId}.opacity`, 'v1 text does not apply authored opacity');
         const textStyle = component.style ?? {};
         const text = blueprintText(textStyle, style, naturalSize);
+        const textOpacity = opacity * text.opacity;
         const fitAlign = style.fitAlign ?? (standaloneText ? 'left-top' :
           frame.anchor === 'none' ? 'left-top' : frame.anchor);
         elements.push({
@@ -275,6 +273,7 @@ export function convertBlueprint(data, options = {}) {
           visible: bind('visible', component.show !== false),
           text: bind('text', String(component.text ?? '')),
           fill: bind('fill', resolveColor(blueprintTextColor(component, standaloneText))),
+          ...(textOpacity !== 1 ? {opacity: textOpacity} : {}),
           ...text.policy,
           ...(style.fitAlign !== undefined || (fitAlign && fitAlign !== 'center') ? {fitAlign} : {}),
         });
@@ -356,7 +355,7 @@ export function convertBlueprint(data, options = {}) {
         continue;
       }
       if (item.type === 'relations') {
-        relationRecords.push({ item, shown });
+        relationRecords.push({ item, shown, opacity });
         continue;
       }
       const grid = item.type === 'grid';
@@ -496,7 +495,7 @@ export function convertBlueprint(data, options = {}) {
   }
   visit(root);
   const connections = new Set();
-  for (const { item, shown } of relationRecords) {
+  for (const { item, shown, opacity } of relationRecords) {
     const links = (item.links ?? []).filter(
       (link) =>
         objectIds.has(link.source) && objectIds.has(link.target) && link.source !== link.target,
@@ -519,7 +518,7 @@ export function convertBlueprint(data, options = {}) {
         width: style.width ?? 1,
         cap: style.cap ?? 'butt',
         join: style.join ?? 'miter',
-        opacity: style.opacity ?? style.alpha ?? 1,
+        opacity: opacity * (style.opacity ?? style.alpha ?? 1),
       },
     });
   }

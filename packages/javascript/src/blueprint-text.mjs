@@ -33,7 +33,8 @@ export function blueprintText(style = {}, override = {}, naturalSize = false) {
     loss('wordWrapWidth','V1 wraps at its frame width; a separate alpha wrap width is not preserved');
   }
   if (wrap === 'char') loss('breakWords','V1 char wrapping may break at any grapheme; alpha breakWords only splits overflowing words');
-  if (style.alpha !== undefined && style.alpha !== 1) loss('alpha','Authored text style alpha is not represented by v1');
+  const opacity = Number.isFinite(style.alpha) ? Math.max(0, Math.min(1, style.alpha)) : 1;
+  if (style.alpha !== undefined && !Number.isFinite(style.alpha)) loss('alpha','Invalid text style alpha was ignored');
   for (const field of ['fontFamily','fontWeight','fontStyle','lineHeight','letterSpacing','align','whiteSpace','leading',
     'stroke','strokeWidth','dropShadow','padding','trim','textBaseline','fontVariant','tagStyles','filters']) {
     if (style[field] !== undefined) loss(field,`Authored ${field} is not represented by the v1 text policy`);
@@ -56,5 +57,5 @@ export function blueprintText(style = {}, override = {}, naturalSize = false) {
     if (!['clip','ellipsis'].includes(override.overflow)) throw new TypeError('Invalid componentStyle overflow');
     overflow = override.overflow;
   }
-  return {policy:{font:{size},wrap,overflow},losses};
+  return {policy:{font:{size},wrap,overflow},opacity,losses};
 }

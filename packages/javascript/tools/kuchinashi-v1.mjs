@@ -120,18 +120,19 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
       const base = {id: component.id, frame, visible: component.show !== false,
         ...(upright && component.type !== 'background' ? {orientation:'readable'} : {})};
       if (component.type === 'icon') {
-        if (opacity !== 1) loss(id,`${field}.opacity`,'Authored image opacity omitted');
         return {...base, kind:'image',
           asset:imageAsset(component.source?.src,id,`${field}.source.src`),
+          ...(opacity !== 1 ? {opacity} : {}),
           tint:cssColor(component.tint ?? 0xffffff,colors,id,`${field}.tint`)};
       }
       if (component.type === 'text') {
         const style = component.style ?? {};
         const text = blueprintText(style);
+        const textOpacity = opacity * text.opacity;
         for (const entry of text.losses) loss(id,`${field}.style.${entry.field}`,entry.reason);
         if (component.split) loss(id,`${field}.split`,'Alpha fixed-character split is not represented by the v1 wrap policy');
-        if (opacity !== 1) loss(id,`${field}.opacity`,'Authored text opacity omitted');
         return {...base,kind:'text',text:component.text ?? '',fill:cssColor(blueprintTextColor(component),colors,id,`${field}.style.fill`),
+          ...(textOpacity !== 1 ? {opacity: textOpacity} : {}),
           ...text.policy,
           ...(frame.anchor && frame.anchor !== 'center' ? {fitAlign:frame.anchor === 'none' ? 'left-top' : frame.anchor} : {})};
       }
@@ -217,14 +218,16 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
       cap:style.cap ?? 'butt',join:style.join ?? 'miter'};
     if (!['round','butt','square'].includes(definition.cap) || !['round','miter','bevel'].includes(definition.join)) fail(id,'style','unsupported cap/join');
     if (style.alpha !== undefined && style.opacity !== undefined) fail(id,'style','alpha and opacity conflict');
-    const opacity = style.opacity ?? style.alpha;
-    if (opacity !== undefined) definition.opacity = number(opacity,id,'style.opacity',0);
-    if ((opacity ?? 1) > 1) fail(id,'style.opacity','expected opacity at most 1');
+    const alpha = number(record.attrs?.alpha ?? 1,id,'attrs.alpha',0);
+    const styleOpacity = style.opacity ?? style.alpha;
+    const opacity = alpha * number(styleOpacity ?? 1,id,'style.opacity',0);
+    if (alpha > 1 || (styleOpacity ?? 1) > 1) fail(id,'style.opacity','expected opacity at most 1');
+    if (opacity !== 1 || styleOpacity !== undefined) definition.opacity = opacity;
     if (definition.join !== 'round') loss(id,'style.join',`Stored ${definition.join} join; current renderer draws independent segments without that join geometry`);
     if (definition.join === 'round' && definition.cap !== 'round' && links.length > 1) {
       loss(id,'style.join','Stored round joins with non-round caps can differ because the current renderer draws separate capped segments');
     }
-    if ((opacity ?? 1) < 1) loss(id,'style.opacity','Translucent segments overlap at joints and can composite darker than a single legacy joined path');
+    if (opacity < 1) loss(id,'style.opacity','Translucent segments overlap at joints and can composite darker than a single legacy joined path');
     sceneEntries.set(id,{ref:id,definition,visible:record.show !== false});
   }
   const allIds = new Set([...inputIds,...occupied]);

@@ -172,10 +172,13 @@ export function textureLayer(source, dimMultiplier) {
   const material = new MeshBasicNodeMaterial(orderedLayer);
   const image = texture(source.map, uv());
   const tint = uniform(source.color);
+  const opacity = uniform(source.opacity);
   const dimsWithBackground = uniform(0);
-  material.colorNode = vec4(sRGBTransferOETF(image.rgb.mul(tint)), image.a.mul(mix(1, dimMultiplier, dimsWithBackground)));
+  material.colorNode = vec4(sRGBTransferOETF(image.rgb.mul(tint)),
+    image.a.mul(opacity).mul(mix(1, dimMultiplier, dimsWithBackground)));
   return {material, sync(map, dimmed = false) {
     image.value = map;
+    opacity.value = source.opacity;
     dimsWithBackground.value = Number(dimmed);
   }};
 }
