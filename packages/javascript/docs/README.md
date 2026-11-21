@@ -3,7 +3,7 @@
 This worktree contains the private Three.js implementation of `@conalog/patch-map@1.0.0-alpha.12`. It reads the agreed [v1 stored document](../../../docs/rebuild/STORAGE-V1.md). The registry release at the same version uses PixiJS.
 Use `createViewer` from the package root to open a view. For read-only structural queries in Node or the browser, import `createStructure` from `@conalog/patch-map/headless`. The [viewer contract](../../../docs/rebuild/VIEWER-API-PROPOSAL.md) defines the service interface. Package release qualification is pending.
 
-Run `npm run pack:local` in `packages/javascript` to build the three ESM entry points
+Run `npm run pack:local` in `packages/javascript` to build the ESM entry points
 and create a private npm tarball in `artifacts/packages`. To install it alongside
 an existing PatchMap version, copy the tarball into the consumer and install it
 under a separate dependency name, for example
@@ -28,6 +28,43 @@ await viewer.ready;
 ```
 
 Give each host a nonzero size. Use `view: 'treeView'` for a second, independently controlled tree. Each viewer returns `objects`, `structure`, `camera`, `selection`, `interaction`, `highlight`, `on`, `ready` and `dispose`. [Interactive layout example](../examples/storage-v1.html)
+
+## Import an existing blueprint
+
+Import `convertBlueprint` from `@conalog/patch-map/convert` in Node or the browser.
+Pass a legacy record array, `{children}`, or a service envelope with that data under
+`data`. Run it once when opening or replacing a blueprint. Existing v1 documents
+go directly into `createViewer`.
+
+```js
+import {convertBlueprint} from '@conalog/patch-map/convert';
+import {createViewer} from '@conalog/patch-map';
+
+const {document, initialInputs, losses} = convertBlueprint(blueprint, {
+  resolveColor: value => value === 'brand' ? '#1875bb' : value,
+  resolveImage: key => key === 'equipment' ? '/icons/equipment.svg' : key,
+});
+const viewer = createViewer(host, {document, view: 'layoutView'});
+viewer.objects.updateMany(initialInputs);
+await viewer.ready;
+```
+
+`document` is the serializable v1 layout. `initialInputs` seeds named bindings for
+authored text, fills, bars and visibility before the first frame. Later changes
+use the viewer's object APIs. Inspect `losses` (entries with `id`, `field` and
+`reason`) for approximations or omitted content. The importer supports groups,
+layers, grids, items, standalone images/text/rectangles and connections. Standalone
+primitive transforms belong to their owner. An actual child component retains
+its local offset. An image's authored opacity is reported as a rendering limitation.
+
+Hosts may supply `lineColor` for unstyled connections and
+`componentStyle(item, component)` to return optional sizing `bounds`, `inset`,
+partial `frame`, `fontSize`, or `imageVariants` (each with `source`, optional
+`tint` and partial `frame`). Host-specific approximations can append
+`losses: [{field, reason}]`. Import also returns a `targets` Map keyed by the
+original IDs with component bindings for applying later source-format updates.
+`resolveColor(value)` and `resolveAsset(source)` on the result resolve subsequent
+inputs against the same color policy and registered document assets.
 
 ## Headless structure queries
 
@@ -368,7 +405,7 @@ glyph page. Other labels use CanvasTexture entries keyed by string, color and
 fitted dimensions. The rebuild status records measured scenarios
 and qualification results.
 
-Live backend switching, general alpha conversion, editing/Undo and grid mutation
+Live backend switching, full alpha round-trip conversion, editing/Undo and grid mutation
 are out of the local scope, along with
 shape-general geometry, overflow/image-alpha precise hit, relation selection,
 public editor transactions, shared-definition replacement, SVG editor, font loader,

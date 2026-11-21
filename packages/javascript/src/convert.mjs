@@ -1,0 +1,533 @@
+import chroma from 'chroma-js';
+const SIDES = ['top', 'right', 'bottom', 'left'];
+const plain = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const sourceKey = (source) => (typeof source === 'string' ? source : source?.src);
+const order = (items) =>
+  items
+    .map((item, index) => ({ item, index }))
+    .sort(
+      (a, b) =>
+        (a.item.attrs?.zIndex ?? a.item.zIndex ?? 0) -
+          (b.item.attrs?.zIndex ?? b.item.zIndex ?? 0) || a.index - b.index,
+    )
+    .map(({ item }) => item);
+
+function fail(id, field, message) {
+  throw new TypeError(`Blueprint ${id}.${field}: ${message}`);
+}
+
+function finite(value, id, field, minimum = -Infinity) {
+  if (!Number.isFinite(value) || value < minimum) fail(id, field, 'invalid number');
+  return value;
+}
+
+function spacing(value = 0) {
+  if (typeof value === 'number') return Object.fromEntries(SIDES.map((side) => [side, value]));
+  return Object.fromEntries(
+    SIDES.map((side) => [
+      side,
+      value?.[side] ?? value?.[side === 'left' || side === 'right' ? 'x' : 'y'] ?? 0,
+    ]),
+  );
+}
+
+function size(value, fallback = 40) {
+  if (plain(value) && !('unit' in value))
+    return { width: value.width ?? fallback, height: value.height ?? fallback };
+  return { width: value ?? fallback, height: value ?? fallback };
+}
+
+function dimension(value, total, id) {
+  if (plain(value)) value = value.unit === '%' ? `${value.value}%` : value.value;
+  if (typeof value === 'number') return finite(value, id, 'size', 0);
+  if (typeof value === 'string' && /^\d+(?:\.\d+)?%$/.test(value))
+    return (Number.parseFloat(value) * total) / 100;
+  if (typeof value === 'string' && /^\d+(?:\.\d+)?(?:px)?$/.test(value))
+    return Number.parseFloat(value);
+  fail(id, 'size', 'unsupported dimension');
+}
+
+function cssColor(value) {
+  if (Number.isInteger(value) && value >= 0 && value <= 0xffffff)
+    return `#${value.toString(16).padStart(6, '0')}`;
+  if (typeof value !== 'string' || !chroma.valid(value))
+    throw new TypeError(`Invalid blueprint color: ${value}`);
+  return value;
+}
+
+function compositeColor(fill, tint) {
+  const a = chroma(fill).rgb(),
+    b = chroma(tint).rgb();
+  return chroma(a.map((channel, index) => (channel * b[index]) / 255)).hex();
+}
+
+function multiply(a, b) {
+  return [
+    a[0] * b[0] + a[2] * b[1],
+    a[1] * b[0] + a[3] * b[1],
+    a[0] * b[2] + a[2] * b[3],
+    a[1] * b[2] + a[3] * b[3],
+    a[0] * b[4] + a[2] * b[5] + a[4],
+    a[1] * b[4] + a[3] * b[5] + a[5],
+  ];
+}
+
+function matrix(attrs = {}) {
+  const angle = ((attrs.angle ?? 0) * Math.PI) / 180;
+  const x = attrs.scaleX ?? 1,
+    y = attrs.scaleY ?? 1;
+  return [
+    Math.cos(angle) * x,
+    Math.sin(angle) * x,
+    -Math.sin(angle) * y,
+    Math.cos(angle) * y,
+    attrs.x ?? 0,
+    attrs.y ?? 0,
+  ];
+}
+
+function placement(transform, id) {
+  if (!transform.every(Number.isFinite)) fail(id, 'attrs', 'invalid transform');
+  const [a, b, c, d, x, y] = transform;
+  const scaleX = Math.hypot(a, b);
+  const scaleY = (a * d - b * c) / scaleX;
+  if (!scaleX || !scaleY || Math.abs(a * c + b * d) > 1e-7 * scaleX * Math.hypot(c, d))
+    fail(id, 'attrs', 'group transform contains shear or zero scale');
+  return { x, y, angle: (Math.atan2(b, a) * 180) / Math.PI, scaleX, scaleY };
+}
+
+/** Convert a legacy PatchMap blueprint once, before creating a v1 viewer. */
+export function convertBlueprint(data, options = {}) {
+  const root = Array.isArray(data) ? data : (data?.children ?? data?.data?.children ?? data?.data);
+  if (!Array.isArray(root)) throw new TypeError('Expected legacy blueprint children');
+  const document = {
+    schemaVersion: 1,
+    structure: [],
+    appearance: { assets: {}, definitions: {}, layoutView: { scene: [] } },
+  };
+  const { appearance } = document;
+  const targets = new Map(),
+    losses = [],
+    initialInputs = [];
+  const ids = new Set(),
+    objectIds = new Set(),
+    relationRecords = [],
+    sceneById = new Map();
+  const assetBySource = new Map();
+  const resolveColor = (value) => cssColor(options.resolveColor ? options.resolveColor(value) : value);
+  const loss = (id, field, reason) => losses.push({ id, field, reason });
+  function imageUrl(source) {
+    const key = sourceKey(source);
+    if (typeof key !== 'string') return null;
+    const url = options.resolveImage?.(key) ?? key;
+    return typeof url === 'string' && /^(?:https?:\/\/|\/|data:image\/)/i.test(url) ? url : null;
+  }
+  function registerAsset(source) {
+    const url = imageUrl(source);
+    if (!url) return null;
+    if (!assetBySource.has(url)) {
+      const name = `asset-${assetBySource.size + 1}`;
+      assetBySource.set(url, name);
+      appearance.assets[name] = { source: url };
+    }
+    return assetBySource.get(url);
+  }
+  function reserve(id) {
+    if (typeof id !== 'string' || !id || ids.has(id)) fail(id, 'id', 'duplicate or invalid ID');
+    ids.add(id);
+  }
+  function components(item, id, bounds, alpha) {
+    const inputs = {},
+      bindings = [],
+      elements = [],
+      seen = new Set();
+    const authored = item.components ?? [];
+    const padding = spacing(item.padding);
+    for (const [index, component] of order(authored).entries()) {
+      let componentId = component.id ?? component.type;
+      if (seen.has(componentId))
+        componentId = component.id ? componentId : `${component.type}:${index}`;
+      if (seen.has(componentId)) fail(id, 'components', 'duplicate component ID');
+      seen.add(componentId);
+      const keyPrefix = `component:${componentId}:`;
+      const bind = (key, value) => {
+        inputs[keyPrefix + key] = value;
+        return { input: keyPrefix + key };
+      };
+      const margin = spacing(component.margin);
+      const style = options.componentStyle?.(item, component) ?? {};
+      const componentBounds = style.bounds ?? bounds;
+      const inset = spacing(style.inset ?? (component.type === 'background' ? 0 : padding));
+      const contentWidth = Math.max(0, componentBounds.width - inset.left - inset.right);
+      const contentHeight = Math.max(0, componentBounds.height - inset.top - inset.bottom);
+      // Legacy percentage sizes use the padded content box before component margin.
+      const requested = size(component.size, '100%');
+      const frameWidth = dimension(
+        component.type === 'background' ? '100%' : requested.width,
+        contentWidth,
+        id,
+      );
+      const authoredHeight = dimension(
+        component.type === 'background' ? '100%' : requested.height,
+        contentHeight,
+        id,
+      );
+      const frameHeight = component.type === 'bar' ? contentHeight : authoredHeight;
+      const safeMargin = Object.fromEntries(SIDES.map((side) => [side, Math.max(0, margin[side])]));
+      const anchor = component.placement ?? (component.type === 'bar' ? 'bottom' : 'center');
+      const frame = {
+        width: frameWidth,
+        height: frameHeight,
+        inset,
+        margin: safeMargin,
+        anchor: ['top', 'bottom'].includes(anchor) ? anchor : 'center',
+        x: component.attrs?.x ?? 0,
+        y: component.attrs?.y ?? 0,
+      };
+      if (component.type === 'background') {
+        frame.width = '100%';
+        frame.height = '100%';
+      }
+      // V1 forbids negative margins. Preserve their center/anchor displacement as offsets.
+      frame.x += (margin.left - safeMargin.left - margin.right + safeMargin.right) / 2;
+      frame.y +=
+        anchor === 'top'
+          ? margin.top - safeMargin.top
+          : anchor === 'bottom'
+            ? -margin.bottom + safeMargin.bottom
+            : (margin.top - safeMargin.top - margin.bottom + safeMargin.bottom) / 2;
+      if (anchor.startsWith('left'))
+        frame.x -= (contentWidth - safeMargin.left - safeMargin.right - frameWidth) / 2;
+      if (anchor.startsWith('right'))
+        frame.x += (contentWidth - safeMargin.left - safeMargin.right - frameWidth) / 2;
+      if (anchor.endsWith('-top')) frame.anchor = 'top';
+      if (anchor.endsWith('-bottom')) frame.anchor = 'bottom';
+      if (style.frame) Object.assign(frame, style.frame);
+      const binding = {
+        ...component,
+        id: componentId,
+        type: component.type,
+        keyPrefix,
+        frameWidth,
+        frameHeight,
+        contentWidth,
+        contentHeight,
+        variants: {},
+      };
+      bindings.push(binding);
+      const base = {
+        id: componentId,
+        frame,
+        visible: bind('visible', component.show !== false),
+        ...(item.contentOrientation === 'follow-item' || component.type === 'background'
+          ? {}
+          : { orientation: 'readable' }),
+      };
+      const opacity = alpha * (component.attrs?.alpha ?? 1);
+      if (opacity > 1) fail(id, 'opacity', 'expected opacity at most 1');
+      if (opacity !== 1) base.opacity = finite(opacity, id, 'opacity', 0);
+      if (
+        component.attrs?.angle ||
+        (component.attrs?.scaleX ?? 1) !== 1 ||
+        (component.attrs?.scaleY ?? 1) !== 1
+      )
+        loss(
+          id,
+          `components.${componentId}.attrs`,
+          'component rotation/reflection is not represented by v1',
+        );
+      const addImage = (source, variant) => {
+        const asset = registerAsset(source);
+        if (!asset) {
+          loss(id, `components.${componentId}.source`, 'unresolved image asset');
+          return false;
+        }
+        if (opacity !== 1)
+          loss(id, `components.${componentId}.opacity`, 'v1 images do not apply authored opacity');
+        const key = sourceKey(source);
+        const visibleKey = `${keyPrefix}asset:${key}:visible`;
+        inputs[visibleKey] = !variant && component.show !== false;
+        binding.variants[key] = { visibleKey, asset };
+        elements.push({
+          ...base,
+          id: `${componentId}:asset:${Object.keys(binding.variants).length}`,
+          kind: 'image',
+          asset,
+          frame: variant?.frame ? { ...frame, ...variant.frame } : frame,
+          visible: { input: visibleKey },
+          tint: resolveColor(variant?.tint ?? component.tint ?? 0xffffff),
+        });
+        return true;
+      };
+      const source = component.source ?? {};
+      if (
+        component.type === 'icon' ||
+        (component.type === 'background' && (typeof source === 'string' || source.src))
+      ) {
+        addImage(source);
+      } else if (component.type === 'text') {
+        if (opacity !== 1)
+          loss(id, `components.${componentId}.opacity`, 'v1 text does not apply authored opacity');
+        const textStyle = component.style ?? {};
+        const fontSize = style.fontSize ?? (Number.isFinite(Number(textStyle.fontSize)) && Number(textStyle.fontSize) > 0
+          ? Number(textStyle.fontSize)
+          : (textStyle.autoFont?.max ?? 14));
+        elements.push({
+          ...base,
+          kind: 'text',
+          text: bind('text', String(component.text ?? '')),
+          fill: bind('fill', resolveColor(textStyle.fill ?? component.tint ?? 'black')),
+          fontSize,
+          fit: 'contain',
+        });
+        loss(
+          id,
+          `components.${componentId}.style`,
+          'v1 uses bounded contain text; font family, weight, wrapping and dynamic font size differ',
+        );
+      } else if (['bar', 'background'].includes(component.type)) {
+        const fill = resolveColor(
+          source.fill ?? (component.type === 'bar' ? 'white' : 'transparent'),
+        );
+        const tint = resolveColor(component.tint ?? 0xffffff);
+        const element = {
+          ...base,
+          kind: 'rect',
+          fill: bind('fill', compositeColor(fill, tint)),
+          radius: typeof source.radius === 'number' ? source.radius : 0,
+        };
+        if (plain(source.radius))
+          loss(
+            id,
+            `components.${componentId}.source.radius`,
+            'per-corner radii are not represented by v1',
+          );
+        if (chroma(fill).alpha() !== 1) {
+          element.opacity = opacity * chroma(fill).alpha();
+          if (source.borderWidth > 0)
+            loss(
+              id,
+              `components.${componentId}.source.fill`,
+              'transparent fill also fades the v1 border',
+            );
+        }
+        if (source.borderWidth > 0)
+          element.border = {
+            width: source.borderWidth,
+            color: resolveColor(source.borderColor ?? 'black'),
+          };
+        if (component.type === 'bar') {
+          // Bake the authored size once; updates use an explicit fraction of this full frame.
+          element.frame.heightFraction = bind(
+            'heightFraction',
+            frameHeight ? authoredHeight / frameHeight : 0,
+          );
+          element.fill = { input: keyPrefix + 'fill' };
+        }
+        elements.push(element);
+      } else {
+        loss(id, `components.${componentId}.type`, 'unsupported component');
+      }
+      for (const variant of style.imageVariants ?? []) {
+        if (!Object.hasOwn(binding.variants, sourceKey(variant.source))) addImage(variant.source, variant);
+      }
+      for (const entry of style.losses ?? [])
+        loss(id, `components.${componentId}.${entry.field}`, entry.reason);
+
+    }
+    return { elements, inputs, bindings };
+  }
+  function visit(
+    items,
+    parentMatrix = [1, 0, 0, 1, 0, 0],
+    parentId = null,
+    visible = true,
+    alpha = 1,
+  ) {
+    for (const original of order(items)) {
+      const item = original.props ? { ...original, ...original.props } : original;
+      const id = item.id;
+      reserve(id);
+      const transform = multiply(parentMatrix, matrix(item.attrs));
+      const shown = visible && item.show !== false;
+      const opacity = alpha * (item.attrs?.alpha ?? 1);
+      const target = { ...item, display: item.attrs?.display, parentId, componentBindings: [] };
+      targets.set(id, target);
+      if (['group', 'layer', 'canvas'].includes(item.type)) {
+        visit(item.children ?? [], transform, id, shown, opacity);
+        continue;
+      }
+      if (item.type === 'relations') {
+        relationRecords.push({ item, shown });
+        continue;
+      }
+      const grid = item.type === 'grid';
+      if (!grid && !['item', 'rect', 'text', 'image'].includes(item.type)) {
+        loss(id, 'type', 'unsupported authored shape');
+        continue;
+      }
+      let template = grid ? (item.item ?? {}) : item;
+      const requestedBounds = size(template.size);
+      const bounds = {
+        width: finite(requestedBounds.width, id, 'size.width', Number.MIN_VALUE),
+        height: finite(requestedBounds.height, id, 'size.height', Number.MIN_VALUE),
+      };
+      if (item.type !== 'item' && !grid)
+        template = {
+          ...item,
+          padding: 0,
+          contentOrientation: 'follow-item',
+          components: [
+            {
+              ...item,
+              // The owner placement already carries this primitive's transform and opacity.
+              attrs: {},
+              id: 'content',
+              type: item.type === 'rect' ? 'background' : item.type === 'image' ? 'icon' : 'text',
+              source:
+                item.type === 'rect'
+                  ? {
+                      ...item,
+                      type: 'rect',
+                      borderWidth: item.stroke?.width ?? 0,
+                      borderColor: item.stroke?.color ?? 'black',
+                    }
+                  : item.source,
+            },
+          ],
+        };
+      const converted = components(template, id, bounds, opacity);
+      target.componentBindings = converted.bindings;
+      const definition = `definition:${id}`;
+      appearance.definitions[definition] = { elements: converted.elements };
+      const attrs = { ...(item.attrs ?? {}) };
+      for (const key of ['x', 'y', 'angle', 'scaleX', 'scaleY', 'zIndex', 'alpha'])
+        delete attrs[key];
+      if (item.label !== undefined) attrs.label = item.label;
+      const row = {
+        id,
+        kind: grid ? 'grid' : 'object',
+        placement:
+          item.attrs?.x === null && item.attrs?.y === null ? null : placement(transform, id),
+        attributes: attrs,
+      };
+      if (grid) {
+        if (
+          !Array.isArray(item.cells) ||
+          !item.cells.length ||
+          item.cells.some((row) => !Array.isArray(row))
+        )
+          fail(id, 'cells', 'nonempty rows required');
+        const columns = Math.max(...item.cells.map((row) => row.length));
+        if (!columns) fail(id, 'cells', 'positive column count required');
+        const filledCells = [],
+          emptyCells = [],
+          hidden = [];
+        for (let r = 0; r < item.cells.length; r++)
+          for (let c = 0; c < columns; c++) {
+            const value = item.cells[r][c];
+            if (c >= item.cells[r].length || (!value && item.inactiveCellStrategy !== 'hide')) {
+              emptyCells.push([r, c]);
+              continue;
+            }
+            const cellId = `${id}.${r}.${c}`;
+            reserve(cellId);
+            objectIds.add(cellId);
+            filledCells.push([r, c]);
+            if (!value) hidden.push({ cell: [r, c], visible: false });
+            const cell = {
+              ...template,
+              id: cellId,
+              type: 'item',
+              label: String(value),
+              parentId: id,
+              gridIndex: { row: r, col: c },
+              display: template.attrs?.display,
+              attrs: { ...template.attrs, gridIndex: { row: r, col: c } },
+              componentBindings: converted.bindings,
+            };
+            targets.set(cellId, cell);
+            initialInputs.push({ objectId: cellId, inputs: converted.inputs });
+          }
+        const gap =
+          typeof item.gap === 'number'
+            ? { x: item.gap, y: item.gap }
+            : { x: item.gap?.x ?? 0, y: item.gap?.y ?? 0 };
+        Object.assign(row, {
+          rows: item.cells.length,
+          columns,
+          cellBounds: bounds,
+          gap,
+          ...(emptyCells.length
+            ? filledCells.length < emptyCells.length
+              ? { filledCells }
+              : { emptyCells }
+            : {}),
+        });
+        document.structure.push(row);
+        sceneById.set(id, {
+          ref: id,
+          definition,
+          visible: shown,
+          ...(hidden.length ? { cellOverrides: hidden } : {}),
+        });
+      } else {
+        objectIds.add(id);
+        document.structure.push({ ...row, bounds });
+        sceneById.set(id, {
+          ref: id,
+          definition,
+          visible: shown,
+          selectable: item.type === 'item',
+        });
+        initialInputs.push({ objectId: id, inputs: converted.inputs });
+      }
+      target.size = bounds;
+    }
+  }
+  visit(root);
+  const connections = new Set();
+  for (const { item, shown } of relationRecords) {
+    const links = (item.links ?? []).filter(
+      (link) =>
+        objectIds.has(link.source) && objectIds.has(link.target) && link.source !== link.target,
+    );
+    if (!links.length) {
+      loss(item.id, 'links', 'empty, singleton, or unresolved relation omitted');
+      continue;
+    }
+    if (links.length !== item.links.length)
+      loss(item.id, 'links', 'unresolved or self-connected endpoints omitted');
+    document.structure.push({ kind: 'connection', id: item.id, links });
+    connections.add(item.id);
+    const style = item.style ?? {};
+    sceneById.set(item.id, {
+      ref: item.id,
+      visible: shown,
+      definition: {
+        kind: 'line',
+        color: resolveColor(style.color ?? options.lineColor ?? '#9EB3C3'),
+        width: style.width ?? 1,
+        cap: style.cap ?? 'butt',
+        join: style.join ?? 'miter',
+        opacity: style.opacity ?? style.alpha ?? 1,
+      },
+    });
+  }
+  for (const id of [...objectIds, ...connections]) {
+    const target = targets.get(id);
+    const parent = target?.attrs?.metadata?.parent;
+    if (typeof parent !== 'string' || (!objectIds.has(parent) && !connections.has(parent)))
+      continue;
+    let hierarchyId = `${id}:parent`;
+    while (ids.has(hierarchyId)) hierarchyId += ':parent';
+    ids.add(hierarchyId);
+    document.structure.push({ kind: 'hierarchy', id: hierarchyId, source: parent, target: id });
+  }
+  // Map insertion preserves the recursively authored layer order, including relations.
+  appearance.layoutView.scene = [...targets.keys()].flatMap((id) =>
+    sceneById.has(id) ? [sceneById.get(id)] : [],
+  );
+  return { document, initialInputs, losses, targets, resolveColor,
+    resolveAsset: source => assetBySource.get(imageUrl(source)) ?? null };
+}

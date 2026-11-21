@@ -54,12 +54,13 @@
 | 카메라와 대상 맞춤 | `src/viewport.mjs`, `src/camera-geometry.mjs`, `src/view-bounds.mjs` | `tests/viewport.test.mjs`, `tests/camera-geometry.test.mjs`, `tests/view-bounds.test.mjs`. 화면 변경 시 `npm run test:browser` |
 | 선택, 포인터와 뷰별 강조 | `src/selection-*.mjs`, `src/pointer-observation.mjs`, `src/view-highlight.mjs` | 해당 `tests/*.test.mjs`; 화면 변경 시 `tests/selection-browser.mjs`, `tests/view-highlight-browser.mjs` |
 | 프레임 발행·배칭·글리프·백엔드 수명 | `src/three-viewer.mjs`, `src/rect-batch.mjs`, `src/glyph-atlas.mjs`, `src/three-backend.mjs` | `npm run test:browser`; 영향에 따라 `tests/frame-reentry.mjs`, `tests/schema-geometry-browser.mjs`, `tests/ordered-images.mjs` |
-| 운영 원본의 명시적 v1 변환 | `tools/kuchinashi.mjs`, `tools/kuchinashi-v1.mjs` | `node --test tests/kuchinashi.test.mjs tests/kuchinashi-v1.test.mjs`와 원본 변환 손실 보고 |
+| 공개 blueprint → v1 변환 | `src/convert.mjs` (`@conalog/patch-map/convert`) | `node --test tests/convert.test.mjs`와 패키지 소비 위젯 검증 |
+| 기준 도면 기준 fixture 생성 | `tools/kuchinashi.mjs`, `tools/kuchinashi-v1.mjs` | `node --test tests/kuchinashi.test.mjs tests/kuchinashi-v1.test.mjs`와 원본 변환 손실 보고 |
 | 대형 갱신과 성능 계측 | `tools/benchmark-viewer.mjs`, `tools/benchmark-input-worker.mjs`, `tools/benchmark-protocol.json` | 아래 실행표와 패키지 문서의 실제 맵 명령 |
 
 `tests/structure.test.mjs`가 공개 진입점과 구조 단독 조회의 모듈 의존성을 검사한다. 초기화 실패·초기화 중 해제·자동 WebGL2 대체는 브라우저 검증 대상이다. 화면과 hit가 바뀌면 WebGL2와 WebGPU에서 제출 전후 픽셀·포인터를 대조한다. 구체 변경 위험에 맞는 검사만 선택한다.
 
-변환기와 벤치는 `tools/`에 두고 제품 모듈은 이를 import하지 않는다. Flutter·공용 자산·보존 fixture는 이 뷰어 구현의 변경 범위 밖이다.
+fixture 생성기와 벤치는 `tools/`에 두고 제품 모듈은 이를 import하지 않는다. Flutter·공용 자산·보존 fixture는 이 뷰어 구현의 변경 범위 밖이다.
 
 ## 4. 재현 가능한 성능 비교
 

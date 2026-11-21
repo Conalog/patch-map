@@ -8,7 +8,7 @@
 
 ## 뷰어 인터페이스 구현
 
-D39에서 공개 진입점을 정리했다. 패키지 루트는 `createViewer`, `/headless`는 읽기 전용 `createStructure`를 제공한다. 열린 뷰에서 위치·크기·가시성·입력을 바꾸려면 `viewer.objects`를 사용한다. [헤드리스 조회 예제](../../packages/javascript/docs/README.md#headless-structure-queries)
+D39에서 공개 진입점을 정리했다. 패키지 루트는 `createViewer`, `/headless`는 읽기 전용 `createStructure`를 제공한다. 기존 blueprint는 `/convert`의 `convertBlueprint`로 v1 문서와 초기 입력을 만든 뒤 뷰어에 전달한다. 열린 뷰에서 위치·크기·가시성·입력을 바꾸려면 `viewer.objects`를 사용한다. [헤드리스 조회 예제](../../packages/javascript/docs/README.md#headless-structure-queries)
 
 2026-11-21 D37의 반환 인터페이스를 배치도와 트리에 적용했다. `createViewer(host, options)`는 동기적으로 `objects`, `structure`, `camera`, `selection`, `interaction`, `highlight`, `on`, `ready`, `dispose`를 제공한다. 객체 조회는 가장 최근 수락된 상태를 읽고, 카메라 조회와 포인터 판정은 마지막으로 제출된 화면을 읽는다. 프레임 측정과 픽셀 캡처는 `/diagnostics` 진입점을 사용한다. [확정 설계](VIEWER-API-PROPOSAL.md) · [패키지 사용법](../../packages/javascript/docs/README.md)
 
