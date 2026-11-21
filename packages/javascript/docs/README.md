@@ -71,8 +71,8 @@ side extends the available area. Per-element overrides can replace individual
 inset sides. The importer handles Pixi padding and margins
 by component: a background fills the owner, bars and icons retain their padded
 size and only anchored edges shift, and all four text margins affect fitting.
-Fitted text preserves the padded center on each unanchored axis. `fitAlign`
-positions the text block within the frame (default center).
+Fitted text preserves the padded center on each unanchored axis. Use `fitAlign`
+to position its lines within the frame (see [Text elements](#text-elements)).
 
 Hosts may supply `lineColor` for unstyled connections and
 `componentStyle(item, component)` to return optional sizing `bounds`, `inset`,
@@ -103,7 +103,7 @@ const equipmentName = {
 | `font.size` | A positive number fixes the size in diagram units. `{min, max}` selects the largest size that fits both frame dimensions, bounded by the positive limits. `'contain'` fits the block without a size limit. |
 | `wrap` | `'none'` (default) keeps authored lines. `'word'` adds breaks at breakable spaces and keeps unbroken tokens together. `'char'` allows breaks between grapheme clusters, including combined emoji. All three honor explicit line breaks. |
 | `overflow` | `'clip'` (default) crops excess ink at the frame. `'ellipsis'` shortens a line that exceeds its width and marks the last visible line when additional lines exceed the height. A frame narrower than the ellipsis leaves that line blank. |
-| `fitAlign` | Aligns the text block within the inset frame. Defaults to `'center'` and accepts the same edges and corners as `frame.anchor`. |
+| `fitAlign` | Aligns each line horizontally within the inset frame and the whole block vertically. Defaults to `'center'` and accepts the same edges and corners as `frame.anchor`. With `'left-top'`, a long equipment name and a short status on the next line both start at the left edge, even if the name is clipped. |
 
 Zoom scales text along with the drawing. Layout uses the renderer's 600-weight
 sans-serif font and a 1.25 em line advance. Omitting `font.size` uses 14

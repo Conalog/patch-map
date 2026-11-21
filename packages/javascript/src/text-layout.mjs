@@ -155,12 +155,12 @@ export function textLayout(text, definition, width, height, measure) {
   }
   const block = blockMetrics(lines);
   const inkWidth = block.inkWidth * scale, inkHeight = block.inkHeight * scale;
-  const center = (width - inkWidth) * align[0] + inkWidth / 2;
   const baseline = (height - inkHeight) * align[1] + block.ascent * scale;
   const positioned = lines.map((line, index) => {
     const m = metric(line);
-    return {text: line, x: center + (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) * scale / 2,
-      y: baseline + advance * index};
+    const lineInkWidth = (m.actualBoundingBoxLeft + m.actualBoundingBoxRight) * scale;
+    const x = (width - lineInkWidth) * align[0] + m.actualBoundingBoxLeft * scale;
+    return {text: line, x, y: baseline + advance * index};
   });
   return {fontSize, lines: positioned, clipped: !within(inkWidth, width) || !within(inkHeight, height)};
 }

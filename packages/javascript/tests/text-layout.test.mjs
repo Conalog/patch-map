@@ -83,6 +83,27 @@ test('a width-sized label at its measured boundary keeps every digit', () => {
   }
 });
 
+test('each line aligns its own ink to the frame even when another line is clipped', () => {
+  // The measured ink sits off-center from the drawing origin.
+  const offset = line => {
+    const m = measure(line);
+    return {...m, actualBoundingBoxLeft: m.width / 2 - 8, actualBoundingBoxRight: m.width / 2 + 8};
+  };
+  for (const [fitAlign, expectedEdges] of [
+    ['left', [[0, 48], [0, 16]]], ['left-bottom', [[0, 48], [0, 16]]],
+    ['right', [[-16, 32], [16, 32]]], ['right-top', [[-16, 32], [16, 32]]],
+    ['center', [[-8, 40], [8, 24]]],
+  ]) {
+    const result = textLayout('123456\nOK', {font: {size: 16}, fitAlign}, 32, 40, offset);
+    const edges = result.lines.map(({text, x}) => {
+      const m = offset(text);
+      return [x - m.actualBoundingBoxLeft / 4, x + m.actualBoundingBoxRight / 4];
+    });
+    assert.deepEqual(edges, expectedEdges, fitAlign);
+    assert.equal(result.clipped, true);
+  }
+});
+
 test('the v1 reader admits canonical text options and rejects unsupported fields', () => {
   function read(fields) {
     const doc = {schemaVersion:1, structure:[{kind:'object',id:'p',placement:{x:0,y:0},bounds:{width:40,height:80}}],

@@ -10,7 +10,7 @@ export async function verifyTextLayout(page) {
     const cases = [
       {id: 'fixed', text: '12.5', font: {size: 10}, width: 100, height: 64, expected: ['12.5'], size: 10},
       {id: 'range', text: '123456', font: {size: {min: 8, max: 20}}, width: 100, height: 40, expected: ['123456'], range: true},
-      {id: 'word', text: '12 34 56', font: {size: 12}, wrap: 'word', width: 40, height: 64, expected: ['12 34', '56'], size: 12},
+      {id: 'word', text: '12 34 56', font: {size: 12}, wrap: 'word', fitAlign: 'right', width: 40, height: 64, expected: ['12 34', '56'], size: 12},
       {id: 'char', text: '123456', font: {size: 12}, wrap: 'char', width: 20, height: 64, expected: ['12', '34', '56'], size: 12},
       {id: 'ellipsis', text: '1234567890', font: {size: 12}, overflow: 'ellipsis', width: 30, height: 30, expected: ['12…'], size: 12},
       {id: 'row-ellipsis', text: '12\n34\n56', font: {size: 12}, overflow: 'ellipsis', width: 40, height: 30, expected: ['12', '34…'], size: 12},
@@ -21,13 +21,17 @@ export async function verifyTextLayout(page) {
       {id: 'contain', text: '12.5\nkW', font: {size: 'contain'}, width: 100, height: 64, expected: ['12.5', 'kW'], contain: true},
       {id: 'new-breaks', text: '12.5\r\nkW', font: {size: 'contain'}, width: 100, height: 64,
         expected: ['12.5', 'kW'], contain: true},
+      {id: 'left-clip', text: 'Pump A with a very long equipment name\nOK', font: {size: 14}, fitAlign: 'left',
+        width: 80, height: 42, expected: ['Pump A with a very long equipment name', 'OK'], size: 14},
+      {id: 'right-clip', text: '1234567890123456\nkW', font: {size: 14}, fitAlign: 'right',
+        width: 38, height: 40, expected: ['1234567890123456', 'kW'], size: 14},
     ];
     const hosts = [0, 650].map(left => {
       const host = document.body.appendChild(document.createElement('div'));
       host.style.cssText = `position:fixed;left:${left}px;top:0;width:640px;height:330px;z-index:12000`;
       return host;
     });
-    const placement = index => ({x: index % 4 * 150, y: Math.floor(index / 4) * 100});
+    const placement = index => ({x: index % 4 * 150, y: Math.floor(index / 4) * 80});
     const documentFor = (reference, resized) => {
       const assets = {};
       const structure = cases.map((item, index) => ({kind: 'object', id: item.id, placement: placement(index),
@@ -67,14 +71,16 @@ export async function verifyTextLayout(page) {
         const metrics = item.expected.map(line => context.measureText(line));
         const ascent = Math.max(...metrics.map(m => m.actualBoundingBoxAscent)) * scale;
         const descent = Math.max(...metrics.map(m => m.actualBoundingBoxDescent)) * scale;
-        const inkWidth = Math.max(...metrics.map(m => m.actualBoundingBoxLeft + m.actualBoundingBoxRight)) * scale;
         const inkHeight = ascent + descent + (item.expected.length - 1) * size * 1.25;
-        const center = item.fitAlign === 'left-top' ? inkWidth / 2 : bounds.width / 2;
         const top = item.fitAlign === 'left-top' ? 0 : Math.max(0, bounds.height - inkHeight) / 2;
         context.scale(canvas.width / bounds.width * scale, canvas.height / bounds.height * scale);
-        item.expected.forEach((line, i) => context.fillText(line,
-          center / scale + (metrics[i].actualBoundingBoxLeft - metrics[i].actualBoundingBoxRight) / 2,
-          (top + ascent + i * size * 1.25) / scale));
+        item.expected.forEach((line, i) => {
+          const {actualBoundingBoxLeft: left, actualBoundingBoxRight: right} = metrics[i];
+          let x = (bounds.width / scale + left - right) / 2;
+          if (item.fitAlign?.startsWith('left')) x = left;
+          if (item.fitAlign === 'right') x = bounds.width / scale - right;
+          context.fillText(line, x, (top + ascent + i * size * 1.25) / scale);
+        });
       return canvas.toDataURL();
     }
     let viewer, reference;
