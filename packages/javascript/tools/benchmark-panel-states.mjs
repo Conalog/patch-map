@@ -63,7 +63,7 @@ export function preparePanelStates(fixture, variant) {
   } else {
     body.fill = input('surfaceColor');
   }
-  elements.push({id: 'value', kind: 'text', text: input('valueText'), fill: '#ffffff', fit: 'contain',
+  elements.push({id: 'value', kind: 'text', text: input('valueText'), fill: '#ffffff', font: {size:'contain'},
     orientation: 'readable', frame: {inset: 4}});
   appearance.definitions['monitor-panel'] = {elements};
   for (const entry of entries) entry.definition = 'monitor-panel';

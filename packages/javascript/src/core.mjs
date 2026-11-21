@@ -2,17 +2,20 @@ import {geometryReaders} from './geometry-reader.mjs';
 import {createViewBounds} from './view-bounds.mjs';
 import {compileStoredAppearance} from './stored-appearance.mjs';
 import {admitStoredStructure, contains, finite, readBounds, structureQueries} from './structure.mjs';
-import {normalizeFrameInset} from './frame-inset.mjs';
-import {frameAnchors, containsElement, labelRectangle, layout, resolve} from './element-geometry.mjs';
-import {usesTextFrame} from './text-layout.mjs';
+import {frameAnchors, containsElement, layout, resolve} from './element-geometry.mjs';
 
 function record(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function requireArrayOrder(value) {
-  if ('order' in value || 'zIndex' in value) throw new Error('NUMERIC_ORDER_UNSUPPORTED');
-}
+const commonFields = ['id', 'kind', 'frame', 'visible', 'orientation', 'extendHitArea', 'tint'];
+const elementFields = {
+  rect: new Set([...commonFields, 'fill', 'border', 'radius', 'opacity']),
+  text: new Set([...commonFields, 'text', 'fill', 'font', 'wrap', 'overflow', 'fitAlign']),
+  image: new Set([...commonFields, 'asset']),
+};
+const frameFields = new Set(['x', 'y', 'width', 'height', 'heightFraction', 'inset', 'anchor']);
+const insetSides = new Set(['top', 'right', 'bottom', 'left']);
 
 function slot(value) {
   return record(value) && Object.hasOwn(value, 'input') && typeof value.input === 'string' && value.input.length > 0;
@@ -23,12 +26,7 @@ function nonnegative(value) {
 }
 
 function validateTextPolicy(element) {
-  const {font, fit, fitAlign, wrap, overflow} = element;
-  if (element.kind !== 'text') {
-    if ([font, fitAlign, wrap, overflow].some(value => value !== undefined)) throw new Error('INVALID_TEXT_POLICY');
-    return;
-  }
-  if (fit !== undefined && (fit !== 'contain' || font !== undefined)) throw new Error('INVALID_TEXT_FIT');
+  const {font, fitAlign, wrap, overflow} = element;
   if (font !== undefined) {
     if (!record(font) || Object.keys(font).some(key => key !== 'size')) throw new Error('INVALID_TEXT_FONT');
     const size = font.size;
@@ -39,7 +37,7 @@ function validateTextPolicy(element) {
   }
   if (wrap !== undefined && !['none', 'word', 'char'].includes(wrap)) throw new Error('INVALID_TEXT_WRAP');
   if (overflow !== undefined && !['clip', 'ellipsis'].includes(overflow)) throw new Error('INVALID_TEXT_OVERFLOW');
-  if (fitAlign !== undefined && (!usesTextFrame(element) || typeof fitAlign !== 'string' ||
+  if (fitAlign !== undefined && (typeof fitAlign !== 'string' ||
       fitAlign === 'none' || !Object.hasOwn(frameAnchors, fitAlign))) throw new Error('INVALID_TEXT_FIT_ALIGN');
 }
 
@@ -56,7 +54,7 @@ function inputDependencies(elements) {
 }
 
 function validateFrame(frame) {
-  if (!record(frame)) throw new Error('INVALID_ELEMENT_FRAME');
+  if (!record(frame) || Object.keys(frame).some(key => !frameFields.has(key))) throw new Error('INVALID_ELEMENT_FRAME');
   for (const key of ['width', 'height']) {
     const value = frame[key];
     if (value !== undefined && !nonnegative(value) && !(typeof value === 'string' && /^\d+(?:\.\d+)?%$/.test(value))) {
@@ -70,7 +68,7 @@ function validateFrame(frame) {
     throw new Error('INVALID_ELEMENT_HEIGHT_FRACTION');
   }
   if (frame.inset !== undefined && !Number.isFinite(frame.inset) &&
-      !(record(frame.inset) && Object.values(frame.inset).every(Number.isFinite))) {
+      !(record(frame.inset) && Object.entries(frame.inset).every(([side, value]) => insetSides.has(side) && Number.isFinite(value)))) {
     throw new Error('INVALID_ELEMENT_INSETS');
   }
 }
@@ -83,16 +81,15 @@ function bindAppearance({assets, definitions, scene}, indexLines) {
 
   function validateElement(element) {
     if (!record(element) || typeof element.id !== 'string' || !element.id) throw new Error('INVALID_ELEMENT_ID');
-    requireArrayOrder(element);
-    if (!['rect', 'text', 'image'].includes(element.kind)) throw new Error('UNSUPPORTED_ELEMENT');
+    if (typeof element.kind !== 'string' || !Object.hasOwn(elementFields, element.kind)) throw new Error('UNSUPPORTED_ELEMENT');
+    if (Object.keys(element).some(key => !elementFields[element.kind].has(key))) throw new Error('INVALID_ELEMENT_FIELDS');
     if (element.orientation !== undefined && !['follow', 'readable'].includes(element.orientation)) throw new Error('INVALID_ORIENTATION');
     if (element.extendHitArea !== undefined && typeof element.extendHitArea !== 'boolean') throw new Error('INVALID_EXTENDED_HIT');
     if (element.frame !== undefined) {
-      element.frame = normalizeFrameInset(element.frame);
       validateFrame(element.frame);
       for (const axis of ['x','y']) if (element.frame[axis] !== undefined) finite(element.frame[axis], 'frame.' + axis);
     }
-    validateTextPolicy(element);
+    if (element.kind === 'text') validateTextPolicy(element);
     if (element.visible !== undefined && typeof element.visible !== 'boolean' && !slot(element.visible)) {
       throw new Error('INVALID_ELEMENT_VISIBILITY');
     }
@@ -490,8 +487,7 @@ function runtimeCore(admitted, projection, view) {
         for (const element of binding.elements) {
           if (!element.extendHitArea || resolve(element.visible, values) === false ||
               (element.kind === 'text' && !String(resolve(element.text, values) ?? '').length)) continue;
-          let rectangle = layout(element.frame, object, values);
-          if (element.kind === 'text') rectangle = labelRectangle(rectangle, element.frame?.anchor, usesTextFrame(element));
+          const rectangle = layout(element.frame, object, values);
           if (rectangle.width > 0 && rectangle.height > 0 && containsElement(object, element, rectangle, x, y)) return selectedRef(id);
         }
       }

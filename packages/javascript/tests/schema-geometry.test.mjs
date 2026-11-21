@@ -48,7 +48,7 @@ test('reflected structural bounds and extended element hit retain the owner ID',
   const appearance = {definitions: {panel: {elements: [
     {id: 'body', kind: 'rect', fill: '#2563eb'},
     {id: 'name', kind: 'text', text: 'label', orientation: 'readable', extendHitArea: true,
-      fit: 'contain', frame: {x: 50, width: 40, height: 20}},
+      font: {size:'contain'}, frame: {x: 50, width: 40, height: 20}},
   ]}}, layoutView: {scene: [{ref: 'panel', definition: 'panel'}]}};
   const core = createDocumentCore({schemaVersion: 1, structure, appearance});
   try {

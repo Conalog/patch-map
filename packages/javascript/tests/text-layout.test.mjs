@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createDocumentCore} from '../src/core.mjs';
-import {textLayout, usesTextFrame, usesTextLayout} from '../src/text-layout.mjs';
+import {textLayout} from '../src/text-layout.mjs';
 
 const graphemes = new Intl.Segmenter(undefined, {granularity: 'grapheme'});
 function measure(text) {
@@ -54,7 +54,36 @@ test('overflow runs after fitting; ellipsis signals horizontal and vertical trun
   assert.deepEqual(lines(layout('a\nb', 10, 20, 25, trim)), ['a','b']);
 });
 
-test('font policies are checked at admission; old fontSize metadata stays inert', () => {
+test('automatic sizing fits tall glyphs and clipped blocks keep their vertical alignment', () => {
+  const tall = line => ({...measure(line), actualBoundingBoxAscent: line ? 80 : 0});
+  for (const size of ['contain', {min: 8, max: 20}]) {
+    for (const wrap of ['none', 'word', 'char']) {
+      const result = textLayout('မြန်မာ', {font:{size}, wrap}, 200, 20, tall);
+      assert.equal(result.clipped, false);
+      assert.equal(result.fontSize, 20 * 64 / 96);
+    }
+  }
+  const y = fitAlign => layout('1\n2\n3', 20, 100, 20, {fitAlign}).lines.map(line => line.y);
+  assert.deepEqual(y('top'), [15, 40, 65]);
+  assert.deepEqual(y('center'), [-10, 15, 40]);
+  assert.deepEqual(y('bottom'), [-35, -10, 15]);
+});
+
+test('a width-sized label at its measured boundary keeps every digit', () => {
+  const metric = text => {
+    const width = text === '12.5' ? 124.5625 : measure(text).width;
+    return {...measure(text), width, actualBoundingBoxLeft: width / 2, actualBoundingBoxRight: width / 2};
+  };
+  for (const size of ['contain', {min: 8, max: 14}]) {
+    for (const wrap of ['none', 'word', 'char']) {
+      const result = textLayout('12.5', {font:{size}, wrap, overflow:'ellipsis'}, 21, 100, metric);
+      assert.equal(lines(result).join(''), '12.5');
+      assert.equal(result.clipped, false);
+    }
+  }
+});
+
+test('the v1 reader admits canonical text options and rejects unsupported fields', () => {
   function read(fields) {
     const doc = {schemaVersion:1, structure:[{kind:'object',id:'p',placement:{x:0,y:0},bounds:{width:40,height:80}}],
       appearance:{definitions:{d:{elements:[{id:'label',kind:'text',text:'A',...fields}]}},
@@ -65,15 +94,14 @@ test('font policies are checked at admission; old fontSize metadata stays inert'
   for (const size of [0,-1,Infinity,'auto',{}, {min:0,max:12}, {min:12,max:9}, {min:8,max:14,unknown:1}]) {
     assert.throws(()=>read({font:{size}}), /INVALID_TEXT_FONT_SIZE/);
   }
-  for (const fields of [{font:null}, {font:{size:12,unknown:1}}, {font:{size:9},fit:'contain'}, {overflow:'visible'}, {wrap:true}]) {
+  for (const fields of [{font:null}, {font:{size:12,unknown:1}}, {overflow:'visible'}, {wrap:true}]) {
     assert.throws(()=>read(fields), /INVALID_TEXT_/);
   }
-  for (const fields of [{fit:'contain',fontSize:12}, {font:{size:'contain'}}]) {
-    const element = read(fields);
-    assert.ok(usesTextFrame(element));
-    assert.equal(usesTextLayout(element),false);
+  for (const fields of [{fit:'contain'}, {font:{size:9},fit:'contain'}, {fontSize:29}, {wordWrap:true}]) {
+    assert.throws(()=>read(fields), /INVALID_ELEMENT_FIELDS/);
   }
-  assert.equal(usesTextFrame(read({fontSize:29})),false);
-  assert.ok(usesTextLayout(read({font:{size:9},fitAlign:'left-bottom'})));
-  assert.ok(usesTextLayout(read({wrap:'char'})));
+  for (const fields of [{}, {wrap:'word'}, {overflow:'ellipsis'}, {fitAlign:'left-bottom'}]) {
+    assert.equal(textLayout('abc', read(fields), 100, 40, measure).fontSize, 14);
+  }
+  assert.equal(read({font:{size:'contain'}}).font.size, 'contain');
 });

@@ -17,10 +17,10 @@ export async function verifyTextLayout(page) {
       {id: 'clip', text: '1234567890', font: {size: 18}, width: 30, height: 20, expected: ['1234567890'], size: 18},
       {id: 'korean', text: '가나다라', font: {size: 12}, wrap: 'char', fitAlign: 'left-top', width: 30, height: 64, expected: ['가나', '다라'], size: 12},
       {id: 'range-clip', text: '1234567890', font: {size: {min: 14, max: 20}}, width: 30, height: 20, expected: ['1234567890'], size: 14},
-      {id: 'old-contain', text: '12.5\nkW', fit: 'contain', width: 100, height: 64, legacy: true},
-      {id: 'new-contain', text: '12.5\nkW', font: {size: 'contain'}, width: 100, height: 64, legacy: true},
+      {id: 'default-size', text: '12.5\nkW', width: 100, height: 64, expected: ['12.5', 'kW'], size: 14},
+      {id: 'contain', text: '12.5\nkW', font: {size: 'contain'}, width: 100, height: 64, expected: ['12.5', 'kW'], contain: true},
       {id: 'new-breaks', text: '12.5\r\nkW', font: {size: 'contain'}, width: 100, height: 64,
-        expected: ['12.5', 'kW'], legacy: true},
+        expected: ['12.5', 'kW'], contain: true},
     ];
     const hosts = [0, 650].map(left => {
       const host = document.body.appendChild(document.createElement('div'));
@@ -35,7 +35,7 @@ export async function verifyTextLayout(page) {
       const scene = cases.map((item, index) => {
         const definition = reference ? {kind: 'image', id: 'label', asset: item.id} : {kind: 'text', id: 'label',
           text: item.text, fill: {input: 'color'}, ...(item.font ? {font: item.font} : {}),
-          ...(item.fit ? {fit: item.fit} : {}), ...(item.wrap ? {wrap: item.wrap} : {}),
+          ...(item.wrap ? {wrap: item.wrap} : {}),
           ...(item.overflow ? {overflow: item.overflow} : {}), ...(item.fitAlign ? {fitAlign: item.fitAlign} : {})};
         if (reference) assets[item.id] = {source: png(item, structure[index].bounds)};
         return {ref: item.id, definition: {elements: [definition]}};
@@ -52,25 +52,16 @@ export async function verifyTextLayout(page) {
       context.font = '600 64px sans-serif';
       context.textAlign = 'center';
       context.textBaseline = 'alphabetic';
-      if (item.legacy) {
-        const lines = item.expected ?? item.text.split('\n');
-        const metrics = lines.map(line => context.measureText(line));
-        const ascent = Math.max(...metrics.map(m => m.actualBoundingBoxAscent));
-        const descent = Math.max(...metrics.map(m => m.actualBoundingBoxDescent));
-        const width = Math.max(...metrics.map(m => m.actualBoundingBoxLeft + m.actualBoundingBoxRight));
-        const advance = ascent + descent + 10;
-        const height = ascent + descent + (lines.length - 1) * advance;
-        const scale = Math.min(canvas.width * .96 / width, canvas.height * .96 / height);
-        context.translate(canvas.width / 2, (canvas.height - height * scale) / 2);
-        context.scale(scale, scale);
-        lines.forEach((line, i) => context.fillText(line,
-          (metrics[i].actualBoundingBoxLeft - metrics[i].actualBoundingBoxRight) / 2, ascent + i * advance));
-      } else {
         let size = item.size;
         if (item.range) {
           const m = context.measureText(item.text);
           size = Math.max(8, Math.min(20, bounds.height / 1.25,
             bounds.width / Math.max(m.width, m.actualBoundingBoxLeft + m.actualBoundingBoxRight) * 64));
+        }
+        if (item.contain) {
+          const measured = item.expected.map(line => context.measureText(line));
+          size = Math.min(bounds.height / item.expected.length / 1.25,
+            bounds.width / Math.max(...measured.map(m => Math.max(m.width, m.actualBoundingBoxLeft + m.actualBoundingBoxRight))) * 64);
         }
         const scale = size / 64;
         const metrics = item.expected.map(line => context.measureText(line));
@@ -84,7 +75,6 @@ export async function verifyTextLayout(page) {
         item.expected.forEach((line, i) => context.fillText(line,
           center / scale + (metrics[i].actualBoundingBoxLeft - metrics[i].actualBoundingBoxRight) / 2,
           (top + ascent + i * size * 1.25) / scale));
-      }
       return canvas.toDataURL();
     }
     let viewer, reference;
@@ -194,12 +184,14 @@ export async function verifyTextPolicyCache(page) {
     const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const policies = [
       {id: 'default', wrap: 'word'},
-      {id: 'legacy-contain', fit: 'contain', wrap: 'word'},
+      {id: 'contain-defaults', font: {size: 'contain'}, wrap: 'word', overflow: 'clip', fitAlign: 'center'},
       {id: 'contain', font: {size: 'contain'}, wrap: 'word'},
       {id: 'fixed-default', font: {size: 14}, wrap: 'word'},
+      {id: 'range-order', font: {size: {min: 8, max: 20}}, wrap: 'word'},
+      {id: 'range-reordered', font: {size: {max: 20, min: 8}}, wrap: 'word'},
     ];
     const host = document.body.appendChild(document.createElement('div'));
-    host.style.cssText = 'position:fixed;left:0;top:0;width:520px;height:110px;z-index:12000';
+    host.style.cssText = 'position:fixed;left:0;top:0;width:760px;height:110px;z-index:12000';
     let viewer;
     try {
       viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, capture: true, pixelRatio: 1,
@@ -213,7 +205,7 @@ export async function verifyTextPolicyCache(page) {
       update('#123456');
       await viewer.ready;
       const canvas = document.createElement('canvas');
-      canvas.width = 520; canvas.height = 110;
+      canvas.width = 760; canvas.height = 110;
       const context = canvas.getContext('2d', {willReadFrequently: true});
       function sample(stage) {
         context.drawImage(viewer.diagnostics.frameCanvas, 0, 0);
@@ -229,7 +221,8 @@ export async function verifyTextPolicyCache(page) {
           }
           return Math.max(0, last - first + 1);
         }
-        return {stage, defaultMatchesFixed: equal(0, 3), containMatchesLegacy: equal(1, 2),
+        return {stage, defaultMatchesFixed: equal(0, 3), containMatchesExplicitDefaults: equal(1, 2),
+          rangeMatchesReordered: equal(4, 5), rangeDiffers: !equal(0, 4) && !equal(1, 4),
           policiesDiffer: !equal(0, 1), defaultInkHeight: inkHeight(0), containInkHeight: inkHeight(1),
           glyphLabels: viewer.diagnostics.stats.glyphLabels, textUploads: viewer.diagnostics.stats.textUploads};
       }
@@ -247,13 +240,15 @@ export async function verifyTextPolicyCache(page) {
   for (const stage of result.stages) {
     const description = JSON.stringify(stage);
     assert.equal(stage.defaultMatchesFixed, true, `default size must equal explicit 14: ${description}`);
-    assert.equal(stage.containMatchesLegacy, true, `contain aliases must agree: ${description}`);
+    assert.equal(stage.containMatchesExplicitDefaults, true, `equivalent contain policies must agree: ${description}`);
+    assert.equal(stage.rangeMatchesReordered, true, `range property order must not affect pixels: ${description}`);
+    assert.equal(stage.rangeDiffers, true, `range policy must not collide with other sizes: ${description}`);
     assert.equal(stage.policiesDiffer, true, `contain and default size must not collide: ${description}`);
     assert.ok(stage.defaultInkHeight > 0 && stage.containInkHeight > stage.defaultInkHeight * 2, description);
   }
-  assert.equal(result.stages[0].glyphLabels, 4, 'all four policies must exercise the numeric atlas');
-  assert.equal(result.stages[1].glyphLabels, 0, 'all four policies must exercise Canvas');
-  assert.equal(result.stages[1].textUploads - result.stages[0].textUploads, 2,
-    'equivalent policies must share two Canvas textures');
+  assert.equal(result.stages[0].glyphLabels, 6, 'all six policies must exercise the numeric atlas');
+  assert.equal(result.stages[1].glyphLabels, 0, 'all six policies must exercise Canvas');
+  assert.equal(result.stages[1].textUploads - result.stages[0].textUploads, 3,
+    'equivalent policies must share three Canvas textures');
   return result;
 }

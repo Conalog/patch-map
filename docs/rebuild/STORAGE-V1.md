@@ -41,7 +41,7 @@ const definitions = {panel, wire:{kind:'line', color:'#276fa1', width:3, cap:'ro
 
 요소의 `frame.inset`은 소유 객체의 로컬 단위로 표시 영역을 정한다. 숫자는 네 변에 공통이며 `{top, right, bottom, left}`에서는 생략한 변이 0이다. 음수는 해당 변 밖으로 확장한다. `width`와 `height`의 퍼센트는 이 영역에 대한 비율이고 `x/y`는 정렬 후 이동량이다. `anchor`는 기본 `center`이며 `top/bottom/left/right`와 `left-top/right-top/left-bottom/right-bottom`으로 변이나 모서리를 지정한다. `none`은 크기 계산에 inset을 쓰고 위치는 객체 원점에서 시작한다. 텍스트의 `fitAlign`은 글자 블록을 프레임 안에 정렬한다. 기본은 중앙이며 변·모서리도 지정할 수 있다.
 
-새 v1 문서의 여백 필드는 `inset` 하나다. 기존 v1의 `frame.margin`은 정의·요소 override를 모두 적용한 후 각 변의 inset에 한 번 더해 읽는다. `objects.get`의 유효 표현은 합산된 inset을 반환한다. 구조 bounds와 기본 선택 범위는 유지된다.
+여백은 `frame.inset`으로 지정한다. 정의와 장면·셀·트리의 요소 override는 지정한 변만 덮어쓴다.
 
 텍스트 요소의 `font.size`는 도면 로컬 단위다. 숫자는 고정 크기, `{min, max}`는 두 경계 안에서 프레임에 들어가는 가장 큰 크기, `'contain'`은 상하한 없이 프레임에 맞추기다. 숫자와 경계는 양의 유한수이고 `min ≤ max`다. 크기 계산에는 `frame.inset`을 적용한 너비와 높이를 모두 쓴다.
 
@@ -52,7 +52,7 @@ const definitions = {panel, wire:{kind:'line', color:'#276fa1', width:3, cap:'ro
   font: {size: {min: 8, max: 14}}, frame: {inset: 4}, wrap: 'none', overflow: 'clip' }
 ```
 
-기존 v1의 `fit: 'contain'`은 계속 읽고 새 문서에는 `font.size`를 쓴다. 둘을 함께 지정하면 검증 오류다. 크기와 줄바꿈·말줄임 정책을 생략한 기존 요소는 그대로 표시한다. 크기를 생략하면서 자동 줄바꿈 또는 말줄임을 명시한 요소의 기본 크기는 14다. 과거 문서의 최상위 `fontSize`는 크기 지정으로 해석하지 않는다.
+크기를 생략하면 도면 단위 14를 사용한다. 모든 텍스트는 같은 요소 프레임을 사용하며, 지원하지 않는 요소 필드나 프레임 필드는 문서 검증 시 거절한다.
 
 `scene`과 `elements`는 뒤 항목이 앞 항목 위에 그려진다. `overrides`는 필요한 객체 필드만 병합하며, `elements`는 기존 element ID로 찾아 순서와 나머지 필드를 보존한다. 요소 추가·삭제·재정렬·종류 교체는 새 정의로 표현한다. 격자에서 순서나 표시 대상을 직접 정하려면 공통 정의 대신 `{ref:'roof', children:[{ref:'roof.0.2',definition:'panel'}]}`를 쓴다.
 

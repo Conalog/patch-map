@@ -36,13 +36,19 @@ export async function verifyOrderedLabels(page) {
     const assets = Object.fromEntries(words.map(text => {
       const canvas = document.createElement('canvas');
       canvas.width = 256;
-      canvas.height = 128;
+      canvas.height = 117;
       const context = canvas.getContext('2d');
       context.fillStyle = fill;
       context.textAlign = 'center';
-      context.font = '600 28px sans-serif';
-      context.textBaseline = 'middle';
-      context.fillText(text, 128, 64, 248);
+      context.font = '600 64px sans-serif';
+      context.textBaseline = 'alphabetic';
+      const m = context.measureText(text);
+      const scale = 14 / 64;
+      const ascent = m.actualBoundingBoxAscent * scale;
+      const descent = m.actualBoundingBoxDescent * scale;
+      context.scale(256 / 70 * scale, 117 / 32 * scale);
+      context.fillText(text, 35 / scale + (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2,
+        ((32 - ascent - descent) / 2 + ascent) / scale);
       return [text, {source: canvas.toDataURL()}];
     }));
     const structure = [

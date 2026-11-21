@@ -5,11 +5,10 @@ import {readObjectGeometry} from './geometry-reader.mjs';
 import * as THREE from 'three';
 import {createDocumentCore} from './core.mjs';
 import {transformPoint} from './structure.mjs';
-import {frameAnchors, layout, resolve, labelRectangle, projectElement} from './element-geometry.mjs';
+import {frameAnchors, layout, resolve, projectElement} from './element-geometry.mjs';
 import {createOrderedBatches, meshBounds} from './rect-batch.mjs';
 import {createGlyphAtlas} from './glyph-atlas.mjs';
-import {fittedTextLayout} from './fitted-text.mjs';
-import {effectiveTextSize, textLayout, usesTextLayout, usesTextFrame} from './text-layout.mjs';
+import {effectiveTextSize, textLayout} from './text-layout.mjs';
 import {drawBackend, openBackend} from './three-backend.mjs';
 import {createSelectionModel} from './selection-model.mjs';
 import {createSelectionPicker} from './selection-picking.mjs';
@@ -53,46 +52,18 @@ function placeMesh(mesh, {x, y, width, height}) {
   mesh.scale.set(width, -height, 1);
 }
 
-function placeLabel(mesh, rect, y, height, anchor, fit) {
-  placeMesh(mesh, labelRectangle(rect, anchor, fit, y, height));
-}
-
-function drawFittedText(context, lines, width, height, fitAlign) {
-  context.font = '600 64px sans-serif';
-  context.textBaseline = 'alphabetic';
-  const metrics = lines.map(line => context.measureText(line));
-  const {scale, ascent, advance, center, top} = fittedTextLayout(metrics, width, height, fitAlign);
-  context.translate(center, top);
-  context.scale(scale, scale);
-  for (const [index, line] of lines.entries()) {
-    const m = metrics[index];
-    context.fillText(line, (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2, ascent + index * advance);
-  }
-}
-
-function drawLabel(text, color, width, height, fitAlign, positioned, frameWidth, frameHeight) {
+function drawLabel(color, width, height, positioned, frameWidth, frameHeight) {
   const canvas = document.createElement('canvas');
-  canvas.width = width ?? 256;
-  canvas.height = height ?? 128;
+  canvas.width = width;
+  canvas.height = height;
   const context = canvas.getContext('2d');
+  const scale = positioned.fontSize / 64;
   context.fillStyle = color;
   context.textAlign = 'center';
-  const lines = positioned ? positioned.lines : text.split('\n');
-  if (positioned) {
-    const scale = positioned.fontSize / 64;
-    context.font = '600 64px sans-serif';
-    context.textBaseline = 'alphabetic';
-    context.scale(width / frameWidth * scale, height / frameHeight * scale);
-    for (const line of lines) context.fillText(line.text, line.x / scale, line.y / scale);
-  } else if (width !== undefined) {
-    drawFittedText(context, lines, width, height, fitAlign);
-  } else {
-    context.font = '600 28px sans-serif';
-    context.textBaseline = 'middle';
-    for (const [index, line] of lines.entries()) {
-      context.fillText(line, 128, 64 + (index - (lines.length - 1) / 2) * 32, 248);
-    }
-  }
+  context.font = '600 64px sans-serif';
+  context.textBaseline = 'alphabetic';
+  context.scale(width / frameWidth * scale, height / frameHeight * scale);
+  for (const line of positioned.lines) context.fillText(line.text, line.x / scale, line.y / scale);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
@@ -333,9 +304,9 @@ export function mountViewer(container, options = {}, diagnostics) {
           const mesh = meshFor(material, group, definition.kind, !binding.decoration);
           const image = definition.kind === 'image' ? loadImage(definition.asset, entry.id) : null;
           if (image) mesh.material.map = image.texture;
-          return {definition, mesh, image, textFrame: definition.kind === 'text' && usesTextFrame(definition),
-            textPolicy: definition.kind === 'text' && usesTextLayout(definition)
-              ? JSON.stringify([effectiveTextSize(definition),
+          const size = definition.kind === 'text' ? effectiveTextSize(definition) : null;
+          return {definition, mesh, image, textPolicy: definition.kind === 'text'
+              ? JSON.stringify([typeof size === 'object' ? [size.min, size.max] : size,
                 definition.wrap ?? 'none', definition.overflow ?? 'clip', definition.fitAlign ?? 'center']) : null,
             alignY: frameAnchors[definition.frame?.anchor ?? 'center'][1], tint: definition.kind === 'rect' && definition.tint
             ? new THREE.Color(definition.tint) : null, text: undefined, textColor: undefined};
@@ -464,7 +435,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     // A queued height change can bring a formerly clipped label into view.
     const rect = layout(frame, node.placement, core.values(node.id));
     labelProbe ??= new THREE.Object3D();
-    placeLabel(labelProbe, rect, rect.y, rect.height, frame.anchor, element.textFrame);
+    placeMesh(labelProbe, rect);
     orientMesh(labelProbe, node.placement, element.definition);
     labelProbe.parent = node.group;
     const bounds = meshBounds(labelProbe);
@@ -494,13 +465,12 @@ export function mountViewer(container, options = {}, diagnostics) {
     element.labelKey = null;
   }
 
-  function glyphLayout(key, text, color, width, height, fitAlign, positioned, frameWidth, frameHeight) {
+  function glyphLayout(key, color, width, height, positioned, frameWidth, frameHeight) {
     let layout = glyphLayouts.get(key);
     if (layout) return layout;
     // Other CSS color syntaxes use the browser's existing Canvas color parser.
     if (typeof color !== 'string' || !/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(color)) return null;
-    layout = positioned ? glyphAtlas.layoutPositioned(positioned, frameWidth, frameHeight, width, height)
-      : glyphAtlas.layout(text, width !== undefined, width, height, fitAlign);
+    layout = glyphAtlas.layout(positioned, frameWidth, frameHeight, width, height);
     if (glyphAtlas.texture && !stats.glyphPages) {
       glyphAtlas.texture.userData.glyphAtlas = true;
       stats.glyphPages = 1;
@@ -512,7 +482,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     layout.color = new THREE.Color(Number.parseInt(hex.slice(0, 6), 16));
     layout.opacity = hex.length === 8 ? Number.parseInt(hex.slice(6), 16) / 255 : 1;
     layout.references = 0;
-    if (positioned) layout.textLayout = positioned;
+    layout.textLayout = positioned;
     return layout;
   }
 
@@ -533,38 +503,29 @@ export function mountViewer(container, options = {}, diagnostics) {
   }
 
   function assignLabel(element, text, color, frameWidth, frameHeight) {
-    let width, height;
-    if (element.textFrame) {
-      const box = element.mesh.scale;
-      const longest = Math.max(Math.abs(box.x), Math.abs(box.y));
-      width = Math.max(1, Math.round(Math.abs(box.x) / longest * 256));
-      height = Math.max(1, Math.round(Math.abs(box.y) / longest * 256));
-    }
-    const fitAlign = element.definition.fitAlign ?? 'center';
-    const keyParts = width === undefined ? [color, text] : [color, text, width, height];
-    if (element.textPolicy !== null) keyParts.push(frameWidth, frameHeight, element.textPolicy);
-    else if (width !== undefined && fitAlign !== 'center') keyParts.push(fitAlign);
-    const key = JSON.stringify(keyParts);
+    const box = element.mesh.scale;
+    const longest = Math.max(Math.abs(box.x), Math.abs(box.y));
+    const width = Math.max(1, Math.round(Math.abs(box.x) / longest * 256));
+    const height = Math.max(1, Math.round(Math.abs(box.y) / longest * 256));
+    const key = JSON.stringify([color, text, width, height, frameWidth, frameHeight, element.textPolicy]);
     // Both the camera and the element's current size affect glyph magnification.
-    // Use the whole-string Canvas when an atlas texel would exceed one device pixel.
-    const sx = pixelRatio * Math.abs(element.mesh.scale.x) / (width ?? 256);
-    const sy = pixelRatio * Math.abs(element.mesh.scale.y) / (height ?? 128);
+    // Use Canvas when glyph texels or its whole-frame raster would be magnified.
+    // Small fixed fonts must not stretch the atlas beyond that raster's resolution.
+    const sx = pixelRatio * Math.abs(element.mesh.scale.x) / width;
+    const sy = pixelRatio * Math.abs(element.mesh.scale.y) / height;
     const small = Math.min(sx, sy);
     const large = Math.max(sx, sy);
     if (element.labelKey === key) {
-      element.glyphMaxZoom = 1 / (large * element.glyphRasterScale);
+      element.glyphMaxZoom = 1 / (large * Math.max(1, element.glyphRasterScale));
       element.glyphMinZoom = 1 / (32 * small * element.glyphRasterScale);
       if (element.glyphScaleOK === glyphScaleOK(element, pendingView.zoom)) return;
     }
-    let positioned;
-    if (element.textPolicy !== null) {
-      positioned = (glyphLayouts.get(key) ?? labelTextures.get(key))?.textLayout
-        ?? textLayout(text, element.definition, frameWidth, frameHeight, measureText);
-    }
+    const positioned = (glyphLayouts.get(key) ?? labelTextures.get(key))?.textLayout
+      ?? textLayout(text, element.definition, frameWidth, frameHeight, measureText);
     releaseLabel(element);
-    const glyph = glyphLayout(key, text, color, width, height, fitAlign, positioned, frameWidth, frameHeight);
+    const glyph = glyphLayout(key, color, width, height, positioned, frameWidth, frameHeight);
     element.glyphRasterScale = glyph?.rasterScale ?? Infinity;
-    element.glyphMaxZoom = 1 / (large * element.glyphRasterScale);
+    element.glyphMaxZoom = 1 / (large * Math.max(1, element.glyphRasterScale));
     element.glyphMinZoom = 1 / (32 * small * element.glyphRasterScale);
     element.glyphScaleOK = glyphScaleOK(element, pendingView.zoom);
     if (glyph && element.glyphScaleOK && batches.reserveGlyphs(element.mesh, glyph.glyphs.length)) {
@@ -578,7 +539,7 @@ export function mountViewer(container, options = {}, diagnostics) {
       return;
     }
     if (!labelTextures.has(key)) {
-      labelTextures.set(key, {texture: drawLabel(text, color, width, height, fitAlign, positioned, frameWidth, frameHeight),
+      labelTextures.set(key, {texture: drawLabel(color, width, height, positioned, frameWidth, frameHeight),
         textLayout: positioned, references: 0});
       stats.textUploads++;
     }
@@ -623,18 +584,13 @@ export function mountViewer(container, options = {}, diagnostics) {
     if (isText) {
       const value = resolve(definition.text, inputs);
       const text = value == null ? '' : String(value);
-      let rasterText = text;
-      if (definition.font?.size === 'contain' && element.textPolicy === null) {
-        if (element.text !== text) element.rasterText = text.replace(/\r\n|[\r\u2028\u2029]/gu, '\n');
-        rasterText = element.rasterText;
-      }
       const color = resolve(definition.fill, inputs) ?? '#10243b';
-      placeLabel(mesh, rect, y, height, definition.frame?.anchor, element.textFrame);
+      placeMesh(mesh, {x: rect.x, y, width: rect.width, height});
       orientMesh(mesh, node.placement, definition);
       element.labelBounds = meshBounds(mesh);
       element.inView = Boolean(labelInView(element.labelBounds));
       mesh.visible &&= element.inView && text.length > 0;
-      if (mesh.visible) assignLabel(element, rasterText, color, rect.width, height);
+      if (mesh.visible) assignLabel(element, text, color, rect.width, height);
       else releaseLabel(element);
       element.text = text;
     } else {

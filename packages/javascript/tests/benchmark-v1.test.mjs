@@ -11,7 +11,6 @@ import {decodeBenchmarkInputs,duplicateScene,prepareBenchmarkScene} from '../too
 import {convertKuchinashiV1} from '../tools/kuchinashi-v1.mjs';
 import {adaptV1ToAlpha} from '../examples/benchmark-alpha.mjs';
 import {layout} from '../src/element-geometry.mjs';
-import {normalizeFrameInset} from '../src/frame-inset.mjs';
 
 function storedFixture() {
   return {document:{schemaVersion:1,structure:[
@@ -98,7 +97,7 @@ function alphaRectangle(item, component, height) {
   return {x:x+(component.attrs?.x ?? 0),y:y+(component.attrs?.y ?? 0),width,height};
 }
 
-test('alpha comparison exactly projects canonical inset and old v1 margin artifacts at every bar level',()=>{
+test('alpha comparison exactly projects canonical inset at every bar level',()=>{
   const source=[{id:'G',type:'grid',attrs:{x:0,y:0},cells:[[1]],gap:{x:0,y:0},
     item:{size:{width:40,height:80},padding:2,components:[
       {id:'body',type:'background',source:{fill:'#ffffff'}},
@@ -107,9 +106,6 @@ test('alpha comparison exactly projects canonical inset and old v1 margin artifa
     ]}}];
   const converted=convertKuchinashiV1(source);
   const canonical={document:converted.document,initial:converted.initial};
-  const old=structuredClone(canonical);
-  const oldBar=old.document.appearance.definitions.G.elements[1];
-  oldBar.frame={width:'100%',height:'90%',inset:2,margin:{bottom:3},anchor:'bottom',heightFraction:{input:'level'}};
   const different=structuredClone(canonical);
   different.document.appearance.assets.icon={source:'icon.svg'};
   different.document.appearance.definitions.G.elements.push({id:'icon',kind:'image',asset:'icon',
@@ -120,14 +116,14 @@ test('alpha comparison exactly projects canonical inset and old v1 margin artifa
     fixture.document.appearance.definitions.G.elements[2].frame.anchor=anchor;
     return fixture;
   });
-  for(const fixture of [canonical,old,...anchored]) {
+  for(const fixture of [canonical,...anchored]) {
     const original=JSON.stringify(fixture);
     const data=prepareBenchmarkScene(fixture,'bar');
     const {records,heights}=adaptV1ToAlpha(fixture,data,200);
     const item=records[0].item;
     const elements=fixture.document.appearance.definitions.G.elements;
     for(const component of item.components.filter(row=>row.type==='bar'||row.type==='icon')) {
-      const frame=normalizeFrameInset(elements.find(element=>element.id===component.id).frame);
+      const frame=elements.find(element=>element.id===component.id).frame;
       for(const level of component.type==='bar' ? [0,.4,1] : [1]) {
         const actual=alphaRectangle(item,component,component.type==='bar' ? heights.get('G.0.0')*level : undefined);
         const expected=layout(frame,item.size,{level});
@@ -149,7 +145,7 @@ test('alpha comparison uses glyph fit alignment independently of the text frame 
   for(const [fitAlign,alignX,alignY] of alignments) {
     const fixture=storedFixture();
     fixture.document.structure[0].cellBounds={width:100,height:80};
-    fixture.document.appearance.definitions.panel.elements.push({id:'text',kind:'text',text:'Name',fit:'contain',fitAlign,
+    fixture.document.appearance.definitions.panel.elements.push({id:'text',kind:'text',text:'Name',font:{size:'contain'},fitAlign,
       frame:{inset:{left:10,right:20,top:5,bottom:15},width:'60%',height:'50%',anchor:'bottom',x:4,y:-2}});
     const {records}=adaptV1ToAlpha(fixture,{usesBar:true,usesText:true,formatText:String},200);
     const item=records[0].item;
@@ -164,9 +160,9 @@ test('alpha comparison uses glyph fit alignment independently of the text frame 
   }
 });
 
-test('alpha reverse maps canonical font and text policies while retaining old comparison font bounds',()=>{
+test('alpha reverse maps v1 default font and explicit text policies',()=>{
   for(const [font,wrap,overflow,expected] of [
-    [undefined,undefined,undefined,{autoFont:{min:6,max:48},wordWrap:false,overflow:'hidden'}],
+    [undefined,undefined,undefined,{fontSize:14,wordWrap:false,overflow:'hidden'}],
     [{size:'contain'},'none','clip',{autoFont:{min:6,max:48},wordWrap:false,overflow:'hidden'}],
     [{size:9},'word','ellipsis',{fontSize:9,wordWrap:true,breakWords:false,overflow:'ellipsis'}],
     [{size:{min:8,max:14}},'char','clip',{autoFont:{min:8,max:14},wordWrap:true,breakWords:true,overflow:'hidden'}],
@@ -175,11 +171,10 @@ test('alpha reverse maps canonical font and text policies while retaining old co
   ]) {
     const fixture=storedFixture();
     fixture.document.appearance.definitions.panel.elements.push({id:'text',kind:'text',text:'Name',
-      font,wrap,overflow,fontSize:99,...(!font ? {fit:'contain'} : {})});
+      font,wrap,overflow});
     const {records}=adaptV1ToAlpha(fixture,{usesBar:true,usesText:true,formatText:String},200);
     const {style}=records[0].item.components.find(row=>row.id==='text');
     assert.deepEqual(style,{fontFamily:'sans-serif',fontWeight:600,align:'center',...expected});
-    assert.notEqual(style.fontSize,99);
   }
   const fixture=storedFixture();
   prepareBenchmarkScene(fixture,'mixed');

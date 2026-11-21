@@ -12,7 +12,10 @@ function allowed(value, fields, error) {
 function mergeFields(base, patch) {
   const result = {...base};
   for (const [key, value] of Object.entries(patch)) {
-    const old = Object.hasOwn(base, key) ? base[key] : undefined;
+    let old = Object.hasOwn(base, key) ? base[key] : undefined;
+    if (key === 'inset' && Number.isFinite(old) && record(value)) {
+      old = {top: old, right: old, bottom: old, left: old};
+    }
     // An input binding is a leaf, like the scalar it can replace.
     const nested = record(old) && record(value) && !Object.hasOwn(old, 'input') && !Object.hasOwn(value, 'input');
     Object.defineProperty(result, key, {value: nested ? mergeFields(old, value) : value,

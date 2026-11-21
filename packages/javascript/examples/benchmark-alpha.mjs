@@ -1,5 +1,4 @@
 import {frameAnchors, layout} from '../src/element-geometry.mjs';
-import {normalizeFrameInset} from '../src/frame-inset.mjs';
 
 async function loadAlphaPackage() {
   try {
@@ -28,7 +27,7 @@ export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}, animati
     // Alpha has one padding frame per item. Resolve each v1 element against
     // that frame, then express its exact size and offset in alpha's vocabulary.
     const padding = elements.filter(element => element.frame?.heightFraction || element.kind === 'image')
-      .map(element => normalizeFrameInset(element.frame)?.inset).find(value => value !== undefined) ?? 0;
+      .map(element => element.frame?.inset).find(value => value !== undefined) ?? 0;
     const reference = layout({inset: padding}, size);
     let barHeight = 0;
     const oriented = elements.filter(element => element.frame?.heightFraction || ['image', 'text'].includes(element.kind));
@@ -38,7 +37,7 @@ export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}, animati
       throw new Error('alpha comparison cannot mix readable and following content');
     }
     for (const element of elements) {
-      const frame = normalizeFrameInset(element.frame) ?? {};
+      const frame = element.frame ?? {};
       const rectangle = layout(frame, size, {level: 1});
       const anchor = frame.anchor ?? 'center';
       const [alignX, alignY] = frameAnchors[anchor];
@@ -51,12 +50,11 @@ export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}, animati
         const horizontal = (reference.width - rectangle.width) / 2;
         const vertical = (reference.height - rectangle.height) / 2;
         const textAnchor = element.fitAlign ?? 'center';
-        const size = element.font?.size;
-        // Old documents and contain retain the published comparison baseline.
-        // Alpha requires bounded autoFont, so unrestricted contain is approximate.
-        let font = {autoFont:{min:6,max:48}};
-        if (typeof size === 'number') font = {fontSize:size};
-        else if (size && typeof size === 'object') {
+        const size = element.font?.size ?? 14;
+        // Alpha requires bounded autoFont, so unrestricted v1 contain is
+        // approximated by this comparison range. Omitted size is v1's 14px.
+        let font = typeof size === 'number' ? {fontSize:size} : {autoFont:{min:6,max:48}};
+        if (typeof size === 'object') {
           // Alpha only admits safe-integer automatic bounds. Keep candidates inside
           // a fractional v1 range; a subpixel-only range uses its upper bound.
           const min = Math.ceil(size.min), max = Math.floor(size.max);

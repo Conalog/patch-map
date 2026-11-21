@@ -27,17 +27,12 @@ function breakSpans(text, wrap) {
 }
 
 export function effectiveTextSize(element) {
-  return element.font?.size ?? (element.fit === 'contain' ? 'contain' : 14);
+  return element.font?.size ?? 14;
 }
 
-export function usesTextLayout(element) {
-  const size = element.font?.size;
-  return (size !== undefined && size !== 'contain') ||
-    (element.wrap !== undefined && element.wrap !== 'none') || element.overflow === 'ellipsis';
-}
-
-export function usesTextFrame(element) {
-  return element.font !== undefined || element.fit === 'contain' || usesTextLayout(element);
+// A width-fitted line can round one ulp past its frame when converted back to em.
+function within(value, limit) {
+  return value <= limit || value - limit <= Math.abs(limit) * Number.EPSILON * 8;
 }
 
 // Largest prefix that actually fits, including kerning. Probe short runs first
@@ -75,12 +70,25 @@ export function textLayout(text, definition, width, height, measure) {
     const m = metric(line);
     return Math.max(m.width, m.actualBoundingBoxLeft + m.actualBoundingBoxRight);
   }
+  function blockMetrics(lines) {
+    let ascent = 0, descent = 0, width = 0, inkWidth = 0;
+    for (const line of lines) {
+      const m = metric(line);
+      ascent = Math.max(ascent, m.actualBoundingBoxAscent);
+      descent = Math.max(descent, m.actualBoundingBoxDescent);
+      inkWidth = Math.max(inkWidth, m.actualBoundingBoxLeft + m.actualBoundingBoxRight);
+      width = Math.max(width, m.width);
+    }
+    const inkHeight = ascent + descent + (lines.length - 1) * LINE_HEIGHT * EM;
+    return {ascent, inkWidth, inkHeight, width: Math.max(width, inkWidth),
+      height: Math.max(inkHeight, lines.length * LINE_HEIGHT * EM)};
+  }
   const paragraphs = hardLines.map(line => ({line, width: lineWidth(line)}));
   function linesAt(fontSize) {
     const limit = width / fontSize * EM;
     const lines = [];
     for (const paragraph of paragraphs) {
-      if (wrap === 'none' || paragraph.width <= limit) {
+      if (wrap === 'none' || within(paragraph.width, limit)) {
         lines.push(paragraph.line);
         continue;
       }
@@ -88,7 +96,7 @@ export function textLayout(text, definition, width, height, measure) {
       if (!spans.length) lines.push('');
       for (let start = 0; start < spans.length;) {
         const slice = count => paragraph.line.slice(spans[start][0], spans[start + count - 1][1]);
-        const length = Math.max(1, prefixLength(spans.length - start, n => lineWidth(slice(n)) <= limit));
+        const length = Math.max(1, prefixLength(spans.length - start, n => within(lineWidth(slice(n)), limit)));
         lines.push(slice(length));
         start += length;
       }
@@ -103,9 +111,9 @@ export function textLayout(text, definition, width, height, measure) {
     const min = size === 'contain' ? 0 : size.min;
     const max = size === 'contain' ? Infinity : size.max;
     const ceiling = Math.min(max, height / hardLines.length / LINE_HEIGHT);
-    let widest = 0;
-    for (const paragraph of paragraphs) widest = Math.max(widest, paragraph.width);
-    const unwrapped = widest ? Math.min(ceiling, width / widest * EM) : ceiling;
+    const unwrappedBlock = blockMetrics(hardLines);
+    const unwrapped = Math.min(ceiling, height * EM / unwrappedBlock.height,
+      unwrappedBlock.width ? width * EM / unwrappedBlock.width : Infinity);
     fontSize = Math.max(min, unwrapped);
     if (wrap !== 'none' && ceiling > fontSize && paragraphs.some(paragraph => {
       const spans = paragraph.spans ??= breakSpans(paragraph.line, wrap);
@@ -113,9 +121,8 @@ export function textLayout(text, definition, width, height, measure) {
     })) {
       // A larger size can fit once a paragraph is split across multiple lines.
       function fits(size) {
-        const lines = linesAt(size);
-        return lines.length * LINE_HEIGHT * size <= height &&
-          lines.every(line => lineWidth(line) * size / EM <= width);
+        const block = blockMetrics(linesAt(size));
+        return within(block.height * size, height * EM) && within(block.width * size, width * EM);
       }
       if (fits(ceiling)) fontSize = ceiling;
       else {
@@ -139,27 +146,21 @@ export function textLayout(text, definition, width, height, measure) {
   if (truncated) lines = lines.slice(0, rowLimit);
   if (ellipsis) {
     lines = lines.map((line, index) => {
-      if (!(truncated && index === lines.length - 1) && lineWidth(line) <= limit) return line;
-      if (lineWidth('…') > limit) return '';
+      if (!(truncated && index === lines.length - 1) && within(lineWidth(line), limit)) return line;
+      if (!within(lineWidth('…'), limit)) return '';
       const chars = graphemes(line);
-      const length = prefixLength(chars.length, n => lineWidth(chars.slice(0, n).join('') + '…') <= limit);
+      const length = prefixLength(chars.length, n => within(lineWidth(chars.slice(0, n).join('') + '…'), limit));
       return chars.slice(0, length).join('') + '…';
     });
   }
-  let ascent = 0, descent = 0, inkWidth = 0;
-  for (const line of lines) {
-    const m = metric(line);
-    ascent = Math.max(ascent, m.actualBoundingBoxAscent * scale);
-    descent = Math.max(descent, m.actualBoundingBoxDescent * scale);
-    inkWidth = Math.max(inkWidth, (m.actualBoundingBoxLeft + m.actualBoundingBoxRight) * scale);
-  }
-  const inkHeight = ascent + descent + advance * (lines.length - 1);
+  const block = blockMetrics(lines);
+  const inkWidth = block.inkWidth * scale, inkHeight = block.inkHeight * scale;
   const center = (width - inkWidth) * align[0] + inkWidth / 2;
-  const baseline = Math.max(0, height - inkHeight) * align[1] + ascent;
+  const baseline = (height - inkHeight) * align[1] + block.ascent * scale;
   const positioned = lines.map((line, index) => {
     const m = metric(line);
     return {text: line, x: center + (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) * scale / 2,
       y: baseline + advance * index};
   });
-  return {fontSize, lines: positioned, clipped: inkWidth > width || inkHeight > height};
+  return {fontSize, lines: positioned, clipped: !within(inkWidth, width) || !within(inkHeight, height)};
 }

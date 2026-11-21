@@ -67,8 +67,8 @@ authored opacity on text and images and preserves rectangle opacity.
 
 Use `frame.inset` for element spacing in v1. A number applies to all sides and an
 object supplies individual `top/right/bottom/left` values in local units. A negative
-side extends the available area. The reader folds older v1 `frame.margin` values
-into the inset once after overrides. The importer handles Pixi padding and margins
+side extends the available area. Per-element overrides can replace individual
+inset sides. The importer handles Pixi padding and margins
 by component: a background fills the owner, bars and icons retain their padded
 size and only anchored edges shift, and all four text margins affect fitting.
 Fitted text preserves the padded center on each unanchored axis. `fitAlign`
@@ -106,12 +106,9 @@ const equipmentName = {
 | `fitAlign` | Aligns the text block within the inset frame. Defaults to `'center'` and accepts the same edges and corners as `frame.anchor`. |
 
 Zoom scales text along with the drawing. Layout uses the renderer's 600-weight
-sans-serif font. Fixed and ranged text and automatic wrapping use a 1.25 em
-line advance. At the minimum size, a ranged label applies its overflow policy.
-Existing v1 `fit: 'contain'` is accepted. Specify only one of `fit` and `font`.
-An element with no text policy keeps its existing label behavior. Automatic
-wrapping or ellipsis with no size uses 14 diagram units. Historical top-level
-`fontSize` metadata has no rendering effect.
+sans-serif font and a 1.25 em line advance. Omitting `font.size` uses 14
+diagram units. A label at its minimum size applies the selected overflow policy.
+The reader validates element and frame fields when admitting the document.
 
 ## Headless structure queries
 
@@ -406,9 +403,9 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
 - Numeric labels can share a viewer-owned 512×512 bitmap glyph page. The atlas
   uses the existing 600-weight system sans-serif. The renderer measures whole
   lines, preserves their authored order and writes each glyph into its label's
-  position in the existing instance runs. It admits up to two lines and 32
-  characters, with at most 2,048 active glyphs per 512-element block.
-  Other scripts, unsupported CSS fills, wide default lines, highly magnified or
+  position in the existing instance runs. It admits numeric labels of up to 32
+  characters including line breaks, with at most 2,048 active glyphs per
+  512-element block. Other scripts, unsupported CSS fills, clipped text, highly magnified or
   very small glyphs, and labels exceeding the slot budget use the whole-string
   Canvas path. Hiding a label drops its layout reference. The page is created
   on demand, reused across zoom changes, and released with the viewer.

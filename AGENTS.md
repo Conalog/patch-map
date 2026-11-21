@@ -63,7 +63,9 @@ Preserve Flutter/shared assets, the original fixture and lab results.
 
 - Preserve unrelated worktree changes and remove code made obsolete by the
   change. Do not retain old paths, branch-specific guidance, migration aliases,
-  or compatibility layers without a current product requirement.
+  or compatibility layers without a current product requirement. Before the first
+  Three.js release, apply [D40](docs/rebuild/DECISIONS.md) to schema and API changes.
+  Update local callers and fixtures together. Pixi blueprints enter through the explicit converter.
 - Production code must not import tests, verification or performance tooling.
   Keep renderer dependencies within the boundaries in
   `docs/engineering/architecture.md`.

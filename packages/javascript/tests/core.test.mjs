@@ -116,7 +116,7 @@ test('a replaced subscription only receives changes committed after it subscribe
 });
 
 test('malformed override bounds and geometry fail admission instead of first render', () => {
-  for (const frame of [null, {width: 'invalid'}, {height: 'Infinity%'}, {margin: {bottom: NaN}}]) {
+  for (const frame of [null, {width: 'invalid'}, {height: 'Infinity%'}, {inset: {bottom: NaN}}, {inset: {x: 2}}, {margin: 2}, {inset: 3, margin: {top: 2}}]) {
     const f = fixture();
     const entry = f.appearance.layoutView.scene[2];
     const id = f.appearance.definitions[entry.definition].elements[0].id;
@@ -255,27 +255,27 @@ test('a renderer plus service observer accepts 9336 inputs once without cloning 
   core.dispose();
 });
 
-test('stored v1 margin folds into inset after named, scene, cell and tree overrides', () => {
+test('inset sides merge across named, scene, cell and tree overrides', () => {
   const doc = {schemaVersion: 1, structure: [
     {kind: 'grid', id: 'g', placement: {x: 0, y: 0}, cellBounds: {width: 40, height: 80},
       rows: 1, columns: 3, gap: {x: 0, y: 0}},
   ], appearance: {
     definitions: {panel: {elements: [{id: 'mark', kind: 'rect',
-      frame: {inset: 3, margin: {top: 4, right: 2}}}]}},
+      frame: {inset: 3}}]}},
     layoutView: {scene: [{ref: 'g', definition: 'panel',
-      overrides: {elements: [{id: 'mark', frame: {margin: {top: 6}}}]},
-      cellOverrides: [{cell: [0, 1], overrides: {elements: [{id: 'mark', frame: {margin: {right: 9}}}]}}]}]},
+      overrides: {elements: [{id: 'mark', frame: {inset: {top: 6}}}]},
+      cellOverrides: [{cell: [0, 1], overrides: {elements: [{id: 'mark', frame: {inset: {right: 9}}}]}}]}]},
     treeView: {defaultNode: {definition: 'panel', size: {width: 20, height: 30}},
-      roots: ['g.0.0'], nodes: [{ref: 'g.0.0', overrides: {elements: [{id: 'mark', frame: {margin: {top: 1}}}]}}]},
+      roots: ['g.0.0'], nodes: [{ref: 'g.0.0', overrides: {elements: [{id: 'mark', frame: {inset: {top: 1}}}]}}]},
   }};
   const original = structuredClone(doc);
   for (const view of ['layoutView', 'treeView']) {
     const core = createDocumentCore(doc, view);
     try {
       const frame = id => core.objects.get(id).appearance.elements[0].frame;
-      assert.deepEqual(frame('g.0.0'), {inset: {top: view === 'treeView' ? 4 : 9, right: 5, bottom: 3, left: 3}});
+      assert.deepEqual(frame('g.0.0'), {inset: {top: view === 'treeView' ? 1 : 6, right: 3, bottom: 3, left: 3}});
       if (view === 'layoutView') {
-        assert.deepEqual(frame('g.0.1').inset, {top: 9, right: 12, bottom: 3, left: 3});
+        assert.deepEqual(frame('g.0.1').inset, {top: 6, right: 9, bottom: 3, left: 3});
         const {bindings} = core.paintPlan();
         assert.equal(bindings.get('g.0.0').elements, bindings.get('g.0.2').elements);
       }

@@ -9,7 +9,7 @@ export async function verifyCamera(page) {
     const doc = {schemaVersion: 1,
       structure: rows.map(([id,x,y,width,height]) => ({kind:'object', id, placement:{x,y}, bounds:{width,height}})),
       appearance:{definitions:{body:{elements:[{id:'body',kind:'rect',fill:'#dd4444'}]},
-        label:{elements:[{id:'label',kind:'text',fit:'contain',text:'88',fill:'#0055ff'}]}},
+        label:{elements:[{id:'label',kind:'text',font:{size:'contain'},text:'88',fill:'#0055ff'}]}},
         layoutView:{scene:rows.map(([ref], i) => ({ref,definition:i < 2 ? 'body' : 'label'}))}}};
     const frames = [];
     const viewer = createDiagnosticViewer(host, {document:doc, backend:window.patchmapBackend, capture:true, pixelRatio:1,

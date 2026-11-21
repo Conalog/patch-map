@@ -1,20 +1,12 @@
 // Element projection is shared by drawing and the owner's extended hit area.
 // Coordinates stay in the object's pre-rotation local frame until publication.
-// Fractions of the space left after sizing. Legacy "none" starts at the owner origin.
+// Fractions of the space left after sizing. "none" starts at the owner origin.
 export const frameAnchors = Object.freeze({
   center: [.5, .5], top: [.5, 0], bottom: [.5, 1],
   left: [0, .5], right: [1, .5],
   'left-top': [0, 0], 'right-top': [1, 0], 'left-bottom': [0, 1], 'right-bottom': [1, 1],
   none: [0, 0],
 });
-export function labelRectangle(rectangle, anchor, fit, y = rectangle.y, fullHeight = rectangle.height) {
-  const width = fit ? rectangle.width : Math.min(rectangle.width, 70);
-  const height = fit ? fullHeight : Math.min(fullHeight, 32);
-  return {x: rectangle.x + (rectangle.width - width) / 2,
-    y: frameAnchors[anchor ?? 'center'][1] === 0 ? y : y + (fullHeight - height) / 2,
-    width, height};
-}
-
 export function projectElement(object, definition, rectangle) {
   const scaleX = object.scaleX ?? 1;
   const scaleY = object.scaleY ?? 1;

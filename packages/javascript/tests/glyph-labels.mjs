@@ -37,42 +37,34 @@ export async function verifyGlyphLabels(page) {
       const tint = '#82c0f0';
       function png(text) {
         const canvas = document.createElement('canvas');
-        canvas.width = 256;
-        canvas.height = fit && !tiny ? 164 : 128;
+        const longest = Math.max(frame.width, frame.height);
+        canvas.width = Math.max(1, Math.round(frame.width / longest * 256));
+        canvas.height = Math.max(1, Math.round(frame.height / longest * 256));
         const context = canvas.getContext('2d');
         context.fillStyle = color;
         context.textAlign = 'center';
+        context.font = '600 64px sans-serif';
+        context.textBaseline = 'alphabetic';
         const lines = text.split('\n');
-        if (fit) {
-          context.font = '600 64px sans-serif';
-          context.textBaseline = 'alphabetic';
-          const metrics = lines.map(line => context.measureText(line));
-          const inkWidth = Math.max(1, ...metrics.map(m => m.actualBoundingBoxLeft + m.actualBoundingBoxRight));
-          const ascent = Math.max(0, ...metrics.map(m => m.actualBoundingBoxAscent));
-          const descent = Math.max(0, ...metrics.map(m => m.actualBoundingBoxDescent));
-          const advance = ascent + descent + 10;
-          const inkHeight = Math.max(1, ascent + descent + (lines.length - 1) * advance);
-          const scale = Math.min(canvas.width * .96 / inkWidth, canvas.height * .96 / inkHeight);
-          // Independent visible-block placement, never the production fit helper.
-          const horizontal = fitAlign?.startsWith('left') ? 0 : fitAlign?.startsWith('right') ? 1 : .5;
-          const vertical = fitAlign?.endsWith('top') ? 0 : fitAlign?.endsWith('bottom') ? 1 : .5;
-          const spareX = canvas.width - inkWidth * scale;
-          const spareY = canvas.height - inkHeight * scale;
-          const centerX = horizontal === .5 ? canvas.width / 2 : spareX * horizontal + inkWidth * scale / 2;
-          context.translate(centerX, spareY * vertical);
-          context.scale(scale, scale);
-          lines.forEach((line, index) => {
-            const m = metrics[index];
-            context.fillText(line, (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2, ascent + index * advance);
-          });
-        } else {
-          context.font = '600 28px sans-serif';
-          context.textBaseline = 'middle';
-          lines.forEach((line, index) => context.fillText(line, 128, 64 + (index - (lines.length - 1) / 2) * 32, 248));
-        }
+        const metrics = lines.map(line => context.measureText(line));
+        const measuredWidth = Math.max(1, ...metrics.map(m => Math.max(m.width, m.actualBoundingBoxLeft + m.actualBoundingBoxRight)));
+        const fontSize = fit ? Math.min(frame.height / lines.length / 1.25, frame.width / measuredWidth * 64) : 14;
+        const scale = fontSize / 64;
+        const ascent = Math.max(0, ...metrics.map(m => m.actualBoundingBoxAscent)) * scale;
+        const descent = Math.max(0, ...metrics.map(m => m.actualBoundingBoxDescent)) * scale;
+        const inkWidth = Math.max(0, ...metrics.map(m => m.actualBoundingBoxLeft + m.actualBoundingBoxRight)) * scale;
+        const inkHeight = ascent + descent + (lines.length - 1) * fontSize * 1.25;
+        const horizontal = fitAlign?.startsWith('left') ? 0 : fitAlign?.startsWith('right') ? 1 : .5;
+        const vertical = fitAlign?.endsWith('top') ? 0 : fitAlign?.endsWith('bottom') ? 1 : .5;
+        const centerX = (frame.width - inkWidth) * horizontal + inkWidth / 2;
+        const top = Math.max(0, frame.height - inkHeight) * vertical;
+        context.scale(canvas.width / frame.width * scale, canvas.height / frame.height * scale);
+        lines.forEach((line, index) => context.fillText(line,
+          centerX / scale + (metrics[index].actualBoundingBoxLeft - metrics[index].actualBoundingBoxRight) / 2,
+          (top + ascent + index * fontSize * 1.25) / scale));
         return {source: canvas.toDataURL()};
       }
-      const frame = tiny ? {width: 4, height: 2} : fit ? {width: 100, height: 64} : {width: 70, height: 32};
+      const frame = tiny ? {width: 4, height: 2} : {width: 100, height: 64};
       if (frameAnchor) frame.anchor = frameAnchor;
       const assets = Object.fromEntries(words.map((text, index) => [index, png(text)]));
       const structure = ['A', 'B'].map((id, index) => ({kind: 'object', id,
@@ -158,7 +150,7 @@ export async function verifyGlyphLabels(page) {
       }
       function camera(zoom, clipped = false) {
         for (const unit of [viewer, reference]) unit.diagnostics.setCamera({animation: false, zoom,
-          pan: {x: clipped ? width - 50 * zoom : width / 2 - 50 * zoom,
+          pan: {x: clipped ? width - (fitAlign?.startsWith('right') ? 90 : 50) * zoom : width / 2 - 50 * zoom,
             y: clipped ? -32 * zoom : height / 2 - 32 * zoom}});
       }
       function cleanup() {
@@ -173,8 +165,8 @@ export async function verifyGlyphLabels(page) {
           initialCamera: {pan: {x: 20, y: 20}, zoom: 1}};
         viewer = createDiagnosticViewer(hosts[0], {...options,
           document: {schemaVersion: 1, structure, appearance: {definitions: {label: {elements: [base,
-            {id: 'title', kind: 'text', text: {input: 'label'}, fill: color, tint, ...(fit ? {fit: 'contain'} : {}),
-              ...(fitAlign ? {fitAlign} : {}), ...(tiny || frameAnchor ? {frame} : {})}, tail]}}, layoutView: {scene}}}});
+            {id: 'title', kind: 'text', text: {input: 'label'}, fill: color, tint, ...(fit ? {font: {size: 'contain'}} : {}),
+              ...(fitAlign ? {fitAlign} : {}), frame}, tail]}}, layoutView: {scene}}}});
         viewer.on('click', event => picked.push(event.objectId));
         reference = createDiagnosticViewer(hosts[1], {...options, document: {schemaVersion: 1, structure, appearance: {assets,
           definitions: {label: {elements: [base, ...words.map((_, i) => ({id: `image${i}`, kind: 'image',
@@ -272,7 +264,7 @@ export async function verifyGlyphLabels(page) {
         // WebGPU image/label materials can differ by one color channel after
         // sampling; WebGL2 permits the stronger whole-frame PNG equality check.
         if (result.backend === 'webgl2' && fit && (!fitAlign || fitAlign === 'center') && observed.zoom === 4) {
-          assert.equal(observed.meanChannelDelta, 0, `legacy centered Canvas pixels changed: ${description}`);
+          assert.equal(observed.meanChannelDelta, 0, `centered Canvas pixels changed: ${description}`);
         }
       }
       if (fitAlign || frameAnchor) {
@@ -309,11 +301,11 @@ export async function verifyGlyphLabels(page) {
   assert.ok(results.some(result => result.cases.some(observed => observed.glyphLabels > 0)),
     'numeric atlas path was never exercised');
   assert.equal(failures.length, 0, failures.join("\n"));
-  results.push({fit: 'alignment-cache', cases: [], cache: await verifyFittedTextCache(page)});
+  results.push({fit: 'alignment-cache', cases: [], cache: await verifyTextAlignmentCache(page)});
   return results;
 }
 
-async function verifyFittedTextCache(page) {
+async function verifyTextAlignmentCache(page) {
   const result = await page.evaluate(async () => {
     const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const host = document.body.appendChild(document.createElement('div'));
@@ -326,7 +318,7 @@ async function verifyFittedTextCache(page) {
           structure: ids.map((id, index) => ({kind: 'object', id, placement: {x: index * 150, y: 0},
             bounds: {width: 100, height: 64}})),
           appearance: {layoutView: {scene: ids.map(ref => ({ref, definition: {elements: [
-            {id: 'text', kind: 'text', fit: 'contain', text: {input: 'label'}, fill: '#123456',
+            {id: 'text', kind: 'text', font: {size: 'contain'}, text: {input: 'label'}, fill: '#123456',
               ...(ref === 'default' ? {} : {fitAlign: ref})},
           ]}}))}}}});
       const update = text => viewer.objects.updateMany(ids.map(objectId => ({objectId, inputs: {label: text}})));
