@@ -89,7 +89,7 @@ export async function verifyViewHighlight(page) {
       const appearance = factors => ({assets: Object.fromEntries(ids.map(id => ['icon' + id, {source: image(.5 * (factors[id] ?? 1))}])),
         definitions: Object.fromEntries(ids.map(id => [id, {elements: elements.map(element => {
           const copy = structuredClone(element), factor = factors[id] ?? 1;
-          if (copy.kind === 'rect') copy.opacity = (copy.opacity ?? 1) * factor;
+          if (copy.kind === 'rect') copy.alpha = (copy.alpha ?? 1) * factor;
           else if (copy.kind === 'text') {
             const alpha = copy.fill.length === 9 ? Number.parseInt(copy.fill.slice(7), 16) / 255 : 1;
             copy.fill = copy.fill.slice(0, 7) + Math.round(alpha * factor * 255).toString(16).padStart(2, '0');

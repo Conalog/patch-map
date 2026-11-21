@@ -118,7 +118,7 @@ test('fixture text tint and style alpha follow the shared Pixi component policy'
   const elements=document.appearance.definitions.item.elements;
   assert.deepEqual(elements.map(element=>element.fill),['#000000','#00ff00','#ffffff']);
   assert.deepEqual(elements.map(element=>element.overflow),['clip','ellipsis','clip']);
-  assert.deepEqual(elements.map(element=>element.opacity),[0,.5,undefined]);
+  assert.deepEqual(elements.map(element=>element.alpha),[0,.5,undefined]);
   assert.ok(!losses.some(row=>row.field.endsWith('.alpha') || row.field.endsWith('.opacity')));
 });
 
@@ -186,7 +186,7 @@ test('migration reports joined translucent path limitations and rejects unsuppor
   source[2].style.opacity=.5;
   const result=convertKuchinashiV1(source);
   assert.deepEqual(result.losses.map(row=>row.field),['style.join','style.opacity']);
-  assert.equal(result.document.appearance.layoutView.scene[2].definition.opacity,.5);
+  assert.equal(result.document.appearance.layoutView.scene[2].definition.alpha,.5);
   source[0].item.components[0].attrs={angle:30};
   assert.throws(()=>convertKuchinashiV1(source),/G.components.0.attrs.*rotation/);
 });
@@ -230,7 +230,7 @@ test('arbitrary IDs and authored icon order preserve safe dictionaries and URL-t
     }
   }
   assert.deepEqual(definitions.__proto__.elements.map(row=>row.id),['text','second','first']);
-  assert.deepEqual(definitions.__proto__.elements.map(row=>row.opacity),[.5,.5,.5]);
+  assert.deepEqual(definitions.__proto__.elements.map(row=>row.alpha),[.5,.5,.5]);
   for(const element of definitions.__proto__.elements.filter(row=>row.kind==='image')) {
     const original=element.id==='first' ? first:second;
     assert.equal(element.asset,result.resources.get(original));

@@ -71,9 +71,9 @@ export async function verifyGlyphLabels(page) {
       const assets = Object.fromEntries(words.map((text, index) => [index, png(text)]));
       const structure = ['A', 'B'].map((id, index) => ({kind: 'object', id,
         placement: {x: index * 15, y: index * 7}, bounds: {width: 100, height: frameAnchor ? 100 : 64}}));
-      const base = {id: 'base', kind: 'rect', fill: {input: 'background'}, opacity: .35,
+      const base = {id: 'base', kind: 'rect', fill: {input: 'background'}, alpha: .35,
         visible: {input: 'overlap'}};
-      const tail = {id: 'tail', kind: 'rect', fill: '#18c456', opacity: .3,
+      const tail = {id: 'tail', kind: 'rect', fill: '#18c456', alpha: .3,
         frame: {height: 10, anchor: 'bottom'}, visible: {input: 'overlap'}};
       const scene = ['A', 'B'].map(ref => ({ref, definition: 'label'}));
       const hosts = [0, 500].map(left => {

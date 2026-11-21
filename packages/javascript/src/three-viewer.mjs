@@ -321,7 +321,7 @@ export function mountViewer(container, options = {}, diagnostics) {
         const binding = bindings.get(entry.id);
         const object = readObjectGeometry(core, entry.id);
         const elements = binding.elements.map(definition => {
-          const opacity = typeof definition.opacity === 'number' ? definition.opacity : 1;
+          const opacity = typeof definition.alpha === 'number' ? definition.alpha : 1;
           const material = definition.kind === 'rect'
             ? rectMaterial(typeof definition.fill === 'string' ? definition.fill : '#ffffff', definition.radius, opacity, 0, definition.border)
             : new THREE.MeshBasicMaterial({...layer, opacity});
@@ -363,7 +363,7 @@ export function mountViewer(container, options = {}, diagnostics) {
           ? core.structure.get(entry.id).links
           : entry.style.points.slice(1).map((point, i) => ({a: entry.style.points[i], b: point}));
         const radius = entry.style.cap === 'round' ? (entry.style.width ?? 1) / 2 : 0;
-        const meshes = lines.map(() => meshFor(rectMaterial(entry.style.color, radius, entry.style.opacity ?? 1), group));
+        const meshes = lines.map(() => meshFor(rectMaterial(entry.style.color, radius, entry.style.alpha ?? 1), group));
         nodes.set(entry.id, {...entry, group, lines, meshes});
       }
       dirty.add(entry.id);
@@ -614,8 +614,8 @@ export function mountViewer(container, options = {}, diagnostics) {
     const {definition, mesh, image, tint} = element;
     const isText = definition.kind === 'text';
     const inputs = isText ? node.target : node.display;
-    if (definition.opacity?.input !== undefined) {
-      const opacity = resolve(definition.opacity, node.target);
+    if (definition.alpha?.input !== undefined) {
+      const opacity = resolve(definition.alpha, node.target);
       mesh.material.opacity = Number.isFinite(opacity) ? Math.max(0, Math.min(1, opacity)) : 1;
     }
     const fractionSource = definition.frame?.heightFraction;

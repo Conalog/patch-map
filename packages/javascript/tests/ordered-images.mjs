@@ -23,10 +23,10 @@ export async function verifyOrderedImages(page) {
             visible: toggle ? {input: toggle} : true, frame: {width: 40, height: 36}};
         };
         definitions[id] = {elements: [
-          {kind: 'rect', id: 'base', fill: '#786254', opacity: .66}, img(0, 'first'),
+          {kind: 'rect', id: 'base', fill: '#786254', alpha: .66}, img(0, 'first'),
           {kind: 'text', id: 'label', text: {input: 'word'}, fill: '#aabbcc', frame: {height: 14}},
           img(1, 'second'), ...(index === 6 ? [img(2)] : []),
-          {kind: 'rect', id: 'top', fill: '#5df046', opacity: .31, frame: {width: 20, height: 12}},
+          {kind: 'rect', id: 'top', fill: '#5df046', alpha: .31, frame: {width: 20, height: 12}},
         ]};
         scene.push({ref: id, definition: id});
       }

@@ -186,8 +186,8 @@ test('alpha reverse maps v1 default font and explicit text policies',()=>{
 test('alpha comparison retains partial static rectangle bounds and authored paint attributes',()=>{
   const fixture=storedFixture();
   const body=fixture.document.appearance.definitions.panel.elements[0];
-  Object.assign(body,{radius:3,opacity:.5,border:{width:2,color:'#111'},frame:{inset:4,width:'50%',height:20,anchor:'bottom',x:2,y:-3}});
-  fixture.document.appearance.layoutView.scene[1].definition.opacity = .25;
+  Object.assign(body,{radius:3,alpha:.5,border:{width:2,color:'#111'},frame:{inset:4,width:'50%',height:20,anchor:'bottom',x:2,y:-3}});
+  fixture.document.appearance.layoutView.scene[1].definition.alpha = .25;
   const {records}=adaptV1ToAlpha(fixture,{usesBar:true,usesText:false,formatText:String},200);
   const item=records[0].item;
   const component=item.components.find(row=>row.id==='body');

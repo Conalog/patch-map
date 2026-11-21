@@ -43,9 +43,9 @@ export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}, animati
       const [alignX, alignY] = frameAnchors[anchor];
       const x = rectangle.x - (anchor === 'none' ? 0 : reference.x + (reference.width - rectangle.width) * alignX);
       const y = rectangle.y - (anchor === 'none' ? 0 : reference.y + (reference.height - rectangle.height) * alignY);
-      const opacity = resolve(element.opacity, inputs ?? {});
+      const alpha = resolve(element.alpha, inputs ?? {});
       const attrs = {...(x === 0 ? {} : {x}), ...(y === 0 ? {} : {y}),
-        ...(Number.isFinite(opacity) && opacity !== 1 ? {alpha: Math.max(0, Math.min(1, opacity))} : {})};
+        ...(Number.isFinite(alpha) && alpha !== 1 ? {alpha: Math.max(0, Math.min(1, alpha))} : {})};
       if (element.kind === 'text') {
         // Native alpha text metrics remain the comparison baseline; its fit
         // box and glyph alignment still follow the same v1 element rectangle.
@@ -129,7 +129,7 @@ export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}, animati
       const style = definition(entry.definition);
       return {id: row.id, type: 'relations', links: row.links, show: entry.visible !== false,
         style: {color: style.color, width: style.width, cap: style.cap, join: style.join,
-          ...(style.opacity !== undefined ? {alpha: style.opacity} : {})}};
+          ...(style.alpha !== undefined ? {alpha: style.alpha} : {})}};
     }
     throw new Error('alpha comparison does not support this layout entry');
   });

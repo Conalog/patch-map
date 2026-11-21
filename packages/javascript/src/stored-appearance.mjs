@@ -50,7 +50,7 @@ function overrideDefinition(base, patch) {
 function validateLine(line) {
   check(line.kind === 'line' && (line.width === undefined || (Number.isFinite(line.width) && line.width >= 0)) &&
     (line.color === undefined || typeof line.color === 'string') &&
-    (line.opacity === undefined || (Number.isFinite(line.opacity) && line.opacity >= 0 && line.opacity <= 1)) &&
+    (line.alpha === undefined || (Number.isFinite(line.alpha) && line.alpha >= 0 && line.alpha <= 1)) &&
     (line.cap === undefined || ['butt', 'round', 'square'].includes(line.cap)) &&
     (line.join === undefined || ['round', 'miter', 'bevel'].includes(line.join)), 'INVALID_LINE_DEFINITION');
 }
@@ -75,7 +75,7 @@ export function compileStoredAppearance(input, graph, selectedView) {
     check(record(def), 'INVALID_DEFINITION');
     checkVisibility(def);
     if (def.kind === 'line') {
-      allowed(def, ['kind','color','width','cap','join','opacity','visible'], 'INVALID_LINE_DEFINITION');
+      allowed(def, ['kind','color','width','cap','join','alpha','visible'], 'INVALID_LINE_DEFINITION');
       validateLine(def);
       return;
     }
@@ -165,10 +165,10 @@ export function compileStoredAppearance(input, graph, selectedView) {
     check(id(entry.id) && !structural(entry.id), 'DECORATION_ID_CONFLICT');
     reserve(entry.id);
     if (entry.kind === 'polyline') {
-      allowed(entry, ['id','kind','points','definition','overrides','width','color','cap','join','opacity','visible'], 'INVALID_POLYLINE');
+      allowed(entry, ['id','kind','points','definition','overrides','width','color','cap','join','alpha','visible'], 'INVALID_POLYLINE');
       check(array(entry.points, 'INVALID_POLYLINE').every(p=>Array.isArray(p) && p.length===2 && p.every(Number.isFinite)), 'INVALID_POLYLINE');
       const line = {...definition(entry.definition ?? {kind:'line'}, entry.overrides, true)};
-      for (const key of ['width','color','cap','join','opacity']) if (Object.hasOwn(entry,key)) line[key]=entry[key];
+      for (const key of ['width','color','cap','join','alpha']) if (Object.hasOwn(entry,key)) line[key]=entry[key];
       validateLine(line);
       checkVisibility(entry);
       layoutScene.push({...line,id:entry.id,points:entry.points,visible:entry.visible ?? line.visible,kind:'polyline'});

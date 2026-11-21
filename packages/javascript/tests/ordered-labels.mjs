@@ -57,9 +57,9 @@ export async function verifyOrderedLabels(page) {
       {kind: 'object', id: 'C', placement: {x: 190, y: 100, angle: 27}, bounds: {width: 100, height: 64}},
     ];
     const frame = {width: 70, height: 32};
-    const base = {id: 'base', kind: 'rect', fill: {input: 'background'}, opacity: .5,
+    const base = {id: 'base', kind: 'rect', fill: {input: 'background'}, alpha: .5,
       radius: 6, border: {width: 2, color: '#3ac4d5'}};
-    const trailing = {id: 'trailing', kind: 'rect', fill: '#22ff66', opacity: .3,
+    const trailing = {id: 'trailing', kind: 'rect', fill: '#22ff66', alpha: .3,
       frame: {height: 12, anchor: 'bottom'}};
     const scene = ids.map(ref => ({ref, definition: 'panel'}));
     const host = document.createElement('div');

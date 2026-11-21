@@ -51,8 +51,8 @@ test('unrepresented font, line, wrap-width and visible-overflow behavior is repo
 
 test('Pixi text style alpha contributes a bounded opacity multiplier',()=>{
   for(const [alpha,expected] of [[0,0],[.5,.5],[1,1],[undefined,1],[-.5,0],[1.5,1],['0.5',1]]) {
-    const {opacity,losses}=blueprintText({fontSize:12,overflow:'hidden',alpha});
-    assert.equal(opacity,expected);
+    const {alpha:result,losses}=blueprintText({fontSize:12,overflow:'hidden',alpha});
+    assert.equal(result,expected);
     assert.equal(losses.some(row=>row.field==='alpha'), typeof alpha === 'string');
   }
 });

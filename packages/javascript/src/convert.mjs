@@ -221,8 +221,8 @@ export function convertBlueprint(data, options = {}) {
           ? {}
           : { orientation: 'readable' }),
       };
-      const opacity = finite(alpha * (component.attrs?.alpha ?? 1), id, 'opacity', 0);
-      if (opacity > 1) fail(id, 'opacity', 'expected opacity at most 1');
+      const componentAlpha = finite(alpha * (component.attrs?.alpha ?? 1), id, 'alpha', 0);
+      if (componentAlpha > 1) fail(id, 'alpha', 'expected alpha at most 1');
       if (
         blueprintRotation(component.attrs) !== 0 ||
         (component.attrs?.scaleX ?? 1) !== 1 ||
@@ -248,7 +248,7 @@ export function convertBlueprint(data, options = {}) {
           id: `${componentId}:asset:${Object.keys(binding.variants).length}`,
           kind: 'image',
           asset,
-          ...(opacity !== 1 ? {opacity} : {}),
+          ...(componentAlpha !== 1 ? {alpha: componentAlpha} : {}),
           frame: overrideFrame(frame, variant?.frame),
           visible: { input: visibleKey },
           tint: resolveColor(variant?.tint ?? component.tint ?? 0xffffff),
@@ -264,7 +264,7 @@ export function convertBlueprint(data, options = {}) {
       } else if (component.type === 'text') {
         const textStyle = component.style ?? {};
         const text = blueprintText(textStyle, style, naturalSize);
-        const textOpacity = opacity * text.opacity;
+        const textAlpha = componentAlpha * text.alpha;
         const fitAlign = style.fitAlign ?? (standaloneText ? 'left-top' :
           frame.anchor === 'none' ? 'left-top' : frame.anchor);
         elements.push({
@@ -273,7 +273,7 @@ export function convertBlueprint(data, options = {}) {
           visible: bind('visible', component.show !== false),
           text: bind('text', String(component.text ?? '')),
           fill: bind('fill', resolveColor(blueprintTextColor(component, standaloneText))),
-          ...(textOpacity !== 1 ? {opacity: textOpacity} : {}),
+          ...(textAlpha !== 1 ? {alpha: textAlpha} : {}),
           ...text.policy,
           ...(style.fitAlign !== undefined || (fitAlign && fitAlign !== 'center') ? {fitAlign} : {}),
         });
@@ -288,7 +288,7 @@ export function convertBlueprint(data, options = {}) {
           ...base,
           kind: 'rect',
           visible: bind('visible', component.show !== false),
-          ...(opacity !== 1 ? {opacity} : {}),
+          ...(componentAlpha !== 1 ? {alpha: componentAlpha} : {}),
           fill: bind('fill', compositeColor(fill, tint)),
           radius: typeof source.radius === 'number' ? source.radius : 0,
         };
@@ -299,7 +299,7 @@ export function convertBlueprint(data, options = {}) {
             'per-corner radii are not represented by v1',
           );
         if (chroma(fill).alpha() !== 1) {
-          element.opacity = opacity * chroma(fill).alpha();
+          element.alpha = componentAlpha * chroma(fill).alpha();
           if (source.borderWidth > 0)
             loss(
               id,
@@ -347,15 +347,15 @@ export function convertBlueprint(data, options = {}) {
       reserve(id);
       const transform = multiply(parentMatrix, matrix(item.attrs));
       const shown = visible && item.show !== false;
-      const opacity = alpha * (item.attrs?.alpha ?? 1);
+      const ownerAlpha = alpha * (item.attrs?.alpha ?? 1);
       const target = { ...item, display: item.attrs?.display, parentId, componentBindings: [] };
       targets.set(id, target);
       if (['group', 'layer', 'canvas'].includes(item.type)) {
-        visit(item.children ?? [], transform, id, shown, opacity);
+        visit(item.children ?? [], transform, id, shown, ownerAlpha);
         continue;
       }
       if (item.type === 'relations') {
-        relationRecords.push({ item, shown, opacity });
+        relationRecords.push({ item, shown, alpha: ownerAlpha });
         continue;
       }
       const grid = item.type === 'grid';
@@ -378,7 +378,7 @@ export function convertBlueprint(data, options = {}) {
           components: [
             {
               ...item,
-              // The owner placement already carries this primitive's transform and opacity.
+              // The owner placement already carries this primitive's transform and alpha.
               attrs: {},
               id: 'content',
               type: item.type === 'rect' ? 'background' : item.type === 'image' ? 'icon' : 'text',
@@ -398,7 +398,7 @@ export function convertBlueprint(data, options = {}) {
             },
           ],
         };
-      const converted = components(template, id, bounds ?? {}, opacity);
+      const converted = components(template, id, bounds ?? {}, ownerAlpha);
       target.componentBindings = converted.bindings;
       const definition = `definition:${id}`;
       appearance.definitions[definition] = { elements: converted.elements };
@@ -495,7 +495,7 @@ export function convertBlueprint(data, options = {}) {
   }
   visit(root);
   const connections = new Set();
-  for (const { item, shown, opacity } of relationRecords) {
+  for (const { item, shown, alpha: ownerAlpha } of relationRecords) {
     const links = (item.links ?? []).filter(
       (link) =>
         objectIds.has(link.source) && objectIds.has(link.target) && link.source !== link.target,
@@ -518,7 +518,7 @@ export function convertBlueprint(data, options = {}) {
         width: style.width ?? 1,
         cap: style.cap ?? 'butt',
         join: style.join ?? 'miter',
-        opacity: opacity * (style.opacity ?? style.alpha ?? 1),
+        alpha: ownerAlpha * (style.opacity ?? style.alpha ?? 1),
       },
     });
   }

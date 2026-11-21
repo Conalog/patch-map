@@ -9,7 +9,7 @@ function record(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-const commonFields = ['id', 'kind', 'frame', 'visible', 'orientation', 'extendHitArea', 'opacity'];
+const commonFields = ['id', 'kind', 'frame', 'visible', 'orientation', 'extendHitArea', 'alpha'];
 const elementFields = {
   rect: new Set([...commonFields, 'fill', 'border', 'radius', 'tint']),
   text: new Set([...commonFields, 'text', 'fill', 'font', 'wrap', 'overflow', 'fitAlign']),
@@ -50,7 +50,7 @@ function validateTextPolicy(element) {
 function inputDependencies(elements) {
   const dependencies = new Map();
   for (const [index, element] of elements.entries()) {
-    for (const value of [element.frame?.heightFraction, element.fill, element.text, element.visible, element.opacity]) {
+    for (const value of [element.frame?.heightFraction, element.fill, element.text, element.visible, element.alpha]) {
       if (!slot(value)) continue;
       if (!dependencies.has(value.input)) dependencies.set(value.input, new Set());
       dependencies.get(value.input).add(index);
@@ -103,8 +103,8 @@ function bindAppearance({assets, definitions, scene}, indexLines) {
     if (element.fill !== undefined && typeof element.fill !== 'string' && !slot(element.fill)) {
       throw new Error('INVALID_ELEMENT_FILL');
     }
-    if (element.opacity !== undefined && !slot(element.opacity) &&
-        (!nonnegative(element.opacity) || element.opacity > 1)) throw new Error('INVALID_ELEMENT_OPACITY');
+    if (element.alpha !== undefined && !slot(element.alpha) &&
+        (!nonnegative(element.alpha) || element.alpha > 1)) throw new Error('INVALID_ELEMENT_ALPHA');
     if (element.kind === 'rect' && ((element.radius !== undefined && !nonnegative(element.radius)) ||
         (element.border !== undefined && (!record(element.border) || !nonnegative(element.border.width) ||
           typeof element.border.color !== 'string')))) throw new Error('INVALID_RECT_STYLE');
@@ -192,7 +192,7 @@ function runtimeCore(admitted, projection, view, measureText) {
       appearance = {kind: 'elements', visible: isVisible(ref, binding), elements: structuredClone(binding.elements)};
     } else if (line) {
       const style = {};
-      for (const key of ['width', 'color', 'cap', 'join', 'opacity']) {
+      for (const key of ['width', 'color', 'cap', 'join', 'alpha']) {
         if (Object.hasOwn(line, key)) style[key] = line[key];
       }
       appearance = {kind: line.kind === 'polyline' ? 'polyline' : 'line', visible: line.visible !== false, style};

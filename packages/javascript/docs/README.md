@@ -68,7 +68,8 @@ independent wrap width, custom fonts and line metrics. Standalone Pixi text with
 no authored size becomes a content-sized decoration and a legacy auto-font
 range uses its minimum size, as it does in Pixi without a content frame.
 The importer combines inherited and authored Pixi `attrs.alpha` into element
-`opacity`. For text, it also multiplies the result by `style.alpha`.
+`alpha`. For text, it also multiplies the result by `style.alpha`. Connections
+combine the inherited alpha with the legacy line style's `opacity` or `alpha`.
 
 Use `frame.inset` for element spacing in v1. A number applies to all sides and an
 object supplies individual `top/right/bottom/left` values in local units. A negative
@@ -114,7 +115,7 @@ const zoneName = {id: 'zone-a', kind: 'text', placement: {x: 20, y: 16}, text: '
 | --- | --- |
 | `text` | A string (including empty) or exactly `{input: name}` with a nonempty string name. Omission produces empty text. Runtime input values retain their existing conversion behavior. |
 | `fill` | The final text color as a CSS color string or an input binding, such as `{input: 'labelColor'}`. Defaults to `'#10243b'`. |
-| `opacity` | A number from 0 to 1 or an input binding such as `{input: 'fade'}`. The same field applies to rectangles and images. See [Element opacity](#element-opacity). |
+| `alpha` | A number from 0 to 1 or an input binding such as `{input: 'fade'}`. The same field applies to rectangles and images. See [Element alpha](#element-alpha). |
 | `frame.width`, `frame.height` | Set each axis independently. Omit it to use the inset-adjusted outer size, or the content size if the outer size is absent. Use `'auto'` to size to content even inside an owner. A number sets a size in diagram units. A percentage requires an outer size on that axis. |
 | `font.size` | A positive number fixes the size in diagram units. `{min, max}` selects the largest size that fits both frame dimensions, bounded by the positive limits. `'contain'` fits the block without a size limit. Both fit modes require two frame dimensions that can be resolved before measuring the text. |
 | `wrap` | `'none'` (default) keeps authored lines. `'word'` adds breaks at breakable spaces and keeps unbroken tokens together. `'char'` allows breaks between grapheme clusters, including combined emoji. All three honor explicit line breaks. |
@@ -136,17 +137,17 @@ sans-serif font and a 1.25 em line advance. Omitting `font.size` uses 14
 diagram units. A label at its minimum size applies the selected overflow policy.
 The reader validates element and frame fields when admitting the document.
 
-## Element opacity
+## Element alpha
 
-Rectangles, text and images accept `opacity: 0.5` or a binding such as
-`opacity: {input: 'fade'}`. A binding uses the latest value on the frame that
+Rectangles, text and images accept `alpha: 0.5` or a binding such as
+`alpha: {input: 'fade'}`. A binding uses the latest value on the frame that
 applies the update. Finite runtime numbers are clamped to `[0, 1]`. Missing or
-non-numeric values use the default of `1`. Opacity multiplies the alpha of
+non-numeric values use the default of `1`. Element alpha multiplies the alpha of
 text ink and image pixels. Use `visible` to control visibility and selection
-participation. Connection and polyline styles accept a numeric `opacity`.
+participation. Connection and polyline styles accept a numeric `alpha`.
 
 ```js
-const label = {id: 'status', kind: 'text', text: 'Standby', opacity: {input: 'fade'}};
+const label = {id: 'status', kind: 'text', text: 'Standby', alpha: {input: 'fade'}};
 viewer.objects.update('inverter-1', {inputs: {fade: 0.5}});
 ```
 
