@@ -28,7 +28,7 @@ D41의 축별 크기 정책을 v1 저장 문서와 뷰어에 적용했다. 텍�
 
 Chrome 158의 WebGL2와 WebGPU에서 화면 밖 라벨이 길어지면 나타나는 동작, 세 줄로 늘어나는 장식의 픽셀과 카메라 맞춤, 선택 영역의 확장과 삭제를 확인했다. 기존 9,336패널 텍스트 부하에서 WebGL2 프레임 간격 p95는 변경 전후 모두 16.8ms였고 최종 값 불일치는 0건이었다. 가시 변경의 첫 제출 p95는 변경 전 31.7–40.2ms, 변경 후 41.0–44.8ms로 모두 실행 예산 이내였다. [브라우저 검사](../../packages/javascript/tests/text-layout-browser.mjs)
 
-Pixi 변환에서 독립 텍스트의 작성 원점과 `attrs.rotation`을 반영하고, 크기가 없는 독립 텍스트를 내용 크기의 장식으로 옮긴다. 장비 내부 라벨은 Pixi처럼 `tint`를 쓰며 기본은 흰색이다. Chrome 158에서 Pixi alpha.12와 대조한 결과, WebGL2와 WebGPU 모두 2배 확대 시 독립 라벨의 왼쪽 잉크 경계가 Pixi와 같은 x=16px이었다. 크기 없는 라벨의 전체 문구, 중앙 라벨의 흰색과 90° 회전도 확인했다. [변환기 계약](../../packages/javascript/docs/README.md#import-an-existing-blueprint)
+Pixi 변환에서 독립 텍스트의 작성 원점과 `attrs.rotation`을 반영하고, 크기가 없는 독립 텍스트를 내용 크기의 장식으로 옮긴다. Pixi 장비 라벨의 `tint`는 v1 텍스트의 최종 색인 `fill`로 옮기며, 원본에서 생략하면 흰색으로 변환한다. Chrome 158에서 Pixi alpha.12와 대조한 결과, WebGL2와 WebGPU 모두 2배 확대 시 독립 라벨의 왼쪽 잉크 경계가 Pixi와 같은 x=16px이었다. 크기 없는 라벨의 전체 문구, 중앙 라벨의 흰색과 90° 회전도 확인했다. [변환기 계약](../../packages/javascript/docs/README.md#import-an-existing-blueprint)
 
 ## 객체 상태 변경
 

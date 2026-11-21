@@ -9,11 +9,11 @@ function record(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-const commonFields = ['id', 'kind', 'frame', 'visible', 'orientation', 'extendHitArea', 'tint'];
+const commonFields = ['id', 'kind', 'frame', 'visible', 'orientation', 'extendHitArea'];
 const elementFields = {
-  rect: new Set([...commonFields, 'fill', 'border', 'radius', 'opacity']),
+  rect: new Set([...commonFields, 'fill', 'border', 'radius', 'opacity', 'tint']),
   text: new Set([...commonFields, 'text', 'fill', 'font', 'wrap', 'overflow', 'fitAlign']),
-  image: new Set([...commonFields, 'asset']),
+  image: new Set([...commonFields, 'asset', 'tint']),
 };
 const frameFields = new Set(['x', 'y', 'width', 'height', 'heightFraction', 'inset', 'anchor']);
 const insetSides = new Set(['top', 'right', 'bottom', 'left']);

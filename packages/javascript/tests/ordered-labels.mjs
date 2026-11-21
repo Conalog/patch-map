@@ -31,8 +31,7 @@ export async function verifyOrderedLabels(page) {
     }
     const ids = ['A', 'B', 'C'];
     const words = ['MMMM', 'WWWW', 'IIII'];
-    const fill = '#ee763c';
-    const tint = '#80c0ff';
+    const fill = '#77573c';
     const assets = Object.fromEntries(words.map(text => {
       const canvas = document.createElement('canvas');
       canvas.width = 256;
@@ -128,13 +127,13 @@ export async function verifyOrderedLabels(page) {
       viewer = createDiagnosticViewer(host, {
         backend: window.patchmapBackend, capture: true, pixelRatio: 1, initialCamera: {pan: {x: 20, y: 20}, zoom: 1},
         document: {schemaVersion: 1, structure, appearance: {definitions: {panel: {elements: [base,
-          {id: 'title', kind: 'text', text: {input: 'label'}, fill, tint, frame}, trailing]}}, layoutView: {scene}}},
+          {id: 'title', kind: 'text', text: {input: 'label'}, fill, frame}, trailing]}}, layoutView: {scene}}},
       });
       viewer.on('click', event => picked.push(event.objectId));
       reference = createDiagnosticViewer(referenceHost, {
         backend: window.patchmapBackend, capture: true, pixelRatio: 1, initialCamera: {pan: {x: 20, y: 20}, zoom: 1},
         document: {schemaVersion: 1, structure, appearance: {assets, definitions: {panel: {elements: [base,
-          ...words.map(word => ({id: `title${word}`, kind: 'image', asset: word, tint, frame,
+          ...words.map(word => ({id: `title${word}`, kind: 'image', asset: word, frame,
             visible: {input: `show${word}`}})), trailing]}}, layoutView: {scene}}},
       });
       const colors = ['#d12d38', '#2244cc', '#188843'];

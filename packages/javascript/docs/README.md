@@ -57,8 +57,9 @@ layers, grids, items, standalone images/text/rectangles and connections. Owner
 transforms accept `attrs.angle` in degrees and `attrs.rotation` in radians.
 Child components retain their local offsets, and unsupported child rotations are
 reported in `losses`. Standalone text starts at its authored origin and uses
-`style.fill` with a black default. Item and grid text use `tint` with a white
-default. A valid legacy `autoFont: {min, max}` becomes a size range,
+`style.fill` with a black default. Pixi item and grid text use `tint` with a white
+default. The importer maps both source color fields to v1 text `fill`.
+A valid legacy `autoFont: {min, max}` becomes a size range,
 and a positive numeric `style.fontSize` becomes a fixed size. An omitted font size
 uses Pixi's default of 16. `wordWrap: true` enables word wrapping,
 or character wrapping with `breakWords: true`. Legacy ellipsis maps to v1
@@ -112,6 +113,7 @@ const zoneName = {id: 'zone-a', kind: 'text', placement: {x: 20, y: 16}, text: '
 | Option | Values and behavior |
 | --- | --- |
 | `text` | A string (including empty) or exactly `{input: name}` with a nonempty string name. Omission produces empty text. Runtime input values retain their existing conversion behavior. |
+| `fill` | The final text color as a CSS color string or an input binding, such as `{input: 'labelColor'}`. Defaults to `'#10243b'`. |
 | `frame.width`, `frame.height` | Set each axis independently. Omit it to use the inset-adjusted outer size, or the content size if the outer size is absent. Use `'auto'` to size to content even inside an owner. A number sets a size in diagram units. A percentage requires an outer size on that axis. |
 | `font.size` | A positive number fixes the size in diagram units. `{min, max}` selects the largest size that fits both frame dimensions, bounded by the positive limits. `'contain'` fits the block without a size limit. Both fit modes require two frame dimensions that can be resolved before measuring the text. |
 | `wrap` | `'none'` (default) keeps authored lines. `'word'` adds breaks at breakable spaces and keeps unbroken tokens together. `'char'` allows breaks between grapheme clusters, including combined emoji. All three honor explicit line breaks. |

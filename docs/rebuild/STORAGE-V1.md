@@ -45,6 +45,8 @@ const definitions = {panel, wire:{kind:'line', color:'#276fa1', width:3, cap:'ro
 
 텍스트 요소의 `text`는 빈 문자열을 포함한 문자열 또는 정확히 `{input: 비어 있지 않은 문자열}`이다. 생략하면 빈 텍스트로 취급한다. 바인딩으로 전달되는 런타임 값에는 이 저장 형식 제한을 적용하지 않는다.
 
+글자색은 `fill`에 최종 CSS 색 문자열 또는 `{input: 'labelColor'}`로 지정한다. 기본색은 `#10243b`다. Pixi 원본의 독립 텍스트 `style.fill`과 장비 라벨 `tint`는 변환기에서 v1 `fill`로 옮긴다.
+
 텍스트 `frame.width`와 `frame.height`는 각 축을 독립적으로 계산한다.
 
 | 축의 값 | 크기 |

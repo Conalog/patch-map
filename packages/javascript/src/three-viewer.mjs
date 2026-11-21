@@ -322,7 +322,8 @@ export function mountViewer(container, options = {}, diagnostics) {
         const elements = binding.elements.map(definition => {
           const material = definition.kind === 'rect'
             ? rectMaterial(typeof definition.fill === 'string' ? definition.fill : '#ffffff', definition.radius, definition.opacity, 0, definition.border)
-            : new THREE.MeshBasicMaterial({...layer, color: definition.tint ?? '#ffffff'});
+            : new THREE.MeshBasicMaterial(layer);
+          if (definition.kind === 'image' && definition.tint != null) material.color.set(definition.tint);
           const mesh = meshFor(material, group, definition.kind, !binding.decoration);
           const image = definition.kind === 'image' ? loadImage(definition.asset, entry.id) : null;
           if (image) mesh.material.map = image.texture;

@@ -184,12 +184,15 @@ test('the v1 reader admits canonical text options and rejects unsupported fields
   for (const fields of [{font:null}, {font:{size:12,unknown:1}}, {overflow:'visible'}, {wrap:true}]) {
     assert.throws(()=>read(fields), /INVALID_TEXT_/);
   }
-  for (const fields of [{fit:'contain'}, {font:{size:9},fit:'contain'}, {fontSize:29}, {wordWrap:true}]) {
+  for (const fields of [{fit:'contain'}, {font:{size:9},fit:'contain'}, {fontSize:29}, {wordWrap:true},
+    {tint:'#ff0000'}, {fill:'#fff', tint:'#ff0000'}]) {
     assert.throws(()=>read(fields), /INVALID_ELEMENT_FIELDS/);
   }
   for (const fields of [{}, {wrap:'word'}, {overflow:'ellipsis'}, {fitAlign:'left-bottom'}]) {
     assert.equal(textLayout('abc', read(fields), 100, 40, measure).fontSize, 14);
   }
+  assert.equal(read({fill:'#ff0000'}).fill, '#ff0000');
+  assert.deepEqual(read({fill:{input:'labelColor'}}).fill, {input:'labelColor'});
   assert.equal(read({font:{size:'contain'}}).font.size, 'contain');
 });
 

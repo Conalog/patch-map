@@ -34,8 +34,7 @@ export async function verifyGlyphLabels(page) {
       const width = 480;
       const height = 300;
       const words = tiny ? ['12.5'] : ['1', '123456', '-12.5', '12.5\nkW', '한국어', '98.7\nkW', '7', denseNumber];
-      const color = '#b73a1fba';
-      const tint = '#82c0f0';
+      const color = '#5b291cba';
       function png(text) {
         const canvas = document.createElement('canvas');
         // The fitted 40-digit string is only a few diagram units high. Use the
@@ -168,12 +167,12 @@ export async function verifyGlyphLabels(page) {
           initialCamera: {pan: {x: 20, y: 20}, zoom: 1}};
         viewer = createDiagnosticViewer(hosts[0], {...options,
           document: {schemaVersion: 1, structure, appearance: {definitions: {label: {elements: [base,
-            {id: 'title', kind: 'text', text: {input: 'label'}, fill: color, tint, ...(fit ? {font: {size: 'contain'}} : {}),
+            {id: 'title', kind: 'text', text: {input: 'label'}, fill: color, ...(fit ? {font: {size: 'contain'}} : {}),
               ...(fitAlign ? {fitAlign} : {}), frame}, tail]}}, layoutView: {scene}}}});
         viewer.on('click', event => picked.push(event.objectId));
         reference = createDiagnosticViewer(hosts[1], {...options, document: {schemaVersion: 1, structure, appearance: {assets,
           definitions: {label: {elements: [base, ...words.map((_, i) => ({id: `image${i}`, kind: 'image',
-            asset: String(i), tint, frame, visible: {input: `show${i}`}})), tail]}}, layoutView: {scene}}}});
+            asset: String(i), frame, visible: {input: `show${i}`}})), tail]}}, layoutView: {scene}}}});
         for (const unit of [viewer, reference]) unit.objects.update('B', {visible: false});
         update(0); camera(1);
         await Promise.all([window.waitForCanvas(viewer), window.waitForCanvas(reference)]);
