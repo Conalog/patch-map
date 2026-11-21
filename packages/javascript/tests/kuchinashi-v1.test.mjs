@@ -90,6 +90,25 @@ test('legacy text corner and unanchored placement retains fitted glyph alignment
   }
 });
 
+test('fixture text writer preserves numeric and service auto-font policies with truthful remaining losses',()=>{
+  const source=[{id:'item',type:'item',attrs:{x:0,y:0},size:{width:40,height:80},components:[
+    {id:'fixed',type:'text',text:'INV01',fontSize:99,style:{fontSize:9}},
+    {id:'value',type:'text',text:'317 W',style:{fontSize:'auto',autoFont:{min:8,max:14},
+      wordWrap:true,breakWords:false,wordWrapWidth:'auto',overflow:'hidden'}},
+    {id:'default',type:'text',text:'Default',fontSize:99},
+  ]}];
+  const {document,losses}=convertKuchinashiV1(source);
+  const [fixed,value,defaultText]=document.appearance.definitions.item.elements;
+  assert.deepEqual(fixed.font,{size:9});
+  assert.deepEqual(value.font,{size:{min:8,max:14}});
+  assert.equal(value.wrap,'word');
+  assert.equal(value.overflow,'clip');
+  assert.deepEqual(defaultText.font,{size:'contain'});
+  assert.ok([fixed,value,defaultText].every(element=>!Object.hasOwn(element,'fit')&&!Object.hasOwn(element,'fontSize')));
+  assert.ok(losses.some(row=>row.field.endsWith('.metrics')));
+  assert.ok(!losses.some(row=>row.field==='components.1.style.fontSize'||row.field==='components.1.style.wordWrapWidth'));
+});
+
 test('legacy numeric and axis spacing, including signed sides, normalize into the sole inset field',()=>{
   const source = [{id:'item',type:'item',attrs:{x:0,y:0},size:{width:100,height:80},padding:4,components:[
     {id:'text',type:'text',text:'Name',margin:{x:2,y:3,right:-1}},

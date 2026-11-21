@@ -70,6 +70,9 @@ test('published alpha comparison adapts the same v1 occupancy, style, IDs and do
     assert.deepEqual([...heights.keys()],data.panelIds);
     assert.equal(grid.item.components.find(row=>row.type==='bar').tint,'#123456');
     assert.equal(grid.item.components.find(row=>row.type==='text').text,'500\nW');
+    const label=fixture.document.appearance.definitions.panel.elements.find(row=>row.id==='benchmark-text');
+    assert.deepEqual(label.font,{size:'contain'});
+    assert.equal(Object.hasOwn(label,'fit'),false);
     assert.deepEqual(records.find(row=>row.id==='S').style,{color:'#111',width:2,cap:undefined,join:undefined});
     if(factor===2) assert.deepEqual(records.find(row=>row.id==='copy2/S').links,
       [{source:'copy2/G.0.0',target:'copy2/G.1.2'}]);
@@ -159,6 +162,30 @@ test('alpha comparison uses glyph fit alignment independently of the text frame 
     assert.equal(item.size.width-component.margin.left-component.margin.right,42);
     assert.equal(item.size.height-component.margin.top-component.margin.bottom,30);
   }
+});
+
+test('alpha reverse maps canonical font and text policies while retaining old comparison font bounds',()=>{
+  for(const [font,wrap,overflow,expected] of [
+    [undefined,undefined,undefined,{autoFont:{min:6,max:48},wordWrap:false,overflow:'hidden'}],
+    [{size:'contain'},'none','clip',{autoFont:{min:6,max:48},wordWrap:false,overflow:'hidden'}],
+    [{size:9},'word','ellipsis',{fontSize:9,wordWrap:true,breakWords:false,overflow:'ellipsis'}],
+    [{size:{min:8,max:14}},'char','clip',{autoFont:{min:8,max:14},wordWrap:true,breakWords:true,overflow:'hidden'}],
+    [{size:{min:8.2,max:14.8}},'word','clip',{autoFont:{min:9,max:14},wordWrap:true,breakWords:false,overflow:'hidden'}],
+    [{size:{min:8.2,max:8.8}},'none','ellipsis',{fontSize:8.8,wordWrap:false,overflow:'ellipsis'}],
+  ]) {
+    const fixture=storedFixture();
+    fixture.document.appearance.definitions.panel.elements.push({id:'text',kind:'text',text:'Name',
+      font,wrap,overflow,fontSize:99,...(!font ? {fit:'contain'} : {})});
+    const {records}=adaptV1ToAlpha(fixture,{usesBar:true,usesText:true,formatText:String},200);
+    const {style}=records[0].item.components.find(row=>row.id==='text');
+    assert.deepEqual(style,{fontFamily:'sans-serif',fontWeight:600,align:'center',...expected});
+    assert.notEqual(style.fontSize,99);
+  }
+  const fixture=storedFixture();
+  prepareBenchmarkScene(fixture,'mixed');
+  const label=fixture.document.appearance.definitions.panel.elements.find(row=>row.id==='benchmark-text');
+  assert.equal(label.font,undefined);
+  assert.equal(label.fit,undefined);
 });
 
 test('alpha comparison retains partial static rectangle bounds and authored paint attributes',()=>{

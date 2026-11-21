@@ -51,13 +51,27 @@ export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}, animati
         const horizontal = (reference.width - rectangle.width) / 2;
         const vertical = (reference.height - rectangle.height) / 2;
         const textAnchor = element.fitAlign ?? 'center';
+        const size = element.font?.size;
+        // Old documents and contain retain the published comparison baseline.
+        // Alpha requires bounded autoFont, so unrestricted contain is approximate.
+        let font = {autoFont:{min:6,max:48}};
+        if (typeof size === 'number') font = {fontSize:size};
+        else if (size && typeof size === 'object') {
+          // Alpha only admits safe-integer automatic bounds. Keep candidates inside
+          // a fractional v1 range; a subpixel-only range uses its upper bound.
+          const min = Math.ceil(size.min), max = Math.floor(size.max);
+          font = min <= max && Number.isSafeInteger(min) && Number.isSafeInteger(max)
+            ? {autoFont:{min,max}} : {fontSize:size.max};
+        }
+        const wrap = element.wrap ?? 'none';
         components.push({
           id: element.id, type: 'text', show: usesText, text: formatText(500), placement: textAnchor,
           tint: element.fill, margin: {left: horizontal, right: horizontal, top: vertical, bottom: vertical},
           attrs: {x: rectangle.x - reference.x - horizontal,
             y: rectangle.y - reference.y - vertical}, style: {
-            fontFamily: 'sans-serif', fontWeight: 600, align: 'center', wordWrap: false,
-            autoFont: {min: 6, max: 48}, overflow: 'hidden',
+            fontFamily: 'sans-serif', fontWeight: 600, align: 'center',
+            wordWrap: wrap !== 'none', ...(wrap === 'none' ? {} : {breakWords:wrap === 'char'}),
+            ...font, overflow: element.overflow === 'ellipsis' ? 'ellipsis' : 'hidden',
           },
         });
         continue;

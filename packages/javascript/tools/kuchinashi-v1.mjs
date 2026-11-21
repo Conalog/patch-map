@@ -1,6 +1,7 @@
 import {createDocumentCore} from '../src/core.mjs';
 import {blueprintFrame} from '../src/blueprint-frame.mjs';
 import {frameAnchors} from '../src/element-geometry.mjs';
+import {blueprintText} from '../src/blueprint-text.mjs';
 
 const sides = ['top', 'right', 'bottom', 'left'];
 
@@ -126,10 +127,12 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
       }
       if (component.type === 'text') {
         const style = component.style ?? {};
-        loss(id,field,'v1 fits existing lines with contain; authored font size, family, weight, line height and wrapping are omitted');
+        const text = blueprintText(style);
+        for (const entry of text.losses) loss(id,`${field}.style.${entry.field}`,entry.reason);
+        if (component.split) loss(id,`${field}.split`,'Alpha fixed-character split is not represented by the v1 wrap policy');
         if (opacity !== 1) loss(id,`${field}.opacity`,'Authored text opacity omitted');
         return {...base,kind:'text',text:component.text ?? '',fill:cssColor(component.tint ?? style.fill ?? '#000000',colors,id,`${field}.style.fill`),
-          fit:'contain',
+          ...text.policy,
           ...(frame.anchor && frame.anchor !== 'center' ? {fitAlign:frame.anchor === 'none' ? 'left-top' : frame.anchor} : {})};
       }
       if (!['background','bar'].includes(component.type) || ![undefined,'rect'].includes(component.source?.type)) fail(id,field,'unsupported legacy component');
@@ -244,7 +247,7 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
   appearance.treeView.defaultNode.definition = treeDefinition;
   appearance.definitions[treeDefinition] = {elements:[
     {id:'body',kind:'rect',fill:'#e6edf5',radius:5},
-    {id:'label',kind:'text',text:'Panel',fill:'#1f2937',fit:'contain',frame:{inset:5}},
+    {id:'label',kind:'text',text:'Panel',fill:'#1f2937',font:{size:'contain'},frame:{inset:5}},
   ]};
   const treeRefs = new Set();
   for (const row of document.structure.filter(row=>row.kind === 'hierarchy')) treeRefs.add(row.source);
