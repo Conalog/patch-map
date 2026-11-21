@@ -1,4 +1,6 @@
 import chroma from 'chroma-js';
+import {blueprintFrame} from './blueprint-frame.mjs';
+import {normalizeFrameInset} from './frame-inset.mjs';
 const SIDES = ['top', 'right', 'bottom', 'left'];
 const plain = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const sourceKey = (source) => (typeof source === 'string' ? source : source?.src);
@@ -37,14 +39,18 @@ function size(value, fallback = 40) {
   return { width: value ?? fallback, height: value ?? fallback };
 }
 
-function dimension(value, total, id) {
+// Keep percentage sizes relative to the padded owner, including after a bounds update.
+function dimension(value, id) {
   if (plain(value)) value = value.unit === '%' ? `${value.value}%` : value.value;
   if (typeof value === 'number') return finite(value, id, 'size', 0);
-  if (typeof value === 'string' && /^\d+(?:\.\d+)?%$/.test(value))
-    return (Number.parseFloat(value) * total) / 100;
+  if (typeof value === 'string' && /^\d+(?:\.\d+)?%$/.test(value)) return value;
   if (typeof value === 'string' && /^\d+(?:\.\d+)?(?:px)?$/.test(value))
     return Number.parseFloat(value);
   fail(id, 'size', 'unsupported dimension');
+}
+
+function pixels(size, available) {
+  return typeof size === 'number' ? size : Number.parseFloat(size) * available / 100;
 }
 
 function cssColor(value) {
@@ -160,49 +166,23 @@ export function convertBlueprint(data, options = {}) {
       const inset = spacing(style.inset ?? (component.type === 'background' ? 0 : padding));
       const contentWidth = Math.max(0, componentBounds.width - inset.left - inset.right);
       const contentHeight = Math.max(0, componentBounds.height - inset.top - inset.bottom);
-      // Legacy percentage sizes use the padded content box before component margin.
-      const requested = size(component.size, '100%');
-      const frameWidth = dimension(
-        component.type === 'background' ? '100%' : requested.width,
-        contentWidth,
-        id,
-      );
-      const authoredHeight = dimension(
-        component.type === 'background' ? '100%' : requested.height,
-        contentHeight,
-        id,
-      );
-      const frameHeight = component.type === 'bar' ? contentHeight : authoredHeight;
-      const safeMargin = Object.fromEntries(SIDES.map((side) => [side, Math.max(0, margin[side])]));
-      const anchor = component.placement ?? (component.type === 'bar' ? 'bottom' : 'center');
-      const frame = {
-        width: frameWidth,
-        height: frameHeight,
-        inset,
-        margin: safeMargin,
-        anchor: ['top', 'bottom'].includes(anchor) ? anchor : 'center',
-        x: component.attrs?.x ?? 0,
-        y: component.attrs?.y ?? 0,
-      };
-      if (component.type === 'background') {
-        frame.width = '100%';
-        frame.height = '100%';
-      }
-      // V1 forbids negative margins. Preserve their center/anchor displacement as offsets.
-      frame.x += (margin.left - safeMargin.left - margin.right + safeMargin.right) / 2;
-      frame.y +=
-        anchor === 'top'
-          ? margin.top - safeMargin.top
-          : anchor === 'bottom'
-            ? -margin.bottom + safeMargin.bottom
-            : (margin.top - safeMargin.top - margin.bottom + safeMargin.bottom) / 2;
-      if (anchor.startsWith('left'))
-        frame.x -= (contentWidth - safeMargin.left - safeMargin.right - frameWidth) / 2;
-      if (anchor.startsWith('right'))
-        frame.x += (contentWidth - safeMargin.left - safeMargin.right - frameWidth) / 2;
-      if (anchor.endsWith('-top')) frame.anchor = 'top';
-      if (anchor.endsWith('-bottom')) frame.anchor = 'bottom';
-      if (style.frame) Object.assign(frame, style.frame);
+      const sized = component.type === 'bar' || component.type === 'icon';
+      const requested = size(sized ? component.size : undefined, '100%');
+      const width = dimension(requested.width, id);
+      const height = dimension(requested.height, id);
+      const frameWidth = pixels(width, contentWidth);
+      const authoredHeight = pixels(height, contentHeight);
+      const bar = component.type === 'bar';
+      // Runtime bar inputs are fractions of this maximum. Keep a fixed authored bar
+      // fixed on resize, and let a percentage-based maximum track the owner's height.
+      const maxHeight = !bar ? height : typeof height === 'number'
+        ? Math.max(contentHeight, height) : `${Math.max(100, Number.parseFloat(height))}%`;
+      const frameHeight = pixels(maxHeight, contentHeight);
+      const frame = normalizeFrameInset({
+        ...blueprintFrame(component.type, component.placement, inset, margin, component.attrs),
+        ...(component.type === 'background' && style.inset !== undefined ? {inset} : {}),
+        width, height: maxHeight, ...style.frame,
+      });
       const binding = {
         ...component,
         id: componentId,
@@ -253,7 +233,7 @@ export function convertBlueprint(data, options = {}) {
           id: `${componentId}:asset:${Object.keys(binding.variants).length}`,
           kind: 'image',
           asset,
-          frame: variant?.frame ? { ...frame, ...variant.frame } : frame,
+          frame: variant?.frame ? normalizeFrameInset({ ...frame, ...variant.frame }) : frame,
           visible: { input: visibleKey },
           tint: resolveColor(variant?.tint ?? component.tint ?? 0xffffff),
         });
@@ -279,6 +259,7 @@ export function convertBlueprint(data, options = {}) {
           fill: bind('fill', resolveColor(textStyle.fill ?? component.tint ?? 'black')),
           fontSize,
           fit: 'contain',
+          ...(frame.anchor && frame.anchor !== 'center' ? {fitAlign: frame.anchor === 'none' ? 'left-top' : frame.anchor} : {}),
         });
         loss(
           id,
@@ -317,10 +298,11 @@ export function convertBlueprint(data, options = {}) {
             color: resolveColor(source.borderColor ?? 'black'),
           };
         if (component.type === 'bar') {
-          // Bake the authored size once; updates use an explicit fraction of this full frame.
+          // Percentage fractions remain defined even when the owner starts with an empty content box.
           element.frame.heightFraction = bind(
             'heightFraction',
-            frameHeight ? authoredHeight / frameHeight : 0,
+            typeof height === 'string' ? Number.parseFloat(height) / Number.parseFloat(maxHeight)
+              : frameHeight ? authoredHeight / frameHeight : 0,
           );
           element.fill = { input: keyPrefix + 'fill' };
         }

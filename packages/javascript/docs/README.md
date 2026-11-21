@@ -57,6 +57,16 @@ layers, grids, items, standalone images/text/rectangles and connections. Standal
 primitive transforms belong to their owner. An actual child component retains
 its local offset. An image's authored opacity is reported as a rendering limitation.
 
+Use `frame.inset` for element spacing in v1. A number applies to all sides and an
+object supplies individual `top/right/bottom/left` values in local units. A negative
+side extends the available area. The reader folds older v1 `frame.margin` values
+into the inset once after overrides. The importer handles Pixi padding and margins
+by component: a background fills the owner, bars and icons retain their padded
+size and only anchored edges shift, and all four text margins affect fitting.
+Fitted text preserves the padded center on each unanchored axis. `fitAlign`
+positions the ink within a contain-fitted frame (default center). Font metrics
+and automatic line wrapping still differ from Pixi.
+
 Hosts may supply `lineColor` for unstyled connections and
 `componentStyle(item, component)` to return optional sizing `bounds`, `inset`,
 partial `frame`, `fontSize`, or `imageVariants` (each with `source`, optional

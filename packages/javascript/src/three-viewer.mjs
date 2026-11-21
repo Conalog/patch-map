@@ -5,9 +5,10 @@ import {readObjectGeometry} from './geometry-reader.mjs';
 import * as THREE from 'three';
 import {createDocumentCore} from './core.mjs';
 import {transformPoint} from './structure.mjs';
-import {layout, resolve, labelRectangle, projectElement} from './element-geometry.mjs';
+import {frameAnchors, layout, resolve, labelRectangle, projectElement} from './element-geometry.mjs';
 import {createOrderedBatches, meshBounds} from './rect-batch.mjs';
 import {createGlyphAtlas} from './glyph-atlas.mjs';
+import {fittedTextLayout} from './fitted-text.mjs';
 import {drawBackend, openBackend} from './three-backend.mjs';
 import {createSelectionModel} from './selection-model.mjs';
 import {createSelectionPicker} from './selection-picking.mjs';
@@ -55,22 +56,12 @@ function placeLabel(mesh, rect, y, height, anchor, fit) {
   placeMesh(mesh, labelRectangle(rect, anchor, fit, y, height));
 }
 
-function drawFittedText(context, lines, width, height) {
+function drawFittedText(context, lines, width, height, fitAlign) {
   context.font = '600 64px sans-serif';
   context.textBaseline = 'alphabetic';
   const metrics = lines.map(line => context.measureText(line));
-  let inkWidth = 1;
-  let ascent = 0;
-  let descent = 0;
-  for (const m of metrics) {
-    inkWidth = Math.max(inkWidth, m.actualBoundingBoxLeft + m.actualBoundingBoxRight);
-    ascent = Math.max(ascent, m.actualBoundingBoxAscent);
-    descent = Math.max(descent, m.actualBoundingBoxDescent);
-  }
-  const advance = ascent + descent + 10;
-  const inkHeight = Math.max(1, ascent + descent + (lines.length - 1) * advance);
-  const scale = Math.min(width * .96 / inkWidth, height * .96 / inkHeight);
-  context.translate(width / 2, (height - inkHeight * scale) / 2);
+  const {scale, ascent, advance, center, top} = fittedTextLayout(metrics, width, height, fitAlign);
+  context.translate(center, top);
   context.scale(scale, scale);
   for (const [index, line] of lines.entries()) {
     const m = metrics[index];
@@ -78,7 +69,7 @@ function drawFittedText(context, lines, width, height) {
   }
 }
 
-function drawLabel(text, color, width, height) {
+function drawLabel(text, color, width, height, fitAlign) {
   const canvas = document.createElement('canvas');
   canvas.width = width ?? 256;
   canvas.height = height ?? 128;
@@ -87,7 +78,7 @@ function drawLabel(text, color, width, height) {
   context.textAlign = 'center';
   const lines = text.split('\n');
   if (width !== undefined) {
-    drawFittedText(context, lines, width, height);
+    drawFittedText(context, lines, width, height, fitAlign);
   } else {
     context.font = '600 28px sans-serif';
     context.textBaseline = 'middle';
@@ -332,7 +323,7 @@ export function mountViewer(container, options = {}, diagnostics) {
           const mesh = meshFor(material, group, definition.kind, !binding.decoration);
           const image = definition.kind === 'image' ? loadImage(definition.asset, entry.id) : null;
           if (image) mesh.material.map = image.texture;
-          return {definition, mesh, image, tint: definition.kind === 'rect' && definition.tint
+          return {definition, mesh, image, alignY: frameAnchors[definition.frame?.anchor ?? 'center'][1], tint: definition.kind === 'rect' && definition.tint
             ? new THREE.Color(definition.tint) : null, text: undefined, textColor: undefined};
         });
         const selectionOutline = meshFor(rectMaterial(outlineColor, 0, 1, 3), group);
@@ -489,12 +480,12 @@ export function mountViewer(container, options = {}, diagnostics) {
     element.labelKey = null;
   }
 
-  function glyphLayout(key, text, color, width, height) {
+  function glyphLayout(key, text, color, width, height, fitAlign) {
     let layout = glyphLayouts.get(key);
     if (layout) return layout;
     // Other CSS color syntaxes use the browser's existing Canvas color parser.
     if (typeof color !== 'string' || !/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(color)) return null;
-    layout = glyphAtlas.layout(text, width !== undefined, width, height);
+    layout = glyphAtlas.layout(text, width !== undefined, width, height, fitAlign);
     if (glyphAtlas.texture && !stats.glyphPages) {
       glyphAtlas.texture.userData.glyphAtlas = true;
       stats.glyphPages = 1;
@@ -521,7 +512,10 @@ export function mountViewer(container, options = {}, diagnostics) {
       width = Math.max(1, Math.round(Math.abs(box.x) / longest * 256));
       height = Math.max(1, Math.round(Math.abs(box.y) / longest * 256));
     }
-    const key = JSON.stringify(width === undefined ? [color, text] : [color, text, width, height]);
+    const fitAlign = element.definition.fitAlign ?? 'center';
+    const keyParts = width === undefined ? [color, text] : [color, text, width, height];
+    if (width !== undefined && fitAlign !== 'center') keyParts.push(fitAlign);
+    const key = JSON.stringify(keyParts);
     // Both the camera and the element's current size affect glyph magnification.
     // Use the whole-string Canvas when an atlas texel would exceed one device pixel.
     const sx = pixelRatio * Math.abs(element.mesh.scale.x) / (width ?? 256);
@@ -534,7 +528,7 @@ export function mountViewer(container, options = {}, diagnostics) {
       if (element.glyphScaleOK === glyphScaleOK(element, pendingView.zoom)) return;
     }
     releaseLabel(element);
-    const glyph = glyphLayout(key, text, color, width, height);
+    const glyph = glyphLayout(key, text, color, width, height, fitAlign);
     element.glyphRasterScale = glyph?.rasterScale ?? Infinity;
     element.glyphMaxZoom = 1 / (large * element.glyphRasterScale);
     element.glyphMinZoom = 1 / (32 * small * element.glyphRasterScale);
@@ -550,7 +544,7 @@ export function mountViewer(container, options = {}, diagnostics) {
       return;
     }
     if (!labelTextures.has(key)) {
-      labelTextures.set(key, {texture: drawLabel(text, color, width, height), references: 0});
+      labelTextures.set(key, {texture: drawLabel(text, color, width, height, fitAlign), references: 0});
       stats.textUploads++;
     }
     const label = labelTextures.get(key);
@@ -588,8 +582,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     const height = fractionSource === undefined ? rect.height
       : rect.height * normalized(fraction);
     const difference = rect.height - height;
-    const y = definition.frame?.anchor === 'bottom' ? rect.y + difference
-      : definition.frame?.anchor === 'top' ? rect.y : rect.y + difference / 2;
+    const y = rect.y + element.alignY * difference;
     const targetHeight = gpuMotion ? rect.height * normalized(gpuMotion.to) : height;
     mesh.visible = resolve(definition.visible, inputs) !== false && rect.width > 0 && (height > 0 || targetHeight > 0);
     if (isText) {
@@ -608,7 +601,7 @@ export function mountViewer(container, options = {}, diagnostics) {
       mesh.position.set(rect.x + rect.width / 2, y + height / 2, 0);
       mesh.scale.set(rect.width, -height, 1);
       orientMesh(mesh, node.placement, definition);
-      const alignment = definition.frame?.anchor === 'bottom' ? -.5 : definition.frame?.anchor === 'top' ? .5 : 0;
+      const alignment = .5 - element.alignY;
       const yScale = definition.orientation === 'readable' ? Math.abs(node.placement.scaleY ?? 1) : node.placement.scaleY ?? 1;
       mesh.userData.heightMotion = gpuMotion ? {height: targetHeight * yScale, shiftY: (targetHeight - height) * alignment * yScale,
         start: gpuMotion.start, end: gpuMotion.start + animationMs} : null;

@@ -1,10 +1,17 @@
 // Element projection is shared by drawing and the owner's extended hit area.
 // Coordinates stay in the object's pre-rotation local frame until publication.
+// Fractions of the space left after sizing. Legacy "none" starts at the owner origin.
+export const frameAnchors = Object.freeze({
+  center: [.5, .5], top: [.5, 0], bottom: [.5, 1],
+  left: [0, .5], right: [1, .5],
+  'left-top': [0, 0], 'right-top': [1, 0], 'left-bottom': [0, 1], 'right-bottom': [1, 1],
+  none: [0, 0],
+});
 export function labelRectangle(rectangle, anchor, fit, y = rectangle.y, fullHeight = rectangle.height) {
   const width = fit ? rectangle.width : Math.min(rectangle.width, 70);
   const height = fit ? fullHeight : Math.min(fullHeight, 32);
   return {x: rectangle.x + (rectangle.width - width) / 2,
-    y: anchor === 'top' ? y : y + (fullHeight - height) / 2,
+    y: frameAnchors[anchor ?? 'center'][1] === 0 ? y : y + (fullHeight - height) / 2,
     width, height};
 }
 
@@ -63,13 +70,9 @@ export function resolve(value, inputs) {
 export function layout(frame = {}, object, inputs = {}) {
   const raw = frame.inset ?? 0;
   const inset = typeof raw === 'number' ? {top: raw, right: raw, bottom: raw, left: raw} : raw;
-  const margin = frame.margin ?? {};
-  const left = (inset.left ?? 0) + (margin.left ?? 0);
-  const top = (inset.top ?? 0) + (margin.top ?? 0);
-  const x = left + (frame.x ?? 0);
-  const y = top + (frame.y ?? 0);
-  const contentWidth = Math.max(0, object.width - left - (inset.right ?? 0) - (margin.right ?? 0));
-  const contentHeight = Math.max(0, object.height - top - (inset.bottom ?? 0) - (margin.bottom ?? 0));
+  const left = inset.left ?? 0, top = inset.top ?? 0;
+  const contentWidth = Math.max(0, object.width - left - (inset.right ?? 0));
+  const contentHeight = Math.max(0, object.height - top - (inset.bottom ?? 0));
   const size = (value, total) => {
     if (value === undefined) return total;
     return typeof value === 'string' && value.endsWith('%') ? parseFloat(value) / 100 * total : value;
@@ -80,8 +83,9 @@ export function layout(frame = {}, object, inputs = {}) {
   const height = frame.heightFraction === undefined
     ? fullHeight
     : fullHeight * (Number.isFinite(fraction) ? Math.max(0, Math.min(1, fraction)) : 0);
-  const positionY = frame.anchor === 'bottom'
-    ? y + contentHeight - height
-    : frame.anchor === 'top' ? y : y + (contentHeight - height) / 2;
-  return {x: x + (contentWidth - width) / 2, y: positionY, width, height};
+  const anchor = frame.anchor ?? 'center';
+  const [alignX, alignY] = frameAnchors[anchor];
+  const x = anchor === 'none' ? 0 : left + (contentWidth - width) * alignX;
+  const y = anchor === 'none' ? 0 : top + (contentHeight - height) * alignY;
+  return {x: x + (frame.x ?? 0), y: y + (frame.y ?? 0), width, height};
 }

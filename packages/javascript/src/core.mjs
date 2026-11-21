@@ -2,7 +2,8 @@ import {geometryReaders} from './geometry-reader.mjs';
 import {createViewBounds} from './view-bounds.mjs';
 import {compileStoredAppearance} from './stored-appearance.mjs';
 import {admitStoredStructure, contains, finite, readBounds, structureQueries} from './structure.mjs';
-import {containsElement, labelRectangle, layout, resolve} from './element-geometry.mjs';
+import {normalizeFrameInset} from './frame-inset.mjs';
+import {frameAnchors, containsElement, labelRectangle, layout, resolve} from './element-geometry.mjs';
 
 function record(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -40,15 +41,15 @@ function validateFrame(frame) {
       throw new Error('INVALID_ELEMENT_FRAME_SIZE');
     }
   }
-  if (frame.anchor !== undefined && !['center', 'top', 'bottom'].includes(frame.anchor)) {
+  if (frame.anchor !== undefined && (typeof frame.anchor !== 'string' || !Object.hasOwn(frameAnchors, frame.anchor))) {
     throw new Error('INVALID_ELEMENT_ANCHOR');
   }
   if (frame.heightFraction !== undefined && !Number.isFinite(frame.heightFraction) && !slot(frame.heightFraction)) {
     throw new Error('INVALID_ELEMENT_HEIGHT_FRACTION');
   }
-  for (const box of [frame.inset, frame.margin]) {
-    if (box === undefined || (box === frame.inset && nonnegative(box))) continue;
-    if (!record(box) || Object.values(box).some(value => !nonnegative(value))) throw new Error('INVALID_ELEMENT_INSETS');
+  if (frame.inset !== undefined && !Number.isFinite(frame.inset) &&
+      !(record(frame.inset) && Object.values(frame.inset).every(Number.isFinite))) {
+    throw new Error('INVALID_ELEMENT_INSETS');
   }
 }
 
@@ -65,11 +66,16 @@ function bindAppearance({assets, definitions, scene}, indexLines) {
     if (element.orientation !== undefined && !['follow', 'readable'].includes(element.orientation)) throw new Error('INVALID_ORIENTATION');
     if (element.extendHitArea !== undefined && typeof element.extendHitArea !== 'boolean') throw new Error('INVALID_EXTENDED_HIT');
     if (element.frame !== undefined) {
+      element.frame = normalizeFrameInset(element.frame);
       validateFrame(element.frame);
       for (const axis of ['x','y']) if (element.frame[axis] !== undefined) finite(element.frame[axis], 'frame.' + axis);
     }
     if (element.kind === 'text' && element.fit !== undefined && element.fit !== 'contain') {
       throw new Error('INVALID_TEXT_FIT');
+    }
+    if (element.fitAlign !== undefined && (element.kind !== 'text' || element.fit !== 'contain' ||
+        typeof element.fitAlign !== 'string' || element.fitAlign === 'none' || !Object.hasOwn(frameAnchors, element.fitAlign))) {
+      throw new Error('INVALID_TEXT_FIT_ALIGN');
     }
     if (element.visible !== undefined && typeof element.visible !== 'boolean' && !slot(element.visible)) {
       throw new Error('INVALID_ELEMENT_VISIBILITY');

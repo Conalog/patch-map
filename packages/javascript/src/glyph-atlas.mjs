@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {fittedTextLayout} from './fitted-text.mjs';
 
 // A viewer owns one immutable page. New values only measure text and change quads.
 const PAGE_SIZE = 512;
@@ -91,7 +92,7 @@ export function createGlyphAtlas() {
     canvas = null;
   }
 
-  function layout(text, fit, width = 256, height = 128) {
+  function layout(text, fit, width = 256, height = 128, fitAlign = 'center') {
     if (closed || typeof text !== 'string' || text.length > 32 ||
         !Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) return null;
     const fitted = Boolean(fit);
@@ -111,18 +112,12 @@ export function createGlyphAtlas() {
     let ascent = 0;
     let advance = 32;
     let firstBaseline = 64 - (lines.length - 1) * 16;
+    let blockCenter = 128;
     if (fitted) {
-      let inkWidth = 1;
-      let descent = 0;
-      for (const m of metrics) {
-        inkWidth = Math.max(inkWidth, m.actualBoundingBoxLeft + m.actualBoundingBoxRight);
-        ascent = Math.max(ascent, m.actualBoundingBoxAscent);
-        descent = Math.max(descent, m.actualBoundingBoxDescent);
-      }
-      advance = ascent + descent + 10;
-      const inkHeight = Math.max(1, ascent + descent + (lines.length - 1) * advance);
-      scale = Math.min(width * .96 / inkWidth, height * .96 / inkHeight);
-      firstBaseline = (height - inkHeight * scale) / 2 + ascent * scale;
+      const fittedLayout = fittedTextLayout(metrics, width, height, fitAlign);
+      ({scale, ascent, advance} = fittedLayout);
+      blockCenter = fittedLayout.center;
+      firstBaseline = fittedLayout.top + ascent * scale;
     } else if (metrics.some(m => m.width > 248)) {
       // Canvas fillText(maxWidth) may choose a condensed face or compress glyphs.
       return null;
@@ -131,7 +126,7 @@ export function createGlyphAtlas() {
     for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
       const line = lines[lineIndex];
       const m = metrics[lineIndex];
-      const center = fitted ? width / 2 + (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) * scale / 2 : 128;
+      const center = fitted ? blockCenter + (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) * scale / 2 : 128;
       const origin = center - m.width * scale / 2;
       const baseline = firstBaseline + lineIndex * advance * scale;
       let pen = 0;

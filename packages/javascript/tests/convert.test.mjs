@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {convertBlueprint} from '@conalog/patch-map/convert';
 import {createDocumentCore} from '../src/core.mjs';
+import {layout} from '../src/element-geometry.mjs';
 
 test('standalone images, labels and rectangles own their placement exactly once', () => {
   const attrs = {x: -580, y: 344, angle: 135, scaleX: -1, alpha: 0.3};
@@ -62,4 +63,62 @@ test('converted grid shares input definitions and preserves connections and loca
     assert.equal(initialInputs[0].inputs, initialInputs[1].inputs);
     assert.throws(() => convertBlueprint(document), /legacy blueprint/);
   } finally { core.dispose(); }
+});
+
+test('background fills the owner unless the host explicitly supplies an inset', () => {
+  const bounds = {width: 60, height: 70};
+  const input = [{id: 'inv', type: 'item', size: bounds, padding: 10,
+    components: [{type: 'background', source: {fill: 'white'}, margin: 5}]}];
+  for (const [style, expected] of [[{}, {x: 0, y: 0, width: 60, height: 70}],
+    [{inset: {left: 4, bottom: 2}}, {x: 4, y: 0, width: 56, height: 68}]]) {
+    const {document} = convertBlueprint(input, {componentStyle: () => style});
+    const [background] = document.appearance.definitions['definition:inv'].elements;
+    assert.deepEqual(layout(background.frame, bounds), expected);
+  }
+});
+
+test('Pixi bar and icon placement uses only anchored margins, also after resize', () => {
+  const size = {width: 40, height: 80};
+  const placements = ['center', 'top', 'bottom', 'left', 'right', 'left-top', 'left-bottom', 'right-top', 'right-bottom', 'none'];
+  for (const type of ['bar', 'icon']) {
+    const raw = [{id: 'p', type: 'item', size, padding: 3, components: placements.map(placement => ({
+      id: placement, type, placement, size: {width: '50%', height: '25%'}, attrs: {x: 1, y: -2},
+      margin: {left: 8, right: -2, top: -4, bottom: 5}, source: type === 'bar' ? {fill: 'white'} : '/icon.png',
+    }))}];
+    const {document, initialInputs} = convertBlueprint(raw);
+    const core = createDocumentCore(document);
+    try {
+      core.objects.updateMany(initialInputs);
+      for (const bounds of [size, {width: 60, height: 70}]) {
+        core.objects.update('p', {bounds});
+        const object = core.objects.get('p');
+        const w = (bounds.width - 6) / 2, h = (bounds.height - 6) / 4;
+        for (const [i, element] of object.appearance.elements.entries()) {
+          const p = placements[i];
+          assert.equal(Object.hasOwn(element.frame, 'margin'), false);
+          const x = p === 'none' ? 0 : p.startsWith('left') ? 11 : p.startsWith('right') ? bounds.width - 1 - w : (bounds.width - w)/2;
+          const y = p === 'none' ? 0 : p.endsWith('top') ? -1 : p.endsWith('bottom') ? bounds.height - 8 - h : (bounds.height - h)/2;
+          assert.deepEqual(layout(element.frame, bounds, object.inputs), {x: x+1, y: y-2, width: w, height: h}, type + '/' + p);
+        }
+      }
+    } finally { core.dispose(); }
+  }
+});
+
+test('text fits the margin-reduced box and keeps the Pixi center on unanchored axes', () => {
+  const size = {width: 40, height: 80};
+  const elements = [
+    {id: 'body', type: 'background', margin: 13, source: {fill: 'white'}},
+    {id: 'value', type: 'text', text: '317 W', size: 1, margin: 4},
+    {id: 'asymmetric', type: 'text', text: 'A', margin: {left: 8, top: 2}},
+    {id: 'title', type: 'text', text: 'INV', placement: 'top', margin: {top: -18}},
+  ];
+  const {document} = convertBlueprint([{id: 'p', type: 'item', size, padding: 3, components: elements}]);
+  const boxes = document.appearance.definitions['definition:p'].elements.map(e => layout(e.frame, size));
+  assert.deepEqual(boxes, [
+    {x: 0, y: 0, width: 40, height: 80},
+    {x: 7, y: 7, width: 26, height: 66},
+    {x: 7, y: 4, width: 26, height: 72},
+    {x: 3, y: -15, width: 34, height: 92},
+  ]);
 });
