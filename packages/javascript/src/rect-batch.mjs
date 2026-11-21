@@ -4,7 +4,7 @@ import {rectangleLayer, textureLayer} from './three-backend.mjs';
 const names = ['rectBounds', 'rectShape', 'rectFill', 'rectBorder', 'rectTiming'];
 const dimOffset = names.length * 4;
 const stride = dimOffset + 1;
-function place(source, frame) {
+function place(source, frame, region) {
   const group = source.parent;
   const angle = group.rotation.z;
   const sine = angle ? Math.sin(angle) : 0;
@@ -16,6 +16,14 @@ function place(source, frame) {
   frame.cosine = frame.angle ? Math.cos(frame.angle) : 1;
   frame.width = source.scale.x;
   frame.height = -source.scale.y;
+  if (region) {
+    const x = (region.x - .5) * frame.width;
+    const y = (region.y - .5) * frame.height;
+    frame.x += x * frame.cosine - y * frame.sine;
+    frame.y += x * frame.sine + y * frame.cosine;
+    frame.width *= region.width;
+    frame.height *= region.height;
+  }
   return frame;
 }
 
@@ -233,10 +241,10 @@ export function createOrderedBatches(plane) {
   function placeAlias(entry) {
     const {alias, source} = entry;
     entry.texture.sync(source.material.map, entry.dimsWithBackground);
-    place(source, frame);
+    place(source, frame, entry.map?.userData.labelRegion);
     alias.position.set(frame.x, frame.y, 0);
     alias.rotation.z = frame.angle;
-    alias.scale.copy(source.scale);
+    alias.scale.set(frame.width, -frame.height, 1);
   }
 
   function readyImage(map) {
@@ -344,7 +352,7 @@ export function createOrderedBatches(plane) {
 
   function writeEntry(entry, append) {
     const {run, source} = entry;
-    place(source, frame);
+    place(source, frame, entry.map?.userData.labelRegion);
     const glyphs = source.userData.glyphLabel?.glyphs;
     if (!glyphs) {
       if (append) entry.index = run.push(frame, entry);

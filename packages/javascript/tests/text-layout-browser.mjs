@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import {verifyWideLabels} from './wide-labels-browser.mjs';
 
 // Expected strings and sizes are authored independently of the production layout.
 export async function verifyTextLayout(page) {
@@ -171,6 +172,7 @@ export async function verifyTextLayout(page) {
   await fs.writeFile(path.join(directory, `${result.backend}.png`), Buffer.from(result.sheet.split(',')[1], 'base64'));
   delete result.sheet;
   result.policyCache = await verifyTextPolicyCache(page);
+  result.wideLabels = await verifyWideLabels(page);
   await fs.writeFile(path.join(directory, `${result.backend}.json`), JSON.stringify(result, null, 2));
   for (const stage of result.stages) {
     for (const observed of stage.cases) {

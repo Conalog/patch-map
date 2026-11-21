@@ -449,7 +449,10 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
 The local renderer keeps one description per element. Hit testing uses the
 published order in a reverse linear scan. Numeric labels can use the shared
 glyph page. Other labels use CanvasTexture entries keyed by string, color and
-frame dimensions and text policy. The rebuild status records measured scenarios
+frame dimensions and text policy. Wide frames sample the fitted glyph size and
+crop the Canvas texture to the visible ink. Zoom and pan reuse the texture.
+Each Canvas raster is limited to 4,096 texels per side and one megapixel
+(1,048,576 texels) for unusually long or multiline text. The rebuild status records measured scenarios
 and qualification results.
 
 Live backend switching, full alpha round-trip conversion, editing/Undo and grid mutation

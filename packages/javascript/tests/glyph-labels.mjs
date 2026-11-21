@@ -7,6 +7,7 @@ import path from 'node:path';
 export async function verifyGlyphLabels(page) {
   const results = [];
   const failures = [];
+  const denseNumber = '1234567890'.repeat(4);
   const configurations = [
     ...[1, 2].flatMap(pixelRatio => [false, true].map(fit => ({pixelRatio, fit}))),
     {pixelRatio: 1, fit: true, tiny: true},
@@ -15,7 +16,7 @@ export async function verifyGlyphLabels(page) {
     ...['top', 'bottom'].map(frameAnchor => ({pixelRatio: 1, fit: true, frameAnchor})),
   ];
   for (const {pixelRatio, fit, tiny = false, fitAlign, frameAnchor} of configurations) {
-    const result = await page.evaluate(async ({pixelRatio, fit, tiny, fitAlign, frameAnchor}) => {
+    const result = await page.evaluate(async ({pixelRatio, fit, tiny, fitAlign, frameAnchor, denseNumber}) => {
       const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
       const request = window.requestAnimationFrame;
       const cancel = window.cancelAnimationFrame;
@@ -32,14 +33,16 @@ export async function verifyGlyphLabels(page) {
       };
       const width = 480;
       const height = 300;
-      const words = tiny ? ['12.5'] : ['1', '123456', '-12.5', '12.5\nkW', '한국어', '98.7\nkW', '7', '1234567890'.repeat(4)];
+      const words = tiny ? ['12.5'] : ['1', '123456', '-12.5', '12.5\nkW', '한국어', '98.7\nkW', '7', denseNumber];
       const color = '#b73a1fba';
       const tint = '#82c0f0';
       function png(text) {
         const canvas = document.createElement('canvas');
-        const longest = Math.max(frame.width, frame.height);
-        canvas.width = Math.max(1, Math.round(frame.width / longest * 256));
-        canvas.height = Math.max(1, Math.round(frame.height / longest * 256));
+        // The fitted 40-digit string is only a few diagram units high. Use the
+        // largest tested output scale (zoom 4, DPR 2) as its independent oracle.
+        const density = fit && text === denseNumber ? 8 : 256 / Math.max(frame.width, frame.height);
+        canvas.width = Math.max(1, Math.round(frame.width * density));
+        canvas.height = Math.max(1, Math.round(frame.height * density));
         const context = canvas.getContext('2d');
         context.fillStyle = color;
         context.textAlign = 'center';
@@ -52,16 +55,16 @@ export async function verifyGlyphLabels(page) {
         const scale = fontSize / 64;
         const ascent = Math.max(0, ...metrics.map(m => m.actualBoundingBoxAscent)) * scale;
         const descent = Math.max(0, ...metrics.map(m => m.actualBoundingBoxDescent)) * scale;
-        const inkWidth = Math.max(0, ...metrics.map(m => m.actualBoundingBoxLeft + m.actualBoundingBoxRight)) * scale;
         const inkHeight = ascent + descent + (lines.length - 1) * fontSize * 1.25;
         const horizontal = fitAlign?.startsWith('left') ? 0 : fitAlign?.startsWith('right') ? 1 : .5;
         const vertical = fitAlign?.endsWith('top') ? 0 : fitAlign?.endsWith('bottom') ? 1 : .5;
-        const centerX = (frame.width - inkWidth) * horizontal + inkWidth / 2;
         const top = Math.max(0, frame.height - inkHeight) * vertical;
         context.scale(canvas.width / frame.width * scale, canvas.height / frame.height * scale);
-        lines.forEach((line, index) => context.fillText(line,
-          centerX / scale + (metrics[index].actualBoundingBoxLeft - metrics[index].actualBoundingBoxRight) / 2,
-          (top + ascent + index * fontSize * 1.25) / scale));
+        lines.forEach((line, index) => {
+          const {actualBoundingBoxLeft: left, actualBoundingBoxRight: right} = metrics[index];
+          const x = left + horizontal * (frame.width / scale - left - right);
+          context.fillText(line, x, (top + ascent + index * fontSize * 1.25) / scale);
+        });
         return {source: canvas.toDataURL()};
       }
       const frame = tiny ? {width: 4, height: 2} : {width: 100, height: 64};
@@ -238,7 +241,7 @@ export async function verifyGlyphLabels(page) {
         return {pixelRatio, fit: fit ? 'contain' : 'default', fitAlign, frameAnchor, backend: viewer.diagnostics.stats.backend, cases,
           overlap: {actual: overlapPixel(viewer), expected: overlapPixel(reference)}, sheet: sheet.toDataURL()};
       } catch (error) { cleanup(); throw error; }
-    }, {pixelRatio, fit, tiny, fitAlign, frameAnchor});
+    }, {pixelRatio, fit, tiny, fitAlign, frameAnchor, denseNumber});
     try {
       const artifactDir = process.env.PATCHMAP_TEST_ARTIFACT_DIR ?? 'artifacts';
       const directory = path.join(artifactDir, 'glyph-labels');
@@ -263,7 +266,7 @@ export async function verifyGlyphLabels(page) {
         assert.ok(observed.missingPixels <= Math.max(2, observed.expectedInk * .02), `glyph clipping/missing ink: ${description}`);
         // WebGPU image/label materials can differ by one color channel after
         // sampling; WebGL2 permits the stronger whole-frame PNG equality check.
-        if (result.backend === 'webgl2' && fit && (!fitAlign || fitAlign === 'center') && observed.zoom === 4) {
+        if (result.backend === 'webgl2' && fit && observed.text !== denseNumber && (!fitAlign || fitAlign === 'center') && observed.zoom === 4) {
           assert.equal(observed.meanChannelDelta, 0, `centered Canvas pixels changed: ${description}`);
         }
       }

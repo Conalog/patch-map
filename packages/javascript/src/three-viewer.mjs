@@ -16,6 +16,8 @@ import {createSelectionPointer, selectionInteraction} from './selection-pointer.
 import {createViewHighlight} from './view-highlight.mjs';
 
 const layer = {side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false};
+const baseLabelTexels = 256;
+const minTexelsPerEm = 32;
 
 function interpolate({from, to, start}, now, duration) {
   const fraction = Math.max(0, Math.min(1, (now - start) / duration));
@@ -54,17 +56,36 @@ function placeMesh(mesh, {x, y, width, height}) {
 
 function drawLabel(color, width, height, positioned, frameWidth, frameHeight) {
   const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
+  // Width/height describe the sampling grid, not an allocation. Large frames
+  // only need a texture for the ink intersecting them, plus a filtering gutter.
+  let left = 0, top = 0, right = width, bottom = height;
+  if (width > baseLabelTexels || height > baseLabelTexels) {
+    left = Math.max(0, Math.floor(positioned.inkLeft / frameWidth * width) - 2);
+    top = Math.max(0, Math.floor(positioned.inkTop / frameHeight * height) - 2);
+    right = Math.min(width, Math.ceil((positioned.inkLeft + positioned.inkWidth) / frameWidth * width) + 2);
+    bottom = Math.min(height, Math.ceil((positioned.inkTop + positioned.inkHeight) / frameHeight * height) + 2);
+  }
+  const spanX = right - left, spanY = bottom - top;
+  // Bound genuinely long or multiline ink as well as empty padding.
+  const cappedWidth = Math.min(4096, spanX), cappedHeight = Math.min(4096, spanY);
+  const reduction = Math.min(1, Math.sqrt(1024 ** 2 / (cappedWidth * cappedHeight)));
+  canvas.width = Math.max(1, Math.floor(cappedWidth * reduction));
+  canvas.height = Math.max(1, Math.floor(cappedHeight * reduction));
   const context = canvas.getContext('2d');
   const scale = positioned.fontSize / 64;
   context.fillStyle = color;
   context.textAlign = 'center';
   context.font = '600 64px sans-serif';
   context.textBaseline = 'alphabetic';
-  context.scale(width / frameWidth * scale, height / frameHeight * scale);
-  for (const line of positioned.lines) context.fillText(line.text, line.x / scale, line.y / scale);
+  const originX = left / width * frameWidth, originY = top / height * frameHeight;
+  context.scale(canvas.width / spanX * (width / frameWidth) * scale,
+    canvas.height / spanY * (height / frameHeight) * scale);
+  for (const line of positioned.lines) context.fillText(line.text, (line.x - originX) / scale, (line.y - originY) / scale);
   const texture = new THREE.CanvasTexture(canvas);
+  if (spanX !== width || spanY !== height) {
+    texture.userData.labelRegion = {x: (left + spanX / 2) / width, y: (top + spanY / 2) / height,
+      width: spanX / width, height: spanY / height};
+  }
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
 }
@@ -505,9 +526,15 @@ export function mountViewer(container, options = {}, diagnostics) {
   function assignLabel(element, text, color, frameWidth, frameHeight) {
     const box = element.mesh.scale;
     const longest = Math.max(Math.abs(box.x), Math.abs(box.y));
-    const width = Math.max(1, Math.round(Math.abs(box.x) / longest * 256));
-    const height = Math.max(1, Math.round(Math.abs(box.y) / longest * 256));
-    const key = JSON.stringify([color, text, width, height, frameWidth, frameHeight, element.textPolicy]);
+    const baseWidth = Math.max(1, Math.round(Math.abs(box.x) / longest * baseLabelTexels));
+    const baseHeight = Math.max(1, Math.round(Math.abs(box.y) / longest * baseLabelTexels));
+    const key = JSON.stringify([color, text, baseWidth, baseHeight, frameWidth, frameHeight, element.textPolicy]);
+    const positioned = (glyphLayouts.get(key) ?? labelTextures.get(key))?.textLayout
+      ?? textLayout(text, element.definition, frameWidth, frameHeight, measureText);
+    // Choose density from the fitted font as well as the frame. The sampling
+    // grid stays fixed during a zoom gesture and does not allocate blank space.
+    const width = Math.max(baseWidth, Math.min(Number.MAX_SAFE_INTEGER, Math.ceil(frameWidth / positioned.fontSize * minTexelsPerEm)));
+    const height = Math.max(baseHeight, Math.min(Number.MAX_SAFE_INTEGER, Math.ceil(frameHeight / positioned.fontSize * minTexelsPerEm)));
     // Both the camera and the element's current size affect glyph magnification.
     // Use Canvas when glyph texels or its whole-frame raster would be magnified.
     // Small fixed fonts must not stretch the atlas beyond that raster's resolution.
@@ -520,8 +547,6 @@ export function mountViewer(container, options = {}, diagnostics) {
       element.glyphMinZoom = 1 / (32 * small * element.glyphRasterScale);
       if (element.glyphScaleOK === glyphScaleOK(element, pendingView.zoom)) return;
     }
-    const positioned = (glyphLayouts.get(key) ?? labelTextures.get(key))?.textLayout
-      ?? textLayout(text, element.definition, frameWidth, frameHeight, measureText);
     releaseLabel(element);
     const glyph = glyphLayout(key, color, width, height, positioned, frameWidth, frameHeight);
     element.glyphRasterScale = glyph?.rasterScale ?? Infinity;

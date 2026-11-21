@@ -135,7 +135,9 @@ export function textLayout(text, definition, width, height, measure) {
       }
     }
   }
-  if (!(width > 0 && height > 0 && fontSize > 0)) return {fontSize, lines: [], clipped: true};
+  if (!(width > 0 && height > 0 && fontSize > 0)) {
+    return {fontSize, lines: [], inkLeft: 0, inkTop: 0, inkWidth: 0, inkHeight: 0, clipped: true};
+  }
   const scale = fontSize / EM;
   const limit = width / scale;
   const advance = fontSize * LINE_HEIGHT;
@@ -155,12 +157,14 @@ export function textLayout(text, definition, width, height, measure) {
   }
   const block = blockMetrics(lines);
   const inkWidth = block.inkWidth * scale, inkHeight = block.inkHeight * scale;
-  const baseline = (height - inkHeight) * align[1] + block.ascent * scale;
+  const inkTop = (height - inkHeight) * align[1];
+  const baseline = inkTop + block.ascent * scale;
   const positioned = lines.map((line, index) => {
     const m = metric(line);
     const lineInkWidth = (m.actualBoundingBoxLeft + m.actualBoundingBoxRight) * scale;
     const x = (width - lineInkWidth) * align[0] + m.actualBoundingBoxLeft * scale;
     return {text: line, x, y: baseline + advance * index};
   });
-  return {fontSize, lines: positioned, clipped: !within(inkWidth, width) || !within(inkHeight, height)};
+  return {fontSize, lines: positioned, inkLeft: (width - inkWidth) * align[0], inkTop, inkWidth, inkHeight,
+    clipped: !within(inkWidth, width) || !within(inkHeight, height)};
 }
