@@ -1,12 +1,12 @@
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const positive = value => Number.isFinite(value) && value > 0;
 
-// Alpha.11/12 interpret only numeric fontSize and complete integer autoFont
-// bounds. V1's omitted legacy size keeps the importer's contain behavior.
+// Alpha.11/12 use 16px when fontSize is omitted or invalid, and only
+// interpret numeric fontSize and complete integer autoFont bounds.
 export function blueprintText(style = {}, override = {}) {
   const losses = [];
   const loss = (field, reason) => losses.push({field, reason});
-  let size = 'contain';
+  let size = 16;
   const range = style.autoFont;
   const validRange = record(range) && Number.isSafeInteger(range.min) && range.min > 0 &&
     Number.isSafeInteger(range.max) && range.max >= range.min;
@@ -17,8 +17,6 @@ export function blueprintText(style = {}, override = {}) {
     else if (style.fontSize !== undefined) {
       size = 16;
       loss('fontSize','Invalid alpha fontSize uses its 16px parser fallback');
-    } else if (override.font === undefined) {
-      loss('fontSize','Omitted legacy size retains contain import compatibility instead of alpha’s 16px parser default');
     }
   }
   let wrap = style.wordWrap === true ? (style.breakWords === true ? 'char' : 'word') : 'none';
@@ -30,6 +28,7 @@ export function blueprintText(style = {}, override = {}) {
     loss('wordWrapWidth','V1 wraps at its frame width; a separate alpha wrap width is not preserved');
   }
   if (wrap === 'char') loss('breakWords','V1 char wrapping may break at any grapheme; alpha breakWords only splits overflowing words');
+  if (style.alpha !== undefined && style.alpha !== 1) loss('alpha','Authored text style alpha is not represented by v1');
   for (const field of ['fontFamily','fontWeight','fontStyle','lineHeight','letterSpacing','align','whiteSpace','leading',
     'stroke','strokeWidth','dropShadow','padding','trim','textBaseline','fontVariant','tagStyles','filters']) {
     if (style[field] !== undefined) loss(field,`Authored ${field} is not represented by the v1 text policy`);

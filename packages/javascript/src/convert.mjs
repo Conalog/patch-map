@@ -1,6 +1,5 @@
 import chroma from 'chroma-js';
 import {blueprintFrame} from './blueprint-frame.mjs';
-import {normalizeFrameInset} from './frame-inset.mjs';
 import {blueprintText} from './blueprint-text.mjs';
 const SIDES = ['top', 'right', 'bottom', 'left'];
 const plain = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -54,11 +53,10 @@ function pixels(size, available) {
   return typeof size === 'number' ? size : Number.parseFloat(size) * available / 100;
 }
 
-// Host frame overrides also cross the storage boundary. Keep only v1 fields
-// after folding the older margin spelling into inset.
+// Host frame overrides cross the storage boundary. Keep only current v1 fields.
 function overrideFrame(base, override) {
   if (!override) return base;
-  const frame = normalizeFrameInset({...base, ...override});
+  const frame = {...base, ...override};
   const stored = {};
   for (const key of ['x', 'y', 'anchor', 'width', 'height', 'inset', 'heightFraction']) {
     if (frame[key] !== undefined) stored[key] = frame[key];
@@ -272,7 +270,7 @@ export function convertBlueprint(data, options = {}) {
           kind: 'text',
           visible: bind('visible', component.show !== false),
           text: bind('text', String(component.text ?? '')),
-          fill: bind('fill', resolveColor(textStyle.fill ?? component.tint ?? 'black')),
+          fill: bind('fill', resolveColor(component.tint ?? textStyle.fill ?? 'black')),
           ...text.policy,
           ...(style.fitAlign !== undefined ? {fitAlign:style.fitAlign} :
             frame.anchor && frame.anchor !== 'center' ? {fitAlign: frame.anchor === 'none' ? 'left-top' : frame.anchor} : {}),
@@ -364,6 +362,8 @@ export function convertBlueprint(data, options = {}) {
         continue;
       }
       let template = grid ? (item.item ?? {}) : item;
+      if (item.type === 'text' && item.size === undefined)
+        loss(id, 'size', 'Standalone alpha text without size uses natural content; v1 uses a 40×40 frame and may clip or ellipsize');
       const requestedBounds = size(template.size);
       const bounds = {
         width: finite(requestedBounds.width, id, 'size.width', Number.MIN_VALUE),
@@ -390,8 +390,10 @@ export function convertBlueprint(data, options = {}) {
                       borderColor: item.stroke?.color ?? 'black',
                     }
                   : item.source,
-              ...(item.type === 'text' && item.overflow !== undefined
-                ? {style:{...item.style,overflow:item.overflow}} : {}),
+              // Alpha primitives read style.fill and top-level overflow, unlike
+              // item text components, which read tint and style.overflow.
+              ...(item.type === 'text'
+                ? {tint:undefined,style:{...item.style,overflow:item.overflow}} : {}),
             },
           ],
         };

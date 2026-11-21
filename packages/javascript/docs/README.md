@@ -56,11 +56,13 @@ use the viewer's object APIs. Inspect `losses` (entries with `id`, `field` and
 layers, grids, items, standalone images/text/rectangles and connections. Standalone
 primitive transforms belong to their owner. An actual child component retains
 its local offset. A valid legacy `autoFont: {min, max}` becomes a size range,
-and a positive numeric `style.fontSize` becomes a fixed size. An omitted size
-keeps the importer's contain behavior. `wordWrap: true` enables word wrapping,
+and a positive numeric `style.fontSize` becomes a fixed size. An omitted Pixi size
+converts to its default of 16. `wordWrap: true` enables word wrapping,
 or character wrapping with `breakWords: true`. Legacy ellipsis maps to v1
 ellipsis. Inspect `losses` for differences such as a visible overflow, an
-independent wrap width, custom fonts and line metrics. The importer also reports
+independent wrap width, custom fonts and line metrics. Standalone Pixi text with
+no authored size receives a 40×40 frame and a size loss because it can clip.
+The importer also reports
 authored opacity on text and images and preserves rectangle opacity.
 
 Use `frame.inset` for element spacing in v1. A number applies to all sides and an

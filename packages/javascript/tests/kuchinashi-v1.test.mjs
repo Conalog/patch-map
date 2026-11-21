@@ -103,10 +103,25 @@ test('fixture text writer preserves numeric and service auto-font policies with 
   assert.deepEqual(value.font,{size:{min:8,max:14}});
   assert.equal(value.wrap,'word');
   assert.equal(value.overflow,'clip');
-  assert.deepEqual(defaultText.font,{size:'contain'});
+  assert.deepEqual(defaultText.font,{size:16});
   assert.ok([fixed,value,defaultText].every(element=>!Object.hasOwn(element,'fit')&&!Object.hasOwn(element,'fontSize')));
   assert.ok(losses.some(row=>row.field.endsWith('.metrics')));
   assert.ok(!losses.some(row=>row.field==='components.1.style.fontSize'||row.field==='components.1.style.wordWrapWidth'));
+});
+
+test('fixture text tint precedence and omitted style alpha follow the shared Pixi component policy',()=>{
+  const {document,losses}=convertKuchinashiV1([{id:'item',type:'item',attrs:{x:0,y:0},size:{width:40,height:80},components:[
+    {id:'zero',type:'text',text:'A',tint:0,style:{fill:'#ff0000',alpha:0}},
+    {id:'partial',type:'text',text:'B',tint:'#00ff00',style:{fill:'#ff0000',alpha:.5,overflow:'ellipsis'}},
+    {id:'opaque',type:'text',text:'C',style:{fill:'#ff0000',alpha:1,overflow:'hidden'}},
+  ]}]);
+  const elements=document.appearance.definitions.item.elements;
+  assert.deepEqual(elements.map(element=>element.fill),['#000000','#00ff00','#ff0000']);
+  assert.deepEqual(elements.map(element=>element.overflow),['clip','ellipsis','clip']);
+  assert.deepEqual(losses.filter(row=>row.field.endsWith('.style.alpha')).map(row=>row.field),[
+    'components.0.style.alpha','components.1.style.alpha',
+  ]);
+  assert.ok(elements.every(element=>!Object.hasOwn(element,'opacity')));
 });
 
 test('legacy numeric and axis spacing, including signed sides, normalize into the sole inset field',()=>{

@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {blueprintText} from '../src/blueprint-text.mjs';
 
-test('alpha numeric fonts, complete automatic ranges and omitted-size compatibility have distinct v1 policies',()=>{
+test('alpha numeric fonts, complete automatic ranges and its default 16px have distinct v1 policies',()=>{
   for(const [style,size] of [
     [{fontSize:9},9],
     [{fontSize:22},22],
     [{fontSize:'auto',autoFont:{min:8,max:14}},{min:8,max:14}],
     [{fontSize:22,autoFont:{min:8,max:14}},{min:8,max:14}],
-    [{},'contain'],
+    [{},16],
     [{fontSize:'9'},16],
     [{fontSize:0},16],
     [{fontSize:12,autoFont:{min:8}},12],
@@ -47,6 +47,15 @@ test('unrepresented font, line, wrap-width and visible-overflow behavior is repo
   assert.deepEqual(losses.map(row=>row.field),[
     'autoFont','overflow','wordWrapWidth','breakWords','fontStyle','lineHeight','letterSpacing','metrics',
   ]);
+});
+
+test('unsupported text style alpha reports zero and partial opacity without treating one as a loss',()=>{
+  for(const alpha of [0,.5,1,undefined]) {
+    const {policy,losses}=blueprintText({fontSize:12,overflow:'hidden',alpha});
+    assert.equal(losses.filter(row=>row.field==='alpha').length,alpha!==undefined&&alpha!==1 ? 1 : 0);
+    assert.equal(Object.hasOwn(policy,'alpha'),false);
+    assert.equal(Object.hasOwn(policy,'opacity'),false);
+  }
 });
 
 test('direct host text policy is validated, detached and restricted to supported fields',()=>{

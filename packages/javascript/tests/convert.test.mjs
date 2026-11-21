@@ -73,7 +73,7 @@ test('conversion emits canonical text policies and explicit host overrides witho
   assert.equal(name.frame.height,14);
   assert.deepEqual(value.font,{size:{min:8,max:14}});
   assert.equal(value.wrap,'word');
-  assert.deepEqual(omitted.font,{size:'contain'});
+  assert.deepEqual(omitted.font,{size:16});
   assert.ok([name,value,omitted].every(element=>!Object.hasOwn(element,'fontSize')&&!Object.hasOwn(element,'fit')));
   assert.deepEqual(source,before);
   createDocumentCore(document).dispose();
@@ -88,6 +88,69 @@ test('standalone overflow remains distinct from component style overflow and omi
   assert.equal(document.appearance.definitions['definition:title'].elements[0].overflow,'ellipsis');
   assert.equal(document.appearance.definitions['definition:item'].elements[0].overflow,'clip');
   assert.ok(losses.some(row=>row.id==='item'&&row.field==='components.label.split'));
+  createDocumentCore(document).dispose();
+});
+
+test('Pixi text components prefer tint over style fill, including numeric black',()=>{
+  const {document,initialInputs}=convertBlueprint([{id:'item',type:'item',size:40,components:[
+    {id:'tint',type:'text',text:'A',tint:'#00ff00',style:{fill:'#ff0000'}},
+    {id:'black',type:'text',text:'B',tint:0,style:{fill:'#ff0000'}},
+    {id:'fill',type:'text',text:'C',style:{fill:'#ff0000'}},
+  ]}]);
+  const core=createDocumentCore(document);
+  try {
+    core.objects.updateMany(initialInputs);
+    const object=core.objects.get('item');
+    assert.deepEqual(object.appearance.elements.map(element=>object.inputs[element.fill.input]),['#00ff00','#000000','#ff0000']);
+  } finally { core.dispose(); }
+});
+
+test('unsupported standalone style overflow is not imported over the top-level setting',()=>{
+  const cases=[
+    ['omitted',undefined,'ellipsis','clip',true],
+    ['visible','visible','hidden','clip',true],
+    ['hidden','hidden','ellipsis','clip',false],
+    ['ellipsis','ellipsis','hidden','ellipsis',false],
+  ];
+  const source=cases.map(([id,overflow,styleOverflow])=>({id,type:'text',text:'A long title',size:{width:40,height:20},
+    ...(overflow===undefined ? {} : {overflow}),style:{fontSize:9,overflow:styleOverflow}}));
+  const before=structuredClone(source);
+  const {document,losses}=convertBlueprint(source);
+  for(const [id,,,overflow,loss] of cases) {
+    assert.equal(document.appearance.definitions[`definition:${id}`].elements[0].overflow,overflow);
+    assert.equal(losses.some(row=>row.id===id&&row.field==='components.content.style.overflow'),loss);
+  }
+  assert.deepEqual(source,before);
+  createDocumentCore(document).dispose();
+});
+
+test('standalone natural-size text reports its bounded 40×40 conversion approximation',()=>{
+  const {document,losses}=convertBlueprint([
+    {id:'natural',type:'text',text:'A title wider than the default frame',style:{fontSize:16}},
+    {id:'bounded',type:'text',text:'A title',size:{width:160,height:20},style:{fontSize:16}},
+  ]);
+  assert.deepEqual(document.structure.find(row=>row.id==='natural').bounds,{width:40,height:40});
+  const loss=losses.find(row=>row.id==='natural'&&row.field==='size');
+  assert.match(loss.reason,/natural content.*40×40.*clip or ellipsize/);
+  assert.equal(losses.some(row=>row.id==='bounded'&&row.field==='size'),false);
+  createDocumentCore(document).dispose();
+});
+
+test('standalone and component text style alpha omissions are explicit, including zero',()=>{
+  const {document,losses}=convertBlueprint([
+    {id:'title',type:'text',text:'Title',size:{width:40,height:20},style:{fontSize:9,alpha:0}},
+    {id:'item',type:'item',size:40,components:[
+      {id:'partial',type:'text',text:'A',attrs:{alpha:.5},style:{alpha:.5}},
+      {id:'opaque',type:'text',text:'B',style:{alpha:1}},
+    ]},
+  ]);
+  assert.deepEqual(losses.filter(row=>row.field.endsWith('.style.alpha')).map(row=>[row.id,row.field]),[
+    ['title','components.content.style.alpha'],['item','components.partial.style.alpha'],
+  ]);
+  assert.ok(losses.some(row=>row.id==='item'&&row.field==='components.partial.opacity'));
+  for(const definition of Object.values(document.appearance.definitions)) for(const element of definition.elements) {
+    assert.equal(Object.hasOwn(element,'opacity'),false);
+  }
   createDocumentCore(document).dispose();
 });
 
@@ -118,12 +181,12 @@ test('converted grid shares input definitions and preserves connections and loca
 test('host frame and image variants emit v1 fields and bindings only', () => {
   const input = [{id: 'p', type: 'item', components: [{type: 'icon', source: '/icon.svg'}]}];
   const {document, initialInputs} = convertBlueprint(input, {componentStyle: () => ({
-    frame: {fontSize: 12, inset: {left: 2, unknown: 10}},
-    imageVariants: [{source: '/warning.svg', frame: {fontFamily: 'sans-serif', margin: {right: 3}}}],
+    frame: {inset: {left: 2}},
+    imageVariants: [{source: '/warning.svg', frame: {inset: {left: 2, right: 3}}}],
   })});
   const elements = document.appearance.definitions['definition:p'].elements;
   assert.deepEqual(elements.map(element => element.frame.inset), [
-    {left: 2}, {top: 0, right: 3, bottom: 0, left: 2},
+    {left: 2}, {left: 2, right: 3},
   ]);
   for (const {frame} of elements) {
     assert.deepEqual(Object.keys(frame).sort(), ['anchor', 'height', 'inset', 'width', 'x', 'y']);
