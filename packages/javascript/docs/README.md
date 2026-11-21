@@ -471,7 +471,7 @@ To enable the PixiJS comparison after `npm ci --ignore-scripts`, run
 `npm run build:benchmark-alpha` in this package. The page loads the npm
 `@conalog/patch-map@1.0.0-alpha.12` release with PixiJS 8.22.0 when selected. The benchmark installs that release under the dev dependency alias `@conalog/patch-map-pixi`.
 Both engines read the same v1 document and initial input array. A benchmark-only adapter
-projects that document into the comparison release’s records. The panel IDs, links, scale, input seed and period are shared. **장면 적용** loads a static view. **부하 실행** uses the selected
+projects that document into the comparison release’s records. It scales partial static rectangles to their v1 bounds. With unequal horizontal and vertical scales, the Pixi comparison also scales their corner radii and stroke widths. The panel IDs, links, scale, input seed and period are shared. **장면 적용** loads a static view. **부하 실행** uses the selected
 scenario's schedule. **전체 패널 부하 실행** updates every panel on every tick,
 including offscreen panels. Bar, text and mixed scenarios keep their 300 ms
 period. The full-visibility scenario runs every 200 ms with either button.

@@ -1,4 +1,6 @@
 import {createDocumentCore} from '../src/core.mjs';
+import {blueprintFrame} from '../src/blueprint-frame.mjs';
+import {frameAnchors} from '../src/element-geometry.mjs';
 
 const sides = ['top', 'right', 'bottom', 'left'];
 
@@ -12,7 +14,11 @@ function number(value, id, field, minimum = -Infinity) {
 }
 
 function spacing(value = {}, id, field) {
-  return Object.fromEntries(sides.map(side => [side, number(value[side] ?? 0, id, `${field}.${side}`, 0)]));
+  if (typeof value === 'number') value = Object.fromEntries(sides.map(side => [side, value]));
+  if (!value || typeof value !== 'object' || Array.isArray(value)) fail(id, field, 'expected spacing');
+  const x = number(value.x ?? 0, id, `${field}.x`);
+  const y = number(value.y ?? 0, id, `${field}.y`);
+  return Object.fromEntries(sides.map(side => [side, number(value[side] ?? (['left','right'].includes(side) ? x : y), id, `${field}.${side}`)]));
 }
 
 function dimension(value, id, field) {
@@ -94,16 +100,17 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
     let barVisible = false;
     const elements = authoredOrder(item.components ?? []).map((component, index) => {
       const field = `components.${index}`;
-      const frame = {
-        width: dimension(component.size?.width ?? {unit:'%',value:100}, id, `${field}.size.width`),
-        height: dimension(component.size?.height ?? {unit:'%',value:100}, id, `${field}.size.height`),
-        inset: component.type === 'background' ? 0 : padding,
-        margin: spacing(component.margin, id, `${field}.margin`), anchor: component.placement ?? 'center',
-      };
-      if (!['top','center','bottom'].includes(frame.anchor)) fail(id, `${field}.placement`, 'unsupported anchor');
       const attrs = component.attrs ?? {};
-      if (attrs.x !== undefined) frame.x = number(attrs.x, id, `${field}.attrs.x`);
-      if (attrs.y !== undefined) frame.y = number(attrs.y, id, `${field}.attrs.y`);
+      const placement = component.placement ?? (component.type === 'bar' ? 'bottom' : 'center');
+      if (!Object.hasOwn(frameAnchors,placement)) fail(id, `${field}.placement`, 'unsupported anchor');
+      const margin = spacing(component.margin, id, `${field}.margin`);
+      const offsets = {x:number(attrs.x ?? 0, id, `${field}.attrs.x`), y:number(attrs.y ?? 0, id, `${field}.attrs.y`)};
+      const fullSize = ['background','text'].includes(component.type);
+      const frame = {
+        width: fullSize ? '100%' : dimension(component.size?.width ?? {unit:'%',value:100}, id, `${field}.size.width`),
+        height: fullSize ? '100%' : dimension(component.size?.height ?? {unit:'%',value:100}, id, `${field}.size.height`),
+        ...blueprintFrame(component.type, placement, padding, margin, offsets),
+      };
       if ((attrs.angle ?? 0) !== 0 || (attrs.scaleX ?? 1) !== 1 || (attrs.scaleY ?? 1) !== 1) {
         fail(id, `${field}.attrs`, 'component rotation and reflection require explicit conversion');
       }
@@ -123,7 +130,8 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
         loss(id,field,'Legacy text font metrics and wrapping require authored layout verification');
         if (opacity !== 1) loss(id,`${field}.opacity`,'Stored text opacity is ignored by the current text renderer');
         return {...base,kind:'text',text:component.text ?? '',fill:cssColor(component.tint ?? style.fill ?? '#000000',colors,id,`${field}.style.fill`),
-          fontSize:number(style.fontSize ?? 14,id,`${field}.style.fontSize`,Number.MIN_VALUE), fit:'contain'};
+          fontSize:number(style.fontSize ?? 14,id,`${field}.style.fontSize`,Number.MIN_VALUE), fit:'contain',
+          ...(frame.anchor && frame.anchor !== 'center' ? {fitAlign:frame.anchor === 'none' ? 'left-top' : frame.anchor} : {})};
       }
       if (!['background','bar'].includes(component.type) || ![undefined,'rect'].includes(component.source?.type)) fail(id,field,'unsupported legacy component');
       const source = component.source ?? {};

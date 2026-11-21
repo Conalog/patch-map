@@ -10,6 +10,8 @@ import {createDocumentCore} from '../src/core.mjs';
 import {decodeBenchmarkInputs,duplicateScene,prepareBenchmarkScene} from '../tools/benchmark-scene.mjs';
 import {convertKuchinashiV1} from '../tools/kuchinashi-v1.mjs';
 import {adaptV1ToAlpha} from '../examples/benchmark-alpha.mjs';
+import {layout} from '../src/element-geometry.mjs';
+import {normalizeFrameInset} from '../src/frame-inset.mjs';
 
 function storedFixture() {
   return {document:{schemaVersion:1,structure:[
@@ -72,6 +74,104 @@ test('published alpha comparison adapts the same v1 occupancy, style, IDs and do
     if(factor===2) assert.deepEqual(records.find(row=>row.id==='copy2/S').links,
       [{source:'copy2/G.0.0',target:'copy2/G.1.2'}]);
   }
+});
+
+// Alpha sizes against item padding; margins position the named edge only.
+function alphaRectangle(item, component, height) {
+  const raw = item.padding ?? 0;
+  const padding = typeof raw === 'number' ? {top:raw,right:raw,bottom:raw,left:raw} : raw;
+  const reference = {x:padding.left ?? 0,y:padding.top ?? 0,
+    width:Math.max(0,item.size.width-(padding.left ?? 0)-(padding.right ?? 0)),
+    height:Math.max(0,item.size.height-(padding.top ?? 0)-(padding.bottom ?? 0))};
+  const dimension = (value,total) => typeof value === 'string' ? parseFloat(value)*total/100 : value;
+  const width = dimension(component.size.width,reference.width);
+  height ??= dimension(component.size.height,reference.height);
+  const margin = component.margin ?? {};
+  const placement=component.placement;
+  const x=placement==='none' ? 0 : placement.includes('left') ? reference.x+(margin.left ?? 0) :
+    placement.includes('right') ? reference.x+reference.width-width-(margin.right ?? 0) : reference.x+(reference.width-width)/2;
+  const y=placement==='none' ? 0 : reference.y+(placement.includes('top') ? (margin.top ?? 0) : placement.includes('bottom')
+    ? reference.height-height-(margin.bottom ?? 0) : (reference.height-height)/2);
+  return {x:x+(component.attrs?.x ?? 0),y:y+(component.attrs?.y ?? 0),width,height};
+}
+
+test('alpha comparison exactly projects canonical inset and old v1 margin artifacts at every bar level',()=>{
+  const source=[{id:'G',type:'grid',attrs:{x:0,y:0},cells:[[1]],gap:{x:0,y:0},
+    item:{size:{width:40,height:80},padding:2,components:[
+      {id:'body',type:'background',source:{fill:'#ffffff'}},
+      {id:'bar',type:'bar',size:{width:{unit:'%',value:100},height:{unit:'%',value:90}},
+        placement:'bottom',margin:{bottom:3},source:{fill:'#ffffff'}},
+    ]}}];
+  const converted=convertKuchinashiV1(source);
+  const canonical={document:converted.document,initial:converted.initial};
+  const old=structuredClone(canonical);
+  const oldBar=old.document.appearance.definitions.G.elements[1];
+  oldBar.frame={width:'100%',height:'90%',inset:2,margin:{bottom:3},anchor:'bottom',heightFraction:{input:'level'}};
+  const different=structuredClone(canonical);
+  different.document.appearance.assets.icon={source:'icon.svg'};
+  different.document.appearance.definitions.G.elements.push({id:'icon',kind:'image',asset:'icon',
+    orientation:'readable',frame:{inset:{top:-2,right:5,bottom:8,left:-1},width:'50%',height:12,anchor:'top',x:3,y:7}});
+  const anchored=['top','center','bottom','left','right','left-top','left-bottom','right-top','right-bottom','none'].map(anchor=>{
+    const fixture=structuredClone(different);
+    fixture.document.appearance.definitions.G.elements[1].frame.anchor=anchor;
+    fixture.document.appearance.definitions.G.elements[2].frame.anchor=anchor;
+    return fixture;
+  });
+  for(const fixture of [canonical,old,...anchored]) {
+    const original=JSON.stringify(fixture);
+    const data=prepareBenchmarkScene(fixture,'bar');
+    const {records,heights}=adaptV1ToAlpha(fixture,data,200);
+    const item=records[0].item;
+    const elements=fixture.document.appearance.definitions.G.elements;
+    for(const component of item.components.filter(row=>row.type==='bar'||row.type==='icon')) {
+      const frame=normalizeFrameInset(elements.find(element=>element.id===component.id).frame);
+      for(const level of component.type==='bar' ? [0,.4,1] : [1]) {
+        const actual=alphaRectangle(item,component,component.type==='bar' ? heights.get('G.0.0')*level : undefined);
+        const expected=layout(frame,item.size,{level});
+        for(const key of ['x','y','width','height']) assert.ok(Math.abs(actual[key]-expected[key])<1e-10,`${component.id}.${key}: ${actual[key]} != ${expected[key]}`);
+      }
+    }
+    assert.equal(JSON.stringify(fixture),original);
+  }
+  const {records,heights}=adaptV1ToAlpha(canonical,prepareBenchmarkScene(canonical,'bar'),200);
+  assert.equal(heights.get('G.0.0'),68.4);
+  const rectangle=alphaRectangle(records[0].item,records[0].item.components[1]);
+  assert.deepEqual({x:rectangle.x,width:rectangle.width,height:rectangle.height},{x:2,width:36,height:68.4});
+  assert.ok(Math.abs(rectangle.y-6.6)<1e-10);
+});
+
+test('alpha comparison uses glyph fit alignment independently of the text frame anchor',()=>{
+  const alignments=[['left-top',0,0],['top',.5,0],['right-top',1,0],['left',0,.5],
+    ['center',.5,.5],['right',1,.5],['left-bottom',0,1],['bottom',.5,1],['right-bottom',1,1],[undefined,.5,.5]];
+  for(const [fitAlign,alignX,alignY] of alignments) {
+    const fixture=storedFixture();
+    fixture.document.structure[0].cellBounds={width:100,height:80};
+    fixture.document.appearance.definitions.panel.elements.push({id:'text',kind:'text',text:'Name',fit:'contain',fitAlign,
+      frame:{inset:{left:10,right:20,top:5,bottom:15},width:'60%',height:'50%',anchor:'bottom',x:4,y:-2}});
+    const {records}=adaptV1ToAlpha(fixture,{usesBar:true,usesText:true,formatText:String},200);
+    const item=records[0].item;
+    const component=item.components.find(row=>row.id==='text');
+    assert.equal(component.placement,fitAlign ?? 'center');
+    // The native font may occupy less than its fit box. Anchor that measured
+    // glyph rectangle inside the v1 box, rather than anchoring the box twice.
+    const glyphs=alphaRectangle(item,{...component,size:{width:18,height:8}});
+    assert.deepEqual(glyphs,{x:28+(42-18)*alignX,y:33+(30-8)*alignY,width:18,height:8});
+    assert.equal(item.size.width-component.margin.left-component.margin.right,42);
+    assert.equal(item.size.height-component.margin.top-component.margin.bottom,30);
+  }
+});
+
+test('alpha comparison retains partial static rectangle bounds and authored paint attributes',()=>{
+  const fixture=storedFixture();
+  const body=fixture.document.appearance.definitions.panel.elements[0];
+  Object.assign(body,{radius:3,border:{width:2,color:'#111'},frame:{inset:4,width:'50%',height:20,anchor:'bottom',x:2,y:-3}});
+  const {records}=adaptV1ToAlpha(fixture,{usesBar:true,usesText:false,formatText:String},200);
+  const item=records[0].item;
+  const component=item.components.find(row=>row.id==='body');
+  assert.equal(component.type,'background');
+  assert.deepEqual({x:component.attrs.x,y:component.attrs.y,width:item.size.width*component.attrs.scaleX,
+    height:item.size.height*component.attrs.scaleY},{x:14,y:53,width:16,height:20});
+  assert.deepEqual(component.source,{type:'rect',fill:'#fff',radius:3,borderWidth:2,borderColor:'#111'});
 });
 
 test('CLI rejects custom input without matching external inputs and rejects the PoC document before opening a browser', async () => {

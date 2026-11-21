@@ -44,7 +44,8 @@ test('conversion preserves identity, source and element order, sizes, and link e
   assert.deepEqual(document.appearance.definitions.cells.elements.map(element => element.id), ['base', 'bar']);
   const bar = document.appearance.definitions.cells.elements[1];
   assert.equal(bar.frame.height, '90%');
-  assert.equal(bar.frame.margin.bottom, 3);
+  assert.equal(bar.frame.y, -3);
+  assert.equal(Object.hasOwn(bar.frame, 'margin'), false);
   assert.equal(bar.frame.anchor, 'bottom');
   assert.equal(bar.tint, '#0c73bf');
   assert.equal(document.appearance.definitions.device.elements[1].frame.width, 32);

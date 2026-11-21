@@ -1,4 +1,5 @@
-import {layout} from '../src/element-geometry.mjs';
+import {frameAnchors, layout} from '../src/element-geometry.mjs';
+import {normalizeFrameInset} from '../src/frame-inset.mjs';
 
 async function loadAlphaPackage() {
   try {
@@ -24,7 +25,11 @@ export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}, animati
   function item(value, size, grid, inputs, placement) {
     const elements = definition(value).elements;
     const components = [];
-    let padding;
+    // Alpha has one padding frame per item. Resolve each v1 element against
+    // that frame, then express its exact size and offset in alpha's vocabulary.
+    const padding = elements.filter(element => element.frame?.heightFraction || element.kind === 'image')
+      .map(element => normalizeFrameInset(element.frame)?.inset).find(value => value !== undefined) ?? 0;
+    const reference = layout({inset: padding}, size);
     let barHeight = 0;
     const oriented = elements.filter(element => element.frame?.heightFraction || ['image', 'text'].includes(element.kind));
     const readable = oriented.some(element => element.orientation === 'readable');
@@ -33,35 +38,52 @@ export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}, animati
       throw new Error('alpha comparison cannot mix readable and following content');
     }
     for (const element of elements) {
+      const frame = normalizeFrameInset(element.frame) ?? {};
+      const rectangle = layout(frame, size, {level: 1});
+      const anchor = frame.anchor ?? 'center';
+      const [alignX, alignY] = frameAnchors[anchor];
+      const x = rectangle.x - (anchor === 'none' ? 0 : reference.x + (reference.width - rectangle.width) * alignX);
+      const y = rectangle.y - (anchor === 'none' ? 0 : reference.y + (reference.height - rectangle.height) * alignY);
+      const attrs = {...(x === 0 ? {} : {x}), ...(y === 0 ? {} : {y})};
       if (element.kind === 'text') {
+        // Native alpha text metrics remain the comparison baseline; its fit
+        // box and glyph alignment still follow the same v1 element rectangle.
+        const horizontal = (reference.width - rectangle.width) / 2;
+        const vertical = (reference.height - rectangle.height) / 2;
+        const textAnchor = element.fitAlign ?? 'center';
         components.push({
-          id: element.id, type: 'text', show: usesText, text: formatText(500), placement: 'center',
-          tint: element.fill, margin: 0, style: {
+          id: element.id, type: 'text', show: usesText, text: formatText(500), placement: textAnchor,
+          tint: element.fill, margin: {left: horizontal, right: horizontal, top: vertical, bottom: vertical},
+          attrs: {x: rectangle.x - reference.x - horizontal,
+            y: rectangle.y - reference.y - vertical}, style: {
             fontFamily: 'sans-serif', fontWeight: 600, align: 'center', wordWrap: false,
             autoFont: {min: 6, max: 48}, overflow: 'hidden',
           },
         });
         continue;
       }
-      const frame = element.frame ?? {};
       const base = {id: element.id, tint: element.tint, show: element.visible !== false};
       if (element.kind === 'image') {
-        padding ??= frame.inset;
-        components.push({...base, type: 'icon', size: {width: frame.width, height: frame.height},
-          placement: frame.anchor, margin: frame.margin, source: appearance.assets[element.asset].source});
+        components.push({...base, type: 'icon', size: {width: rectangle.width, height: rectangle.height},
+          placement: anchor, attrs, source: appearance.assets[element.asset].source});
         continue;
       }
       if (element.kind !== 'rect') throw new Error('alpha comparison supports only rectangles, images and text');
       const source = {type: 'rect', fill: element.fill, radius: element.radius,
         borderWidth: element.border?.width ?? 0, borderColor: element.border?.color ?? element.fill};
       if (frame.heightFraction) {
-        padding ??= frame.inset;
-        barHeight = layout(frame, size, {level: 1}).height;
-        components.push({...base, type: 'bar', source, placement: frame.anchor, margin: frame.margin,
-          size: {width: frame.width, height: frame.height}, show: grid ? usesBar : inputs?.barVisible === true,
+        barHeight = rectangle.height;
+        components.push({...base, type: 'bar', source, placement: anchor, attrs,
+          size: {width: rectangle.width, height: rectangle.height}, show: grid ? usesBar : inputs?.barVisible === true,
           animation: animationMs > 0, animationDuration: animationMs});
       } else {
-        components.push({...base, type: 'background', source});
+        // Alpha backgrounds always start with the owner size. Scaling preserves
+        // partial v1 rectangle bounds; alpha's radius/stroke under nonuniform
+        // scaling remains a comparison approximation, as do its native metrics.
+        components.push({...base, type: 'background', source,
+          attrs: {x: rectangle.x, y: rectangle.y,
+            ...(rectangle.width === size.width ? {} : {scaleX:rectangle.width / size.width}),
+            ...(rectangle.height === size.height ? {} : {scaleY:rectangle.height / size.height})}});
       }
     }
     return {template: {size, components, padding, contentOrientation: readable ? 'upright' : 'follow-item'}, barHeight};

@@ -3,6 +3,7 @@ import {readFile} from 'node:fs/promises';
 import test from 'node:test';
 import {createStructure} from '@conalog/patch-map/headless';
 import {convertKuchinashiV1} from '../tools/kuchinashi-v1.mjs';
+import {layout} from '../src/element-geometry.mjs';
 
 const percent = value => ({unit:'%',value});
 function fixture() {
@@ -44,6 +45,65 @@ test('v1 import preserves occupancy, source paint order, signed placement, per-e
   assert.deepEqual(initial.map(row=>row.objectId),['G.0.0','G.0.2']);
   assert.equal(inventory.parents,1);
   assert.deepEqual(losses,[]);
+});
+
+test('alpha spacing preserves padding-based component sizes, anchor margins and text fitting without stored margin',()=>{
+  const image = 'https://example.invalid/icon.svg';
+  const source = ['top','center','bottom'].map(anchor => ({
+    id:anchor,type:'item',attrs:{x:0,y:0},size:{width:100,height:80},
+    padding:{top:4,right:8,bottom:12,left:16},components:[
+      {id:'body',type:'background',size:{width:percent(10),height:percent(10)},margin:20,source:{fill:'#ffffff'}},
+      {id:'bar',type:'bar',placement:anchor,size:{width:percent(50),height:percent(50)},
+        margin:{top:6,right:10,bottom:14,left:2},attrs:{x:2,y:3},source:{fill:'#ffffff'}},
+      {id:'icon',type:'icon',placement:anchor,size:{width:20,height:10},
+        margin:{top:6,right:10,bottom:14,left:2},attrs:{x:2,y:3},source:{src:image}},
+      {id:'text',type:'text',placement:anchor,text:'Name',size:{width:1,height:1},
+        margin:{top:6,right:10,bottom:14,left:2},attrs:{x:2,y:3}},
+    ],
+  }));
+  const original = structuredClone(source);
+  const {document} = convertKuchinashiV1(source,{images:{[image]:'icon.svg'}});
+  assert.deepEqual(source,original);
+  for (const [anchor, barY, iconY, textY] of [['top',13,13,13],['center',23,34,17],['bottom',25,47,13]]) {
+    const elements = document.appearance.definitions[anchor].elements;
+    const rectangles = elements.map(element => layout(element.frame,{width:100,height:80},{level:1}));
+    assert.deepEqual(rectangles,[
+      {x:0,y:0,width:100,height:80},
+      {x:37,y:barY,width:38,height:32},
+      {x:46,y:iconY,width:20,height:10},
+      {x:24,y:textY,width:64,height:44},
+    ]);
+    assert.ok(elements.every(element => !Object.hasOwn(element.frame,'margin')));
+    assert.equal(elements[3].fitAlign,anchor === 'center' ? undefined : anchor);
+  }
+});
+
+test('legacy text corner and unanchored placement retains fitted glyph alignment',()=>{
+  const anchors=['left','right','left-top','left-bottom','right-top','right-bottom','none'];
+  const source=anchors.map(anchor=>({id:anchor,type:'item',attrs:{x:0,y:0},size:{width:40,height:80},
+    components:[{id:'text',type:'text',text:'Name',placement:anchor}]}));
+  const {document}=convertKuchinashiV1(source);
+  for(const anchor of anchors) {
+    const element=document.appearance.definitions[anchor].elements[0];
+    assert.equal(element.frame.anchor,anchor);
+    assert.equal(element.fitAlign,anchor==='none' ? 'left-top' : anchor);
+  }
+});
+
+test('legacy numeric and axis spacing, including signed sides, normalize into the sole inset field',()=>{
+  const source = [{id:'item',type:'item',attrs:{x:0,y:0},size:{width:100,height:80},padding:4,components:[
+    {id:'text',type:'text',text:'Name',margin:{x:2,y:3,right:-1}},
+    {id:'bar',type:'bar',margin:-3,size:{width:percent(100),height:percent(100)},source:{fill:'#ffffff'}},
+  ]}];
+  const {document} = convertKuchinashiV1(source);
+  const [text,bar] = document.appearance.definitions.item.elements;
+  assert.deepEqual(text.frame.inset,{top:7,right:3,bottom:7,left:6});
+  assert.deepEqual(layout(text.frame,{width:100,height:80}),{x:4.5,y:7,width:91,height:66});
+  assert.deepEqual(layout(bar.frame,{width:100,height:80},{level:1}),{x:4,y:7,width:92,height:72});
+  assert.equal(bar.frame.anchor,'bottom');
+  source[0].padding = {left:-2,right:-4,top:-1,bottom:-3};
+  assert.deepEqual(layout(convertKuchinashiV1(source).document.appearance.definitions.item.elements[1].frame,
+    {width:100,height:80},{level:1}),{x:-2,y:2,width:106,height:84});
 });
 
 test('single-panel string migration removes only that self connection and its parent reference',()=>{
