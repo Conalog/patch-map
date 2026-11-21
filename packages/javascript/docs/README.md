@@ -3,6 +3,13 @@
 This worktree contains the private Three.js implementation of `@conalog/patch-map@1.0.0-alpha.12`. It reads the agreed [v1 stored document](../../../docs/rebuild/STORAGE-V1.md). The registry release at the same version uses PixiJS.
 Use `createViewer` from the package root to open a view. For read-only structural queries in Node or the browser, import `createStructure` from `@conalog/patch-map/headless`. The [viewer contract](../../../docs/rebuild/VIEWER-API-PROPOSAL.md) defines the service interface. Package release qualification is pending.
 
+Run `npm run pack:local` in `packages/javascript` to build the three ESM entry points
+and create a private npm tarball in `artifacts/packages`. To install it alongside
+an existing PatchMap version, copy the tarball into the consumer and install it
+under a separate dependency name, for example
+`npm install @conalog/patch-map-three@file:vendor/conalog-patch-map-1.0.0-alpha.12.tgz`.
+The tarball declares its exact Three.js dependency.
+
 ## Open a stored document
 
 ```js
