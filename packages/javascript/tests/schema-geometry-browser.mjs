@@ -14,7 +14,7 @@ export async function verifySchemaGeometry(page) {
       {id:'body',kind:'rect',fill:'#31557a'},
       {id:'bar',kind:'rect',fill:'#2ee584',orientation:'readable',
         frame:{inset:8,anchor:'bottom',heightFraction:{input:'level'}}},
-      {id:'name',kind:'text',text:'123\nW',fill:'#ffffff',font:{size:'contain'},orientation:'readable',
+      {id:'name',kind:'text',text:'123\nW',fill:'#ff003c',font:{size:'contain'},orientation:'readable',
         frame:{x:7,y:-8,width:56,height:24}},
     ]}};
     const poses = [
@@ -41,7 +41,7 @@ export async function verifySchemaGeometry(page) {
         const cx=p.x+part.cx*c-part.cy*s, cy=p.y+part.cx*s+part.cy*c;
         expectedObjects.push({kind:'object',id,placement:{x:cx-Math.cos(a)*part.width/2+Math.sin(a)*part.height/2,
           y:cy-Math.sin(a)*part.width/2-Math.cos(a)*part.height/2,angle:part.angle},bounds:{width:part.width,height:part.height}});
-        expectedDefinitions[id]={elements:[part.text?{id:'element',kind:'text',text:part.text,fill:'#ffffff',font:{size:'contain'}}
+        expectedDefinitions[id]={elements:[part.text?{id:'element',kind:'text',text:part.text,fill:'#ff003c',font:{size:'contain'}}
           :{id:'element',kind:'rect',fill:part.fill}]};
         expectedScene.push({ref:id,definition:id});
       }
@@ -74,10 +74,23 @@ export async function verifySchemaGeometry(page) {
         const d=Math.max(Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2]),Math.abs(a[i+3]-b[i+3]));
         if(d>3)different++;maximum=Math.max(maximum,d);
       }
+      // Red belongs only to the readable labels. A camera half-turn rotates
+      // their already-corrected diagram pixels about the viewport center.
+      const turnedFrame = nextFrame(actual);
+      actual.camera.rotateBy(180, {animate: false});
+      await turnedFrame;
+      const turned = pixels(actual);
+      const isTextInk = (data, i) => data[i] > 150 && data[i+1] < 90;
+      let labelPixels = 0, turnedLabelDifferences = 0;
+      for (let i = 0; i < b.length; i += 4) {
+        const expectedInk = isTextInk(b, b.length - 4 - i);
+        if (expectedInk) labelPixels++;
+        if (expectedInk !== isTextInk(turned, i)) turnedLabelDifferences++;
+      }
       const before=actual.diagnostics.snapshot();
       const done=nextFrame(actual);actual.objects.updateMany([{objectId:'P0',inputs:{level:null}}]);await done;
       const after=actual.diagnostics.snapshot();
-      return {different,maximum,backend:actual.diagnostics.stats.backend,
+      return {different,maximum,labelPixels,turnedLabelDifferences,backend:actual.diagnostics.stats.backend,
         visibleBefore:before.objects[0].elements.map(x=>x.visible),
         visibleAfter:after.objects[0].elements.map(x=>x.visible)};
     } finally {
@@ -85,6 +98,7 @@ export async function verifySchemaGeometry(page) {
     }
   });
   assert.ok(result.different<=20,JSON.stringify(result));
+  assert.ok(result.labelPixels > 100 && result.turnedLabelDifferences <= result.labelPixels * .02, JSON.stringify(result));
   assert.deepEqual(result.visibleBefore,[true,true,true]);
   assert.deepEqual(result.visibleAfter,[true,false,true]);
   return result;

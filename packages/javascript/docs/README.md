@@ -93,7 +93,7 @@ const powerLabel = {
   wrap: 'none', overflow: 'clip',
 };
 const equipmentName = {
-  id: 'name', kind: 'text', text: {input: 'name'},
+  id: 'name', kind: 'text', text: {input: 'name'}, orientation: 'readable',
   font: {size: 9}, wrap: 'word', overflow: 'ellipsis', fitAlign: 'top',
 };
 ```
@@ -104,6 +104,10 @@ const equipmentName = {
 | `wrap` | `'none'` (default) keeps authored lines. `'word'` adds breaks at breakable spaces and keeps unbroken tokens together. `'char'` allows breaks between grapheme clusters, including combined emoji. All three honor explicit line breaks. |
 | `overflow` | `'clip'` (default) crops excess ink at the frame. `'ellipsis'` shortens a line that exceeds its width and marks the last visible line when additional lines exceed the height. A frame narrower than the ellipsis leaves that line blank. |
 | `fitAlign` | Aligns each line horizontally within the inset frame and the whole block vertically. Defaults to `'center'` and accepts the same edges and corners as `frame.anchor`. With `'left-top'`, a long equipment name and a short status on the next line both start at the left edge, even if the name is clipped. |
+
+The example equipment name uses `readable`. With the camera at 0° and its owner at 135°,
+the name reads at −45°. With its owner at 0°, rotating the camera by 180° turns the name
+through 180° on screen. The half-turn correction uses diagram coordinates.
 
 Zoom scales text along with the drawing. Layout uses the renderer's 600-weight
 sans-serif font and a 1.25 em line advance. Omitting `font.size` uses 14
@@ -434,8 +438,7 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
   do not request an extra draw.
 - Basic multiline CanvasTexture text and supplied SVG images. Text LOD below
   zoom .4 is a local threshold. Stored elements follow the object by default.
-  `orientation: "readable"` keeps the authored slope with half-turn correction.
-  See [Text elements](#text-elements) for frame sizing, wrapping and overflow.
+  See [Text elements](#text-elements) for readable orientation, frame sizing, wrapping and overflow.
 - Relation lines connect object centers, including hidden endpoints. Decoration
   lines are not relations. An unplaced endpoint omits its segment. Ports and custom endpoint anchors remain open.
 - In diagnostic runs, `diagnostics.setCamera({pan: {x, y}, zoom})` sets the raw canvas translation for reproducible pixel checks. `diagnostics.frameCanvas` exposes the latest submitted image when capture is enabled. Rectangles accept `border: {width, color}` and converted links may use `cap: 'round'`.
