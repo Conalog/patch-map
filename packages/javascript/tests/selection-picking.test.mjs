@@ -141,7 +141,7 @@ test('follow/readable extended elements participate in point, partial/full box a
 test('animated extensions use the published timestamp, signed height and anchor shift', () => {
   for (const orientation of ['follow', 'readable']) {
     const target = node('animated', {x: 30, y: 40, angle: 135, scaleX: -1, scaleY: -1});
-    const definition = {orientation, frame: {heightFraction: {input: 'height'}, anchor: 'top'}};
+    const definition = {kind: 'rect', orientation, frame: {heightFraction: {input: 'height'}, anchor: 'top'}};
     const initial = projectElement(target.placement, definition, {x: 30, y: 0, width: 10, height: 4});
     const halfway = projectElement(target.placement, definition, {x: 30, y: 0, width: 10, height: 10});
     const complete = projectElement(target.placement, definition, {x: 30, y: 0, width: 10, height: 16});

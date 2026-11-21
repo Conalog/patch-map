@@ -26,7 +26,7 @@ export function projectElement(object, definition, rectangle) {
   const direction = Math.sign(scaleX) * (halfTurn ? -1 : 1);
   let centerX = x * scaleX;
   let centerY = y * scaleY;
-  if (definition.frame?.heightFraction !== undefined) {
+  if (definition.kind === 'rect' && definition.frame?.heightFraction !== undefined) {
     // Readable bars keep their bottom placement around the owner center.
     // Text and images retain the authored center, including asymmetric offsets.
     centerX = object.width * scaleX / 2 + (x - object.width / 2) * Math.abs(scaleX) * direction;

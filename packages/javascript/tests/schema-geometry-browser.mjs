@@ -15,13 +15,14 @@ export async function verifySchemaGeometry(page) {
       {id:'bar',kind:'rect',fill:'#2ee584',orientation:'readable',
         frame:{inset:8,anchor:'bottom',heightFraction:{input:'level'}}},
       {id:'name',kind:'text',text:'123\nW',fill:'#ff003c',font:{size:'contain'},orientation:'readable',
-        frame:{x:7,y:-8,width:56,height:24}},
+        frame:{x:7,y:-8,width:56,height:24,heightFraction:1}},
     ]}};
     const poses = [
       {x:150,y:70,angle:45,scaleX:1},
       {x:400,y:70,angle:135,scaleX:1},
       {x:590,y:140,angle:45,scaleX:-1},
       {x:720,y:70,angle:135,scaleX:-1},
+      {x:430,y:325,angle:180,scaleX:1},
     ];
     const structure=poses.map((placement,i)=>({kind:'object',id:'P'+i,placement,bounds:{width:80,height:100}}));
     const actualDoc={schemaVersion:1,structure,appearance:{definitions,layoutView:{scene:structure.map(o=>({ref:o.id,definition:'panel'}))}}};
@@ -113,12 +114,15 @@ export async function verifySchemaPublishedHit(page) {
       {kind:'object',id:'P',placement:{x:20,y:30},bounds:{width:20,height:20}},
       {kind:'object',id:'U',placement:null,bounds:{width:20,height:20}},
       {kind:'object',id:'B',placement:{x:180,y:30},bounds:{width:20,height:20}},
+      {kind:'object',id:'mirror',placement:{x:160,y:80,scaleX:-1},bounds:{width:20,height:20}},
+      {kind:'object',id:'turn',placement:{x:160,y:140,angle:180},bounds:{width:20,height:20}},
       {kind:'connection',id:'missing',links:[{source:'P',target:'U'},{source:'U',target:'B'}]},
     ],appearance:{definitions:{p:{elements:[
       {id:'body',kind:'rect',fill:'#2563eb'},
-      {id:'name',kind:'text',text:'123',fill:'#1f2937',font:{size:'contain'},extendHitArea:true,
-        frame:{x:50,width:40,height:20}},
+      {id:'name',kind:'text',text:'123',fill:'#1f2937',font:{size:'contain'},orientation:'readable',extendHitArea:true,
+        frame:{x:50,width:40,height:20,heightFraction:1}},
     ]}},layoutView:{scene:[{ref:'P',definition:'p'},{ref:'B',definition:'p'},
+      {ref:'mirror',definition:'p'},{ref:'turn',definition:'p'},
       {ref:'missing',definition:{kind:'line',width:8,color:'#ff0000',cap:'round',join:'round'}}]}}};
     const picks=[];
     const viewer=createDiagnosticViewer(host,{document:doc,backend:window.patchmapBackend,pixelRatio:1,capture:true,
@@ -134,11 +138,15 @@ export async function verifySchemaPublishedHit(page) {
   try {
     await page.mouse.click(80,40);
     await page.mouse.click(120,40);
+    for (const y of [90, 130]) {
+      await page.mouse.click(100, y); // Center of the label, outside its owner's bounds.
+      await page.mouse.click(200, y); // Opposite side of the owner.
+    }
     const result=await page.evaluate(()=>({picks:window.schemaHit.picks,pixel:window.schemaHit.pixel,
       query:window.schemaHit.viewer.structure.get('P').bounds.width,
       unplaced:window.schemaHit.viewer.structure.get('U').placement,
       relationLabel:window.schemaHit.viewer.diagnostics.core.values('missing').label}));
-    assert.deepEqual(result.picks,['P',null]);
+    assert.deepEqual(result.picks,['P',null,'mirror',null,'turn',null]);
     assert.ok(result.pixel[0]!==255 || result.pixel[1]!==0,'Unplaced path must not bridge endpoints');
     assert.equal(result.query,20);assert.equal(result.unplaced,null);
     assert.equal(result.relationLabel,'Connection status');
