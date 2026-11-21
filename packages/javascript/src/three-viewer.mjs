@@ -9,6 +9,7 @@ import {frameAnchors, layout, resolve, labelRectangle, projectElement} from './e
 import {createOrderedBatches, meshBounds} from './rect-batch.mjs';
 import {createGlyphAtlas} from './glyph-atlas.mjs';
 import {fittedTextLayout} from './fitted-text.mjs';
+import {effectiveTextSize, textLayout, usesTextLayout, usesTextFrame} from './text-layout.mjs';
 import {drawBackend, openBackend} from './three-backend.mjs';
 import {createSelectionModel} from './selection-model.mjs';
 import {createSelectionPicker} from './selection-picking.mjs';
@@ -69,15 +70,21 @@ function drawFittedText(context, lines, width, height, fitAlign) {
   }
 }
 
-function drawLabel(text, color, width, height, fitAlign) {
+function drawLabel(text, color, width, height, fitAlign, positioned, frameWidth, frameHeight) {
   const canvas = document.createElement('canvas');
   canvas.width = width ?? 256;
   canvas.height = height ?? 128;
   const context = canvas.getContext('2d');
   context.fillStyle = color;
   context.textAlign = 'center';
-  const lines = text.split('\n');
-  if (width !== undefined) {
+  const lines = positioned ? positioned.lines : text.split('\n');
+  if (positioned) {
+    const scale = positioned.fontSize / 64;
+    context.font = '600 64px sans-serif';
+    context.textBaseline = 'alphabetic';
+    context.scale(width / frameWidth * scale, height / frameHeight * scale);
+    for (const line of lines) context.fillText(line.text, line.x / scale, line.y / scale);
+  } else if (width !== undefined) {
     drawFittedText(context, lines, width, height, fitAlign);
   } else {
     context.font = '600 28px sans-serif';
@@ -137,6 +144,7 @@ export function mountViewer(container, options = {}, diagnostics) {
   const labelTextures = new Map();
   const glyphAtlas = createGlyphAtlas();
   const glyphLayouts = new Map();
+  let textMeasureContext;
   const labels = [];
   const nodes = new Map();
   const pickOrder = [];
@@ -246,6 +254,8 @@ export function mountViewer(container, options = {}, diagnostics) {
     batches.dispose();
     glyphAtlas.dispose();
     glyphLayouts.clear();
+    if (textMeasureContext) textMeasureContext.canvas.width = textMeasureContext.canvas.height = 0;
+    textMeasureContext = undefined;
     stats.glyphPages = stats.glyphLabels = stats.glyphInstances = 0;
     plane.dispose();
     lifetime.abort();
@@ -323,7 +333,11 @@ export function mountViewer(container, options = {}, diagnostics) {
           const mesh = meshFor(material, group, definition.kind, !binding.decoration);
           const image = definition.kind === 'image' ? loadImage(definition.asset, entry.id) : null;
           if (image) mesh.material.map = image.texture;
-          return {definition, mesh, image, alignY: frameAnchors[definition.frame?.anchor ?? 'center'][1], tint: definition.kind === 'rect' && definition.tint
+          return {definition, mesh, image, textFrame: definition.kind === 'text' && usesTextFrame(definition),
+            textPolicy: definition.kind === 'text' && usesTextLayout(definition)
+              ? JSON.stringify([effectiveTextSize(definition),
+                definition.wrap ?? 'none', definition.overflow ?? 'clip', definition.fitAlign ?? 'center']) : null,
+            alignY: frameAnchors[definition.frame?.anchor ?? 'center'][1], tint: definition.kind === 'rect' && definition.tint
             ? new THREE.Color(definition.tint) : null, text: undefined, textColor: undefined};
         });
         const selectionOutline = meshFor(rectMaterial(outlineColor, 0, 1, 3), group);
@@ -450,7 +464,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     // A queued height change can bring a formerly clipped label into view.
     const rect = layout(frame, node.placement, core.values(node.id));
     labelProbe ??= new THREE.Object3D();
-    placeLabel(labelProbe, rect, rect.y, rect.height, frame.anchor, element.definition.fit === 'contain');
+    placeLabel(labelProbe, rect, rect.y, rect.height, frame.anchor, element.textFrame);
     orientMesh(labelProbe, node.placement, element.definition);
     labelProbe.parent = node.group;
     const bounds = meshBounds(labelProbe);
@@ -480,12 +494,13 @@ export function mountViewer(container, options = {}, diagnostics) {
     element.labelKey = null;
   }
 
-  function glyphLayout(key, text, color, width, height, fitAlign) {
+  function glyphLayout(key, text, color, width, height, fitAlign, positioned, frameWidth, frameHeight) {
     let layout = glyphLayouts.get(key);
     if (layout) return layout;
     // Other CSS color syntaxes use the browser's existing Canvas color parser.
     if (typeof color !== 'string' || !/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(color)) return null;
-    layout = glyphAtlas.layout(text, width !== undefined, width, height, fitAlign);
+    layout = positioned ? glyphAtlas.layoutPositioned(positioned, frameWidth, frameHeight, width, height)
+      : glyphAtlas.layout(text, width !== undefined, width, height, fitAlign);
     if (glyphAtlas.texture && !stats.glyphPages) {
       glyphAtlas.texture.userData.glyphAtlas = true;
       stats.glyphPages = 1;
@@ -497,6 +512,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     layout.color = new THREE.Color(Number.parseInt(hex.slice(0, 6), 16));
     layout.opacity = hex.length === 8 ? Number.parseInt(hex.slice(6), 16) / 255 : 1;
     layout.references = 0;
+    if (positioned) layout.textLayout = positioned;
     return layout;
   }
 
@@ -504,9 +520,21 @@ export function mountViewer(container, options = {}, diagnostics) {
     return zoom >= element.glyphMinZoom && zoom <= element.glyphMaxZoom;
   }
 
-  function assignLabel(element, text, color) {
+  function measureText(text) {
+    if (!textMeasureContext) {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      textMeasureContext = canvas.getContext('2d');
+      textMeasureContext.font = '600 64px sans-serif';
+      textMeasureContext.textAlign = 'center';
+      textMeasureContext.textBaseline = 'alphabetic';
+    }
+    return textMeasureContext.measureText(text);
+  }
+
+  function assignLabel(element, text, color, frameWidth, frameHeight) {
     let width, height;
-    if (element.definition.fit === 'contain') {
+    if (element.textFrame) {
       const box = element.mesh.scale;
       const longest = Math.max(Math.abs(box.x), Math.abs(box.y));
       width = Math.max(1, Math.round(Math.abs(box.x) / longest * 256));
@@ -514,7 +542,8 @@ export function mountViewer(container, options = {}, diagnostics) {
     }
     const fitAlign = element.definition.fitAlign ?? 'center';
     const keyParts = width === undefined ? [color, text] : [color, text, width, height];
-    if (width !== undefined && fitAlign !== 'center') keyParts.push(fitAlign);
+    if (element.textPolicy !== null) keyParts.push(frameWidth, frameHeight, element.textPolicy);
+    else if (width !== undefined && fitAlign !== 'center') keyParts.push(fitAlign);
     const key = JSON.stringify(keyParts);
     // Both the camera and the element's current size affect glyph magnification.
     // Use the whole-string Canvas when an atlas texel would exceed one device pixel.
@@ -527,8 +556,13 @@ export function mountViewer(container, options = {}, diagnostics) {
       element.glyphMinZoom = 1 / (32 * small * element.glyphRasterScale);
       if (element.glyphScaleOK === glyphScaleOK(element, pendingView.zoom)) return;
     }
+    let positioned;
+    if (element.textPolicy !== null) {
+      positioned = (glyphLayouts.get(key) ?? labelTextures.get(key))?.textLayout
+        ?? textLayout(text, element.definition, frameWidth, frameHeight, measureText);
+    }
     releaseLabel(element);
-    const glyph = glyphLayout(key, text, color, width, height, fitAlign);
+    const glyph = glyphLayout(key, text, color, width, height, fitAlign, positioned, frameWidth, frameHeight);
     element.glyphRasterScale = glyph?.rasterScale ?? Infinity;
     element.glyphMaxZoom = 1 / (large * element.glyphRasterScale);
     element.glyphMinZoom = 1 / (32 * small * element.glyphRasterScale);
@@ -544,7 +578,8 @@ export function mountViewer(container, options = {}, diagnostics) {
       return;
     }
     if (!labelTextures.has(key)) {
-      labelTextures.set(key, {texture: drawLabel(text, color, width, height, fitAlign), references: 0});
+      labelTextures.set(key, {texture: drawLabel(text, color, width, height, fitAlign, positioned, frameWidth, frameHeight),
+        textLayout: positioned, references: 0});
       stats.textUploads++;
     }
     const label = labelTextures.get(key);
@@ -588,13 +623,18 @@ export function mountViewer(container, options = {}, diagnostics) {
     if (isText) {
       const value = resolve(definition.text, inputs);
       const text = value == null ? '' : String(value);
+      let rasterText = text;
+      if (definition.font?.size === 'contain' && element.textPolicy === null) {
+        if (element.text !== text) element.rasterText = text.replace(/\r\n|[\r\u2028\u2029]/gu, '\n');
+        rasterText = element.rasterText;
+      }
       const color = resolve(definition.fill, inputs) ?? '#10243b';
-      placeLabel(mesh, rect, y, height, definition.frame?.anchor, definition.fit === 'contain');
+      placeLabel(mesh, rect, y, height, definition.frame?.anchor, element.textFrame);
       orientMesh(mesh, node.placement, definition);
       element.labelBounds = meshBounds(mesh);
       element.inView = Boolean(labelInView(element.labelBounds));
       mesh.visible &&= element.inView && text.length > 0;
-      if (mesh.visible) assignLabel(element, text, color);
+      if (mesh.visible) assignLabel(element, rasterText, color, rect.width, height);
       else releaseLabel(element);
       element.text = text;
     } else {

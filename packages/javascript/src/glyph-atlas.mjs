@@ -92,7 +92,7 @@ export function createGlyphAtlas() {
     canvas = null;
   }
 
-  function layout(text, fit, width = 256, height = 128, fitAlign = 'center') {
+  function layout(text, fit, width = 256, height = 128, fitAlign = 'center', positioned) {
     if (closed || typeof text !== 'string' || text.length > 32 ||
         !Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) return null;
     const fitted = Boolean(fit);
@@ -102,7 +102,7 @@ export function createGlyphAtlas() {
       if (character === '\n') newlineCount++;
       else if (!supported.has(character)) return null;
     }
-    if (newlineCount > 1 || !/[0-9]/.test(text) || !prepare()) return null;
+    if ((!positioned && newlineCount > 1) || !/[0-9]/.test(text) || !prepare()) return null;
     const font = fonts[fitted ? 1 : 0];
     useFont(context, fitted);
     context.textAlign = 'center';
@@ -113,7 +113,11 @@ export function createGlyphAtlas() {
     let advance = 32;
     let firstBaseline = 64 - (lines.length - 1) * 16;
     let blockCenter = 128;
-    if (fitted) {
+    let scaleY;
+    if (positioned) {
+      scale = positioned.layout.fontSize / 64 * width / positioned.width;
+      scaleY = positioned.layout.fontSize / 64 * height / positioned.height;
+    } else if (fitted) {
       const fittedLayout = fittedTextLayout(metrics, width, height, fitAlign);
       ({scale, ascent, advance} = fittedLayout);
       blockCenter = fittedLayout.center;
@@ -122,13 +126,16 @@ export function createGlyphAtlas() {
       // Canvas fillText(maxWidth) may choose a condensed face or compress glyphs.
       return null;
     }
+    scaleY ??= scale;
     const result = [];
     for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
       const line = lines[lineIndex];
       const m = metrics[lineIndex];
-      const center = fitted ? blockCenter + (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) * scale / 2 : 128;
+      const center = positioned ? positioned.layout.lines[lineIndex].x * width / positioned.width
+        : fitted ? blockCenter + (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) * scale / 2 : 128;
       const origin = center - m.width * scale / 2;
-      const baseline = firstBaseline + lineIndex * advance * scale;
+      const baseline = positioned ? positioned.layout.lines[lineIndex].y * height / positioned.height
+        : firstBaseline + lineIndex * advance * scale;
       let pen = 0;
       let previous = '';
       for (const character of line) {
@@ -144,9 +151,9 @@ export function createGlyphAtlas() {
         }
         if (glyph.ink) {
           const left = origin + (pen + glyph.left) * scale;
-          const top = baseline + glyph.top * scale;
+          const top = baseline + glyph.top * scaleY;
           const right = left + glyph.width * scale;
-          const bottom = top + glyph.height * scale;
+          const bottom = top + glyph.height * scaleY;
           const clippedLeft = Math.max(0, left);
           const clippedTop = Math.max(0, top);
           const clippedRight = Math.min(width, right);
@@ -158,9 +165,9 @@ export function createGlyphAtlas() {
               width: (clippedRight - clippedLeft) / width,
               height: (clippedBottom - clippedTop) / height,
               u: (glyph.x + (clippedLeft - left) / scale * font.density) / PAGE_SIZE,
-              v: 1 - (glyph.y + (clippedBottom - top) / scale * font.density) / PAGE_SIZE,
+              v: 1 - (glyph.y + (clippedBottom - top) / scaleY * font.density) / PAGE_SIZE,
               du: (clippedRight - clippedLeft) / scale * font.density / PAGE_SIZE,
-              dv: (clippedBottom - clippedTop) / scale * font.density / PAGE_SIZE,
+              dv: (clippedBottom - clippedTop) / scaleY * font.density / PAGE_SIZE,
             });
           }
         }
@@ -170,11 +177,16 @@ export function createGlyphAtlas() {
       // Contextual shaping/ligatures beyond pair kerning use the full Canvas path.
       if (Math.abs(pen - m.width) > 1 / 64) return null;
     }
-    return {glyphs: result, rasterScale: scale};
+    return {glyphs: result, rasterScale: Math.max(scale, scaleY)};
   }
 
   return {
     layout,
+    layoutPositioned(positioned, width, height, rasterWidth, rasterHeight) {
+      if (positioned.clipped) return null;
+      return layout(positioned.lines.map(line => line.text).join('\n'), true, rasterWidth, rasterHeight, 'center',
+        {layout: positioned, width, height});
+    },
     get texture() { return texture; },
     dispose() {
       closed = true;

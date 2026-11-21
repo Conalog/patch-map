@@ -55,10 +55,13 @@ use the viewer's object APIs. Inspect `losses` (entries with `id`, `field` and
 `reason`) for approximations or omitted content. The importer supports groups,
 layers, grids, items, standalone images/text/rectangles and connections. Standalone
 primitive transforms belong to their owner. An actual child component retains
-its local offset. Text is stored with its content and fill bindings and the v1
-contain-fit layout. The importer reports omitted font sizing, typography and
-wrapping in `losses`. It also reports authored opacity on text and images.
-Rectangle opacity is preserved in the document.
+its local offset. A valid legacy `autoFont: {min, max}` becomes a size range,
+and a positive numeric `style.fontSize` becomes a fixed size. An omitted size
+keeps the importer's contain behavior. `wordWrap: true` enables word wrapping,
+or character wrapping with `breakWords: true`. Legacy ellipsis maps to v1
+ellipsis. Inspect `losses` for differences such as a visible overflow, an
+independent wrap width, custom fonts and line metrics. The importer also reports
+authored opacity on text and images and preserves rectangle opacity.
 
 Use `frame.inset` for element spacing in v1. A number applies to all sides and an
 object supplies individual `top/right/bottom/left` values in local units. A negative
@@ -67,17 +70,46 @@ into the inset once after overrides. The importer handles Pixi padding and margi
 by component: a background fills the owner, bars and icons retain their padded
 size and only anchored edges shift, and all four text margins affect fitting.
 Fitted text preserves the padded center on each unanchored axis. `fitAlign`
-positions the ink within a contain-fitted frame (default center). Font metrics
-and automatic line wrapping still differ from Pixi.
+positions the text block within the frame (default center).
 
 Hosts may supply `lineColor` for unstyled connections and
 `componentStyle(item, component)` to return optional sizing `bounds`, `inset`,
-partial `frame`, or `imageVariants` (each with `source`, optional
+partial `frame`, text options `font`, `wrap`, `overflow`, `fitAlign`, or
+`imageVariants` (each with `source`, optional
 `tint` and partial `frame`). Host-specific approximations can append
 `losses: [{field, reason}]`. Import also returns a `targets` Map keyed by the
 original IDs with component bindings for applying later source-format updates.
 `resolveColor(value)` and `resolveAsset(source)` on the result resolve subsequent
 inputs against the same color policy and registered document assets.
+
+## Text elements
+
+```js
+const powerLabel = {
+  id: 'power', kind: 'text', text: {input: 'watts'}, fill: '#fff',
+  frame: {inset: 4}, font: {size: {min: 8, max: 14}},
+  wrap: 'none', overflow: 'clip',
+};
+const equipmentName = {
+  id: 'name', kind: 'text', text: {input: 'name'},
+  font: {size: 9}, wrap: 'word', overflow: 'ellipsis', fitAlign: 'top',
+};
+```
+
+| Option | Values and behavior |
+| --- | --- |
+| `font.size` | A positive number fixes the size in diagram units. `{min, max}` selects the largest size that fits both frame dimensions, bounded by the positive limits. `'contain'` fits the block without a size limit. |
+| `wrap` | `'none'` (default) keeps authored lines. `'word'` adds breaks at breakable spaces and keeps unbroken tokens together. `'char'` allows breaks between grapheme clusters, including combined emoji. All three honor explicit line breaks. |
+| `overflow` | `'clip'` (default) crops excess ink at the frame. `'ellipsis'` shortens a line that exceeds its width and marks the last visible line when additional lines exceed the height. A frame narrower than the ellipsis leaves that line blank. |
+| `fitAlign` | Aligns the text block within the inset frame. Defaults to `'center'` and accepts the same edges and corners as `frame.anchor`. |
+
+Zoom scales text along with the drawing. Layout uses the renderer's 600-weight
+sans-serif font. Fixed and ranged text and automatic wrapping use a 1.25 em
+line advance. At the minimum size, a ranged label applies its overflow policy.
+Existing v1 `fit: 'contain'` is accepted. Specify only one of `fit` and `font`.
+An element with no text policy keeps its existing label behavior. Automatic
+wrapping or ellipsis with no size uses 14 diagram units. Historical top-level
+`fontSize` metadata has no rendering effect.
 
 ## Headless structure queries
 
@@ -404,8 +436,7 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
 - Basic multiline CanvasTexture text and supplied SVG images. Text LOD below
   zoom .4 is a local threshold. Stored elements follow the object by default.
   `orientation: "readable"` keeps the authored slope with half-turn correction.
-  A text element can set `fit: 'contain'` to size its existing lines together
-  within the configured frame while preserving glyph proportions.
+  See [Text elements](#text-elements) for frame sizing, wrapping and overflow.
 - Relation lines connect object centers, including hidden endpoints. Decoration
   lines are not relations. An unplaced endpoint omits its segment. Ports and custom endpoint anchors remain open.
 - In diagnostic runs, `diagnostics.setCamera({pan: {x, y}, zoom})` sets the raw canvas translation for reproducible pixel checks. `diagnostics.frameCanvas` exposes the latest submitted image when capture is enabled. Rectangles accept `border: {width, color}` and converted links may use `cap: 'round'`.
@@ -415,14 +446,14 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
 The local renderer keeps one description per element. Hit testing uses the
 published order in a reverse linear scan. Numeric labels can use the shared
 glyph page. Other labels use CanvasTexture entries keyed by string, color and
-fitted dimensions. The rebuild status records measured scenarios
+frame dimensions and text policy. The rebuild status records measured scenarios
 and qualification results.
 
 Live backend switching, full alpha round-trip conversion, editing/Undo and grid mutation
 are out of the local scope, along with
 shape-general geometry, overflow/image-alpha precise hit, relation selection,
 public editor transactions, shared-definition replacement, SVG editor, font loader,
-automatic text wrapping, general miter/bevel joins, asset retry policy or long-run leak
+custom text typography, general miter/bevel joins, asset retry policy or long-run leak
 qualification. Package build/export/types/release compatibility remains unfinished.
 
 ## Real-map checks

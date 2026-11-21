@@ -1,6 +1,7 @@
 import chroma from 'chroma-js';
 import {blueprintFrame} from './blueprint-frame.mjs';
 import {normalizeFrameInset} from './frame-inset.mjs';
+import {blueprintText} from './blueprint-text.mjs';
 const SIDES = ['top', 'right', 'bottom', 'left'];
 const plain = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const sourceKey = (source) => (typeof source === 'string' ? source : source?.src);
@@ -265,20 +266,19 @@ export function convertBlueprint(data, options = {}) {
         if (opacity !== 1)
           loss(id, `components.${componentId}.opacity`, 'v1 text does not apply authored opacity');
         const textStyle = component.style ?? {};
+        const text = blueprintText(textStyle,style);
         elements.push({
           ...base,
           kind: 'text',
           visible: bind('visible', component.show !== false),
           text: bind('text', String(component.text ?? '')),
           fill: bind('fill', resolveColor(textStyle.fill ?? component.tint ?? 'black')),
-          fit: 'contain',
-          ...(frame.anchor && frame.anchor !== 'center' ? {fitAlign: frame.anchor === 'none' ? 'left-top' : frame.anchor} : {}),
+          ...text.policy,
+          ...(style.fitAlign !== undefined ? {fitAlign:style.fitAlign} :
+            frame.anchor && frame.anchor !== 'center' ? {fitAlign: frame.anchor === 'none' ? 'left-top' : frame.anchor} : {}),
         });
-        loss(
-          id,
-          `components.${componentId}.style`,
-          'v1 fits existing lines with contain; authored font size, family, weight, line height and wrapping are omitted',
-        );
+        for (const entry of text.losses) loss(id,`components.${componentId}.style.${entry.field}`,entry.reason);
+        if (component.split) loss(id,`components.${componentId}.split`,'Alpha fixed-character split is not represented by the v1 wrap policy');
       } else if (['bar', 'background'].includes(component.type)) {
         const fill = resolveColor(
           source.fill ?? (component.type === 'bar' ? 'white' : 'transparent'),
@@ -390,6 +390,8 @@ export function convertBlueprint(data, options = {}) {
                       borderColor: item.stroke?.color ?? 'black',
                     }
                   : item.source,
+              ...(item.type === 'text' && item.overflow !== undefined
+                ? {style:{...item.style,overflow:item.overflow}} : {}),
             },
           ],
         };

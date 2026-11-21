@@ -4,6 +4,7 @@ import {compileStoredAppearance} from './stored-appearance.mjs';
 import {admitStoredStructure, contains, finite, readBounds, structureQueries} from './structure.mjs';
 import {normalizeFrameInset} from './frame-inset.mjs';
 import {frameAnchors, containsElement, labelRectangle, layout, resolve} from './element-geometry.mjs';
+import {usesTextFrame} from './text-layout.mjs';
 
 function record(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -19,6 +20,27 @@ function slot(value) {
 
 function nonnegative(value) {
   return Number.isFinite(value) && value >= 0;
+}
+
+function validateTextPolicy(element) {
+  const {font, fit, fitAlign, wrap, overflow} = element;
+  if (element.kind !== 'text') {
+    if ([font, fitAlign, wrap, overflow].some(value => value !== undefined)) throw new Error('INVALID_TEXT_POLICY');
+    return;
+  }
+  if (fit !== undefined && (fit !== 'contain' || font !== undefined)) throw new Error('INVALID_TEXT_FIT');
+  if (font !== undefined) {
+    if (!record(font) || Object.keys(font).some(key => key !== 'size')) throw new Error('INVALID_TEXT_FONT');
+    const size = font.size;
+    const positive = n => Number.isFinite(n) && n > 0;
+    if (size !== 'contain' && !positive(size) &&
+        !(record(size) && positive(size.min) && positive(size.max) && size.min <= size.max &&
+          Object.keys(size).every(key => key === 'min' || key === 'max'))) throw new Error('INVALID_TEXT_FONT_SIZE');
+  }
+  if (wrap !== undefined && !['none', 'word', 'char'].includes(wrap)) throw new Error('INVALID_TEXT_WRAP');
+  if (overflow !== undefined && !['clip', 'ellipsis'].includes(overflow)) throw new Error('INVALID_TEXT_OVERFLOW');
+  if (fitAlign !== undefined && (!usesTextFrame(element) || typeof fitAlign !== 'string' ||
+      fitAlign === 'none' || !Object.hasOwn(frameAnchors, fitAlign))) throw new Error('INVALID_TEXT_FIT_ALIGN');
 }
 
 function inputDependencies(elements) {
@@ -70,13 +92,7 @@ function bindAppearance({assets, definitions, scene}, indexLines) {
       validateFrame(element.frame);
       for (const axis of ['x','y']) if (element.frame[axis] !== undefined) finite(element.frame[axis], 'frame.' + axis);
     }
-    if (element.kind === 'text' && element.fit !== undefined && element.fit !== 'contain') {
-      throw new Error('INVALID_TEXT_FIT');
-    }
-    if (element.fitAlign !== undefined && (element.kind !== 'text' || element.fit !== 'contain' ||
-        typeof element.fitAlign !== 'string' || element.fitAlign === 'none' || !Object.hasOwn(frameAnchors, element.fitAlign))) {
-      throw new Error('INVALID_TEXT_FIT_ALIGN');
-    }
+    validateTextPolicy(element);
     if (element.visible !== undefined && typeof element.visible !== 'boolean' && !slot(element.visible)) {
       throw new Error('INVALID_ELEMENT_VISIBILITY');
     }
@@ -475,7 +491,7 @@ function runtimeCore(admitted, projection, view) {
           if (!element.extendHitArea || resolve(element.visible, values) === false ||
               (element.kind === 'text' && !String(resolve(element.text, values) ?? '').length)) continue;
           let rectangle = layout(element.frame, object, values);
-          if (element.kind === 'text') rectangle = labelRectangle(rectangle, element.frame?.anchor, element.fit === 'contain');
+          if (element.kind === 'text') rectangle = labelRectangle(rectangle, element.frame?.anchor, usesTextFrame(element));
           if (rectangle.width > 0 && rectangle.height > 0 && containsElement(object, element, rectangle, x, y)) return selectedRef(id);
         }
       }

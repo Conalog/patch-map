@@ -24,7 +24,7 @@
       ]},
       "node":{"elements":[
         {"id":"box","kind":"rect","radius":4,"fill":"#d6e4ef"},
-        {"id":"name","kind":"text","text":"Panel","fit":"contain","frame":{"inset":4},"fill":"#17324c"}
+        {"id":"name","kind":"text","text":"Panel","font":{"size":"contain"},"frame":{"inset":4},"fill":"#17324c"}
       ]},
       "wire":{"kind":"line","width":3,"color":"#276fa1","cap":"round","join":"round"}
     },

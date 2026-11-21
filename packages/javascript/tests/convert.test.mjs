@@ -42,15 +42,53 @@ test('standalone images, labels and rectangles own their placement exactly once'
     }
     const label = core.objects.get('label');
     assert.deepEqual(Object.keys(label.appearance.elements[0]).sort(),
-      ['fill', 'fit', 'frame', 'id', 'kind', 'text', 'visible']);
+      ['fill', 'font', 'frame', 'id', 'kind', 'overflow', 'text', 'visible', 'wrap']);
+    assert.deepEqual(label.appearance.elements[0].font,{size:12});
+    assert.equal(label.appearance.elements[0].wrap,'word');
     assert.equal(label.inputs['component:content:fill'], '#334455');
     assert.equal(label.inputs['component:content:text'], 'Roof');
-    assert.ok(losses.some(entry => entry.id === 'label' && entry.reason.includes('font size')));
+    assert.ok(losses.some(entry => entry.id === 'label' && entry.field.endsWith('.fontFamily')));
     const icon = core.objects.get('item').appearance.elements[0];
     assert.deepEqual([icon.frame.x, icon.frame.y], [3, -7]);
     assert.ok(!losses.some(entry => entry.reason.includes('rotation/reflection')));
     assert.deepEqual(children, before);
   } finally { core.dispose(); }
+});
+
+test('conversion emits canonical text policies and explicit host overrides without interpreting ignored legacy fields',()=>{
+  const source=[{id:'inverter',type:'item',size:{width:40,height:40},components:[
+    {id:'name',type:'text',text:'INV01',placement:'top',fontSize:99,style:{fontSize:9}},
+    {id:'value',type:'text',fontSize:99,text:'317 W',style:{fontSize:'auto',autoFont:{min:8,max:14},
+      wordWrap:true,breakWords:false,wordWrapWidth:'auto',overflow:'hidden'}},
+    {id:'omitted',type:'text',fontSize:99,text:'Default'},
+  ]}];
+  const before=structuredClone(source);
+  const {document}=convertBlueprint(source,{componentStyle:(_item,component)=>component.id==='name' ? {
+    font:{size:10},wrap:'none',overflow:'ellipsis',fitAlign:'left-top',frame:{height:14},fontSize:72,
+  } : {}});
+  const [name,value,omitted]=document.appearance.definitions['definition:inverter'].elements;
+  assert.deepEqual(name.font,{size:10});
+  assert.equal(name.overflow,'ellipsis');
+  assert.equal(name.fitAlign,'left-top');
+  assert.equal(name.frame.height,14);
+  assert.deepEqual(value.font,{size:{min:8,max:14}});
+  assert.equal(value.wrap,'word');
+  assert.deepEqual(omitted.font,{size:'contain'});
+  assert.ok([name,value,omitted].every(element=>!Object.hasOwn(element,'fontSize')&&!Object.hasOwn(element,'fit')));
+  assert.deepEqual(source,before);
+  createDocumentCore(document).dispose();
+});
+
+test('standalone overflow remains distinct from component style overflow and omitted fixed splits are reported',()=>{
+  const {document,losses}=convertBlueprint([
+    {id:'title',type:'text',text:'A long title',size:{width:40,height:20},overflow:'ellipsis',style:{fontSize:9}},
+    {id:'item',type:'item',size:40,components:[{id:'label',type:'text',text:'ABCD',split:2,
+      style:{fontSize:10,overflow:'hidden'}}]},
+  ]);
+  assert.equal(document.appearance.definitions['definition:title'].elements[0].overflow,'ellipsis');
+  assert.equal(document.appearance.definitions['definition:item'].elements[0].overflow,'clip');
+  assert.ok(losses.some(row=>row.id==='item'&&row.field==='components.label.split'));
+  createDocumentCore(document).dispose();
 });
 
 test('converted grid shares input definitions and preserves connections and locally placed cells', () => {
