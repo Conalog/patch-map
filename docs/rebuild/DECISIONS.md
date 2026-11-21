@@ -43,6 +43,7 @@
 |D38|Three.js 패키지의 구형 PoC 입력과 `createCore`를 제거하고 구조 조회, 렌더링, 벤치의 도면 입력을 v1으로 통일한다. 운영 원본은 명시적으로 v1 문서로 변환한다.|2026-11-21 사용자 요청 [실행 방법](../../packages/javascript/docs/README.md#real-map-checks)|
 |D39|서비스는 화면을 열 때 루트의 `createViewer`를, 화면 없이 v1 구조를 읽을 때 `/headless`의 `createStructure`를 사용한다. 헤드리스에는 읽기 전용 구조 조회만 공개하고 뷰별 객체 갱신은 `viewer.objects`가 담당한다. 뷰 상태 코어는 패키지 내부에 둔다.|2026-11-21 함수 명칭·변경 옵션 검토 후 사용자 승인. [헤드리스 사용법](../../packages/javascript/docs/README.md#headless-structure-queries)|
 |D40|첫 Three.js 버전 배포 전에는 저장 계약과 공개 API의 현재 형태만 구현한다. 명세 변경 시 reader·writer·예제·벤치·소비자를 함께 갱신하고 대체된 입력과 함수는 제거한다. Pixi 원본은 명시적 변환 경계에서 처리한다.|2026-11-21 사용자 결정. [v1 저장 계약](STORAGE-V1.md)|
+|D41|텍스트 프레임에 축별 내용 맞춤을 추가한다. 생략한 축은 바깥 크기 또는 내용 크기를 쓰며, `'auto'`는 내용 크기를 명시한다. 텍스트 장식은 바깥 크기 없이 배치할 수 있다.|2026-11-21 `patchmap_threejs PoC`에서 축별 동작을 검토한 뒤 사용자 구현 요청. [v1 저장 계약](STORAGE-V1.md#두-뷰의-표현)|
 
 ## 중복/문맥 손실 정정
 

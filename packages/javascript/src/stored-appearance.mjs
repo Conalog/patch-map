@@ -176,8 +176,7 @@ export function compileStoredAppearance(input, graph, selectedView) {
     }
     const {placement, bounds, id: name, visible, ...element} = entry;
     check(record(placement) && Number.isFinite(placement.x) && Number.isFinite(placement.y) &&
-      Number.isFinite(placement.angle ?? 0) && record(bounds) && Number.isFinite(bounds.width) && bounds.width>0 &&
-      Number.isFinite(bounds.height) && bounds.height>0, 'INVALID_DECORATION_GEOMETRY');
+      Number.isFinite(placement.angle ?? 0) && (bounds === undefined || record(bounds)), 'INVALID_DECORATION_GEOMETRY');
     let style;
     if (Object.hasOwn(entry, 'definition')) {
       allowed(entry, ['id','placement','bounds','definition','overrides','visible'], 'INVALID_DECORATION_FIELDS');
@@ -186,7 +185,24 @@ export function compileStoredAppearance(input, graph, selectedView) {
       check(['rect','text','image'].includes(element.kind), 'INVALID_DECORATION_KIND');
       style = binding({definition:{elements:[{...element,id:'content'}]},visible});
     }
-    decorations.set(name, {id:name, ...placement, angle:placement.angle ?? 0, ...bounds});
+    const {elements} = palette[style.definition];
+    for (const axis of ['width', 'height']) {
+      const size = bounds?.[axis];
+      if (size !== undefined) {
+        check(Number.isFinite(size) && size > 0, 'INVALID_DECORATION_GEOMETRY');
+        continue;
+      }
+      check(elements.length > 0 && elements.every(element => element?.kind === 'text'), 'INVALID_DECORATION_GEOMETRY');
+      for (const element of elements) {
+        const dimension = element.frame?.[axis];
+        check(typeof dimension !== 'string' || !dimension.endsWith('%'), 'FRAME_PERCENT_REQUIRES_BOUNDS');
+        if (dimension === undefined && element.font?.size !== undefined) {
+          check(typeof element.font.size === 'number', 'TEXT_FONT_FIT_REQUIRES_FRAME_SIZE');
+        }
+      }
+    }
+    decorations.set(name, {id:name, ...placement, angle:placement.angle ?? 0, ...bounds,
+      width:bounds?.width, height:bounds?.height});
     layoutScene.push({objectId:name,...style,selectable:false,decoration:true});
   }
   if (appearance.layoutView !== undefined) {

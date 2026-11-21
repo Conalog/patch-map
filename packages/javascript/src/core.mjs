@@ -3,6 +3,7 @@ import {createViewBounds} from './view-bounds.mjs';
 import {compileStoredAppearance} from './stored-appearance.mjs';
 import {admitStoredStructure, contains, finite, readBounds, structureQueries} from './structure.mjs';
 import {frameAnchors, containsElement, layout, resolve} from './element-geometry.mjs';
+import {layoutTextFrame, usesAutoTextFrame} from './text-layout.mjs';
 
 function record(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -36,6 +37,9 @@ function validateTextPolicy(element) {
     if (size !== 'contain' && !positive(size) &&
         !(record(size) && positive(size.min) && positive(size.max) && size.min <= size.max &&
           Object.keys(size).every(key => key === 'min' || key === 'max'))) throw new Error('INVALID_TEXT_FONT_SIZE');
+    if (typeof size !== 'number' && (element.frame?.width === 'auto' || element.frame?.height === 'auto')) {
+      throw new Error('TEXT_FONT_FIT_REQUIRES_FRAME_SIZE');
+    }
   }
   if (wrap !== undefined && !['none', 'word', 'char'].includes(wrap)) throw new Error('INVALID_TEXT_WRAP');
   if (overflow !== undefined && !['clip', 'ellipsis'].includes(overflow)) throw new Error('INVALID_TEXT_OVERFLOW');
@@ -55,11 +59,12 @@ function inputDependencies(elements) {
   return dependencies;
 }
 
-function validateFrame(frame) {
+function validateFrame(frame, kind) {
   if (!record(frame) || Object.keys(frame).some(key => !frameFields.has(key))) throw new Error('INVALID_ELEMENT_FRAME');
   for (const key of ['width', 'height']) {
     const value = frame[key];
-    if (value !== undefined && !nonnegative(value) && !(typeof value === 'string' && /^\d+(?:\.\d+)?%$/.test(value))) {
+    if (value !== undefined && !nonnegative(value) && !(kind === 'text' && value === 'auto') &&
+        !(typeof value === 'string' && /^\d+(?:\.\d+)?%$/.test(value))) {
       throw new Error('INVALID_ELEMENT_FRAME_SIZE');
     }
   }
@@ -88,7 +93,7 @@ function bindAppearance({assets, definitions, scene}, indexLines) {
     if (element.orientation !== undefined && !['follow', 'readable'].includes(element.orientation)) throw new Error('INVALID_ORIENTATION');
     if (element.extendHitArea !== undefined && typeof element.extendHitArea !== 'boolean') throw new Error('INVALID_EXTENDED_HIT');
     if (element.frame !== undefined) {
-      validateFrame(element.frame);
+      validateFrame(element.frame, element.kind);
       for (const axis of ['x','y']) if (element.frame[axis] !== undefined) finite(element.frame[axis], 'frame.' + axis);
     }
     if (element.kind === 'text') validateTextPolicy(element);
@@ -132,7 +137,7 @@ function bindAppearance({assets, definitions, scene}, indexLines) {
   return {assets, bindings, lines, sequence};
 }
 
-export function createDocumentCore(document, view = 'layoutView') {
+export function createDocumentCore(document, view = 'layoutView', measureText) {
   if (document?.schemaVersion !== 1) throw new Error('UNSUPPORTED_SCHEMA_VERSION');
   if (!record(document) || Object.keys(document).some(key => !['schemaVersion','structure','appearance','metadata'].includes(key))) {
     throw new Error('INVALID_STORED_DOCUMENT_FIELDS');
@@ -140,10 +145,10 @@ export function createDocumentCore(document, view = 'layoutView') {
   if (document.metadata !== undefined && !record(document.metadata)) throw new Error('INVALID_DOCUMENT_METADATA');
   const admitted = admitStoredStructure(document.structure);
   const projection = compileStoredAppearance(document.appearance, admitted, view);
-  return runtimeCore(admitted, projection, view);
+  return runtimeCore(admitted, projection, view, measureText);
 }
 
-function runtimeCore(admitted, projection, view) {
+function runtimeCore(admitted, projection, view, measureText) {
   const {grids, relations, reverseRelations} = admitted;
   const {objects, aliases, duplicates} = projection;
   const separateObjects = objects !== admitted.objects;
@@ -233,7 +238,23 @@ function runtimeCore(admitted, projection, view) {
     return fields;
   }
 
-  const bounds = createViewBounds({sequence, objects, graph: admitted, bindings, isVisible, selectedRef, duplicates, view});
+  function decorationFrames(object, binding) {
+    const missingBounds = object.width === undefined || object.height === undefined;
+    const values = inputs.get(object.id) ?? {};
+    const frames = [];
+    for (const element of binding.elements) {
+      if (element.kind !== 'text') continue;
+      const auto = usesAutoTextFrame(element.frame, object);
+      if (!missingBounds && !auto) continue;
+      const text = String(resolve(element.text, values) ?? '');
+      if (!text.length || (auto && !measureText)) continue;
+      frames.push({element, rectangle: layoutTextFrame(text, element, object, values, measureText).rect});
+    }
+    return frames;
+  }
+
+  const bounds = createViewBounds({sequence, objects, graph: admitted, bindings,
+    isVisible, selectedRef, duplicates, view, decorationFrames});
 
   function inputOwner(id) {
     const ref = selectedRef(id);
@@ -487,9 +508,17 @@ function runtimeCore(admitted, projection, view) {
         if (object.placement === null) continue;
         const values = inputs.get(selectedRef(id)) ?? {};
         for (const element of binding.elements) {
-          if (!element.extendHitArea || resolve(element.visible, values) === false ||
-              (element.kind === 'text' && !String(resolve(element.text, values) ?? '').length)) continue;
-          const rectangle = layout(element.frame, object, values);
+          if (!element.extendHitArea || resolve(element.visible, values) === false) continue;
+          let rectangle;
+          if (element.kind === 'text') {
+            const text = String(resolve(element.text, values) ?? '');
+            if (!text.length) continue;
+            if (usesAutoTextFrame(element.frame, object)) {
+              if (!measureText) continue;
+              rectangle = layoutTextFrame(text, element, object, values, measureText).rect;
+            }
+          }
+          rectangle ??= layout(element.frame, object, values);
           if (rectangle.width > 0 && rectangle.height > 0 && containsElement(object, element, rectangle, x, y)) return selectedRef(id);
         }
       }

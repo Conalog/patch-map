@@ -187,6 +187,113 @@ export async function verifyTextLayout(page) {
   return result;
 }
 
+export async function verifyAutoTextFrames(page) {
+  await page.evaluate(async () => {
+    const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
+    const host = document.body.appendChild(document.createElement('div'));
+    host.style.cssText = 'position:fixed;left:0;top:0;width:440px;height:200px;z-index:50000';
+    const label = {kind:'text', id:'label', text:{input:'value'}, font:{size:16}, fill:'#172331'};
+    const documentInput = {
+      schemaVersion:1,
+      structure:[
+        {id:'panel', kind:'object', placement:{x:20,y:25}, bounds:{width:15,height:10}},
+        {id:'offscreen', kind:'object', placement:{x:480,y:25}, bounds:{width:10,height:20}},
+      ],
+      appearance:{layoutView:{scene:[
+        {ref:'panel', definition:{elements:[{...label, extendHitArea:true,
+          frame:{width:'auto',height:'auto',anchor:'left-top'}}]}},
+        {ref:'offscreen', definition:{elements:[{...label, frame:{width:'auto',anchor:'right'}}]}},
+        {...label, id:'title', placement:{x:40,y:90}, text:'Area'},
+        {...label, id:'note', placement:{x:200,y:90}, frame:{width:37,height:'auto',anchor:'left-top'},
+          wrap:'word', overflow:'ellipsis', fitAlign:'left-top'},
+      ]}},
+    };
+    const viewer = createDiagnosticViewer(host, {document:documentInput, backend:window.patchmapBackend,
+      capture:true, pixelRatio:1, initialCamera:{pan:{x:0,y:0},zoom:1}, camera:{animate:false}});
+    const picks = [];
+    viewer.on('click', event => picks.push(event.objectId));
+    const canvas = document.createElement('canvas');
+    canvas.width = 440;
+    canvas.height = 200;
+    const context = canvas.getContext('2d', {willReadFrequently:true});
+    function inkRows(x, y, w, h) {
+      context.drawImage(viewer.diagnostics.frameCanvas, 0, 0);
+      const {data} = context.getImageData(x,y,w,h);
+      const rows = [];
+      for (let row = 0; row < h; row++) {
+        for (let column = 0; column < w; column++) {
+          const offset = 4 * (row * w + column);
+          if (data[offset] < 96 && data[offset+1] < 96 && data[offset+2] < 96) {
+            rows.push(y + row);
+            break;
+          }
+        }
+      }
+      return rows;
+    }
+    async function submit(change) {
+      const frame = viewer.diagnostics.stats.frames;
+      change();
+      const deadline = performance.now() + 10000;
+      while (viewer.diagnostics.stats.frames === frame) {
+        if (performance.now() > deadline) throw Error('Auto text frame did not settle');
+        await new Promise(requestAnimationFrame);
+      }
+    }
+    viewer.objects.updateMany(['panel','offscreen','note'], {inputs:{value:'1'}});
+    window.autoTextFrames = {host, viewer, picks, inkRows, submit,
+      update: rows => submit(() => viewer.objects.updateMany(rows))};
+    await viewer.ready;
+  });
+  try {
+    await page.mouse.click(63, 33);
+    const result = await page.evaluate(async () => {
+      const {viewer, inkRows, update} = window.autoTextFrames;
+      const before = {offscreen:inkRows(330,20,110,40).length, note:inkRows(195,88,60,60),
+        title:inkRows(39,88,66,25).length};
+      const firstBounds = viewer.diagnostics.core.viewBounds({targets:'note'});
+      await update([
+        {objectId:'panel', inputs:{value:'12345678'}},
+        {objectId:'offscreen', inputs:{value:'1234567890'.repeat(2)}},
+        {objectId:'note', inputs:{value:'ABC DEF GHI'}},
+      ]);
+      return {before, firstBounds, after:{offscreen:inkRows(330,20,110,40).length,
+        note:inkRows(195,88,60,70)}, lastBounds:viewer.diagnostics.core.viewBounds({targets:'note'}),
+        owner:viewer.structure.get('panel').bounds};
+    });
+    await page.mouse.click(63, 33);
+    await page.evaluate(() => window.autoTextFrames.update([{objectId:'panel', inputs:{value:null}}]));
+    await page.mouse.click(63, 33);
+    const picks = await page.evaluate(() => window.autoTextFrames.picks);
+    assert.deepEqual(picks, [null, 'panel', null]);
+    assert.deepEqual(result.owner, {width:15,height:10});
+    assert.ok(result.before.title > 0);
+    assert.equal(result.before.offscreen, 0);
+    assert.ok(result.after.offscreen > 0, 'a growing offscreen label must enter the viewport');
+    assert.ok(result.before.note.length > 0 && result.before.note.every(row => row < 110));
+    for (const start of [90,110,130]) {
+      assert.ok(result.after.note.some(row => row >= start && row < start + 20), 'auto height must show each wrapped row');
+    }
+    assert.deepEqual(result.firstBounds, {left:200, top:90, right:237, bottom:110});
+    assert.deepEqual(result.lastBounds, {left:200, top:90, right:237, bottom:150});
+    result.fit = await page.evaluate(async () => {
+      const {viewer, submit} = window.autoTextFrames;
+      await submit(() => viewer.camera.fit('note', {padding:16}));
+      return viewer.camera.getState();
+    });
+    assert.ok(Math.abs(result.fit.center[0] - 218.5) < 1e-9);
+    assert.ok(Math.abs(result.fit.center[1] - 120) < 1e-9);
+    assert.ok(Math.abs(result.fit.zoom - (200 - 32) / 60) < 1e-9);
+    return result;
+  } finally {
+    await page.evaluate(() => {
+      window.autoTextFrames.viewer.dispose();
+      window.autoTextFrames.host.remove();
+      delete window.autoTextFrames;
+    });
+  }
+}
+
 export async function verifyTextPolicyCache(page) {
   const result = await page.evaluate(async () => {
     const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');

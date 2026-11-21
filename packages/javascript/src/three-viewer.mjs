@@ -8,7 +8,7 @@ import {transformPoint} from './structure.mjs';
 import {frameAnchors, layout, resolve, projectElement} from './element-geometry.mjs';
 import {createOrderedBatches, meshBounds} from './rect-batch.mjs';
 import {createGlyphAtlas} from './glyph-atlas.mjs';
-import {effectiveTextSize, textLayout} from './text-layout.mjs';
+import {effectiveTextSize, layoutTextFrame, textLayout, usesAutoTextFrame} from './text-layout.mjs';
 import {drawBackend, openBackend} from './three-backend.mjs';
 import {createSelectionModel} from './selection-model.mjs';
 import {createSelectionPicker} from './selection-picking.mjs';
@@ -110,7 +110,7 @@ export function mountViewer(container, options = {}, diagnostics) {
   if (!Number.isFinite(outlineColor.r)) throw new Error('INVALID_SELECTION_OUTLINE_COLOR');
 
   const interaction = selectionInteraction(options.interaction);
-  const core = createDocumentCore(options.document, options.view ?? 'layoutView');
+  const core = createDocumentCore(options.document, options.view ?? 'layoutView', measureText);
   let viewDirty = true;
   let viewport;
   try {
@@ -318,6 +318,7 @@ export function mountViewer(container, options = {}, diagnostics) {
       scene.add(group);
       if (entry.type === 'object') {
         const binding = bindings.get(entry.id);
+        const object = readObjectGeometry(core, entry.id);
         const elements = binding.elements.map(definition => {
           const material = definition.kind === 'rect'
             ? rectMaterial(typeof definition.fill === 'string' ? definition.fill : '#ffffff', definition.radius, definition.opacity, 0, definition.border)
@@ -326,7 +327,8 @@ export function mountViewer(container, options = {}, diagnostics) {
           const image = definition.kind === 'image' ? loadImage(definition.asset, entry.id) : null;
           if (image) mesh.material.map = image.texture;
           const size = definition.kind === 'text' ? effectiveTextSize(definition) : null;
-          return {definition, mesh, image, textPolicy: definition.kind === 'text'
+          return {definition, mesh, image, autoFrame: definition.kind === 'text' && usesAutoTextFrame(definition.frame, object),
+            textPolicy: definition.kind === 'text'
               ? JSON.stringify([typeof size === 'object' ? [size.min, size.max] : size,
                 definition.wrap ?? 'none', definition.overflow ?? 'clip', definition.fitAlign ?? 'center']) : null,
             alignY: frameAnchors[definition.frame?.anchor ?? 'center'][1], tint: definition.kind === 'rect' && definition.tint
@@ -445,6 +447,15 @@ export function mountViewer(container, options = {}, diagnostics) {
     return intersectsLabelWindow(box, labelViewport);
   }
 
+  function prepareAutoLabel(element, object, inputs, text) {
+    const fraction = resolve(element.definition.frame?.heightFraction, inputs);
+    const cached = element.autoLabel;
+    if (cached && cached.text === text && cached.fraction === fraction &&
+        cached.width === object.width && cached.height === object.height) return cached;
+    return element.autoLabel = {text, fraction, width: object.width, height: object.height,
+      ...layoutTextFrame(text, element.definition, object, inputs, measureText)};
+  }
+
   function nextLabelInView(node, element) {
     // If the submitted geometry would enter the viewport, also apply a queued
     // shrink or deletion now so the former label cannot flash for one frame.
@@ -452,9 +463,15 @@ export function mountViewer(container, options = {}, diagnostics) {
     if (submittedInView) return true;
     const frame = element.definition.frame;
     const key = frame?.heightFraction?.input;
-    if (!labelViewport || element.inView || !key || !targetDirty.get(node.id)?.keys.includes(key)) return false;
-    // A queued height change can bring a formerly clipped label into view.
-    const rect = layout(frame, node.placement, core.values(node.id));
+    if (!labelViewport || element.inView || (!key && !element.autoFrame)) return false;
+    const keys = targetDirty.get(node.id)?.keys;
+    if (!keys || !((key && keys.includes(key)) ||
+        (element.autoFrame && keys.includes(element.definition.text?.input)))) return false;
+    // A queued size change can bring an offscreen label into view.
+    const inputs = core.values(node.id);
+    const rect = element.autoFrame
+      ? prepareAutoLabel(element, node.placement, inputs, String(resolve(element.definition.text, inputs) ?? '')).rect
+      : layout(frame, node.placement, inputs);
     labelProbe ??= new THREE.Object3D();
     placeMesh(labelProbe, rect);
     orientMesh(labelProbe, node.placement, element.definition);
@@ -523,14 +540,14 @@ export function mountViewer(container, options = {}, diagnostics) {
     return textMeasureContext.measureText(text);
   }
 
-  function assignLabel(element, text, color, frameWidth, frameHeight) {
+  function assignLabel(element, text, color, frameWidth, frameHeight, measured) {
     const box = element.mesh.scale;
     const longest = Math.max(Math.abs(box.x), Math.abs(box.y));
     const baseWidth = Math.max(1, Math.round(Math.abs(box.x) / longest * baseLabelTexels));
     const baseHeight = Math.max(1, Math.round(Math.abs(box.y) / longest * baseLabelTexels));
     const key = JSON.stringify([color, text, baseWidth, baseHeight, frameWidth, frameHeight, element.textPolicy]);
     const positioned = (glyphLayouts.get(key) ?? labelTextures.get(key))?.textLayout
-      ?? textLayout(text, element.definition, frameWidth, frameHeight, measureText);
+      ?? measured ?? textLayout(text, element.definition, frameWidth, frameHeight, measureText);
     // Choose density from the fitted font as well as the frame. The sampling
     // grid stays fixed during a zoom gesture and does not allocate blank space.
     const width = Math.max(baseWidth, Math.min(Number.MAX_SAFE_INTEGER, Math.ceil(frameWidth / positioned.fontSize * minTexelsPerEm)));
@@ -595,27 +612,27 @@ export function mountViewer(container, options = {}, diagnostics) {
     const isText = definition.kind === 'text';
     const inputs = isText ? node.target : node.display;
     const fractionSource = definition.frame?.heightFraction;
-    const rect = element.rect ??= layout(fractionSource === undefined ? definition.frame :
-      {...definition.frame, heightFraction: 1}, node.placement);
+    const text = isText ? String(resolve(definition.text, inputs) ?? '') : undefined;
+    const autoLabel = element.autoFrame ? prepareAutoLabel(element, node.placement, inputs, text) : undefined;
+    const rect = autoLabel?.rect ?? (element.rect ??= layout(fractionSource === undefined ? definition.frame :
+      {...definition.frame, heightFraction: 1}, node.placement));
     const motion = node.tweens.get(fractionSource?.input);
     const gpuMotion = motion?.gpu ? motion : null;
     const fraction = gpuMotion?.from ?? resolve(fractionSource, inputs);
-    const height = fractionSource === undefined ? rect.height
+    const height = autoLabel || fractionSource === undefined ? rect.height
       : rect.height * normalized(fraction);
     const difference = rect.height - height;
     const y = rect.y + element.alignY * difference;
     const targetHeight = gpuMotion ? rect.height * normalized(gpuMotion.to) : height;
     mesh.visible = resolve(definition.visible, inputs) !== false && rect.width > 0 && (height > 0 || targetHeight > 0);
     if (isText) {
-      const value = resolve(definition.text, inputs);
-      const text = value == null ? '' : String(value);
       const color = resolve(definition.fill, inputs) ?? '#10243b';
       placeMesh(mesh, {x: rect.x, y, width: rect.width, height});
       orientMesh(mesh, node.placement, definition);
       element.labelBounds = meshBounds(mesh);
       element.inView = Boolean(labelInView(element.labelBounds));
       mesh.visible &&= element.inView && text.length > 0;
-      if (mesh.visible) assignLabel(element, text, color, rect.width, height);
+      if (mesh.visible) assignLabel(element, text, color, rect.width, height, autoLabel?.positioned);
       else releaseLabel(element);
       element.text = text;
     } else {
@@ -671,7 +688,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     } else {
       for (const element of node.elements) refreshElement(node, element);
     }
-    placeMesh(node.selectionOutline, {x: 0, y: 0, width: object.width, height: object.height});
+    placeMesh(node.selectionOutline, {x: 0, y: 0, width: object.width ?? 0, height: object.height ?? 0});
     orientMesh(node.selectionOutline, object, {});
     node.selectionOutline.visible = node.selectable && selection.has(node.selectionId);
     batches.invalidate(node.selectionOutline);
@@ -686,6 +703,7 @@ export function mountViewer(container, options = {}, diagnostics) {
       for (const index of indices) {
         const element = node.elements[index];
         if (element.definition.kind !== 'text' || element.definition.frame?.heightFraction?.input === key ||
+            (node.visible && element.autoFrame && element.definition.text?.input === key) ||
             (node.visible && element.inView)) return false;
         hasLabels = true;
       }

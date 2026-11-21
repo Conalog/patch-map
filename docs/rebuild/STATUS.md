@@ -22,6 +22,12 @@ D38에서 구조 조회·코어·뷰어의 구형 문서 입력을 제거했다.
 
 Chrome WebGL2에서 9,336패널 혼합·200ms 전수 부하, WebGPU에서 18,672패널 혼합 부하를 각각 두 번 수행했다. 여섯 실행의 프레임 간격 p95는 16.7–16.8ms였고 기한 후 미완료 가시 변경과 최종 값 불일치는 모두 0이었다. [WebGL2 혼합](../../packages/javascript/artifacts/benchmark/2026-11-20T15-36-35.351Z.json) · [WebGL2 전수](../../packages/javascript/artifacts/benchmark/2026-11-20T15-37-29.139Z.json) · [WebGPU 혼합](../../packages/javascript/artifacts/benchmark/2026-11-20T15-40-26.927Z.json)
 
+## 텍스트 프레임 자동 크기
+
+D41의 축별 크기 정책을 v1 저장 문서와 뷰어에 적용했다. 텍스트만 있는 장식은 바깥 크기를 생략할 수 있고, 패널 라벨은 `'auto'`를 지정한 축에서 내용에 맞춰 늘어난다. 값이 바뀌면 텍스트와 확장 선택 영역을 같은 프레임에서 갱신한다. [저장 계약](STORAGE-V1.md#두-뷰의-표현)
+
+Chrome 158의 WebGL2와 WebGPU에서 화면 밖 라벨이 길어지면 나타나는 동작, 세 줄로 늘어나는 장식의 픽셀과 카메라 맞춤, 선택 영역의 확장과 삭제를 확인했다. 기존 9,336패널 텍스트 부하에서 WebGL2 프레임 간격 p95는 변경 전후 모두 16.8ms였고 최종 값 불일치는 0건이었다. 가시 변경의 첫 제출 p95는 변경 전 31.7–40.2ms, 변경 후 41.0–44.8ms로 모두 실행 예산 이내였다. [브라우저 검사](../../packages/javascript/tests/text-layout-browser.mjs)
+
 ## 객체 상태 변경
 
 단일 객체에는 `viewer.objects.update(id, patch)`를 쓴다. 여러 객체가 같은 변경을 받으면 `updateMany(ids, patch)`, 서로 다른 변경을 받으면 `updateMany(rows)`를 쓴다. 한 patch에서 `inputs`, `visible`, `placement`, `bounds`를 함께 전달할 수 있다. 어느 한 행이라도 유효하지 않으면 묶음 전체를 거절한다. 원본 도면에 저장할 변경은 서비스가 반영한다. [API와 예시](../../packages/javascript/docs/README.md#updating-objects)

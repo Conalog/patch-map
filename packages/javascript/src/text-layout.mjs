@@ -1,4 +1,4 @@
-import {frameAnchors} from './element-geometry.mjs';
+import {autoFrameAxis, frameAnchors, layout} from './element-geometry.mjs';
 
 // Both text backends measure the same em at the same reference size.
 const EM = 64;
@@ -52,7 +52,20 @@ function prefixLength(count, fits) {
   return low;
 }
 
-export function textLayout(text, definition, width, height, measure) {
+export function usesAutoTextFrame(frame, object) {
+  return autoFrameAxis(frame?.width, object.width) || autoFrameAxis(frame?.height, object.height);
+}
+
+export function layoutTextFrame(text, definition, object, inputs, measure) {
+  let positioned;
+  const rect = layout(definition.frame, object, inputs, (width, height, fraction) => {
+    positioned = textLayout(text, definition, width, height, measure, fraction);
+    return positioned;
+  });
+  return {rect, positioned};
+}
+
+export function textLayout(text, definition, width, height, measure, heightFraction = 1) {
   const size = effectiveTextSize(definition);
   const align = frameAnchors[definition.fitAlign ?? 'center'];
   const wrap = definition.wrap ?? 'none';
@@ -84,7 +97,14 @@ export function textLayout(text, definition, width, height, measure) {
       height: Math.max(inkHeight, lines.length * LINE_HEIGHT * EM)};
   }
   const paragraphs = hardLines.map(line => ({line, width: lineWidth(line)}));
+  const autoWidth = width === undefined;
+  if (autoWidth) {
+    let widest = 0;
+    for (const paragraph of paragraphs) widest = Math.max(widest, paragraph.width);
+    width = widest * size / EM;
+  }
   function linesAt(fontSize) {
+    if (autoWidth) return hardLines;
     const limit = width / fontSize * EM;
     const lines = [];
     for (const paragraph of paragraphs) {
@@ -135,13 +155,20 @@ export function textLayout(text, definition, width, height, measure) {
       }
     }
   }
+  let lines;
+  let naturalBlock;
+  if (height === undefined) {
+    lines = linesAt(fontSize);
+    naturalBlock = blockMetrics(lines);
+    height = naturalBlock.height * fontSize / EM * heightFraction;
+  }
   if (!(width > 0 && height > 0 && fontSize > 0)) {
-    return {fontSize, lines: [], inkLeft: 0, inkTop: 0, inkWidth: 0, inkHeight: 0, clipped: true};
+    return {width, height, fontSize, lines: [], inkLeft: 0, inkTop: 0, inkWidth: 0, inkHeight: 0, clipped: true};
   }
   const scale = fontSize / EM;
   const limit = width / scale;
   const advance = fontSize * LINE_HEIGHT;
-  let lines = linesAt(fontSize);
+  lines ??= linesAt(fontSize);
   const rowLimit = Math.max(1, Math.floor(height / advance + 1e-10));
   const ellipsis = definition.overflow === 'ellipsis';
   const truncated = ellipsis && lines.length > rowLimit;
@@ -155,7 +182,7 @@ export function textLayout(text, definition, width, height, measure) {
       return chars.slice(0, length).join('') + '…';
     });
   }
-  const block = blockMetrics(lines);
+  const block = !ellipsis && naturalBlock ? naturalBlock : blockMetrics(lines);
   const inkWidth = block.inkWidth * scale, inkHeight = block.inkHeight * scale;
   const inkTop = (height - inkHeight) * align[1];
   const baseline = inkTop + block.ascent * scale;
@@ -165,6 +192,6 @@ export function textLayout(text, definition, width, height, measure) {
     const x = (width - lineInkWidth) * align[0] + m.actualBoundingBoxLeft * scale;
     return {text: line, x, y: baseline + advance * index};
   });
-  return {fontSize, lines: positioned, inkLeft: (width - inkWidth) * align[0], inkTop, inkWidth, inkHeight,
+  return {width, height, fontSize, lines: positioned, inkLeft: (width - inkWidth) * align[0], inkTop, inkWidth, inkHeight,
     clipped: !within(inkWidth, width) || !within(inkHeight, height)};
 }

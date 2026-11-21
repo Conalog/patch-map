@@ -59,25 +59,35 @@ export function resolve(value, inputs) {
   return Object.hasOwn(inputs, value.input) ? inputs[value.input] : undefined;
 }
 
-export function layout(frame = {}, object, inputs = {}) {
+export function autoFrameAxis(value, outerSize) {
+  return value === 'auto' || (value === undefined && outerSize === undefined);
+}
+
+export function layout(frame = {}, object, inputs = {}, intrinsic) {
   const raw = frame.inset ?? 0;
   const inset = typeof raw === 'number' ? {top: raw, right: raw, bottom: raw, left: raw} : raw;
   const left = inset.left ?? 0, top = inset.top ?? 0;
-  const contentWidth = Math.max(0, object.width - left - (inset.right ?? 0));
-  const contentHeight = Math.max(0, object.height - top - (inset.bottom ?? 0));
+  const contentWidth = object.width === undefined ? undefined
+    : Math.max(0, object.width - left - (inset.right ?? 0));
+  const contentHeight = object.height === undefined ? undefined
+    : Math.max(0, object.height - top - (inset.bottom ?? 0));
   const size = (value, total) => {
     if (value === undefined) return total;
+    if (value === 'auto') return undefined;
     return typeof value === 'string' && value.endsWith('%') ? parseFloat(value) / 100 * total : value;
   };
-  const width = size(frame.width, contentWidth);
-  const fraction = resolve(frame.heightFraction, inputs);
+  let width = size(frame.width, contentWidth);
   const fullHeight = size(frame.height, contentHeight);
-  const height = frame.heightFraction === undefined
-    ? fullHeight
-    : fullHeight * (Number.isFinite(fraction) ? Math.max(0, Math.min(1, fraction)) : 0);
+  const value = resolve(frame.heightFraction, inputs);
+  const fraction = frame.heightFraction === undefined ? 1
+    : Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
+  let height = fullHeight === undefined ? undefined : fullHeight * fraction;
+  if (intrinsic && (width === undefined || height === undefined)) {
+    ({width, height} = intrinsic(width, height, fraction));
+  }
   const anchor = frame.anchor ?? 'center';
   const [alignX, alignY] = frameAnchors[anchor];
-  const x = anchor === 'none' ? 0 : left + (contentWidth - width) * alignX;
-  const y = anchor === 'none' ? 0 : top + (contentHeight - height) * alignY;
+  const x = anchor === 'none' ? 0 : left + (contentWidth === undefined ? 0 : (contentWidth - width) * alignX);
+  const y = anchor === 'none' ? 0 : top + (contentHeight === undefined ? 0 : (contentHeight - height) * alignY);
   return {x: x + (frame.x ?? 0), y: y + (frame.y ?? 0), width, height};
 }

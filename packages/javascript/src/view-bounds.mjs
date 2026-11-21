@@ -1,10 +1,11 @@
 import {finite, transformPoint} from './structure.mjs';
+import {projectElement} from './element-geometry.mjs';
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 // Uses the core's live tables: placement and visibility changes need no second
 // geometry state. Only non-object scene lookups need a lazily built index.
-export function createViewBounds({sequence, objects, graph, bindings, isVisible, selectedRef, duplicates, view}) {
+export function createViewBounds({sequence, objects, graph, bindings, isVisible, selectedRef, duplicates, view, decorationFrames}) {
   let entries;
   function sceneEntry(id) {
     entries ??= new Map(sequence.map(entry => [entry.id, entry]));
@@ -50,9 +51,22 @@ export function createViewBounds({sequence, objects, graph, bindings, isVisible,
       }
       function includeObject(object) {
         if (!object || object.placement === null) return;
-        for (const u of [0, object.width]) for (const v of [0, object.height]) {
-          const point = transformPoint(object, u, v);
-          include(point.x, point.y);
+        const binding = bindings.get(object.id);
+        const frames = binding?.decoration && decorationFrames?.(object, binding);
+        if ((object.width !== undefined && object.height !== undefined) || !frames?.length) {
+          for (const u of [0, object.width ?? 0]) for (const v of [0, object.height ?? 0]) {
+            const point = transformPoint(object, u, v);
+            include(point.x, point.y);
+          }
+        }
+        if (frames) for (const {element, rectangle} of frames) {
+          const pose = projectElement(object, element, rectangle);
+          // Scale is already applied. A half-turn keeps the same four corners.
+          const placement = {...object, scaleX: 1, scaleY: 1};
+          for (const u of [-pose.width / 2, pose.width / 2]) for (const v of [-pose.height / 2, pose.height / 2]) {
+            const point = transformPoint(placement, pose.x + u, pose.y + v);
+            include(point.x, point.y);
+          }
         }
       }
       function includeOccurrences(id, representedOnly = false) {

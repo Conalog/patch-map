@@ -96,12 +96,20 @@ const equipmentName = {
   id: 'name', kind: 'text', text: {input: 'name'}, orientation: 'readable',
   font: {size: 9}, wrap: 'word', overflow: 'ellipsis', fitAlign: 'top',
 };
+const note = {
+  id: 'note', kind: 'text', text: {input: 'note'},
+  frame: {width: '75%', height: 'auto', anchor: 'left-top'},
+  wrap: 'word', fitAlign: 'left-top',
+};
+// A layoutView.scene decoration with no outer bounds.
+const zoneName = {id: 'zone-a', kind: 'text', placement: {x: 20, y: 16}, text: 'A 구역'};
 ```
 
 | Option | Values and behavior |
 | --- | --- |
 | `text` | A string (including empty) or exactly `{input: name}` with a nonempty string name. Omission produces empty text. Runtime input values retain their existing conversion behavior. |
-| `font.size` | A positive number fixes the size in diagram units. `{min, max}` selects the largest size that fits both frame dimensions, bounded by the positive limits. `'contain'` fits the block without a size limit. |
+| `frame.width`, `frame.height` | Set each axis independently. Omit it to use the inset-adjusted outer size, or the content size if the outer size is absent. Use `'auto'` to size to content even inside an owner. A number sets a size in diagram units. A percentage requires an outer size on that axis. |
+| `font.size` | A positive number fixes the size in diagram units. `{min, max}` selects the largest size that fits both frame dimensions, bounded by the positive limits. `'contain'` fits the block without a size limit. Both fit modes require two frame dimensions that can be resolved before measuring the text. |
 | `wrap` | `'none'` (default) keeps authored lines. `'word'` adds breaks at breakable spaces and keeps unbroken tokens together. `'char'` allows breaks between grapheme clusters, including combined emoji. All three honor explicit line breaks. |
 | `overflow` | `'clip'` (default) crops excess ink at the frame. `'ellipsis'` shortens a line that exceeds its width and marks the last visible line when additional lines exceed the height. A frame narrower than the ellipsis leaves that line blank. |
 | `fitAlign` | Aligns each line horizontally within the inset frame and the whole block vertically. Defaults to `'center'` and accepts the same edges and corners as `frame.anchor`. With `'left-top'`, a long equipment name and a short status on the next line both start at the left edge, even if the name is clipped. |
@@ -109,6 +117,12 @@ const equipmentName = {
 The example equipment name uses `readable`. With the camera at 0° and its owner at 135°,
 the name reads at −45°. With its owner at 0°, rotating the camera by 180° turns the name
 through 180° on screen. The half-turn correction uses diagram coordinates.
+
+Auto width fits the widest authored line. Auto height grows with the lines
+produced by wrapping at the resolved width. Text-only decorations can omit either
+or both outer bounds. The frame starts at the placement on an axis without outer
+bounds, plus its inset and offset. When outer bounds exist, `frame.anchor`
+positions the frame within them. Camera fit includes auto-sized decoration frames.
 
 Zoom scales text along with the drawing. Layout uses the renderer's 600-weight
 sans-serif font and a 1.25 em line advance. Omitting `font.size` uses 14
