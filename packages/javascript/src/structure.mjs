@@ -13,8 +13,6 @@ export function transformPoint(object, x, y) {
   const radians = (object.angle ?? 0) * Math.PI / 180;
   const cosine = Math.cos(radians);
   const sine = Math.sin(radians);
-  x *= object.scaleX ?? 1;
-  y *= object.scaleY ?? 1;
   return {
     x: object.x + x * cosine - y * sine,
     y: object.y + x * sine + y * cosine,
@@ -28,23 +26,9 @@ export function contains(object, x, y) {
   const sine = Math.sin(radians);
   const dx = x - object.x;
   const dy = y - object.y;
-  const u = (dx * cosine + dy * sine) / (object.scaleX ?? 1);
-  const v = (-dx * sine + dy * cosine) / (object.scaleY ?? 1);
+  const u = dx * cosine + dy * sine;
+  const v = -dx * sine + dy * cosine;
   return u >= 0 && v >= 0 && u <= object.width && v <= object.height;
-}
-
-function placement(value = {}) {
-  const result = {
-    x: finite(value.x, 'x'),
-    y: finite(value.y, 'y'),
-    angle: finite(value.angle ?? 0, 'angle'),
-  };
-  for (const key of ['scaleX', 'scaleY']) {
-    if (!Object.hasOwn(value, key)) continue;
-    if (!Number.isFinite(value[key]) || value[key] === 0) throw new Error('INVALID_PLACEMENT_SCALE');
-    result[key] = value[key];
-  }
-  return result;
 }
 
 export function readBounds(value = {}) {
@@ -59,9 +43,6 @@ export function structureQueries({objects, grids, relations, reverseRelations, h
       const value = {kind: object.group === undefined ? 'object' : 'cell', id};
       if (object.group !== undefined) Object.assign(value, {gridId: object.group, row: object.row, column: object.column});
       value.placement = object.placement === null ? null : {x: object.x, y: object.y, angle: object.angle};
-      if (value.placement) for (const key of ['scaleX', 'scaleY']) {
-        if (Object.hasOwn(object, key)) value.placement[key] = object[key];
-      }
       if (object.width !== undefined) value.bounds = {width: object.width, height: object.height};
       if (Object.hasOwn(object, 'attributes')) value.attributes = object.attributes;
       return structuredClone(value);
@@ -123,7 +104,10 @@ const storedFields = {
 
 function storedPlacement(value) {
   if (!record(value)) throw new Error('PLACEMENT_REQUIRED');
-  return placement(value);
+  if (Object.keys(value).some(key => key !== 'x' && key !== 'y' && key !== 'angle')) {
+    throw new Error('INVALID_PLACEMENT_FIELDS');
+  }
+  return {x: finite(value.x, 'x'), y: finite(value.y, 'y'), angle: finite(value.angle ?? 0, 'angle')};
 }
 
 function storedBounds(value) {
@@ -251,7 +235,6 @@ export function admitStoredStructure(rows) {
       ids.add(id);
       const point = transformPoint(origin, column * (size.width + gap.x), row * (size.height + gap.y));
       const coordinates = {...point, angle: origin.angle};
-      for (const key of ['scaleX', 'scaleY']) if (Object.hasOwn(origin, key)) coordinates[key] = origin[key];
       objects.set(id, {id, ...coordinates, ...size, placement: {...coordinates}, bounds: {...size}, group: input.id, row, column});
       if (!Object.hasOwn(grid.cells, row)) grid.cells[row] = Object.create(null);
       grid.cells[row][column] = id;

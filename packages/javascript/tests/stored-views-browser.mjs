@@ -152,8 +152,8 @@ try {
         const corners = (view === 'layoutView' ? members : [specimen.connection]).flatMap(id => {
           const obj = v.diagnostics.core.object(id), angle = obj.angle * Math.PI / 180;
           const c = Math.cos(angle), s = Math.sin(angle);
-          return [0, obj.width * (obj.scaleX ?? 1)].flatMap(dx =>
-            [0, obj.height * (obj.scaleY ?? 1)].map(dy => [obj.x + dx*c - dy*s, obj.y + dx*s + dy*c]));
+          return [0, obj.width].flatMap(dx =>
+            [0, obj.height].map(dy => [obj.x + dx*c - dy*s, obj.y + dx*s + dy*c]));
         });
         const xs = corners.map(p => p[0]), ys = corners.map(p => p[1]);
         const left = Math.min(...xs), top = Math.min(...ys), right = Math.max(...xs), bottom = Math.max(...ys);
@@ -163,7 +163,7 @@ try {
         await navigate(() => v.camera.focus(specimen.panel));
         const focused = v.camera.getState();
         const zoom=2, angle=shape.angle*Math.PI/180;
-        const u=shape.width*.18*(shape.scaleX??1), w=shape.height*.33*(shape.scaleY??1);
+        const u=shape.width*.18, w=shape.height*.33;
         const x=shape.x+u*Math.cos(angle)-w*Math.sin(angle), y=shape.y+u*Math.sin(angle)+w*Math.cos(angle);
         const camera = {pan:{x:300-x*zoom,y:200-y*zoom},zoom};
         await nextFrame(()=>v.diagnostics.setCamera({...camera,animation:false}));
@@ -175,8 +175,8 @@ try {
         window.observed={v,picks,nextFrame,pixel};
         return {backend:v.diagnostics.stats.backend,source:source.placement,shape:{x:shape.x,y:shape.y},
           fitted,expectedFit,focused,expectedCenter:[
-            shape.x+(shape.width*(shape.scaleX??1)*Math.cos(angle)-shape.height*(shape.scaleY??1)*Math.sin(angle))/2,
-            shape.y+(shape.width*(shape.scaleX??1)*Math.sin(angle)+shape.height*(shape.scaleY??1)*Math.cos(angle))/2],
+            shape.x+(shape.width*Math.cos(angle)-shape.height*Math.sin(angle))/2,
+            shape.y+(shape.width*Math.sin(angle)+shape.height*Math.cos(angle))/2],
           members,firstCamera,afterWheel,camera,pixel:pixel(), parent:v.structure.parentOf(specimen.connection)};
       },{specimen,view,backend});
       await page.mouse.click(300,200);

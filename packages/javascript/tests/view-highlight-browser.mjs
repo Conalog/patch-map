@@ -339,7 +339,7 @@ export async function verifyKuchinashiHighlight(page, fixture) {
         const pixels = () => {context.drawImage(viewer.diagnostics.frameCanvas, 0, 0); return context.getImageData(0, 0, 600, 400).data;};
         const probe = id => {
           const obj = viewer.diagnostics.core.object(id), angle = obj.angle * Math.PI / 180;
-          const dx = obj.width * .18 * (obj.scaleX ?? 1), dy = obj.height * .33 * (obj.scaleY ?? 1);
+          const dx = obj.width * .18, dy = obj.height * .33;
           return {x: obj.x + dx * Math.cos(angle) - dy * Math.sin(angle), y: obj.y + dx * Math.sin(angle) + dy * Math.cos(angle)};
         };
         const center = async id => {

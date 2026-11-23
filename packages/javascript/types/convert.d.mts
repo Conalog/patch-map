@@ -18,6 +18,7 @@ export interface BlueprintAttributes {
   y?: number | null;
   angle?: number;
   rotation?: number;
+  /** Legacy input inspected for conversion diagnostics. */
   scaleX?: number;
   scaleY?: number;
   alpha?: number;

@@ -10,8 +10,6 @@ export interface Bounds {
 
 export interface Placement extends Point {
   angle?: number;
-  scaleX?: number;
-  scaleY?: number;
 }
 
 export type Coordinate = readonly [x: number, y: number];

@@ -644,8 +644,7 @@ export function mountViewer(container, options = {}, diagnostics) {
   }
 
   function orientMesh(mesh, object, definition) {
-    if ((object.scaleX ?? 1) === 1 && (object.scaleY ?? 1) === 1 &&
-        (definition.orientation !== 'readable' || (object.angle ?? 0) === 0)) {
+    if (definition.orientation !== 'readable' || (object.angle ?? 0) === 0) {
       mesh.rotation.z = 0;
       return;
     }
@@ -654,7 +653,6 @@ export function mountViewer(container, options = {}, diagnostics) {
     const projected = projectElement(object, definition, rectangle);
     mesh.position.set(projected.x, projected.y, 0);
     mesh.rotation.z = projected.angle;
-    mesh.scale.set(projected.width, -projected.height, 1);
   }
 
   function refreshElement(node, element) {
@@ -698,8 +696,7 @@ export function mountViewer(container, options = {}, diagnostics) {
       mesh.scale.set(rect.width, -height, 1);
       orientMesh(mesh, node.placement, definition);
       const alignment = .5 - element.alignY;
-      const yScale = definition.orientation === 'readable' ? Math.abs(node.placement.scaleY ?? 1) : node.placement.scaleY ?? 1;
-      mesh.userData.heightMotion = gpuMotion ? {height: targetHeight * yScale, shiftY: (targetHeight - height) * alignment * yScale,
+      mesh.userData.heightMotion = gpuMotion ? {height: targetHeight, shiftY: (targetHeight - height) * alignment,
         start: gpuMotion.start, end: gpuMotion.start + animationMs} : null;
       if (definition.kind === 'image') refreshImage(node, element, node.target);
       else if (definition.kind === 'rect') {

@@ -24,12 +24,7 @@ test('standalone images, labels and rectangles own their placement exactly once'
     for (const id of ['roof', 'label', 'box']) {
       const {structure, appearance} = core.objects.get(id);
       assert.deepEqual([structure.placement.x, structure.placement.y], [-580, 344]);
-      // Decompositions can differ for reflections. Compare the actual world-space axes.
-      const {angle, scaleX, scaleY} = structure.placement;
-      const radians = angle * Math.PI / 180;
-      const axes = [scaleX * Math.cos(radians), scaleX * Math.sin(radians),
-        -scaleY * Math.sin(radians), scaleY * Math.cos(radians)];
-      [1, -1, -1, -1].forEach((sign, i) => assert.ok(Math.abs(axes[i] - sign * Math.SQRT1_2) < 1e-10));
+      assert.deepEqual(structure.placement, {x: -580, y: 344, angle: 135});
       const [element] = appearance.elements;
       assert.deepEqual([element.frame.x, element.frame.y], [0, 0]);
       assert.notEqual(element.orientation, 'readable');
@@ -47,7 +42,8 @@ test('standalone images, labels and rectangles own their placement exactly once'
     assert.ok(losses.some(entry => entry.id === 'label' && entry.field.endsWith('.fontFamily')));
     const icon = core.objects.get('item').appearance.elements[0];
     assert.deepEqual([icon.frame.x, icon.frame.y], [3, -7]);
-    assert.ok(!losses.some(entry => entry.reason.includes('rotation/reflection')));
+    assert.deepEqual(losses.filter(entry => entry.reason === 'placement scale omitted'),
+      ['roof', 'label', 'box', 'item'].map(id => ({id, field: 'attrs', reason: 'placement scale omitted'})));
     assert.deepEqual(children, before);
   } finally { core.dispose(); }
 });
@@ -131,7 +127,7 @@ test('unsized standalone text becomes a positioned text decoration with a natura
   assert.deepEqual(document.structure.map(row=>row.id), ['bounded']);
   assert.deepEqual(document.structure[0].bounds,{width:160,height:20});
   assert.deepEqual(document.appearance.layoutView.scene[0],
-    {id:'natural',placement:{x:20,y:16,angle:0,scaleX:1,scaleY:1},definition:'definition:natural',visible:true});
+    {id:'natural',placement:{x:20,y:16,angle:0},definition:'definition:natural',visible:true});
   assert.equal(losses.some(row=>row.field==='size'),false);
   assert.equal(targets.get('natural').size, undefined);
   const core = createDocumentCore(document);
@@ -289,4 +285,24 @@ test('text fits the margin-reduced box and keeps the Pixi center on unanchored a
     {x: 7, y: 4, width: 26, height: 72},
     {x: 3, y: -15, width: 34, height: 92},
   ]);
+});
+
+test('conversion omits owner and group scale once per source record while preserving rotation and translation', () => {
+  const source = [{id:'group',type:'group',attrs:{x:10,y:20,angle:90,scaleX:2,scaleY:-1},children:[
+    {id:'scaled',type:'item',attrs:{x:5,y:0,angle:45,scaleX:-1,scaleY:3},size:20,
+      components:[{id:'label',type:'text',text:'A',attrs:{scaleX:2}}]},
+    {id:'unit',type:'item',attrs:{scaleX:1,scaleY:1},size:20,components:[]},
+    {id:'omitted',type:'item',size:20,components:[]},
+  ]}];
+  const {document,losses}=convertBlueprint(source);
+  const scaled=document.structure.find(row=>row.id==='scaled');
+  assert.ok(Math.abs(scaled.placement.x-10)<1e-10);
+  assert.equal(scaled.placement.y,25);
+  assert.equal(scaled.placement.angle,135);
+  assert.deepEqual(losses.filter(row=>row.reason==='placement scale omitted'),[
+    {id:'group',field:'attrs',reason:'placement scale omitted'},
+    {id:'scaled',field:'attrs',reason:'placement scale omitted'},
+  ]);
+  assert.ok(losses.some(row=>row.id==='scaled'&&row.field==='components.label.attrs'));
+  createDocumentCore(document).dispose();
 });

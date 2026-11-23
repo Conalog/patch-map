@@ -100,9 +100,9 @@ test('signed sizes, rotation and zero-size axes retain exact box and stroke beha
   assert.equal(segmentHits(dot, point(0, 1), point(0, 1), 1), true);
 });
 
-test('world rectangles match element projection for reflected follow/readable poses', () => {
-  for (const angle of [0, 45, 90, 135, 270]) for (const scaleX of [-2, 1]) for (const scaleY of [-1, 3]) {
-    const object = {x: 30, y: 40, width: 20, height: 30, angle, scaleX, scaleY};
+test('world rectangles match element projection for rotated follow/readable poses', () => {
+  for (const angle of [0, 45, 90, 135, 270]) {
+    const object = {x: 30, y: 40, width: 20, height: 30, angle};
     const local = {x: 45, y: 5, width: 24, height: 8};
     for (const orientation of ['follow', 'readable']) {
       const definition = {orientation};
@@ -146,7 +146,7 @@ test('segment entry reports directed first contact for sparse or reversed stroke
     point(-1e6, 1e6 + offset), point(1e6, -1e6 + offset), 1), Infinity);
 });
 
-test('entry existence agrees with exact segment hit across rotated/reflected cases', () => {
+test('entry existence agrees with exact segment hit across rotated cases', () => {
   for (let i = 0; i < 2000; i++) {
     const region = {cx: i % 11 - 5, cy: i % 7 - 3, width: -(i % 8), height: i % 5, angle: i * .2};
     const start = point(Math.sin(i * 7) * 15, Math.cos(i * 3) * 15);

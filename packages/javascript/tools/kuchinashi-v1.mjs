@@ -1,5 +1,5 @@
 import {createDocumentCore} from '../src/core.mjs';
-import {blueprintFrame, blueprintRotation} from '../src/blueprint-frame.mjs';
+import {blueprintFrame, blueprintRotation, hasBlueprintScale} from '../src/blueprint-frame.mjs';
 import {frameAnchors} from '../src/element-geometry.mjs';
 import {blueprintText, blueprintTextColor} from '../src/blueprint-text.mjs';
 
@@ -85,15 +85,15 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
     const {id, attrs = {}} = record;
     const item = record.type === 'grid' ? record.item : record;
     if (record.type === 'grid' && Object.entries(item.attrs ?? {}).some(([key,value]) =>
-      ['x','y','angle','rotation'].includes(key) ? value !== 0 : ['scaleX','scaleY'].includes(key) && value !== 1)) {
+      ['x','y','angle','rotation'].includes(key) && value !== 0)) {
       fail(id,'item.attrs','per-cell template transforms require explicit conversion');
     }
+    if (hasBlueprintScale(attrs)) loss(id,'attrs','placement scale omitted');
+    if (record.type === 'grid' && hasBlueprintScale(item.attrs)) loss(id,'item.attrs','placement scale omitted');
     const upright = item.contentOrientation !== 'follow-item';
     if (![undefined, 'upright', 'follow-item'].includes(item.contentOrientation)) fail(id, 'contentOrientation', 'unsupported orientation');
     const placement = attrs.x === null && attrs.y === null ? null : {
       x: number(attrs.x ?? 0, id, 'attrs.x'), y: number(attrs.y ?? 0, id, 'attrs.y'), angle: number(blueprintRotation(attrs), id, 'attrs.angle'),
-      ...(attrs.scaleX === undefined ? {} : {scaleX: number(attrs.scaleX, id, 'attrs.scaleX')}),
-      ...(attrs.scaleY === undefined ? {} : {scaleY: number(attrs.scaleY, id, 'attrs.scaleY')}),
     };
     const bounds = {width: number(item.size?.width, id, 'size.width', Number.MIN_VALUE), height: number(item.size?.height, id, 'size.height', Number.MIN_VALUE)};
     const padding = spacing(item.padding, id, 'padding');
@@ -112,8 +112,8 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
         height: fullSize ? '100%' : dimension(component.size?.height ?? {unit:'%',value:100}, id, `${field}.size.height`),
         ...blueprintFrame(component.type, placement, padding, margin, offsets),
       };
-      if (blueprintRotation(attrs) !== 0 || (attrs.scaleX ?? 1) !== 1 || (attrs.scaleY ?? 1) !== 1) {
-        fail(id, `${field}.attrs`, 'component rotation and reflection require explicit conversion');
+      if (blueprintRotation(attrs) !== 0 || hasBlueprintScale(attrs)) {
+        fail(id, `${field}.attrs`, 'component rotation and scale require explicit conversion');
       }
       const alpha = number(record.attrs?.alpha ?? 1,id,'attrs.alpha',0) * number(attrs.alpha ?? 1,id,`${field}.attrs.alpha`,0);
       if (alpha > 1) fail(id,field,'alpha must be at most 1');

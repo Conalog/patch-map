@@ -10,7 +10,7 @@ export async function verifyOrderedImages(page) {
     const objects = Array.from({length: 12}, (_, index) => ({
       kind: 'object', id: 'o' + index, bounds: {width: 50, height: 50},
       placement: {x: 12 + index * 21, y: index % 2 ? 75 : 20, angle: index % 2 ? -90 : 0,
-        scaleX: index === 4 ? -1 : 1},
+        angle: index === 4 ? 135 : 0},
     }));
     const units = [];
     function mount(shared) {

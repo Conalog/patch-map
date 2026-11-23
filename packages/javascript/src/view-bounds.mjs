@@ -61,10 +61,9 @@ export function createViewBounds({sequence, objects, graph, bindings, isVisible,
         }
         if (frames) for (const {element, rectangle} of frames) {
           const pose = projectElement(object, element, rectangle);
-          // Scale is already applied. A half-turn keeps the same four corners.
-          const placement = {...object, scaleX: 1, scaleY: 1};
+          // A half-turn keeps the same four corners.
           for (const u of [-pose.width / 2, pose.width / 2]) for (const v of [-pose.height / 2, pose.height / 2]) {
-            const point = transformPoint(placement, pose.x + u, pose.y + v);
+            const point = transformPoint(object, pose.x + u, pose.y + v);
             include(point.x, point.y);
           }
         }

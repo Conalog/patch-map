@@ -8,32 +8,22 @@ export const frameAnchors = Object.freeze({
   none: [0, 0],
 });
 export function projectElement(object, definition, rectangle) {
-  const scaleX = object.scaleX ?? 1;
-  const scaleY = object.scaleY ?? 1;
-  const radians = (object.angle ?? 0) * Math.PI / 180;
   const x = rectangle.x + rectangle.width / 2;
   const y = rectangle.y + rectangle.height / 2;
-  if (definition.orientation !== 'readable') {
-    return {x: x * scaleX, y: y * scaleY, angle: 0,
-      width: rectangle.width * scaleX, height: rectangle.height * scaleY};
+  const {width, height} = rectangle;
+  if (definition.orientation !== 'readable' || (object.angle ?? 0) === 0) {
+    return {x, y, angle: 0, width, height};
   }
 
-  // Keep the x axis in the readable half-plane and remove reflected handedness.
-  // The vertical-axis tie matches alpha.12's readable rectangle projection.
-  const axisX = Math.cos(radians) * Math.sign(scaleX);
-  const axisY = Math.sin(radians) * Math.sign(scaleX);
-  const halfTurn = axisX < -1e-7 || (Math.abs(axisX) <= 1e-7 && axisY >= 0);
-  const direction = Math.sign(scaleX) * (halfTurn ? -1 : 1);
-  let centerX = x * scaleX;
-  let centerY = y * scaleY;
-  if (definition.kind === 'rect' && definition.frame?.heightFraction !== undefined) {
-    // Readable bars keep their bottom placement around the owner center.
-    // Text and images retain the authored center, including asymmetric offsets.
-    centerX = object.width * scaleX / 2 + (x - object.width / 2) * Math.abs(scaleX) * direction;
-    centerY = object.height * scaleY / 2 + (y - object.height / 2) * Math.abs(scaleY) * direction;
+  // The vertical-axis tie matches the legacy readable rectangle projection.
+  const radians = object.angle * Math.PI / 180;
+  const axisX = Math.cos(radians);
+  const halfTurn = axisX < -1e-7 || (Math.abs(axisX) <= 1e-7 && Math.sin(radians) >= 0);
+  if (halfTurn && definition.kind === 'rect' && definition.frame?.heightFraction !== undefined) {
+    // Rotate the bar about the owner center to keep its bottom anchor.
+    return {x: object.width - x, y: object.height - y, angle: Math.PI, width, height};
   }
-  return {x: centerX, y: centerY, angle: direction < 0 ? Math.PI : 0,
-    width: rectangle.width * Math.abs(scaleX), height: rectangle.height * Math.abs(scaleY)};
+  return {x, y, angle: halfTurn ? Math.PI : 0, width, height};
 }
 
 export function containsElement(object, definition, rectangle, x, y) {

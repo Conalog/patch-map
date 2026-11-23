@@ -14,7 +14,7 @@ import {verifyOrderedLabels} from './ordered-labels.mjs';
 import {verifyGlyphLabels} from './glyph-labels.mjs';
 import {verifyGlyphResources} from './glyph-resources.mjs';
 import {verifyAutoTextFrames, verifyTextLayout} from './text-layout-browser.mjs';
-import {verifySchemaGeometry, verifySchemaPublishedHit, verifySchemaImageReflection} from './schema-geometry-browser.mjs';
+import {verifySchemaGeometry, verifySchemaPublishedHit, verifySchemaImageOrientation} from './schema-geometry-browser.mjs';
 
 async function verifyViewerOwnership(page) {
   const result = await page.evaluate(async () => {
@@ -775,7 +775,7 @@ try{
  const autoTextFrames = await verifyAutoTextFrames(page);
  const schemaGeometry = await verifySchemaGeometry(page);
  const schemaHit = await verifySchemaPublishedHit(page);
- const schemaImages = await verifySchemaImageReflection(page);
+ const schemaImages = await verifySchemaImageOrientation(page);
  const camera = await verifyCamera(page);
  const selectionGestures = await verifySelectionGestures(page);
  selectionGestures.strokeWidths = await verifySelectionStroke(page);

@@ -343,3 +343,16 @@ test('authored logical IDs with the private display prefix remain publicly reada
     assert.equal(core.objects.get('roof.0.2').structure.id,'roof.0.2');
   } finally { core.dispose(); }
 });
+
+test('stored decoration placement rejects unsupported fields', () => {
+  for (const field of ['scaleX', 'scaleY', 'other']) {
+    for (const value of [1, -1, 0]) {
+      const document = {schemaVersion: 1, structure: [], appearance: {
+        definitions: {body: {elements: [{id:'body',kind:'rect',fill:'#123456'}]}},
+        layoutView: {scene: [{id:'decoration',placement:{x:0,y:0,[field]:value},
+          bounds:{width:10,height:10},definition:'body'}]},
+      }};
+      assert.throws(() => createDocumentCore(document), /INVALID_DECORATION_GEOMETRY/);
+    }
+  }
+});

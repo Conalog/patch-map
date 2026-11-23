@@ -63,6 +63,9 @@ use the viewer's object APIs. Inspect `losses` (entries with `id`, `field` and
 `reason`) for approximations or omitted content. The importer supports groups,
 layers, grids, items, standalone images/text/rectangles and connections. Owner
 transforms accept `attrs.angle` in degrees and `attrs.rotation` in radians.
+Stored placement contains `x`, `y` and `angle`. Legacy `attrs.scaleX` and
+`attrs.scaleY` are omitted during import. Values other than `1` are reported in
+`losses`. Set dimensions through object `bounds` or grid `cellBounds`.
 Child components retain their local offsets, and unsupported child rotations are
 reported in `losses`. Standalone text starts at its authored origin and uses
 `style.fill` with a black default. Pixi item and grid text use `tint` with a white
@@ -598,7 +601,7 @@ does not expose the CPU frame and draw-call metrics displayed for Three.js.
 ## Evidence
 
 - `tests/storage-structure.test.mjs`, `stored-views.test.mjs` and `schema-geometry.test.mjs` cover stored graph, view projection and transforms.
-- `tests/stored-views-browser.mjs` compares actual panel clicks, camera and pixels in both views. `tests/schema-geometry-browser.mjs` covers 45°, 135°, reflection, unplaced segments and extended hit on a submitted frame.
+- `tests/stored-views-browser.mjs` compares actual panel clicks, camera and pixels in both views. `tests/schema-geometry-browser.mjs` covers rotated placement, unplaced segments and extended hit on a submitted frame.
 - `tests/core.test.mjs`: focused state/ID/binding/order/change/disposal assertions.
 - `tests/browser.mjs`: headless installed Chrome WebGPU and WebGL2, interaction,
   zero/missing, visibility, selected owner, alpha-composite pixel, sRGB fill color pixel, dispose.

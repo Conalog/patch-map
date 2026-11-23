@@ -4,6 +4,10 @@ export function blueprintRotation(attrs = {}) {
   return attrs.angle ?? (attrs.rotation ?? 0) * 180 / Math.PI;
 }
 
+export function hasBlueprintScale(attrs) {
+  return (attrs?.scaleX ?? 1) !== 1 || (attrs?.scaleY ?? 1) !== 1;
+}
+
 // Pixi sizes bars and icons in the padded box, then applies margin only to anchored
 // edges. Text also uses all margins for fitting, but still centers on the padded box.
 export function blueprintFrame(type, placement, padding, margin, attrs = {}) {

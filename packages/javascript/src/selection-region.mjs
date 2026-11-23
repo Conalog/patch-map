@@ -1,11 +1,11 @@
 // Selection regions use world coordinates and radians. Keep projections from
-// element-geometry intact so drawing and selection share reflected/readable poses.
+// element-geometry intact so drawing and selection share readable poses.
 export function worldRectangle(object, projection) {
   const angle = (object.angle ?? 0) * Math.PI / 180;
   const cosine = Math.cos(angle);
   const sine = Math.sin(angle);
-  const width = projection ? projection.width : object.width * (object.scaleX ?? 1);
-  const height = projection ? projection.height : object.height * (object.scaleY ?? 1);
+  const width = projection ? projection.width : object.width;
+  const height = projection ? projection.height : object.height;
   const x = projection ? projection.x : width / 2;
   const y = projection ? projection.y : height / 2;
   return {cx: object.x + x * cosine - y * sine,

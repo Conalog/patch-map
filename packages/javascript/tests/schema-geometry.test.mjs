@@ -9,9 +9,8 @@ function close(actual, expected) {
 }
 
 for (const angle of [45, 135]) {
-  for (const scaleX of [1, -1]) {
-    test(`readable text and images keep their authored center at ${angle} degrees, scaleX ${scaleX}`, () => {
-      const object = {x: 30, y: 40, angle, width: 80, height: 100, scaleX, scaleY: 1};
+    test(`readable text and images keep their authored center at ${angle} degrees`, () => {
+      const object = {x: 30, y: 40, angle, width: 80, height: 100};
       const box = {x: 7, y: 9, width: 36, height: 18};
       const follow = projectElement(object, {kind: 'text', orientation: 'follow'}, box);
       const readable = projectElement(object, {kind: 'text', orientation: 'readable'}, box);
@@ -22,7 +21,7 @@ for (const angle of [45, 135]) {
       close(readable.width, 36);
       close(readable.height, 18);
       close(Math.abs(follow.width), 36);
-      assert.equal(Math.sign(follow.width), scaleX);
+      assert.equal(Math.sign(follow.width), 1);
       const center = transformPoint(object, 25, 18);
       for (const kind of ['text', 'image']) {
         const definition = {kind, orientation: 'readable', frame: {heightFraction: 1}};
@@ -31,24 +30,23 @@ for (const angle of [45, 135]) {
       }
     });
 
-    test(`readable bar preserves bottom anchor at ${angle} degrees, scaleX ${scaleX}`, () => {
-      const object = {x: 30, y: 40, angle, width: 80, height: 100, scaleX, scaleY: 1};
+    test(`readable bar preserves bottom anchor at ${angle} degrees`, () => {
+      const object = {x: 30, y: 40, angle, width: 80, height: 100};
       const definition = {kind: 'rect', orientation: 'readable', frame: {inset: 10, anchor: 'bottom', heightFraction: {input: 'level'}}};
       const box = layout(definition.frame, object, {level: .25});
       const projection = projectElement(object, definition, box);
       const direction = Math.cos(projection.angle);
-      close(projection.x, 40 * scaleX);
+      close(projection.x, 40);
       close((projection.y - 50) * direction, 30);
       close(projection.height, 20);
       close(box.height, 20);
       close(layout(definition.frame, object, {level: .5}).height, 40);
       close(layout(definition.frame, object, {level: .25}).height, 20);
     });
-  }
 }
 
-test('reflected structural bounds and extended element hit retain the owner ID', () => {
-  const structure = [{kind: 'object', id: 'panel', placement: {x: 100, y: 100, angle: 135, scaleX: -1}, bounds: {width: 20, height: 30}}];
+test('rotated structural bounds and extended element hit retain the owner ID', () => {
+  const structure = [{kind: 'object', id: 'panel', placement: {x: 100, y: 100, angle: 135}, bounds: {width: 20, height: 30}}];
   const appearance = {definitions: {panel: {elements: [
     {id: 'body', kind: 'rect', fill: '#2563eb'},
     {id: 'name', kind: 'text', text: 'label', orientation: 'readable', extendHitArea: true,

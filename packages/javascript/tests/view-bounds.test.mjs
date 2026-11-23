@@ -52,17 +52,17 @@ test('object targets support ID/ref/list forms, partial unknowns, empty results 
   assert.throws(() => core.viewBounds(), /DISPOSED/);
 });
 
-test('bounds transform actual structural corners through reflection, placement and camera angles', () => {
+test('bounds transform actual structural corners through rotation, placement and camera angles', () => {
   const core = createDocumentCore(document([
-    rectangle('mirror', 10, 20, 4, 2, {angle: 90, scaleX: -1, scaleY: 2}),
+    rectangle('rotated', 10, 20, 4, 2, {angle: 90}),
     rectangle('diagonal', 0, 0, 10, 20, {angle: 45}),
-  ], [{ref: 'mirror', definition: 'body'}, {ref: 'diagonal', definition: 'body'}]));
-  close(core.viewBounds({targets: 'mirror'}), {left: 6, top: 16, right: 10, bottom: 20});
-  close(core.viewBounds({targets: 'mirror'}, 90), {left: -20, top: 6, right: -16, bottom: 10});
-  close(core.viewBounds({targets: 'mirror'}, 360_000_090), {left: -20, top: 6, right: -16, bottom: 10});
-  core.objects.update('mirror', {placement: {x: 12}, bounds: {width: 8, height: 3}});
-  close(core.viewBounds({targets: 'mirror'}), {left: 6, top: 12, right: 12, bottom: 20});
-  assert.equal(core.hit(7, 13), 'mirror');
+  ], [{ref: 'rotated', definition: 'body'}, {ref: 'diagonal', definition: 'body'}]));
+  close(core.viewBounds({targets: 'rotated'}), {left: 8, top: 20, right: 10, bottom: 24});
+  close(core.viewBounds({targets: 'rotated'}, 90), {left: -24, top: 8, right: -20, bottom: 10});
+  close(core.viewBounds({targets: 'rotated'}, 360_000_090), {left: -24, top: 8, right: -20, bottom: 10});
+  core.objects.update('rotated', {placement: {x: 12}, bounds: {width: 8, height: 3}});
+  close(core.viewBounds({targets: 'rotated'}), {left: 9, top: 20, right: 12, bottom: 28});
+  assert.equal(core.hit(10, 21), 'rotated');
   close(core.viewBounds({targets: 'diagonal'}, -45), {left: 0, top: 0, right: 10, bottom: 20});
   core.dispose();
 });

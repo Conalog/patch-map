@@ -176,7 +176,8 @@ export function compileStoredAppearance(input, graph, selectedView) {
       return;
     }
     const {placement, bounds, id: name, visible, ...element} = entry;
-    check(record(placement) && Number.isFinite(placement.x) && Number.isFinite(placement.y) &&
+    allowed(placement, ['x','y','angle'], 'INVALID_DECORATION_GEOMETRY');
+    check(Number.isFinite(placement.x) && Number.isFinite(placement.y) &&
       Number.isFinite(placement.angle ?? 0) && (bounds === undefined || record(bounds)), 'INVALID_DECORATION_GEOMETRY');
     let style;
     if (Object.hasOwn(entry, 'definition')) {

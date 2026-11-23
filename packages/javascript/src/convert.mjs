@@ -1,5 +1,5 @@
 import chroma from 'chroma-js';
-import {blueprintFrame, blueprintRotation} from './blueprint-frame.mjs';
+import {blueprintFrame, blueprintRotation, hasBlueprintScale} from './blueprint-frame.mjs';
 import {blueprintText, blueprintTextColor} from './blueprint-text.mjs';
 import {isImageSource} from './image-source.mjs';
 const SIDES = ['top', 'right', 'bottom', 'left'];
@@ -98,26 +98,14 @@ function multiply(a, b) {
 
 function matrix(attrs = {}) {
   const angle = blueprintRotation(attrs) * Math.PI / 180;
-  const x = attrs.scaleX ?? 1,
-    y = attrs.scaleY ?? 1;
-  return [
-    Math.cos(angle) * x,
-    Math.sin(angle) * x,
-    -Math.sin(angle) * y,
-    Math.cos(angle) * y,
-    attrs.x ?? 0,
-    attrs.y ?? 0,
-  ];
+  const cosine = Math.cos(angle), sine = Math.sin(angle);
+  return [cosine, sine, -sine, cosine, attrs.x ?? 0, attrs.y ?? 0];
 }
 
 function placement(transform, id) {
   if (!transform.every(Number.isFinite)) fail(id, 'attrs', 'invalid transform');
-  const [a, b, c, d, x, y] = transform;
-  const scaleX = Math.hypot(a, b);
-  const scaleY = (a * d - b * c) / scaleX;
-  if (!scaleX || !scaleY || Math.abs(a * c + b * d) > 1e-7 * scaleX * Math.hypot(c, d))
-    fail(id, 'attrs', 'group transform contains shear or zero scale');
-  return { x, y, angle: (Math.atan2(b, a) * 180) / Math.PI, scaleX, scaleY };
+  const [a, b, , , x, y] = transform;
+  return { x, y, angle: (Math.atan2(b, a) * 180) / Math.PI };
 }
 
 /** Convert a legacy PatchMap blueprint once, before creating a v1 viewer. */
@@ -224,15 +212,11 @@ export function convertBlueprint(data, options = {}) {
       };
       const componentAlpha = finite(alpha * (component.attrs?.alpha ?? 1), id, 'alpha', 0);
       if (componentAlpha > 1) fail(id, 'alpha', 'expected alpha at most 1');
-      if (
-        blueprintRotation(component.attrs) !== 0 ||
-        (component.attrs?.scaleX ?? 1) !== 1 ||
-        (component.attrs?.scaleY ?? 1) !== 1
-      )
+      if (blueprintRotation(component.attrs) !== 0 || hasBlueprintScale(component.attrs))
         loss(
           id,
           `components.${componentId}.attrs`,
-          'component rotation/reflection is not represented by v1',
+          'component rotation or scale omitted',
         );
       let imageIndex = 0;
       const addImage = (source, variant) => {
@@ -356,6 +340,7 @@ export function convertBlueprint(data, options = {}) {
       const item = original.props ? { ...original, ...original.props } : original;
       const id = item.id;
       reserve(id);
+      if (hasBlueprintScale(item.attrs)) loss(id, 'attrs', 'placement scale omitted');
       const transform = multiply(parentMatrix, matrix(item.attrs));
       const shown = visible && item.show !== false;
       const ownerAlpha = alpha * (item.attrs?.alpha ?? 1);
@@ -375,6 +360,7 @@ export function convertBlueprint(data, options = {}) {
         continue;
       }
       let template = grid ? (item.item ?? {}) : item;
+      if (grid && hasBlueprintScale(template.attrs)) loss(id, 'item.attrs', 'placement scale omitted');
       const naturalText = item.type === 'text' && item.size === undefined;
       const requestedBounds = size(template.size);
       const bounds = naturalText ? undefined : {

@@ -8,7 +8,7 @@ import {layout} from '../src/element-geometry.mjs';
 const percent = value => ({unit:'%',value});
 function fixture() {
   return [
-    {id:'G',type:'grid',attrs:{x:10,y:20,angle:135,scaleX:-1},gap:{x:4,y:4},cells:[[1,null,1]],
+    {id:'G',type:'grid',attrs:{x:10,y:20,angle:135},gap:{x:4,y:4},cells:[[1,null,1]],
       item:{size:{width:40,height:80},components:[
         {id:'body',type:'background',source:{type:'rect',fill:'white'},size:{width:percent(100),height:percent(100)}},
         {id:'bar',type:'bar',show:false,placement:'bottom',source:{type:'rect',fill:'#ffffff'},tint:0x123456,
@@ -20,7 +20,7 @@ function fixture() {
   ];
 }
 
-test('v1 import preserves occupancy, source paint order, signed placement, per-element orientation and parent refs',()=>{
+test('v1 import preserves occupancy, source paint order, rotated placement, per-element orientation and parent refs',()=>{
   const source=fixture();
   const original=structuredClone(source);
   const {document,initial,inventory,losses}=convertKuchinashiV1(source);
@@ -29,7 +29,6 @@ test('v1 import preserves occupancy, source paint order, signed placement, per-e
   assert.deepEqual(document.structure.map(row=>row.kind),['grid','object','connection','hierarchy']);
   const grid=document.structure[0];
   assert.deepEqual([grid.rows,grid.columns,grid.emptyCells],[1,3,[[0,1]]]);
-  assert.equal(grid.placement.scaleX,-1);
   assert.equal(grid.placement.angle,135);
   assert.deepEqual(document.structure[3],{kind:'hierarchy',id:'S:parent',source:'I',target:'S'});
   assert.deepEqual(document.appearance.layoutView.scene.map(row=>row.ref),['G','I','S']);
@@ -272,3 +271,17 @@ if (process.env.PATCHMAP_KUCHINASHI_SOURCE) {
     assert.deepEqual(result.losses,[]);
   });
 }
+
+test('v1 import omits non-unit owner scale once and leaves unit scales undiagnosed',()=>{
+  const source=fixture();
+  source[0].attrs.scaleX=-1;
+  source[0].attrs.scaleY=2;
+  source[1].attrs.scaleX=1;
+  source[1].attrs.scaleY=1;
+  const {document,losses}=convertKuchinashiV1(source);
+  assert.deepEqual(document.structure[0].placement,{x:10,y:20,angle:135});
+  assert.deepEqual(losses.filter(row=>row.reason==='placement scale omitted'),
+    [{id:'G',field:'attrs',reason:'placement scale omitted'}]);
+  source[0].item.components[0].attrs={scaleX:2};
+  assert.throws(()=>convertKuchinashiV1(source),/G.components.0.attrs/);
+});

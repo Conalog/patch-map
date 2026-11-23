@@ -32,8 +32,7 @@ export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}, animati
     let barHeight = 0;
     const oriented = elements.filter(element => element.frame?.heightFraction || ['image', 'text'].includes(element.kind));
     const readable = oriented.some(element => element.orientation === 'readable');
-    if (readable && oriented.some(element => element.orientation !== 'readable') &&
-        ((placement?.angle ?? 0) !== 0 || (placement?.scaleX ?? 1) !== 1 || (placement?.scaleY ?? 1) !== 1)) {
+    if (readable && oriented.some(element => element.orientation !== 'readable') && (placement?.angle ?? 0) !== 0) {
       throw new Error('alpha comparison cannot mix readable and following content');
     }
     for (const element of elements) {

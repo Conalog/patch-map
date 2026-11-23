@@ -175,21 +175,19 @@ test('bounds, attributes and storage-only row shapes reject malformed or superse
     {width: 5, height: 6});
 });
 
-test('signed placement scales transform cell geometry and live query placement consistently', () => {
-  const admitted = admitStoredStructure([grid({placement: {x: 10, y: 20, angle: 90, scaleX: -1, scaleY: 2}})]);
+test('rotated cell geometry and live query placement reject extra placement fields', () => {
+  const admitted = admitStoredStructure([grid({placement: {x: 10, y: 20, angle: 90}})]);
   const map = structureQueries(admitted);
   const cell = map.get('G.1.2');
-  assert.equal(cell.placement.scaleX, -1);
-  assert.equal(cell.placement.scaleY, 2);
-  assert.ok(Math.abs(cell.placement.x - -36) < 1e-10);
-  assert.ok(Math.abs(cell.placement.y - -4) < 1e-10);
+  assert.ok(Math.abs(cell.placement.x - -13) < 1e-10);
+  assert.ok(Math.abs(cell.placement.y - 44) < 1e-10);
   const localCorner = transformPoint(cell.placement, 10, 20);
-  assert.ok(Math.abs(localCorner.x - -76) < 1e-10);
-  assert.ok(Math.abs(localCorner.y - -14) < 1e-10);
+  assert.ok(Math.abs(localCorner.x - -33) < 1e-10);
+  assert.ok(Math.abs(localCorner.y - 54) < 1e-10);
   admitted.objects.get('G.1.2').x = 100;
   assert.equal(map.get('G.1.2').placement.x, 100);
-  for (const scale of [0, NaN, Infinity]) {
-    assert.throws(() => createStructure(document([grid({placement: {x: 0, y: 0, scaleX: scale}})])),
-      /INVALID_PLACEMENT_SCALE/);
+  for (const field of ['scaleX', 'scaleY', 'other']) for (const value of [1, -1, 0, NaN]) {
+    for (const row of [object('A', {x: 0, y: 0, [field]: value}), grid({placement: {x: 0, y: 0, [field]: value}})])
+      assert.throws(() => createStructure(document([row])), /INVALID_PLACEMENT_FIELDS/);
   }
 });

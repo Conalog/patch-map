@@ -78,8 +78,7 @@ function linearPicker(order, frameTime = () => 0, duration = 200) {
 function indexedScene() {
   const order = Array.from({length: 256}, (_, i) => {
     const target = node(`owner${i % 117}`, {x: (i % 16) * 30, y: Math.floor(i / 16) * 20,
-      width: 8 + i % 5, height: 5 + i % 3, angle: [0, 45, 135, -15][i % 4],
-      scaleX: i % 3 ? 1 : -1, scaleY: i % 5 ? 1 : -1},
+      width: 8 + i % 5, height: 5 + i % 3, angle: [0, 45, 135, -15][i % 4]},
     {visible: i % 13 !== 0, selectable: i % 17 !== 0});
     if (i % 19 === 0) { target.visible = false; target.placement = {placement: null}; }
     else if (i % 7 === 0) {
@@ -91,9 +90,9 @@ function indexedScene() {
   return order;
 }
 
-test('point, box and sparse stroke honor rotated/reflected owner bounds', () => {
-  for (const angle of [45, 135]) for (const scaleX of [-1, 1]) for (const scaleY of [-1, 1]) {
-    const target = node('owner', {x: 30, y: 40, width: 20, height: 8, angle, scaleX, scaleY});
+test('point, box and sparse stroke honor rotated owner bounds', () => {
+  for (const angle of [45, 135]) {
+    const target = node('owner', {x: 30, y: 40, width: 20, height: 8, angle});
     const picker = createSelectionPicker([target], () => 0, 200);
     const center = transformPoint(target.placement, 10, 4);
     const outside = transformPoint(target.placement, 21, 4);
@@ -117,8 +116,8 @@ test('rotated partial box selection rejects overlap only in the world AABB corne
 });
 
 test('follow/readable extended elements participate in point, partial/full box and paint', () => {
-  for (const angle of [45, 135]) for (const scaleX of [-1, 1]) for (const orientation of ['follow', 'readable']) {
-    const target = node('owner', {x: 30, y: 40, angle, scaleX, scaleY: -1});
+  for (const angle of [45, 135]) for (const orientation of ['follow', 'readable']) {
+    const target = node('owner', {x: 30, y: 40, angle});
     const pose = projectElement(target.placement, {orientation}, {x: 30, y: 0, width: 10, height: 8});
     const mesh = meshFor(pose);
     target.hitElements = [{mesh}];
@@ -141,14 +140,13 @@ test('follow/readable extended elements participate in point, partial/full box a
 
 test('animated extensions use the published timestamp, signed height and anchor shift', () => {
   for (const orientation of ['follow', 'readable']) {
-    const target = node('animated', {x: 30, y: 40, angle: 135, scaleX: -1, scaleY: -1});
+    const target = node('animated', {x: 30, y: 40, angle: 135});
     const definition = {kind: 'rect', orientation, frame: {heightFraction: {input: 'height'}, anchor: 'top'}};
     const initial = projectElement(target.placement, definition, {x: 30, y: 0, width: 10, height: 4});
     const halfway = projectElement(target.placement, definition, {x: 30, y: 0, width: 10, height: 10});
     const complete = projectElement(target.placement, definition, {x: 30, y: 0, width: 10, height: 16});
     const mesh = meshFor(initial);
-    mesh.userData.heightMotion = {height: complete.height, shiftY: (16 - 4) / 2 *
-      (orientation === 'readable' ? 1 : -1), start: 100};
+    mesh.userData.heightMotion = {height: complete.height, shiftY: (16 - 4) / 2, start: 100};
     target.hitElements = [{mesh}];
     let submittedTime = 50;
     const picker = createSelectionPicker([target], () => submittedTime, 200);
@@ -224,11 +222,11 @@ test('paint brush radius uses round corners and an extension can be the first co
   assert.deepEqual(single.stroke(point(11, 11), point(12, 12), 1, new Set()), []);
 });
 
-test('nonuniform paint retains CSS-disk contact around rotated/reflected extended footprints', () => {
+test('nonuniform paint retains CSS-disk contact around rotated extended footprints', () => {
   const radius = 2;
-  for (const angle of [45, 135]) for (const scaleX of [-1, 1]) for (const scaleY of [-1, 1]) {
+  for (const angle of [45, 135]) {
     for (const orientation of ['follow', 'readable']) for (const yScale of [.25, 4]) {
-      const target = node('owner', {x: 30, y: 40, angle, scaleX, scaleY});
+      const target = node('owner', {x: 30, y: 40, angle});
       const pose = projectElement(target.placement, {orientation}, {x: 200, y: 20, width: 18, height: 8});
       target.hitElements = [{mesh: meshFor(pose)}];
       const picker = createSelectionPicker([target], () => 0, 200);
@@ -251,7 +249,7 @@ test('nonuniform paint retains CSS-disk contact around rotated/reflected extende
         for (const offset of [radius - .025, radius + .025]) {
           const at = point((p.x + q.x) / 2 + n.x * offset, ((p.y + q.y) / 2 + n.y * offset) / yScale);
           assert.deepEqual(picker.stroke(at, at, radius, new Set(), undefined, yScale),
-            offset < radius ? ['owner'] : [], `edge ${angle}/${scaleX}/${scaleY}/${orientation}/${yScale}/${i}`);
+            offset < radius ? ['owner'] : [], `edge ${angle}/${orientation}/${yScale}/${i}`);
         }
         const previous = normals[(i + 3) % 4];
         const length = Math.hypot(n.x + previous.x, n.y + previous.y);
@@ -259,7 +257,7 @@ test('nonuniform paint retains CSS-disk contact around rotated/reflected extende
           const at = point(p.x + (n.x + previous.x) / length * offset,
             (p.y + (n.y + previous.y) / length * offset) / yScale);
           assert.deepEqual(picker.stroke(at, at, radius, new Set(), undefined, yScale),
-            offset < radius ? ['owner'] : [], `corner ${angle}/${scaleX}/${scaleY}/${orientation}/${yScale}/${i}`);
+            offset < radius ? ['owner'] : [], `corner ${angle}/${orientation}/${yScale}/${i}`);
         }
       }
     }
@@ -328,7 +326,7 @@ test('indexed groups retain long-segment roundoff and anisotropic boundary hits'
     }
   }
   for (const angle of [45, 135]) {
-    for (const target of order) { target.placement = {...target.placement, angle, scaleX: -1}; picker.invalidate(target); }
+    for (const target of order) { target.placement = {...target.placement, angle}; picker.invalidate(target); }
     for (const delta of [-1e-14, 0, 1e-14]) {
       const at = point(1 + delta, 0);
       for (const partial of [true, false]) assert.deepEqual(picker.box(at, at, partial), linear.box(at, at, partial));

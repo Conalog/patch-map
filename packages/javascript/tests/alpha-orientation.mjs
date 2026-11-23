@@ -10,9 +10,9 @@ const {code} = await transform(source, {loader:'ts', format:'esm'});
 const alpha = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
 const result = {tag, cases:0, maximumError:0};
 
-for (const angle of [45,135]) for (const scaleX of [-1,1]) for (const scaleY of [-1,1]) {
-  const object = {x:240,y:180,angle,scaleX,scaleY,width:80,height:100};
-  const affine = alpha.createPatchMapAffine(object.x,object.y,angle,scaleX,scaleY);
+for (const angle of [45,135]) {
+  const object = {x:240,y:180,angle,width:80,height:100};
+  const affine = alpha.createPatchMapAffine(object.x,object.y,angle,1,1);
   const radians = angle * Math.PI / 180;
   for (const kind of ['text','image','bar']) {
     // Put text off center in both axes so a mistaken owner-centered flip is detectable.
@@ -32,7 +32,7 @@ for (const angle of [45,135]) for (const scaleX of [-1,1]) for (const scaleY of 
     const projected = [x,y,Math.cos(theta),Math.sin(theta),-Math.sin(theta),Math.cos(theta),actual.width,actual.height];
     const reference = [...expected.center,...expected.basis,expected.width,expected.height];
     const error = Math.max(...projected.map((value,i)=>Math.abs(value-reference[i])));
-    assert.ok(error<1e-9,JSON.stringify({angle,scaleX,scaleY,kind,error}));
+    assert.ok(error<1e-9,JSON.stringify({angle,kind,error}));
     result.cases++;
     result.maximumError=Math.max(result.maximumError,error);
   }
