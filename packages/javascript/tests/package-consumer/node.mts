@@ -30,11 +30,16 @@ if (cell?.kind !== 'cell' || cell.bounds.width !== 20 || cell.placement.angle !=
     || structure.serialMembersOf('wire')?.join(',') !== 'roof.0.0,roof.0.2') {
   throw new Error('Unexpected grid or connectivity from installed headless and converter exports');
 }
-const label = converted.document.appearance.definitions['definition:roof'].elements.find(element => element.id === 'name');
+const roof = converted.document.appearance.layoutView.scene.find(entry => 'ref' in entry && entry.ref === 'roof');
+const label = roof && 'definition' in roof && typeof roof.definition === 'string'
+  ? converted.document.appearance.definitions[roof.definition].elements.find(element => element.kind === 'text')
+  : undefined;
 const fontSize = label?.kind === 'text' ? label.font?.size : undefined;
-if (label?.kind !== 'text' || label.alpha !== .5 || typeof fontSize !== 'object' ||
+if (!label || label.kind !== 'text' || label.id !== 'e2' || label.alpha !== .5 || typeof fontSize !== 'object' ||
     !('input' in fontSize) || fontSize.input !== 'textFontSize' || fontSize.fallback !== 9 ||
-    converted.targets.get(cell.id)?.componentBindings[1].inputKeys.fontSize !== 'textFontSize' ||
+    converted.targets.get(cell.id)?.componentBindings[1].id !== 'name' ||
+    converted.initialInputs.length !== 1 || converted.initialInputs[0].objectIds.length !== 2 ||
+    converted.initialInputs[0].inputs.text !== 'PV' ||
     converted.resolveAsset('/unregistered.svg') !== null ||
     converted.resolveImageSource('/unregistered.svg') !== '/unregistered.svg') {
   throw new Error('Unexpected text or binding from installed converter');

@@ -4,6 +4,15 @@ import {convertBlueprint} from '@conalog/patch-map/convert';
 import {createDocumentCore} from '../src/core.mjs';
 import {layout} from '../src/element-geometry.mjs';
 
+function definitionOf(document, id) {
+  const {definitions, layoutView} = document.appearance;
+  return definitions[layoutView.scene.find(row => (row.ref ?? row.id) === id).definition];
+}
+
+function seed(core, initialInputs) {
+  for (const {objectIds, inputs} of initialInputs) core.objects.updateMany(objectIds, {inputs});
+}
+
 test('standalone images, labels and rectangles own their placement exactly once', () => {
   const attrs = {x: -580, y: 344, angle: 135, scaleX: -1, alpha: 0.3};
   const size = {width: 100, height: 40};
@@ -20,7 +29,7 @@ test('standalone images, labels and rectangles own their placement exactly once'
   const {document, initialInputs, losses} = convertBlueprint({data: {children}});
   const core = createDocumentCore(document);
   try {
-    core.objects.updateMany(initialInputs);
+    seed(core, initialInputs);
     for (const id of ['roof', 'label', 'box']) {
       const {structure, appearance} = core.objects.get(id);
       assert.deepEqual([structure.placement.x, structure.placement.y], [-580, 344]);
@@ -28,7 +37,7 @@ test('standalone images, labels and rectangles own their placement exactly once'
       const [element] = appearance.elements;
       assert.deepEqual([element.frame.x, element.frame.y], [0, 0]);
       assert.notEqual(element.orientation, 'readable');
-      const stored = document.appearance.definitions['definition:' + id].elements[0];
+      const stored = definitionOf(document, id).elements[0];
       assert.equal(stored.alpha, 0.3);
     }
     const label = core.objects.get('label');
@@ -59,7 +68,7 @@ test('conversion emits canonical text policies and explicit host overrides witho
   const {document}=convertBlueprint(source,{componentStyle:(_item,component)=>component.id==='name' ? {
     font:{size:10},wrap:'none',overflow:'ellipsis',fitAlign:'left-top',frame:{height:14},fontSize:72,
   } : {}});
-  const [name,value,omitted]=document.appearance.definitions['definition:inverter'].elements;
+  const [name,value,omitted]=definitionOf(document, 'inverter').elements;
   assert.deepEqual(name.font,{size:{input:'textFontSize',fallback:10}});
   assert.deepEqual(name.overflow,{input:'textOverflow',fallback:'ellipsis'});
   assert.equal(name.fitAlign,'left-top');
@@ -78,8 +87,8 @@ test('standalone overflow remains distinct from component style overflow and omi
     {id:'item',type:'item',size:40,components:[{id:'label',type:'text',text:'ABCD',split:2,
       style:{fontSize:10,overflow:'hidden'}}]},
   ]);
-  assert.equal(document.appearance.definitions['definition:title'].elements[0].overflow,'ellipsis');
-  assert.equal(document.appearance.definitions['definition:item'].elements[0].overflow.fallback,'clip');
+  assert.equal(definitionOf(document, 'title').elements[0].overflow,'ellipsis');
+  assert.equal(definitionOf(document, 'item').elements[0].overflow.fallback,'clip');
   assert.ok(losses.some(row=>row.id==='item'&&row.field==='components.label.split'));
   createDocumentCore(document).dispose();
 });
@@ -93,7 +102,7 @@ test('Pixi text components use tint, default to white, and preserve numeric blac
   ]}]);
   const core=createDocumentCore(document);
   try {
-    core.objects.updateMany(initialInputs);
+    seed(core, initialInputs);
     const object=core.objects.get('item');
     assert.deepEqual(object.appearance.elements.map(element=>object.inputs[element.fill.input]),['#00ff00','#000000','#ffffff','#ffffff']);
   } finally { core.dispose(); }
@@ -111,7 +120,7 @@ test('unsupported standalone style overflow is not imported over the top-level s
   const before=structuredClone(source);
   const {document,losses}=convertBlueprint(source);
   for(const [id,,,overflow,loss] of cases) {
-    assert.equal(document.appearance.definitions[`definition:${id}`].elements[0].overflow,overflow);
+    assert.equal(definitionOf(document, id).elements[0].overflow,overflow);
     assert.equal(losses.some(row=>row.id===id&&row.field==='components.content.style.overflow'),loss);
   }
   assert.deepEqual(source,before);
@@ -127,12 +136,12 @@ test('unsized standalone text becomes a positioned text decoration with a natura
   assert.deepEqual(document.structure.map(row=>row.id), ['bounded']);
   assert.deepEqual(document.structure[0].bounds,{width:160,height:20});
   assert.deepEqual(document.appearance.layoutView.scene[0],
-    {id:'natural',placement:{x:20,y:16,angle:0},definition:'definition:natural',visible:true});
+    {id:'natural',placement:{x:20,y:16,angle:0},definition:'d1',visible:true});
   assert.equal(losses.some(row=>row.field==='size'),false);
   assert.equal(targets.get('natural').size, undefined);
   const core = createDocumentCore(document);
   try {
-    core.objects.updateMany(initialInputs);
+    seed(core, initialInputs);
     const {appearance,inputs} = core.objects.get('natural');
     const [label] = appearance.elements;
     assert.equal(label.frame.width, undefined);
@@ -175,9 +184,9 @@ test('Pixi group, owner, component and text style alpha combine into v1 alpha',(
     ]},
     {id:'opaque',type:'text',text:'B',style:{alpha:1}},
   ]);
-  assert.equal(document.appearance.definitions['definition:title'].elements[0].alpha,0);
-  assert.deepEqual(document.appearance.definitions['definition:item'].elements.map(row=>row.alpha),[.0625,.125]);
-  assert.equal(document.appearance.definitions['definition:opaque'].elements[0].alpha,undefined);
+  assert.equal(definitionOf(document, 'title').elements[0].alpha,0);
+  assert.deepEqual(definitionOf(document, 'item').elements.map(row=>row.alpha),[.0625,.125]);
+  assert.equal(definitionOf(document, 'opaque').elements[0].alpha,undefined);
   assert.equal(document.appearance.layoutView.scene.find(row=>row.ref==='link').definition.alpha,.125);
   assert.equal(document.appearance.layoutView.scene.find(row=>row.ref==='legacy-link').definition.alpha,.25);
   assert.ok(!losses.some(row=>row.field.endsWith('.alpha') || row.field.endsWith('.opacity')));
@@ -202,7 +211,7 @@ test('converted grid shares input definitions and preserves connections and loca
   });
   const core = createDocumentCore(document);
   try {
-    core.objects.updateMany(initialInputs);
+    seed(core, initialInputs);
     assert.deepEqual(core.structure.cellsOf('grid'), ['grid.0.0', 'grid.0.2']);
     assert.deepEqual(core.structure.serialMembersOf('wire'), ['grid.0.0', 'grid.0.2']);
     assert.equal(core.structure.get('grid.0.2').placement.x, 84);
@@ -214,7 +223,7 @@ test('converted grid shares input definitions and preserves connections and loca
       ['reference-bar', 'bar2Fill', 'bar2Height'],
       ['panel-label', 'textFill', undefined],
     ]);
-    assert.equal(initialInputs[0].inputs, initialInputs[1].inputs);
+    assert.deepEqual(initialInputs.map(group => group.objectIds), [['grid.0.0', 'grid.0.2']]);
     core.objects.update('grid.0.0', {inputs: {barVisible: false, barFill: '#0000ff', barHeight: 0.6}});
     const first = core.values('grid.0.0');
     assert.deepEqual([first.barVisible, first.barFill, first.barHeight], [false, '#0000ff', 0.6]);
@@ -226,13 +235,46 @@ test('converted grid shares input definitions and preserves connections and loca
   } finally { core.dispose(); }
 });
 
+test('equal definitions share without coupling legacy bindings or per-object inputs', () => {
+  const device = (id, text, fontSize = 12, iconId = 'status', textId = 'status:asset:1') => ({
+    id, type: 'item', size: 40, components: [
+      {id: iconId, type: 'icon', source: '/icon.svg'},
+      {id: textId, type: 'text', text, style: {fontSize}},
+    ],
+  });
+  const {document, initialInputs, targets, resolveAsset} = convertBlueprint([
+    device('a', 'PV'), device('b', 'PV', 12, 'other-icon', 'other-label'),
+    device('c', 'ESS'), device('different', 'PV', 18),
+    {id: 'empty', type: 'item', components: []},
+  ], {componentStyle: (_owner, component) => component.id === 'other-label'
+    ? {frame: {inset: {left: 0, bottom: 0, right: 0, top: 0}, anchor: 'center'}}
+    : undefined});
+  assert.equal(definitionOf(document, 'a'), definitionOf(document, 'b'));
+  assert.equal(definitionOf(document, 'a'), definitionOf(document, 'c'));
+  assert.notEqual(definitionOf(document, 'a'), definitionOf(document, 'different'));
+  assert.deepEqual(definitionOf(document, 'a').elements.map(({id}) => id), ['e1', 'e2']);
+  assert.deepEqual(targets.get('a').componentBindings.map(({id}) => id), ['status', 'status:asset:1']);
+  assert.deepEqual(targets.get('b').componentBindings.map(({id}) => id), ['other-icon', 'other-label']);
+  assert.deepEqual(initialInputs.map(({objectIds}) => objectIds), [['a', 'b', 'different'], ['c']]);
+  for (const [objectId, iconId] of [['a', 'status'], ['b', 'other-icon'], ['c', 'status']]) {
+    const binding = targets.get(objectId).componentBindings.find(({id}) => id === iconId);
+    assert.equal(binding.variants['/icon.svg'].asset, resolveAsset('/icon.svg'));
+  }
+  const core = createDocumentCore(document);
+  try {
+    seed(core, initialInputs);
+    core.objects.update('a', {inputs: {text: 'New'}});
+    assert.deepEqual(['a', 'b', 'c', 'different'].map(id => core.values(id).text), ['New', 'PV', 'ESS', 'PV']);
+  } finally { core.dispose(); }
+});
+
 test('host frame and image variants emit v1 fields and bindings only', () => {
   const input = [{id: 'p', type: 'item', components: [{type: 'icon', source: '/icon.svg'}]}];
   const {document, initialInputs, resolveAsset, resolveImageSource, targets} = convertBlueprint(input, {componentStyle: () => ({
     frame: {inset: {left: 2}},
     imageVariants: [{source: '/warning.svg', frame: {inset: {left: 2, right: 3}}}],
   })});
-  const elements = document.appearance.definitions['definition:p'].elements;
+  const elements = definitionOf(document, 'p').elements;
   assert.deepEqual(elements[0].asset, {input:'iconAsset',fallback:'/icon.svg'});
   assert.equal(elements[1].asset, '/warning.svg');
   assert.deepEqual(document.appearance.assets, {});
@@ -254,12 +296,25 @@ test('host frame and image variants emit v1 fields and bindings only', () => {
   createDocumentCore(document).dispose();
 });
 
+test('equivalent rectangle alpha shares a definition regardless of its source', () => {
+  const {document} = convertBlueprint([
+    {id: 'fill', type: 'rect', fill: 'rgba(255, 255, 255, 0.5)'},
+    {id: 'attrs', type: 'rect', fill: 'white', attrs: {alpha: 0.5}},
+  ]);
+  assert.equal(definitionOf(document, 'fill'), definitionOf(document, 'attrs'));
+  assert.equal(definitionOf(document, 'fill').elements[0].alpha, 0.5);
+});
+
 test('conversion registers only shared image sources, including authored fallback references', () => {
   const input = [
     {id: 'plan', type: 'image', source: 'https://example.test/plan.png'},
     {id: 'panel', type: 'grid', cells: [[1, 1]], item: {components: [
       {type: 'background', source: '/panel.png'},
       {type: 'icon', source: 'primary'},
+    ]}},
+    {id: 'second-panel', type: 'grid', cells: [[1, 1]], item: {components: [
+      {id: 'another-bg', type: 'background', source: '/panel.png'},
+      {id: 'another-icon', type: 'icon', source: 'primary'},
     ]}},
     {id: 'inverter', type: 'item', components: [{type: 'background', source: 'secondary'}]},
   ];
@@ -269,12 +324,14 @@ test('conversion registers only shared image sources, including authored fallbac
   });
   const [name] = Object.keys(document.appearance.assets);
   assert.deepEqual(document.appearance.assets, {[name]: {source: sharedUrl}});
-  const elements = id => document.appearance.definitions['definition:' + id].elements;
+  const elements = id => definitionOf(document, id).elements;
   assert.equal(elements('plan')[0].asset.fallback, 'https://example.test/plan.png');
   assert.equal(elements('panel')[0].asset, '/panel.png');
+  assert.equal(elements('panel'), elements('second-panel'));
   assert.equal(elements('panel')[1].asset.fallback, name);
   assert.equal(elements('inverter')[0].asset, name);
   assert.equal(targets.get('panel.0.0').componentBindings[1].variants.primary.asset, name);
+  assert.equal(targets.get('second-panel.0.0').componentBindings[0].variants['/panel.png'].asset, '/panel.png');
   assert.equal(resolveAsset(sharedUrl), name);
   assert.equal(resolveAsset('/panel.png'), '/panel.png');
   createDocumentCore(document).dispose();
@@ -287,7 +344,7 @@ test('background fills the owner unless the host explicitly supplies an inset', 
   for (const [style, expected] of [[{}, {x: 0, y: 0, width: 60, height: 70}],
     [{inset: {left: 4, bottom: 2}}, {x: 4, y: 0, width: 56, height: 68}]]) {
     const {document} = convertBlueprint(input, {componentStyle: () => style});
-    const [background] = document.appearance.definitions['definition:inv'].elements;
+    const [background] = definitionOf(document, 'inv').elements;
     assert.deepEqual(layout(background.frame, bounds), expected);
   }
 });
@@ -303,7 +360,7 @@ test('Pixi bar and icon placement uses only anchored margins, also after resize'
     const {document, initialInputs} = convertBlueprint(raw);
     const core = createDocumentCore(document);
     try {
-      core.objects.updateMany(initialInputs);
+      seed(core, initialInputs);
       for (const bounds of [size, {width: 60, height: 70}]) {
         core.objects.update('p', {bounds});
         const object = core.objects.get('p');
@@ -329,7 +386,7 @@ test('text fits the margin-reduced box and keeps the Pixi center on unanchored a
     {id: 'title', type: 'text', text: 'INV', placement: 'top', margin: {top: -18}},
   ];
   const {document} = convertBlueprint([{id: 'p', type: 'item', size, padding: 3, components: elements}]);
-  const boxes = document.appearance.definitions['definition:p'].elements.map(e => layout(e.frame, size));
+  const boxes = definitionOf(document, 'p').elements.map(e => layout(e.frame, size));
   assert.deepEqual(boxes, [
     {x: 0, y: 0, width: 40, height: 80},
     {x: 7, y: 7, width: 26, height: 66},
@@ -367,12 +424,12 @@ test('legacy built-in icon names resolve to canonical references without registe
     const ref = `builtin:${name}`;
     assert.equal(result.resolveAsset(name), ref);
     assert.equal(result.resolveImageSource(name), ref);
-    assert.equal(result.document.appearance.definitions[`definition:${name}`].elements[0].asset.fallback, ref);
+    assert.equal(definitionOf(result.document, name).elements[0].asset.fallback, ref);
   }
   assert.equal(Object.keys(result.document.appearance.assets ?? {}).length, 0);
   createDocumentCore(result.document).dispose();
 
   const override = convertBlueprint(input, {resolveImage: name => `/custom/${name}.svg`});
   assert.equal(override.resolveImageSource('device'), '/custom/device.svg');
-  assert.notEqual(override.document.appearance.definitions['definition:device'].elements[0].asset.fallback, 'builtin:device');
+  assert.notEqual(definitionOf(override.document, 'device').elements[0].asset.fallback, 'builtin:device');
 });

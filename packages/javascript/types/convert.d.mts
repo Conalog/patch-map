@@ -1,5 +1,5 @@
 import type {
-  ElementFrame, FrameAlignment, FrameSize, InsetSides, ObjectDefinition, ObjectUpdate,
+  ElementFrame, FrameAlignment, FrameSize, InputValue, InsetSides, ObjectDefinition,
   SceneEntry, StoredAppearance, StoredDocument, TextElement, TextOverflow, TextSize, TextWrap,
 } from './document.mjs';
 import type {Bounds, ConnectionLink, Point, StoredStructure} from './headless.mjs';
@@ -132,7 +132,7 @@ export interface ConvertedDocument extends StoredDocument {
 
 export interface ConversionResult {
   document: ConvertedDocument;
-  initialInputs: ObjectUpdate[];
+  initialInputs: {objectIds: string[]; inputs: Record<string, InputValue>}[];
   losses: ConversionLoss[];
   targets: Map<string, BlueprintTarget>;
   resolveColor(value: unknown): string;

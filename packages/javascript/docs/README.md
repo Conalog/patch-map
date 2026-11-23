@@ -53,13 +53,17 @@ const {document, initialInputs, losses} = convertBlueprint(blueprint, {
   resolveImage: key => key === 'equipment' ? '/icons/equipment.svg' : key,
 });
 const viewer = createViewer(host, {document, view: 'layoutView'});
-viewer.objects.updateMany(initialInputs);
+for (const {objectIds, inputs} of initialInputs) {
+  viewer.objects.updateMany(objectIds, {inputs});
+}
 await viewer.ready;
 ```
 
-`document` is the serializable v1 layout. `initialInputs` seeds named bindings for
-authored text, fills, bars and visibility before the first frame. Later changes
-use the viewer's object APIs. Inspect `losses` (entries with `id`, `field` and
+`document` is the serializable v1 layout. Identical ordered element definitions
+are shared. Element IDs are generated within each definition, and structural IDs
+are preserved. `initialInputs` groups objects with identical authored input
+values for seeding the viewer before the first frame. Later changes use the
+viewer’s object APIs. Inspect `losses` (entries with `id`, `field` and
 `reason`) for approximations or omitted content. The importer supports groups,
 layers, grids, items, standalone images/text/rectangles and connections. Owner
 transforms accept `attrs.angle` in degrees and `attrs.rotation` in radians.
@@ -98,6 +102,7 @@ partial `frame`, text options `font`, `wrap`, `overflow`, `fitAlign`, or
 `tint` and partial `frame`). Host-specific approximations can append
 `losses: [{field, reason}]`. Import also returns a `targets` Map keyed by the
 original IDs with component bindings for applying later source-format updates.
+These bindings retain the original component IDs used by the host adapter.
 Converted inputs use role names such as `backgroundFill`, `barVisible`, `barFill`,
 and `barHeight` (a fraction between 0 and 1). Within one definition, repeated
 roles are numbered in render order (`barHeight`, `bar2Height`, and so on).

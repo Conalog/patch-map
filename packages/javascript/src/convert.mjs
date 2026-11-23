@@ -119,15 +119,16 @@ export function convertBlueprint(data, options = {}) {
     appearance: { assets: {}, definitions: {}, layoutView: { scene: [] } },
   };
   const { appearance } = document;
-  const targets = new Map(),
-    losses = [],
-    initialInputs = [];
+  const targets = new Map(), losses = [];
   const ids = new Set(),
     objectIds = new Set(),
     relationRecords = [],
     sceneById = new Map();
   const assetBySource = new Map();
   const imageReferences = new Map();
+  const sharedDefinitions = new Map();
+  const storedImages = new Set();
+  const inputGroups = new Map();
   const resolveColor = (value) => cssColor(options.resolveColor ? options.resolveColor(value) : value);
   const loss = (id, field, reason) => losses.push({ id, field, reason });
   function imageUrl(source) {
@@ -139,6 +140,26 @@ export function convertBlueprint(data, options = {}) {
   function reserve(id) {
     if (typeof id !== 'string' || !id || ids.has(id)) fail(id, 'id', 'duplicate or invalid ID');
     ids.add(id);
+  }
+  function storeDefinition(elements) {
+    // Conversion writes element and frame fields in a fixed order.
+    const signature = JSON.stringify(elements);
+    if (sharedDefinitions.has(signature)) return sharedDefinitions.get(signature);
+    const name = `d${sharedDefinitions.size + 1}`;
+    sharedDefinitions.set(signature, name);
+    appearance.definitions[name] = { elements };
+    for (const element of elements) {
+      if (element.kind === 'image') storedImages.add(element);
+    }
+    return name;
+  }
+  function initialInputIds(inputs) {
+    const keys = Object.keys(inputs).sort();
+    if (!keys.length) return;
+    const signedZeros = keys.filter(key => Object.is(inputs[key], -0));
+    const signature = JSON.stringify(inputs, keys) + (signedZeros.length ? JSON.stringify(signedZeros) : '');
+    if (!inputGroups.has(signature)) inputGroups.set(signature, { objectIds: [], inputs });
+    return inputGroups.get(signature).objectIds;
   }
   function components(item, id, bounds, alpha) {
     const inputs = {},
@@ -185,11 +206,10 @@ export function convertBlueprint(data, options = {}) {
       const maxHeight = !bar ? height : typeof height === 'number'
         ? Math.max(contentHeight, height) : `${Math.max(100, Number.parseFloat(height))}%`;
       const frameHeight = pixels(maxHeight, contentHeight);
-      const frame = overrideFrame({
-        ...blueprintFrame(component.type, component.placement, inset, margin, component.attrs),
-        ...(component.type === 'background' && style.inset !== undefined ? {inset} : {}),
-        ...(naturalSize ? {} : {width, height: maxHeight}),
-      }, style.frame);
+      const frame = overrideFrame(blueprintFrame(
+        component.type, component.placement, inset, margin, component.attrs,
+        naturalSize ? undefined : {width, height: maxHeight}, style.inset === undefined ? 0 : inset,
+      ), style.frame);
       const binding = {
         ...component,
         id: componentId,
@@ -203,7 +223,6 @@ export function convertBlueprint(data, options = {}) {
       };
       bindings.push(binding);
       const base = {
-        id: componentId,
         frame,
         ...(item.contentOrientation === 'follow-item' || component.type === 'background'
           ? {}
@@ -234,8 +253,8 @@ export function convertBlueprint(data, options = {}) {
         if (dynamic) binding.imageVisibleKey = visibleKey;
         const tint = resolveColor(variant?.tint ?? component.tint ?? 0xffffff);
         const element = {
+          id: `e${elements.length + 1}`,
           ...base,
-          id: `${componentId}:asset:${imageIndex}`,
           kind: 'image',
           asset: dynamic ? {input: inputKey('asset'), ...(asset ? {fallback: asset} : {})} : asset,
           ...(componentAlpha !== 1 ? {alpha: componentAlpha} : {}),
@@ -264,6 +283,7 @@ export function convertBlueprint(data, options = {}) {
         const policy = text.policy;
         if (!standaloneText) binding.textWrap = policy.wrap;
         elements.push({
+          id: `e${elements.length + 1}`,
           ...base,
           kind: 'text',
           visible: bind('visible', component.show !== false),
@@ -285,11 +305,14 @@ export function convertBlueprint(data, options = {}) {
           source.fill ?? (component.type === 'bar' ? 'white' : 'transparent'),
         );
         const tint = resolveColor(component.tint ?? 0xffffff);
+        const fillAlpha = chroma(fill).alpha();
+        const rectAlpha = componentAlpha * fillAlpha;
         const element = {
+          id: `e${elements.length + 1}`,
           ...base,
           kind: 'rect',
           visible: bind('visible', component.show !== false),
-          ...(componentAlpha !== 1 ? {alpha: componentAlpha} : {}),
+          ...(rectAlpha !== 1 ? {alpha: rectAlpha} : {}),
           fill: bind('fill', compositeColor(fill, tint)),
           radius: typeof source.radius === 'number' ? source.radius : 0,
         };
@@ -299,15 +322,12 @@ export function convertBlueprint(data, options = {}) {
             `components.${componentId}.source.radius`,
             'per-corner radii are not represented by v1',
           );
-        if (chroma(fill).alpha() !== 1) {
-          element.alpha = componentAlpha * chroma(fill).alpha();
-          if (source.borderWidth > 0)
-            loss(
-              id,
-              `components.${componentId}.source.fill`,
-              'transparent fill also fades the v1 border',
-            );
-        }
+        if (fillAlpha !== 1 && source.borderWidth > 0)
+          loss(
+            id,
+            `components.${componentId}.source.fill`,
+            'transparent fill also fades the v1 border',
+          );
         if (source.borderWidth > 0)
           element.border = {
             width: source.borderWidth,
@@ -403,8 +423,8 @@ export function convertBlueprint(data, options = {}) {
         };
       const converted = components(template, id, bounds ?? {}, ownerAlpha);
       target.componentBindings = converted.bindings;
-      const definition = `definition:${id}`;
-      appearance.definitions[definition] = { elements: converted.elements };
+      const definition = storeDefinition(converted.elements);
+      const initialIds = initialInputIds(converted.inputs);
       const attrs = { ...(item.attrs ?? {}) };
       for (const key of ['x', 'y', 'angle', 'rotation', 'scaleX', 'scaleY', 'zIndex', 'alpha'])
         delete attrs[key];
@@ -452,7 +472,7 @@ export function convertBlueprint(data, options = {}) {
               componentBindings: converted.bindings,
             };
             targets.set(cellId, cell);
-            initialInputs.push({ objectId: cellId, inputs: converted.inputs });
+            initialIds?.push(cellId);
           }
         const gap =
           typeof item.gap === 'number'
@@ -481,7 +501,7 @@ export function convertBlueprint(data, options = {}) {
           loss(id, 'attrs.metadata.parent', 'Text decorations do not participate in v1 structure hierarchies');
         }
         sceneById.set(id, {id, placement:row.placement, definition, visible:shown});
-        initialInputs.push({objectId:id, inputs:converted.inputs});
+        initialIds?.push(id);
       } else {
         objectIds.add(id);
         document.structure.push(bounds === undefined ? row : { ...row, bounds });
@@ -491,7 +511,7 @@ export function convertBlueprint(data, options = {}) {
           visible: shown,
           selectable: item.type === 'item',
         });
-        initialInputs.push({ objectId: id, inputs: converted.inputs });
+        initialIds?.push(id);
       }
       target.size = bounds;
     }
@@ -540,8 +560,10 @@ export function convertBlueprint(data, options = {}) {
     sceneById.has(id) ? [sceneById.get(id)] : [],
   );
   let sharedAssetCount = 0;
+  // Count image references in the serialized definitions after sharing.
   for (const [source, references] of imageReferences) {
-    if (references.length === 1) {
+    const count = references.reduce((total, {element}) => total + Number(storedImages.has(element)), 0);
+    if (count === 1) {
       assetBySource.set(source, source);
       continue;
     }
@@ -555,6 +577,9 @@ export function convertBlueprint(data, options = {}) {
     }
   }
   imageReferences.clear();
+  storedImages.clear();
+  sharedDefinitions.clear();
+  const initialInputs = [...inputGroups.values()].filter(({objectIds}) => objectIds.length > 0);
   return { document, initialInputs, losses, targets, resolveColor,
     resolveAsset(source) {
       const url = imageUrl(source);
