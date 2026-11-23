@@ -235,6 +235,41 @@ test('converted grid shares input definitions and preserves connections and loca
   } finally { core.dispose(); }
 });
 
+test('conversion flattens metadata and filters panel-group metadata only', () => {
+  const blueprint = [
+    {id: 'inverter', type: 'item', attrs: {display: 'inverter', metadata: {
+      size: 2, spec: {model: 'inverter-model'}, inverterType: 'string',
+    }}},
+    {id: 'roof', type: 'grid', cells: [[1, 1]], attrs: {
+      x: 10, display: 'panelGroup', label: 'authored', metadata: {
+        parent: 'inverter', label: 'nested', size: 2,
+        spec: {model: 'panel-model', width: 40, height: 80},
+      },
+    }, item: {size: {width: 40, height: 80}}},
+    {id: 'edge', type: 'item', attrs: {display: 'edge', metadata: {parent: 'inverter'}}},
+    {id: 'empty', type: 'item', attrs: {display: 'edge', metadata: {}}},
+  ];
+  const original = structuredClone(blueprint);
+  const {document, targets} = convertBlueprint(blueprint);
+  const byId = new Map(document.structure.map(row => [row.id, row]));
+  assert.deepEqual(byId.get('roof').attributes, {
+    display: 'panelGroup', parent: 'inverter', label: 'authored', spec: {width: 40, height: 80},
+  });
+  assert.deepEqual(byId.get('roof').cellBounds, {width: 40, height: 80});
+  assert.equal(byId.get('roof').placement.x, 10);
+  assert.deepEqual(byId.get('inverter').attributes, {
+    display: 'inverter', size: 2, spec: {model: 'inverter-model'}, inverterType: 'string',
+  });
+  assert.deepEqual(byId.get('edge').attributes, {display: 'edge', parent: 'inverter'});
+  assert.deepEqual(byId.get('empty').attributes, {display: 'edge'});
+  assert.deepEqual(blueprint, original);
+  assert.equal(targets.get('roof').attrs.metadata.spec.model, 'panel-model');
+  const core = createDocumentCore(document);
+  try {
+    assert.equal(core.structure.parentOf('edge'), 'inverter');
+  } finally { core.dispose(); }
+});
+
 test('equal definitions share without coupling legacy bindings or per-object inputs', () => {
   const device = (id, text, fontSize = 12, iconId = 'status', textId = 'status:asset:1') => ({
     id, type: 'item', size: 40, components: [

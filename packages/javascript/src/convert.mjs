@@ -425,16 +425,25 @@ export function convertBlueprint(data, options = {}) {
       target.componentBindings = converted.bindings;
       const definition = storeDefinition(converted.elements);
       const initialIds = initialInputIds(converted.inputs);
-      const attrs = { ...(item.attrs ?? {}) };
+      const { metadata, ...attrs } = item.attrs ?? {};
       for (const key of ['x', 'y', 'angle', 'rotation', 'scaleX', 'scaleY', 'zIndex', 'alpha'])
         delete attrs[key];
       if (item.label !== undefined) attrs.label = item.label;
+      const metadataAttrs = plain(metadata) ? { ...metadata } : {};
+      if ((attrs.display ?? metadataAttrs.display) === 'panelGroup') {
+        delete metadataAttrs.size;
+        if (plain(metadataAttrs.spec)) {
+          const spec = { ...metadataAttrs.spec };
+          delete spec.model;
+          metadataAttrs.spec = spec;
+        }
+      }
       const row = {
         id,
         kind: grid ? 'grid' : 'object',
         placement:
           item.attrs?.x === null && item.attrs?.y === null ? null : placement(transform, id),
-        attributes: attrs,
+        attributes: { ...metadataAttrs, ...attrs },
       };
       if (grid) {
         if (

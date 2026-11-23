@@ -70,6 +70,9 @@ transforms accept `attrs.angle` in degrees and `attrs.rotation` in radians.
 Stored placement contains `x`, `y` and `angle`. Legacy `attrs.scaleX` and
 `attrs.scaleY` are omitted during import. Values other than `1` are reported in
 `losses`. Set dimensions through object `bounds` or grid `cellBounds`.
+Metadata fields are written directly to the converted object or grid
+`attributes`. An existing attribute takes precedence for a duplicate key.
+For `display: 'panelGroup'`, imported metadata omits `size` and `spec.model`.
 Child components retain their local offsets, and unsupported child rotations are
 reported in `losses`. Standalone text starts at its authored origin and uses
 `style.fill` with a black default. Pixi item and grid text use `tint` with a white
