@@ -328,7 +328,7 @@ test('hierarchy Nano IDs are stable across reconversion and moving a DC switch a
   const hierarchies = original.document.structure.filter(row => row.kind === 'hierarchy');
   assert.equal(hierarchies.length, 4);
   for (const {id, target} of hierarchies) {
-    assert.match(id, /^[A-Za-z0-9_-]{21}$/);
+    assert.match(id, /^[A-Za-z0-9_-]{15}$/);
     assert.equal(reparented.document.structure.find(row => row.kind === 'hierarchy' && row.target === target)?.id, id);
   }
   for (const [{document, losses}, moved] of [[original, false], [reparented, true]]) {
@@ -351,7 +351,7 @@ test('conversion reserves authored IDs when allocating hierarchy IDs', () => {
   ];
   const baseline = convertBlueprint(source).document.structure.find(row => row.kind === 'hierarchy');
   // Preserve generated IDs across dependency upgrades as well as repeated imports.
-  assert.equal(baseline.id, 'iNwP50u0_uzNL6NUI-VVH');
+  assert.equal(baseline.id, 'zNL6NUI-VVHhjCM');
   const blocked = [...source, {id: baseline.id, type: 'item'}];
   const {document, losses} = convertBlueprint(blocked);
   const edge = document.structure.find(row => row.kind === 'hierarchy');

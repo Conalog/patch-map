@@ -10,7 +10,7 @@ export function allocateHierarchyId(target, ids) {
   do {
     const seed = encoder.encode(JSON.stringify(['patch-map/hierarchy', target, attempt++]));
     const bytes = sha512(seed);
-    id = customRandom(urlAlphabet, 21, size => bytes.subarray(0, size))();
+    id = customRandom(urlAlphabet, 15, size => bytes.subarray(0, size))();
   } while (ids.has(id));
   ids.add(id);
   return id;

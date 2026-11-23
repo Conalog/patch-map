@@ -79,7 +79,7 @@ IDs. The legacy scoped parent path resolves to a hierarchy edge from the MPPT to
 the original connection. Distinct nodes whose IDs collide in the v1 namespace
 get numeric suffixes and conversion diagnostics.
 Other inverter specification fields are preserved.
-Imported hierarchy rows have generated 21-character Nano IDs. The importer
+Imported hierarchy rows have generated 15-character Nano IDs. The importer
 uses the child ID and checks for collisions with existing IDs. Changing only
 the parent keeps the hierarchy ID stable.
 Child components retain their local offsets, and unsupported child rotations are
