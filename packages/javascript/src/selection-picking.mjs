@@ -1,5 +1,6 @@
 import {contains} from './structure.mjs';
 import {containsProjection} from './element-geometry.mjs';
+import {heightProgress} from './height-motion.mjs';
 import {worldRectangle, cameraAngle, cameraRectangle, worldQueryBounds, rectangleContainedByBox, rectangleIntersectsBox, rectangleSegmentEntry} from './selection-region.mjs';
 
 const groupSize = 32;
@@ -79,7 +80,7 @@ function projection(mesh, time, duration) {
     width: mesh.scale.x, height: -mesh.scale.y};
   const motion = mesh.userData.heightMotion;
   if (motion) {
-    const progress = Math.max(0, Math.min(1, (time - motion.start) / duration));
+    const progress = heightProgress(time, motion.start, duration);
     pose.height += (motion.height - pose.height) * progress;
     pose.x -= Math.sin(pose.angle) * motion.shiftY * progress;
     pose.y += Math.cos(pose.angle) * motion.shiftY * progress;

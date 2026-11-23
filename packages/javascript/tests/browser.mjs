@@ -244,12 +244,24 @@ async function verifyFramePublication(page) {
     v.objects.update('A', {visible: true});
     frameTest.advance();
     const restored = read();
-    return {before, after: v.diagnostics.stats.orderBuilds, halfway, continued, restarted, full, zero, missing, restored};
+    updates({level: .2});
+    frameTest.advance();
+    frameTest.advance(50);
+    const inMotion = read().display.level;
+    v.objects.update('A', {inputs: {level: .2}, animate: false});
+    frameTest.advance();
+    const snapped = read().display.level;
+    updates({level: .6});
+    frameTest.advance();
+    frameTest.advance(100);
+    const resumed = read().display.level;
+    return {before, after: v.diagnostics.stats.orderBuilds, halfway, continued, restarted, full, zero, missing, restored,
+      inMotion, snapped, resumed};
   });
-  assert.equal(changes.halfway.display.level, .25);
+  assert.equal(changes.halfway.display.level, .375);
   assert.equal(changes.halfway.elements[2].text, '40 W');
-  assert.equal(changes.continued.display.level, .375);
-  assert.equal(changes.restarted.display.level, .375);
+  assert.equal(changes.continued.display.level, .46875);
+  assert.equal(changes.restarted.display.level, .46875);
   assert.equal(changes.full.display.level, 1);
   assert.equal(changes.zero.display.level, 0);
   assert.equal(changes.zero.elements[1].height, 0);
@@ -257,6 +269,9 @@ async function verifyFramePublication(page) {
   assert.equal(changes.missing.elements[2].text, '데이터 없음');
   assert.equal(changes.restored.display.level, .8);
   assert.equal(changes.restored.elements[2].text, '정상');
+  assert.ok(changes.inMotion > .2 && changes.inMotion < .8);
+  assert.equal(changes.snapped, .2);
+  assert.equal(changes.resumed, .5);
   assert.equal(changes.before, changes.after);
 
   await page.mouse.move(2, 2);
@@ -298,7 +313,8 @@ async function verifyFramePublication(page) {
   await sample(40, 48, [255, 0, 0, 255]);
   await page.evaluate(() => frameTest.advance(100));
   await sample(40, 48, [255, 255, 255, 255]);
-  await sample(40, 32, [255, 0, 0, 255]);
+  await sample(40, 34, [255, 255, 255, 255]);
+  await sample(40, 25, [255, 0, 0, 255]);
   assert.equal(await page.evaluate(() => frameTest.viewer.diagnostics.stats.elementRefreshes), geometryUpdates);
   // Freeze a real submitted intermediate frame between the source pan (20) and destination (90).
   const mid = await page.evaluate(() => {

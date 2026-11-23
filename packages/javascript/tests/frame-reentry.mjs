@@ -242,7 +242,7 @@ export async function verifyFrameReentry(page) {
   assert.deepEqual(cases.numericLabel, {text: '2', visible: true, display: 2, frames: 1});
   assert.deepEqual(cases.offscreenLabel, {text: '0', visible: false, display: 0, frames: 0, onReturn: '0'});
   const {midpointRefreshes, ...samples} = cases.sharedLevel;
-  assert.deepEqual(samples, {first: [5, '0.75'], middle: [10, '0.75'], end: [15, '0.75']});
+  assert.deepEqual(samples, {first: [5, '0.75'], middle: [12.5, '0.75'], end: [15, '0.75']});
   assert.ok(midpointRefreshes <= 1, 'Only the bar can require an element refresh during interpolation');
   for (const mode of ['placement', 'camera', 'placementAndCamera', 'show']) {
     const observed = cases[mode];
@@ -253,9 +253,9 @@ export async function verifyFrameReentry(page) {
     assert.deepEqual(observed.first.toSorted(), ['A', 'C'], mode);
     assert.deepEqual(observed.second, ['B'], mode);
   }
-  assert.deepEqual(cases.visibleMove, {first: ['A'], title: 'OLD', quarter: .4375, half: .625});
+  assert.deepEqual(cases.visibleMove, {first: ['A'], title: 'OLD', quarter: .578125, half: .8125});
   assert.equal(cases.lod.title, 'OLD');
-  assert.ok(Math.abs(cases.lod.level - .7) < 1e-8);
+  assert.ok(Math.abs(cases.lod.level - .88) < 1e-8);
   assert.deepEqual(cases.lod.barPixel, [0, 0, 255, 255]);
   assert.deepEqual(cases.expandedLabel, {hasInk: true, latest: true});
   assert.deepEqual(cases.resize, {wasClipped: true, visible: true, text: 'FRESH', applied: ['A', 'C']});

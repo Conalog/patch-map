@@ -117,7 +117,8 @@ export function rectangleLayer(labelMap = null, {time = uniform(0), zoom = unifo
   const bounds = attribute('rectBounds', 'vec4');
   const shape = attribute('rectShape', 'vec4');
   const timing = attribute('rectTiming', 'vec4');
-  const progress = time.sub(timing.z).div(max(timing.w.sub(timing.z), .001)).clamp(0, 1);
+  const fraction = time.sub(timing.z).div(max(timing.w.sub(timing.z), .001)).clamp(0, 1).toVar();
+  const progress = fraction.mul(float(2).sub(fraction)).toVar();
   const height = mix(bounds.w, timing.x, progress);
   const x = positionGeometry.x.mul(bounds.z);
   const y = positionGeometry.y.mul(height).negate().add(timing.y.mul(progress));

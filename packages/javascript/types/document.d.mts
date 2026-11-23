@@ -9,6 +9,7 @@ export type InputValue = number | string | boolean;
 
 export interface ObjectPatch {
   inputs?: Record<string, InputValue | null>;
+  animate?: boolean;
   visible?: boolean;
   placement?: {x?: number; y?: number; angle?: number};
   bounds?: Bounds;

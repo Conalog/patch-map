@@ -263,11 +263,12 @@ function runtimeCore(admitted, projection, view, measureText) {
     return ref;
   }
 
-  function emit(ids, reason, keys, geometryIds, visibilityIds) {
+  function emit(ids, reason, keys, geometryIds, visibilityIds, immediate) {
     const change = {ids, reason, revision: ++revision};
     if (keys) change.keys = keys;
     if (geometryIds) change.geometryIds = geometryIds;
     if (visibilityIds) change.visibilityIds = visibilityIds;
+    if (immediate?.size) change.immediate = immediate;
     if (!subscriptions.length) return;
     // A listener can commit another change while this revision is being delivered.
     const recipients = subscriptions;
@@ -327,11 +328,12 @@ function runtimeCore(admitted, projection, view, measureText) {
     }
   }
 
-  function commitInputs(pending) {
+  function commitInputs(pending, pendingImmediate) {
     const changed = new Map();
     for (const [id, patch] of pending) {
       const current = inputs.get(id) ?? Object.create(null);
       const keys = [];
+      const immediate = pendingImmediate?.get(id);
       for (const [key, value] of patch) {
         if (value === null) {
           if (Object.hasOwn(current, key)) {
@@ -341,6 +343,9 @@ function runtimeCore(admitted, projection, view, measureText) {
         } else if (!Object.is(current[key], value)) {
           current[key] = value;
           keys.push(key);
+        } else if (typeof value === 'number' && immediate?.has(key)) {
+          // The renderer can still be moving toward this unchanged target.
+          keys.push(key);
         }
       }
       if (!keys.length) continue;
@@ -349,7 +354,11 @@ function runtimeCore(admitted, projection, view, measureText) {
     }
     if (duplicates?.size) {
       for (const [id, keys] of changed) {
-        for (const displayId of duplicates.get(id) ?? []) changed.set(displayId, keys);
+        const immediate = pendingImmediate?.get(id);
+        for (const displayId of duplicates.get(id) ?? []) {
+          changed.set(displayId, keys);
+          if (immediate) pendingImmediate.set(displayId, immediate);
+        }
       }
     }
     return changed;
@@ -372,8 +381,8 @@ function runtimeCore(admitted, projection, view, measureText) {
     return changed;
   }
 
-  function commitObjects(pendingInputs, pendingGeometry, pendingVisibility, publishValues) {
-    const keys = commitInputs(pendingInputs);
+  function commitObjects(pendingInputs, pendingGeometry, pendingVisibility, publishValues, pendingImmediate) {
+    const keys = commitInputs(pendingInputs, pendingImmediate);
     let geometryIds;
     let resized = false;
     for (const [id, next] of pendingGeometry ?? []) {
@@ -396,15 +405,16 @@ function runtimeCore(admitted, projection, view, measureText) {
       const ids = new Set(keys.keys());
       for (const id of geometryIds ?? []) ids.add(id);
       for (const id of visibilityIds ?? []) ids.add(id);
-      emit([...ids], 'objects', keys.size ? keys : undefined, geometryIds, visibilityIds);
+      emit([...ids], 'objects', keys.size ? keys : undefined, geometryIds, visibilityIds, pendingImmediate);
     } else if (geometryIds) emit([...geometryIds], resized ? 'geometry' : 'placement');
     else if (visibilityIds) emit([...visibilityIds], 'visibility');
-    else if (keys.size || publishValues) emit([...keys.keys()], 'values', keys);
+    else if (keys.size || publishValues) emit([...keys.keys()], 'values', keys, undefined, undefined, pendingImmediate);
   }
 
   function validateObjectPatch(patch, row = false) {
     if (!record(patch) || Object.keys(patch).some(key =>
-      !['inputs', 'visible', 'placement', 'bounds'].includes(key) && !(row && key === 'objectId'))) {
+      !['inputs', 'visible', 'placement', 'bounds', 'animate'].includes(key) && !(row && key === 'objectId')) ||
+      (Object.hasOwn(patch, 'animate') && typeof patch.animate !== 'boolean')) {
       throw new Error('INVALID_OBJECT_PATCH');
     }
   }
@@ -421,6 +431,7 @@ function runtimeCore(admitted, projection, view, measureText) {
       sharedGeometry = validateGeometryFields(patch);
     }
     const pendingInputs = new Map();
+    let pendingImmediate;
     let pendingGeometry;
     let pendingVisibility;
     let publishValues = !updates.length;
@@ -431,7 +442,17 @@ function runtimeCore(admitted, projection, view, measureText) {
       if (aliases?.has(id)) throw new Error(`UNKNOWN_OBJECT:${id}`);
       const owner = inputOwner(id);
       if (Object.hasOwn(change, 'inputs')) {
-        prepareInputs(pendingInputs, owner, sharedInputs ?? readInputs(change.inputs));
+        const entries = sharedInputs ?? readInputs(change.inputs);
+        prepareInputs(pendingInputs, owner, entries);
+        if (change.animate === false) {
+          const immediate = pendingImmediate?.get(owner) ?? new Set();
+          for (const [key] of entries) immediate.add(key);
+          (pendingImmediate ??= new Map()).set(owner, immediate);
+        } else if (pendingImmediate?.has(owner)) {
+          const immediate = pendingImmediate.get(owner);
+          for (const [key] of entries) immediate.delete(key);
+          if (!immediate.size) pendingImmediate.delete(owner);
+        }
         publishValues = true;
       }
       if (Object.hasOwn(change, 'placement') || Object.hasOwn(change, 'bounds')) {
@@ -446,7 +467,7 @@ function runtimeCore(admitted, projection, view, measureText) {
         prepareVisibility(pendingVisibility ??= new Map(), id, change.visible);
       }
     }
-    commitObjects(pendingInputs, pendingGeometry, pendingVisibility, publishValues);
+    commitObjects(pendingInputs, pendingGeometry, pendingVisibility, publishValues, pendingImmediate);
   }
 
   function subscribe(listener, service = false) {

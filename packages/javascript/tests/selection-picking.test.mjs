@@ -34,7 +34,8 @@ function linearPicker(order, frameTime = () => 0, duration = 200) {
         width: mesh.scale.x, height: -mesh.scale.y};
       const motion = mesh.userData.heightMotion;
       if (motion) {
-        const t = Math.max(0, Math.min(1, (frameTime() - motion.start) / duration));
+        const fraction = Math.max(0, Math.min(1, (frameTime() - motion.start) / duration));
+        const t = 1 - (1 - fraction) ** 2;
         pose.height += (motion.height - pose.height) * t;
         pose.x -= Math.sin(pose.angle) * motion.shiftY * t;
         pose.y += Math.cos(pose.angle) * motion.shiftY * t;

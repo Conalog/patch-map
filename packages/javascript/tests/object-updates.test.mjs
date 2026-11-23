@@ -58,7 +58,7 @@ test('rejected final rows preserve every state category, revision and notificati
     {objectId: 'I1', placement: {scaleX: 2}}, {objectId: 'I1', placement: {x: NaN}},
     {objectId: 'I1', bounds: {width: 1}}, {objectId: 'I1', bounds: {width: 1, height: 0}},
     {objectId: 'I1', bounds: {width: 1, height: 1, x: 0}},
-    {objectId: 'G1.0.0', placement: {x: 1}},
+    {objectId: 'G1.0.0', placement: {x: 1}}, {objectId: 'I1', animate: 'false'},
   ];
   for (const invalid of invalidRows) {
     const core = small(), original = core.object('I1'), changes = [];
@@ -81,6 +81,21 @@ test('rejected final rows preserve every state category, revision and notificati
     assert.throws(() => core.objects.updateMany([], patch));
   }
   assert.throws(() => core.objects.updateMany('I1', {}));
+});
+
+test('immediate writes apply per input key in batch order, including an unchanged target', () => {
+  const core = small(), changes = [];
+  core.subscribe(change => changes.push(change));
+  core.objects.update('I1', {inputs: {level: .5}});
+  core.objects.updateMany([
+    {objectId: 'I1', inputs: {level: .5, alternate: .6}, animate: false},
+    {objectId: 'I1', inputs: {alternate: .8}},
+    {objectId: 'E1', inputs: {level: .4}},
+  ]);
+  assert.deepEqual(changes[1].keys, new Map([['I1', ['level', 'alternate']], ['E1', ['level']]]));
+  assert.deepEqual(changes[1].immediate, new Map([['I1', new Set(['level'])]]));
+  core.objects.update('I1', {inputs: {level: .7}});
+  assert.equal(changes[2].immediate, undefined);
 });
 
 test('actual categories control event reasons and no-op input revisions remain observable', () => {

@@ -15,13 +15,14 @@ import {createSelectionModel} from './selection-model.mjs';
 import {createSelectionPicker} from './selection-picking.mjs';
 import {createSelectionPointer, selectionInteraction} from './selection-pointer.mjs';
 import {createViewHighlight} from './view-highlight.mjs';
+import {heightProgress} from './height-motion.mjs';
 
 const layer = {side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false};
 const baseLabelTexels = 256;
 const minTexelsPerEm = 32;
 
 function interpolate({from, to, start}, now, duration) {
-  const fraction = Math.max(0, Math.min(1, (now - start) / duration));
+  const fraction = heightProgress(now, start, duration);
   return fraction === 1 ? to : from + (to - from) * fraction;
 }
 
@@ -382,7 +383,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     node.dirtyElements.add(index);
   }
 
-  function acceptTarget(node, now, visible, keys, revision) {
+  function acceptTarget(node, now, visible, keys, revision, immediate) {
     const next = core.values(node.id);
     if (!visible || !node.visible) {
       node.tweens.clear();
@@ -396,11 +397,13 @@ export function mountViewer(container, options = {}, diagnostics) {
           continue;
         }
         const value = next[key];
-        if (Object.is(value, node.target[key]) && Object.hasOwn(node.target, key)) continue;
+        const animate = !immediate?.has(key);
+        if (Object.is(value, node.target[key]) && Object.hasOwn(node.target, key) &&
+            (animate || !node.tweens.has(key))) continue;
         const previous = node.tweens.get(key);
-        const from = previous?.gpu ? interpolate(previous, publishedAt, animationMs) : node.display[key];
+        const from = animate && previous?.gpu ? interpolate(previous, publishedAt, animationMs) : node.display[key];
         const height = node.heightInputs.get(key);
-        if (height && animationMs > 0 && typeof value === 'number' && typeof from === 'number' && from !== value) {
+        if (animate && height && animationMs > 0 && typeof value === 'number' && typeof from === 'number' && from !== value) {
           node.display[key] = from;
           const gpu = height.gpu && from >= 0 && from <= 1 && value >= 0 && value <= 1;
           node.tweens.set(key, {from, to: value, start: now, revision, started: false, gpu, indices: height.indices});
@@ -787,7 +790,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     const applied = onFrame ? [] : null;
     const effects = onFrame ? [] : null;
     function accept(node, change, visible) {
-      acceptTarget(node, now, visible, change?.keys ?? [], change?.revision);
+      acceptTarget(node, now, visible, change?.keys ?? [], change?.revision, change?.immediate);
       if (applied && change) {
         const deferred = change.keys.filter(key => node.tweens.get(key)?.revision === change.revision);
         applied.push([node.id, change.revision, deferred]);
@@ -936,6 +939,7 @@ export function mountViewer(container, options = {}, diagnostics) {
         const keys = change.keys?.get(id);
         if (keys) {
           if (!geometryChanged && !visibilityChanged && updateOffscreenLabels(node, keys, change.revision)) continue;
+          const immediate = change.immediate?.get(id);
           let pending = targetDirty.get(id);
           for (const key of keys) {
             if (!node.dependencies.has(key)) continue;
@@ -945,6 +949,8 @@ export function mountViewer(container, options = {}, diagnostics) {
             }
             pending.revision = change.revision;
             if (!pending.keys.includes(key)) pending.keys.push(key);
+            if (immediate?.has(key)) (pending.immediate ??= new Set()).add(key);
+            else pending.immediate?.delete(key);
           }
           // A compound move and input update must reach this owner together,
           // even when other objects exhaust the frame's value budget.

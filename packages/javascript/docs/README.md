@@ -238,6 +238,7 @@ viewer.objects.update('inv', {
 | Patch field | Meaning |
 |---|---|
 | `inputs` | Values keyed by names chosen in the appearance definition. Accepts finite numbers, strings, booleans and `null`. Omitted keys retain their values, `null` clears a key, and 0 sets a numeric zero. A definition can bind an individual element's visibility or height. Unknown input names are kept until cleared. |
+| `animate` | Optional boolean. Set to `false` to apply the supplied height inputs on their first frame without interpolation, including when resending the current target of an active animation. Applies to each row in a batch. |
 | `visible` | Boolean controlling the object's entire bound representation in this view, including repeated occurrences of its logical ID in the tree. Hiding a layout object preserves its values and its connections. |
 | `placement` | A partial `{x, y, angle}` for a placed layout object or a standalone decoration with placement. Each supplied coordinate must be finite. |
 | `bounds` | Both `width` and `height` in diagram units, finite and positive. Resizing uses the object's existing top-left pivot. Cells, decorations, unplaced equipment and tree nodes retain their authored or projected geometry. |
@@ -250,7 +251,9 @@ exception is reported after the accepted change. An update affects this viewer's
 runtime. The host owns persistence and can pass shared inputs to each open view.
 
 The viewer option `animationMs` sets how long a rectangle or image takes to
-reach a new numeric `frame.heightFraction`. It defaults to 0 (immediate).
+reach a new numeric `frame.heightFraction` with quadratic ease-out. It defaults
+to 0 (immediate). If repeated rows supply the same input, the last row controls
+both its target and whether it animates.
 A text label shows the new value on the first frame that applies the update,
 even when a bar uses the same input. A change used only for text ends there.
 
