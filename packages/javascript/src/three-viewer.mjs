@@ -210,6 +210,7 @@ export function mountViewer(container, options = {}, diagnostics) {
   const picker = createSelectionPicker(pickOrder, () => publishedAt, animationMs);
   const clicks = createViewerSignal();
   const errors = createViewerSignal();
+  const assetChanges = createViewerSignal();
   const pointer = createSelectionPointer({interaction, selection, view: () => published, picker,
     onClick(event) { if (clicks.observed) clicks.emit(Object.freeze(event)); },
     pan(dx, dy) { viewport.dragPanBy([dx, dy]); },
@@ -282,6 +283,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     logicalChanges?.clear();
     dirty.clear();
     clicks.clear();
+    assetChanges.clear();
     try {
       if (error && stats.frames > 0) errors.emit(error);
     } finally {
@@ -298,23 +300,59 @@ export function mountViewer(container, options = {}, diagnostics) {
     return mesh;
   }
 
-  function loadImage(key, objectId) {
-    if (!images.has(key)) {
-      const asset = Object.hasOwn(assets, key) ? assets[key] : undefined;
-      const image = {key, temporary: !asset, owners: new Map(), ready: false, failed: false, texture: null};
-      function complete(failed) {
-        if (stats.disposed || images.get(key) !== image) return;
-        image.ready = !failed;
-        image.failed = failed;
-        if (failed) stats.assetErrors++;
-        for (const id of image.owners.keys()) dirty.add(id);
-        request();
-      }
-      image.texture = new THREE.TextureLoader().load(asset?.source ?? key, () => complete(false), undefined, () => complete(true));
-      image.texture.colorSpace = THREE.SRGBColorSpace;
-      images.set(key, image);
+  function publishAssetChange(image) {
+    if (!image.temporary && assetChanges.observed) {
+      assetChanges.emit(Object.freeze({id: image.key, status: image.status}));
     }
-    const image = images.get(key);
+  }
+
+  async function reloadHttpImage(url) {
+    const response = await fetch(url, {cache: 'reload', signal: lifetime.signal});
+    if (!response.ok) throw new Error('IMAGE_REQUEST_FAILED');
+    const blob = await response.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    try {
+      const bitmap = new Image();
+      bitmap.src = objectUrl;
+      await bitmap.decode();
+      return bitmap;
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+
+  function startImageLoad(image, retry = false) {
+    function complete(bitmap) {
+      if (stats.disposed || images.get(image.key) !== image) return;
+      image.status = bitmap ? 'ready' : 'failed';
+      if (bitmap) {
+        image.texture.image = bitmap;
+        image.texture.needsUpdate = true;
+      } else stats.assetErrors++;
+      for (const id of image.owners.keys()) dirty.add(id);
+      request();
+      publishAssetChange(image);
+    }
+    if (retry && /^(?:https?:\/\/|\/)/i.test(image.source)) {
+      void reloadHttpImage(image.source).then(complete, () => complete());
+    } else {
+      new THREE.ImageLoader().load(image.source, complete, undefined, () => complete());
+    }
+  }
+
+  function loadImage(key, objectId) {
+    let image = images.get(key);
+    if (!image) {
+      const asset = Object.hasOwn(assets, key) ? assets[key] : undefined;
+      const texture = new THREE.Texture();
+      texture.colorSpace = THREE.SRGBColorSpace;
+      image = {key, source: asset?.source ?? key, temporary: !asset, owners: new Map(), status: 'loading', texture};
+      images.set(key, image);
+      startImageLoad(image);
+      if (asset && assetChanges.observed) queueMicrotask(() => {
+        if (images.get(key) === image && image.status === 'loading') publishAssetChange(image);
+      });
+    }
     image.owners.set(objectId, (image.owners.get(objectId) ?? 0) + 1);
     if (image.temporary) unusedImages.delete(image);
     return image;
@@ -353,7 +391,7 @@ export function mountViewer(container, options = {}, diagnostics) {
         element.color = color;
       }
     }
-    mesh.visible &&= element.image?.ready === true;
+    mesh.visible &&= element.image?.status === 'ready';
   }
 
   function buildScene() {
@@ -1047,6 +1085,7 @@ export function mountViewer(container, options = {}, diagnostics) {
 
   const subscriptions = {
     click: clicks.subscribe,
+    assetchange: assetChanges.subscribe,
     selectionchange: selection.subscribe,
     objectschange: core.onObjectsChange,
     gesture: pointer.api.onGesture,
@@ -1057,6 +1096,22 @@ export function mountViewer(container, options = {}, diagnostics) {
   };
   const handle = {
     objects: core.objects,
+    assets: Object.freeze({
+      get(id) {
+        if (stats.disposed) throw new Error('DISPOSED');
+        const image = images.get(id);
+        return image && !image.temporary ? image.status : undefined;
+      },
+      retry(id) {
+        if (stats.disposed) throw new Error('DISPOSED');
+        const image = images.get(id);
+        if (!image || image.temporary || image.status !== 'failed') return false;
+        image.status = 'loading';
+        startImageLoad(image, true);
+        publishAssetChange(image);
+        return true;
+      },
+    }),
     structure: core.structure,
     camera: viewport.camera,
     selection: selection.api,
@@ -1094,7 +1149,7 @@ export function mountViewer(container, options = {}, diagnostics) {
         selectedIds: stats.disposed ? [] : selection.api.get(),
         camera: {zoom: view.zoom, pan: {x: view.x, y: view.y}},
         renderer: {...renderer?.info.memory},
-        assets: [...images].map(([id, image]) => ({id, ready: image.ready, failed: image.failed})),
+        assets: [...images].map(([id, image]) => ({id, ready: image.status === 'ready', failed: image.status === 'failed'})),
         objects: pickOrder.map(node => {
           const display = {...node.display};
           for (const [key, tween] of node.tweens) {

@@ -19,6 +19,11 @@ async function run() {
   if (!host) throw new Error('Missing host');
   const viewer = createViewer(host, {document, backend: 'webgl2', camera: {animate: false}, ariaLabel: 'Test map'});
   try {
+    const offAsset = viewer.on('assetchange', ({id, status}) => {
+      if (viewer.assets.get(id) !== status) throw new Error('Unexpected asset state');
+    });
+    if (viewer.assets.get('unknown') !== undefined || viewer.assets.retry('unknown')) throw new Error('Unknown asset');
+    offAsset();
     let revision = 0;
     let selected: readonly string[] = [];
     const stop = viewer.on('objectschange', event => { revision = event.revision; });

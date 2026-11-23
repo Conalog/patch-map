@@ -26,6 +26,7 @@ export function createViewer(host: HTMLElement, options: ViewerOptions): Viewer;
 
 export interface Viewer {
   readonly objects: ViewerObjects;
+  readonly assets: ViewerAssets;
   readonly structure: StructureQueries;
   readonly camera: ViewerCamera;
   readonly selection: ViewerSelection;
@@ -34,6 +35,13 @@ export interface Viewer {
   readonly ready: Promise<void>;
   on<E extends keyof ViewerEvents>(type: E, listener: (event: ViewerEvents[E]) => void): () => void;
   dispose(): void;
+}
+
+export type ViewerAssetStatus = 'loading' | 'ready' | 'failed';
+
+export interface ViewerAssets {
+  get(id: string): ViewerAssetStatus | undefined;
+  retry(id: string): boolean;
 }
 
 export type ObjectAppearance =
@@ -175,6 +183,7 @@ interface PointerSample {
 
 export interface ViewerEvents {
   click: Readonly<{objectId: string | null}>;
+  assetchange: Readonly<{id: string; status: ViewerAssetStatus}>;
   selectionchange: Readonly<{
     selected: readonly string[];
     added: readonly string[];

@@ -45,7 +45,7 @@ export async function verifyViewerInterface(page) {
   });
   try {
     assert.deepEqual(mounted, {before: undefined, earlyError: 'DISPOSED',
-      keys: ['camera','dispose','highlight','interaction','objects','on','ready','selection','structure'],
+      keys: ['assets','camera','dispose','highlight','interaction','objects','on','ready','selection','structure'],
       selectionKeys: ['add','clear','get','remove','set','toggle'], interactionKeys: ['cancelGesture','configure'],
       initial: {center: [105, 65], zoom: 2, rotation: 0}, canvasName: 'Panel layout', accepted: 0,
       sameCoordinates: true, fill: '#e6bd67', changes: [{revision: 1, ids: ['roof.0.2']}],
