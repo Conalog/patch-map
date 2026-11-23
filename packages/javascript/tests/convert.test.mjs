@@ -238,7 +238,7 @@ test('converted grid shares input definitions and preserves connections and loca
 test('conversion flattens metadata and filters panel-group metadata only', () => {
   const blueprint = [
     {id: 'inverter', type: 'item', attrs: {display: 'inverter', metadata: {
-      size: 2, spec: {model: 'inverter-model'}, inverterType: 'string',
+      size: 2, spec: {model: 'inverter-model', capacity: 250}, inverterType: 'string',
     }}},
     {id: 'roof', type: 'grid', cells: [[1, 1]], attrs: {
       x: 10, display: 'panelGroup', label: 'authored', metadata: {
@@ -258,7 +258,7 @@ test('conversion flattens metadata and filters panel-group metadata only', () =>
   assert.deepEqual(byId.get('roof').cellBounds, {width: 40, height: 80});
   assert.equal(byId.get('roof').placement.x, 10);
   assert.deepEqual(byId.get('inverter').attributes, {
-    display: 'inverter', size: 2, spec: {model: 'inverter-model'}, inverterType: 'string',
+    display: 'inverter', size: 2, spec: {capacity: 250}, inverterType: 'string',
   });
   assert.deepEqual(byId.get('edge').attributes, {display: 'edge', parent: 'inverter'});
   assert.deepEqual(byId.get('empty').attributes, {display: 'edge'});
@@ -267,6 +267,59 @@ test('conversion flattens metadata and filters panel-group metadata only', () =>
   const core = createDocumentCore(document);
   try {
     assert.equal(core.structure.parentOf('edge'), 'inverter');
+  } finally { core.dispose(); }
+});
+
+test('conversion moves inverter wiring to scoped structural nodes and resolves string parents', () => {
+  const inverter = id => ({id, type: 'item', attrs: {display: 'inverter', metadata: {
+    inverterType: 'string', spec: {model: 'legacy-model'}, strings: ['cached-only'],
+    wiring: {dcSwitches: [{id: 'dc', name: 'DC1', mppts: [{id: 'mppt', name: 'MPPT1'}]}]},
+  }}});
+  const string = (id, parent) => ({id, type: 'relations', attrs: {display: 'string', metadata: {parent}},
+    links: [{source: 'roof.0.0', target: 'roof.0.1'}]});
+  const {document, targets, losses} = convertBlueprint([
+    {id: 'roof', type: 'grid', cells: [[1, 1]], item: {size: 20}},
+    inverter('i1'), inverter('i2'),
+    string('s1', 'i1:dc:mppt'), string('s2', 'i2:dc:mppt'), string('direct', 'i1'),
+  ]);
+  assert.equal(losses.length, 0);
+  assert.deepEqual(document.structure.find(({id}) => id === 'i1').attributes,
+    {display: 'inverter', inverterType: 'string'});
+  assert.deepEqual(targets.get('i1').attrs.metadata.strings, ['cached-only']);
+  assert.equal(targets.get('i1').attrs.metadata.spec.model, 'legacy-model');
+  assert.ok(document.appearance.layoutView.scene.every(({ref}) => !ref.includes(':')));
+  const core = createDocumentCore(document);
+  try {
+    for (const [owner, stringId] of [['i1', 's1'], ['i2', 's2']]) {
+      const dc = `${owner}:dc`, mppt = `${dc}:mppt`;
+      assert.equal(core.structure.parentOf(dc), owner);
+      assert.equal(core.structure.parentOf(mppt), dc);
+      assert.equal(core.structure.parentOf(stringId), mppt);
+      assert.equal(core.structure.get(mppt).placement, null);
+      assert.deepEqual(core.structure.get(mppt).attributes, {display: 'mppt', label: 'MPPT1'});
+      assert.deepEqual(core.structure.serialMembersOf(stringId), ['roof.0.0', 'roof.0.1']);
+    }
+    assert.equal(core.structure.parentOf('direct'), 'i1');
+  } finally { core.dispose(); }
+});
+
+test('duplicate MPPT IDs leave the string connection available and report unresolved hierarchy', () => {
+  const {document, losses} = convertBlueprint([
+    {id: 'roof', type: 'grid', cells: [[1, 1]], item: {size: 20}},
+    {id: 'inv', type: 'item', attrs: {display: 'inverter', metadata: {
+      inverterType: 'string',
+      wiring: {dcSwitches: [{id: 'dc', mppts: [{id: 'mppt'}, {id: 'mppt'}]}]},
+    }}},
+    {id: 'str', type: 'relations', attrs: {display: 'string', metadata: {parent: 'inv:dc:mppt'}},
+      links: [{source: 'roof.0.0', target: 'roof.0.1'}]},
+  ]);
+  assert.deepEqual(losses.map(({id, field}) => [id, field]), [
+    ['inv', 'attrs.metadata.wiring'], ['str', 'attrs.metadata.parent'],
+  ]);
+  const core = createDocumentCore(document);
+  try {
+    assert.equal(core.structure.parentOf('str'), undefined);
+    assert.deepEqual(core.structure.serialMembersOf('str'), ['roof.0.0', 'roof.0.1']);
   } finally { core.dispose(); }
 });
 

@@ -73,6 +73,10 @@ Stored placement contains `x`, `y` and `angle`. Legacy `attrs.scaleX` and
 Metadata fields are written directly to the converted object or grid
 `attributes`. An existing attribute takes precedence for a duplicate key.
 For `display: 'panelGroup'`, imported metadata omits `size` and `spec.model`.
+For `display: 'inverter'`, the importer omits the model and cached string list.
+DC switches and MPPTs become unplaced objects in `structure`. Scoped string
+parents become hierarchy edges from the MPPT to the original connection.
+Other inverter specification fields are preserved.
 Child components retain their local offsets, and unsupported child rotations are
 reported in `losses`. Standalone text starts at its authored origin and uses
 `style.fill` with a black default. Pixi item and grid text use `tint` with a white

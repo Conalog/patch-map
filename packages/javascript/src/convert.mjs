@@ -2,6 +2,7 @@ import chroma from 'chroma-js';
 import {builtinImageAlias, isBuiltinImage} from './builtin-images.mjs';
 import {blueprintFrame, blueprintRotation, hasBlueprintScale} from './blueprint-frame.mjs';
 import {blueprintText, blueprintTextColor} from './blueprint-text.mjs';
+import {inverterWiringNodes} from './blueprint-wiring.mjs';
 import {isImageSource} from './image-source.mjs';
 const SIDES = ['top', 'right', 'bottom', 'left'];
 const plain = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -129,6 +130,7 @@ export function convertBlueprint(data, options = {}) {
   const sharedDefinitions = new Map();
   const storedImages = new Set();
   const inputGroups = new Map();
+  const inverterWiring = new Map();
   const resolveColor = (value) => cssColor(options.resolveColor ? options.resolveColor(value) : value);
   const loss = (id, field, reason) => losses.push({ id, field, reason });
   function imageUrl(source) {
@@ -438,12 +440,25 @@ export function convertBlueprint(data, options = {}) {
           metadataAttrs.spec = spec;
         }
       }
+      const attributes = { ...metadataAttrs, ...attrs };
+      if (attributes.display === 'inverter') {
+        inverterWiring.set(id, {type: attributes.inverterType, wiring: attributes.wiring});
+        delete attributes.strings;
+        delete attributes.wiring;
+        delete attributes.model;
+        if (plain(attributes.spec) && Object.hasOwn(attributes.spec, 'model')) {
+          const spec = { ...attributes.spec };
+          delete spec.model;
+          if (Object.keys(spec).length) attributes.spec = spec;
+          else delete attributes.spec;
+        }
+      }
       const row = {
         id,
         kind: grid ? 'grid' : 'object',
         placement:
           item.attrs?.x === null && item.attrs?.y === null ? null : placement(transform, id),
-        attributes: { ...metadataAttrs, ...attrs },
+        attributes,
       };
       if (grid) {
         if (
@@ -554,11 +569,33 @@ export function convertBlueprint(data, options = {}) {
       },
     });
   }
+  const logicalParents = new Map();
+  const mpptIds = new Set();
+  for (const [inverterId, {type, wiring}] of inverterWiring) {
+    if (!objectIds.has(inverterId)) continue;
+    const report = reason => loss(inverterId, 'attrs.metadata.wiring', reason);
+    for (const {id, parent, attributes} of inverterWiringNodes(inverterId, type, wiring, report)) {
+      if (ids.has(id) || !objectIds.has(parent)) {
+        report(`wiring node with duplicate ID or unresolved parent omitted: ${id}`);
+        continue;
+      }
+      reserve(id);
+      objectIds.add(id);
+      logicalParents.set(id, parent);
+      if (attributes.display === 'mppt') mpptIds.add(id);
+      document.structure.push({kind: 'object', id, placement: null, attributes});
+    }
+  }
   for (const id of [...objectIds, ...connections]) {
     const target = targets.get(id);
-    const parent = target?.attrs?.metadata?.parent;
-    if (typeof parent !== 'string' || (!objectIds.has(parent) && !connections.has(parent)))
+    const parent = logicalParents.get(id) ?? target?.attrs?.metadata?.parent;
+    if (typeof parent !== 'string' || !parent) continue;
+    const scopedStringParent = target?.display === 'string' && parent.includes(':');
+    const parentExists = scopedStringParent ? mpptIds.has(parent) : objectIds.has(parent) || connections.has(parent);
+    if (!parentExists) {
+      loss(id, 'attrs.metadata.parent', 'unresolved hierarchy parent omitted');
       continue;
+    }
     let hierarchyId = `${id}:parent`;
     while (ids.has(hierarchyId)) hierarchyId += ':parent';
     ids.add(hierarchyId);
