@@ -308,7 +308,7 @@ test('conversion resolves scoped string parents and gives colliding wiring nodes
   } finally { core.dispose(); }
 });
 
-test('hierarchy UUIDs are stable across reconversion and moving a DC switch and an MPPT', () => {
+test('hierarchy Nano IDs are stable across reconversion and moving a DC switch and an MPPT', () => {
   function makeBlueprint(moved) {
     const dc1 = {id: 'dc1', mppts: moved ? [] : [{id: 'tracker'}]};
     const dc2 = {id: 'dc2', mppts: moved ? [{id: 'tracker'}] : []};
@@ -328,7 +328,7 @@ test('hierarchy UUIDs are stable across reconversion and moving a DC switch and 
   const hierarchies = original.document.structure.filter(row => row.kind === 'hierarchy');
   assert.equal(hierarchies.length, 4);
   for (const {id, target} of hierarchies) {
-    assert.match(id, /^[\da-f]{8}-[\da-f]{4}-5[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/);
+    assert.match(id, /^[A-Za-z0-9_-]{21}$/);
     assert.equal(reparented.document.structure.find(row => row.kind === 'hierarchy' && row.target === target)?.id, id);
   }
   for (const [{document, losses}, moved] of [[original, false], [reparented, true]]) {
@@ -350,6 +350,8 @@ test('conversion reserves authored IDs when allocating hierarchy IDs', () => {
     {id: 'child', type: 'item', attrs: {metadata: {parent: 'parent'}}},
   ];
   const baseline = convertBlueprint(source).document.structure.find(row => row.kind === 'hierarchy');
+  // Preserve generated IDs across dependency upgrades as well as repeated imports.
+  assert.equal(baseline.id, 'iNwP50u0_uzNL6NUI-VVH');
   const blocked = [...source, {id: baseline.id, type: 'item'}];
   const {document, losses} = convertBlueprint(blocked);
   const edge = document.structure.find(row => row.kind === 'hierarchy');

@@ -31,7 +31,7 @@ test('v1 import preserves occupancy, source paint order, rotated placement, per-
   assert.deepEqual([grid.rows,grid.columns,grid.emptyCells],[1,3,[[0,1]]]);
   assert.equal(grid.placement.angle,135);
   const {id: edgeId, ...edge} = document.structure[3];
-  assert.match(edgeId, /^[\da-f]{8}-[\da-f]{4}-5[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/);
+  assert.match(edgeId, /^[A-Za-z0-9_-]{21}$/);
   assert.deepEqual(edge,{kind:'hierarchy',source:'I',target:'S'});
   assert.deepEqual(document.appearance.layoutView.scene.map(row=>row.ref),['G','I','S']);
   assert.equal(document.appearance.definitions.G.elements[0].orientation,undefined);
