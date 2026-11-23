@@ -35,7 +35,7 @@ await viewer.ready;
 // When the host unmounts, call viewer.dispose().
 ```
 
-Give each host a nonzero size. Use `view: 'treeView'` for a second, independently controlled tree. Each viewer returns `objects`, `assets`, `structure`, `camera`, `selection`, `interaction`, `highlight`, `on`, `ready` and `dispose`. [Interactive layout example](../examples/storage-v1.html)
+Give each host a nonzero size. Use `view: 'treeView'` for a second, independently controlled tree. Each viewer returns `objects`, `structure`, `camera`, `selection`, `interaction`, `highlight`, `on`, `ready` and `dispose`. [Interactive layout example](../examples/storage-v1.html)
 
 ## Import an existing blueprint
 
@@ -504,14 +504,7 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
   resize and idempotent dispose.
   An interrupted height animation begins from the last rendered value. A hidden
   object's first visible frame and text returning from LOD use the latest value.
-  Images are omitted until loaded. Image requests continue independently of `ready`.
-  For an image registered in `appearance.assets`, `viewer.assets.get(id)` returns
-  `loading`, `ready`, `failed`, or `undefined` if the viewer has not used that ID.
-  Subscribe with `viewer.on('assetchange', ({id, status}) => …)` and read `get`
-  for requests that began before subscribing. `viewer.assets.retry(id)` starts
-  a fresh request for a failed asset and returns `true`. It returns `false` for
-  any other state. Successful retries redraw the objects using that asset in
-  the current view. Transient URLs used directly as inputs are internal.
+  Failed images are omitted and reported by asset ID in `diagnostics.snapshot().assets`.
 - Benchmarks import `createDiagnosticViewer` from `@conalog/patch-map/diagnostics`. It returns the same service handle with an additional `diagnostics` property providing live read-only stats, the mounted canvas, captured frame, core inspection and `snapshot()`. Set `capture` or pass `onFrame` to that factory to enable readback or frame instrumentation. With an `onFrame` observer, `logical` reports the latest
   offscreen-only revision per object since the previous frame. These updates
   do not request an extra draw.
