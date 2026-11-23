@@ -127,6 +127,7 @@ export function convertBlueprint(data, options = {}) {
     relationRecords = [],
     sceneById = new Map();
   const assetBySource = new Map();
+  const imageReferences = new Map();
   const resolveColor = (value) => cssColor(options.resolveColor ? options.resolveColor(value) : value);
   const loss = (id, field, reason) => losses.push({ id, field, reason });
   function imageUrl(source) {
@@ -134,17 +135,6 @@ export function convertBlueprint(data, options = {}) {
     if (typeof key !== 'string') return null;
     const url = options.resolveImage?.(key) ?? builtinImageAlias(key) ?? key;
     return isBuiltinImage(url) || isImageSource(url) ? url : null;
-  }
-  function registerAsset(source) {
-    const url = imageUrl(source);
-    if (!url) return null;
-    if (isBuiltinImage(url)) return url;
-    if (!assetBySource.has(url)) {
-      const name = `asset-${assetBySource.size + 1}`;
-      assetBySource.set(url, name);
-      appearance.assets[name] = { source: url };
-    }
-    return assetBySource.get(url);
   }
   function reserve(id) {
     if (typeof id !== 'string' || !id || ids.has(id)) fail(id, 'id', 'duplicate or invalid ID');
@@ -229,7 +219,7 @@ export function convertBlueprint(data, options = {}) {
         );
       let imageIndex = 0;
       const addImage = (source, variant) => {
-        const asset = registerAsset(source);
+        const asset = imageUrl(source);
         const dynamic = component.type === 'icon' && !variant;
         if (!asset && (!dynamic || sourceKey(source) != null)) {
           loss(id, `components.${componentId}.source`, 'unresolved image asset');
@@ -239,10 +229,11 @@ export function convertBlueprint(data, options = {}) {
         imageIndex++;
         const visibleKey = dynamic ? inputKey('visible') : `${role}Image${imageIndex}Visible`;
         inputs[visibleKey] = Boolean(asset) && !variant && component.show !== false;
-        if (asset) binding.variants[key] = { visibleKey, asset };
+        const variantBinding = asset ? { visibleKey, asset } : null;
+        if (variantBinding) binding.variants[key] = variantBinding;
         if (dynamic) binding.imageVisibleKey = visibleKey;
         const tint = resolveColor(variant?.tint ?? component.tint ?? 0xffffff);
-        elements.push({
+        const element = {
           ...base,
           id: `${componentId}:asset:${imageIndex}`,
           kind: 'image',
@@ -251,7 +242,12 @@ export function convertBlueprint(data, options = {}) {
           frame: overrideFrame(frame, variant?.frame),
           visible: { input: visibleKey },
           tint: component.type === 'icon' ? {input: inputKey('tint'), fallback: tint} : tint,
-        });
+        };
+        elements.push(element);
+        if (variantBinding && !isBuiltinImage(asset)) {
+          if (!imageReferences.has(asset)) imageReferences.set(asset, []);
+          imageReferences.get(asset).push({ element, variantBinding });
+        }
       };
       const source = component.source ?? {};
       if (
@@ -543,6 +539,22 @@ export function convertBlueprint(data, options = {}) {
   appearance.layoutView.scene = [...targets.keys()].flatMap((id) =>
     sceneById.has(id) ? [sceneById.get(id)] : [],
   );
+  let sharedAssetCount = 0;
+  for (const [source, references] of imageReferences) {
+    if (references.length === 1) {
+      assetBySource.set(source, source);
+      continue;
+    }
+    const name = `asset-${++sharedAssetCount}`;
+    appearance.assets[name] = { source };
+    assetBySource.set(source, name);
+    for (const {element, variantBinding} of references) {
+      if (typeof element.asset === 'string') element.asset = name;
+      else element.asset.fallback = name;
+      variantBinding.asset = name;
+    }
+  }
+  imageReferences.clear();
   return { document, initialInputs, losses, targets, resolveColor,
     resolveAsset(source) {
       const url = imageUrl(source);

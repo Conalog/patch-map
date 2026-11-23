@@ -10,8 +10,7 @@ import {createOrderedBatches, meshBounds} from './rect-batch.mjs';
 import {createGlyphAtlas} from './glyph-atlas.mjs';
 import {defaultTextFont, loadDefaultFont} from './default-font.mjs';
 import {layoutTextFrame, resolveTextPolicy, textLayout, usesAutoTextFrame} from './text-layout.mjs';
-import {isImageSource} from './image-source.mjs';
-import {isBuiltinImage} from './builtin-images.mjs';
+import {isImageReference} from './image-source.mjs';
 import {builtinImageSource} from './builtin-image-source.mjs';
 import {drawBackend, openBackend} from './three-backend.mjs';
 import {createSelectionModel} from './selection-model.mjs';
@@ -300,12 +299,12 @@ export function mountViewer(container, options = {}, diagnostics) {
     return mesh;
   }
 
-  function loadImage(key, objectId) {
+  function loadImage(key, objectId, authored = false) {
     if (!images.has(key)) {
       const asset = Object.hasOwn(assets, key) ? assets[key] : undefined;
       const builtin = builtinImageSource(key);
       const source = builtin ?? (asset ? builtinImageSource(asset.source) ?? asset.source : key);
-      const image = {key, temporary: !asset && !builtin, owners: new Map(), ready: false, failed: false, texture: null};
+      const image = {key, temporary: !authored && !asset && !builtin, owners: new Map(), ready: false, failed: false, texture: null};
       function complete(failed) {
         if (stats.disposed || images.get(key) !== image) return;
         image.ready = !failed;
@@ -345,8 +344,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     }
     if (definition.asset.input !== undefined) {
       const source = resolve(definition.asset, inputs);
-      const key = typeof source === 'string' && (isBuiltinImage(source) || Object.hasOwn(assets, source) || isImageSource(source))
-        ? source : bindingFallback(definition.asset);
+      const key = isImageReference(source, assets) ? source : bindingFallback(definition.asset);
       setImage(node, element, key);
     }
     if (definition.tint?.input !== undefined) {
@@ -378,7 +376,7 @@ export function mountViewer(container, options = {}, diagnostics) {
           if (imageTint != null) material.color.set(imageTint);
           const mesh = meshFor(material, group, definition.kind, !binding.decoration);
           const asset = definition.kind === 'image' ? bindingFallback(definition.asset) : undefined;
-          const image = asset ? loadImage(asset, entry.id) : null;
+          const image = asset ? loadImage(asset, entry.id, true) : null;
           if (image) mesh.material.map = image.texture;
           return {definition, mesh, image, autoFrame: definition.kind === 'text' && usesAutoTextFrame(definition.frame, object),
             textPolicy: definition.kind === 'text' ? resolveTextPolicy(definition, {}) : null,

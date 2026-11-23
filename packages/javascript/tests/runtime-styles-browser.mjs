@@ -5,13 +5,13 @@ export async function verifyRuntimeStyles(page) {
     const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const svg = width => 'data:image/svg+xml,' + encodeURIComponent(
       `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect fill="white" width="${width}" height="24"/></svg>`);
-    const replacement = svg(12);
+    const fallback = svg(24), replacement = svg(12);
     const host = document.body.appendChild(document.createElement('div'));
     host.style.cssText = 'position:fixed;left:0;top:0;width:200px;height:90px';
     const structure = [['a', 10], ['b', 60], ['label', 110]].map(([id, x]) => ({
       kind: 'object', id, bounds: {width: 40, height: 60}, placement: {x, y: 10},
     }));
-    const icon = {id: 'icon', kind: 'image', asset: {input: 'source', fallback: 'default'},
+    const icon = {id: 'icon', kind: 'image', asset: {input: 'source', fallback},
       tint: {input: 'tint', fallback: '#fff'}, frame: {width: 40, height: 40}};
     const text = {id: 'text', kind: 'text', text: '88', fill: '#fff',
       font: {size: {input: 'size', fallback: 10}}};
@@ -19,8 +19,7 @@ export async function verifyRuntimeStyles(page) {
     const scene = structure.map(({id}) => ({ref: id, definition: id === 'label' ? 'label' : 'icon'}));
     const viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, capture: true, pixelRatio: 1,
       initialCamera: {pan: {x: 0, y: 0}, zoom: 1},
-      document: {schemaVersion: 1, structure, appearance: {assets: {default: {source: svg(24)}},
-        definitions, layoutView: {scene}}}});
+      document: {schemaVersion: 1, structure, appearance: {definitions, layoutView: {scene}}}});
     const ctx = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
     ctx.canvas.width = 200;
     ctx.canvas.height = 90;
@@ -44,7 +43,7 @@ export async function verifyRuntimeStyles(page) {
     try {
       await viewer.ready;
       const assets = () => viewer.diagnostics.snapshot().assets;
-      await waitFor(() => assets().some(asset => asset.id === 'default' && asset.ready));
+      await waitFor(() => assets().some(asset => asset.id === fallback && asset.ready));
       const initial = sample();
       const ids = ['a', 'b'];
       viewer.objects.updateMany(ids, {inputs: {tint: '#ff0000'}});
@@ -67,7 +66,13 @@ export async function verifyRuntimeStyles(page) {
       viewer.objects.update('b', {inputs: {source: null, tint: null}});
       viewer.objects.update('label', {inputs: {size: null}});
       await waitFor(() => assets().every(asset => asset.id !== replacement) && sample().ink === initial.ink);
-      return {initial, tinted, replaced, unbatched, reset: sample(), sharedWhileHidden};
+      const reset = sample();
+      viewer.objects.update('b', {visible: false});
+      await waitFor(() => viewer.diagnostics.snapshot().objects.find(object => object.id === 'b').visible === false);
+      const fallbackWhileHidden = assets().some(asset => asset.id === fallback && asset.ready);
+      viewer.objects.update('b', {visible: true});
+      await waitFor(() => sample().neighbor[0] === 255);
+      return {initial, tinted, replaced, unbatched, reset, sharedWhileHidden, fallbackWhileHidden};
     } finally {
       viewer.dispose();
       host.remove();
@@ -81,6 +86,7 @@ export async function verifyRuntimeStyles(page) {
   assert.deepEqual(result.replaced.neighbor, [255, 0, 0]);
   assert.ok(result.replaced.ink >= 3 * result.initial.ink && result.initial.ink > 0);
   assert.equal(result.sharedWhileHidden, 1);
+  assert.equal(result.fallbackWhileHidden, true);
   assert.deepEqual(result.unbatched, [0, 255, 0]);
   assert.deepEqual(result.reset.neighbor, result.initial.neighbor);
   assert.equal(result.reset.ink, result.initial.ink);

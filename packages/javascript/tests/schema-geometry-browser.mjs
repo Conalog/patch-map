@@ -168,8 +168,8 @@ export async function verifySchemaImageOrientation(page) {
       {x:480,y:230,angle:45,orientation:'readable'},
     ];
     const doc={schemaVersion:1,structure:poses.map(({orientation,...placement},i)=>({kind:'object',id:'image'+i,placement,bounds:{width:60,height:60}})),
-      appearance:{assets:{icon:{source}},definitions:{},layoutView:{scene:poses.map(({orientation},i)=>({ref:'image'+i,
-        definition:{elements:[{id:'icon',kind:'image',asset:'icon',orientation}]}}))}}};
+      appearance:{definitions:{},layoutView:{scene:poses.map(({orientation},i)=>({ref:'image'+i,
+        definition:{elements:[{id:'icon',kind:'image',asset:source,orientation}]}}))}}};
     const viewer=createDiagnosticViewer(host,{document:doc,backend:window.patchmapBackend,capture:true,pixelRatio:1,
       initialCamera:{pan:{x:0,y:0},zoom:1}});
     try {

@@ -62,6 +62,7 @@ export interface RectangleElement extends ElementFields {
 
 export interface ImageElement extends ElementFields {
   kind: 'image';
+  /** Registered asset name, built-in reference, or direct image URL. */
   asset: BoundStyle<string>;
   tint?: BoundStyle<string | number>;
 }

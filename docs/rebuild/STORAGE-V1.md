@@ -19,7 +19,7 @@
 
 ## 두 뷰의 표현
 
-`appearance` 바로 아래에 `assets`, `definitions`, `layoutView`, `treeView`를 둔다. 표현은 구조 ID를 `ref`로 참조한다. `definition`은 정의 이름이나 인라인 객체를 받는다. 객체 정의는 순서 있는 `elements`에 `rect`, `text`, `image`를 조합한다. 몸체와 값 막대 모두 `rect`를 사용한다. 외부 자산은 이름을 통해 `assets[name].source`를 참조한다. 내장 SVG는 `image.asset` 또는 입력 바인딩의 `fallback`에 `builtin:object`, `builtin:device`, `builtin:loading`, `builtin:warning`, `builtin:wifi`를 지정한다.
+`appearance` 바로 아래에 `assets`, `definitions`, `layoutView`, `treeView`를 둔다. 표현은 구조 ID를 `ref`로 참조한다. `definition`은 정의 이름이나 인라인 객체를 받는다. 객체 정의는 순서 있는 `elements`에 `rect`, `text`, `image`를 조합한다. 몸체와 값 막대 모두 `rect`를 사용한다. 외부 이미지는 직접 URL을 적거나 이름을 통해 `assets[name].source`를 참조한다. 내장 SVG는 `image.asset` 또는 입력 바인딩의 `fallback`에 `builtin:object`, `builtin:device`, `builtin:loading`, `builtin:warning`, `builtin:wifi`를 지정한다.
 
 ```js
 const panel = {elements: [
@@ -49,7 +49,7 @@ const definitions = {panel, wire:{kind:'line', color:'#276fa1', width:3, cap:'ro
 
 글자색은 `fill`에 최종 CSS 색 문자열 또는 `{input: 'labelColor'}`로 지정한다. 기본색은 `#10243b`다. Pixi 원본의 독립 텍스트 `style.fill`과 장비 라벨 `tint`는 변환기에서 v1 `fill`로 옮긴다.
 
-이미지의 `asset`은 등록 자산 이름 또는 `{input: 'iconSource', fallback: 'defaultIcon'}`이다. 바인딩에는 자산 이름이나 HTTP(S), 루트 상대 경로, 이미지 data URL, blob URL을 전달할 수 있다. `fallback`은 생략하거나 등록 자산 이름으로 지정한다. `tint`는 이미지 색에 곱하는 색이며 `{input: 'iconColor', fallback: '#fff'}`로 갱신할 수 있다. 기본은 흰색이다. 사용 중인 새 이미지가 준비되면 해당 요소를 표시한다.
+이미지의 `asset`은 이미지 참조 또는 `{input: 'iconSource', fallback: '/images/default-icon.svg'}`다. 고정값, `fallback`, 실행 중 입력은 모두 등록 자산 이름, 내장 참조, HTTP(S) URL, 루트 상대 경로, 이미지 data URL, blob URL을 지원한다. `fallback`은 생략할 수 있다. `tint`는 이미지 색에 곱하는 색이며 `{input: 'iconColor', fallback: '#fff'}`로 갱신할 수 있다. 기본은 흰색이다. 사용 중인 새 이미지가 준비되면 해당 요소를 표시한다.
 
 텍스트 `frame.width`와 `frame.height`는 각 축을 독립적으로 계산한다.
 

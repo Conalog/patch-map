@@ -233,11 +233,15 @@ test('host frame and image variants emit v1 fields and bindings only', () => {
     imageVariants: [{source: '/warning.svg', frame: {inset: {left: 2, right: 3}}}],
   })});
   const elements = document.appearance.definitions['definition:p'].elements;
-  assert.deepEqual(elements[0].asset, {input:'iconAsset',fallback:resolveAsset('/icon.svg')});
+  assert.deepEqual(elements[0].asset, {input:'iconAsset',fallback:'/icon.svg'});
+  assert.equal(elements[1].asset, '/warning.svg');
+  assert.deepEqual(document.appearance.assets, {});
+  assert.equal(resolveAsset('/icon.svg'), '/icon.svg');
   assert.deepEqual(elements[1].tint, {input:'iconTint',fallback:'#ffffff'});
   const [binding] = targets.get('p').componentBindings;
   assert.deepEqual(binding.inputKeys, {visible:'iconVisible',asset:'iconAsset',tint:'iconTint'});
   assert.equal(binding.variants['/warning.svg'].visibleKey, 'iconImage2Visible');
+  assert.equal(binding.variants['/warning.svg'].asset, '/warning.svg');
   assert.equal(resolveAsset('/new.svg'), null);
   assert.equal(resolveImageSource({src:'/new.svg'}), '/new.svg');
   assert.deepEqual(elements.map(element => element.frame.inset), [
@@ -247,6 +251,32 @@ test('host frame and image variants emit v1 fields and bindings only', () => {
     assert.deepEqual(Object.keys(frame).sort(), ['anchor', 'height', 'inset', 'width', 'x', 'y']);
   }
   assert.deepEqual(Object.keys(initialInputs[0].inputs), elements.map(element => element.visible.input));
+  createDocumentCore(document).dispose();
+});
+
+test('conversion registers only shared image sources, including authored fallback references', () => {
+  const input = [
+    {id: 'plan', type: 'image', source: 'https://example.test/plan.png'},
+    {id: 'panel', type: 'grid', cells: [[1, 1]], item: {components: [
+      {type: 'background', source: '/panel.png'},
+      {type: 'icon', source: 'primary'},
+    ]}},
+    {id: 'inverter', type: 'item', components: [{type: 'background', source: 'secondary'}]},
+  ];
+  const sharedUrl = '/shared.svg';
+  const {document, resolveAsset, targets} = convertBlueprint(input, {
+    resolveImage: key => ['primary', 'secondary'].includes(key) ? sharedUrl : undefined,
+  });
+  const [name] = Object.keys(document.appearance.assets);
+  assert.deepEqual(document.appearance.assets, {[name]: {source: sharedUrl}});
+  const elements = id => document.appearance.definitions['definition:' + id].elements;
+  assert.equal(elements('plan')[0].asset.fallback, 'https://example.test/plan.png');
+  assert.equal(elements('panel')[0].asset, '/panel.png');
+  assert.equal(elements('panel')[1].asset.fallback, name);
+  assert.equal(elements('inverter')[0].asset, name);
+  assert.equal(targets.get('panel.0.0').componentBindings[1].variants.primary.asset, name);
+  assert.equal(resolveAsset(sharedUrl), name);
+  assert.equal(resolveAsset('/panel.png'), '/panel.png');
   createDocumentCore(document).dispose();
 });
 

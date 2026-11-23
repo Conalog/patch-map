@@ -136,6 +136,7 @@ export interface ConversionResult {
   losses: ConversionLoss[];
   targets: Map<string, BlueprintTarget>;
   resolveColor(value: unknown): string;
+  /** Returns a built-in, shared asset name, or inline URL used by the converted document. */
   resolveAsset(source: BlueprintComponent['source'] | null): string | null;
   resolveImageSource(source: BlueprintComponent['source'] | null): string | null;
 }

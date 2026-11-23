@@ -109,22 +109,26 @@ policy and asset references as the import. Use `resolveImageSource(source)` to
 resolve an image URL or a built-in reference for runtime use. Pixi aliases for
 the five built-in icons default to their `builtin:` references. A host resolver
 can supply a custom image source for an alias.
+The importer writes an image source used by a single element directly into the
+definition. When multiple elements reference the same source, it registers
+the source once in `appearance.assets`.
 
 ## Image elements
 
 ```js
 const waiting = {id: 'waiting', kind: 'image', asset: 'builtin:loading'};
+const plan = {id: 'plan', kind: 'image', asset: '/images/site-plan.png'};
 const status = {id: 'status', kind: 'image',
-  asset: {input: 'iconSource', fallback: 'builtin:device'},
+  asset: {input: 'iconSource', fallback: '/images/default-device.svg'},
   tint: {input: 'iconColor', fallback: '#fff'}};
 viewer.objects.update('inverter-1', {inputs: {iconSource: 'builtin:warning', iconColor: '#f00'}});
 ```
 
 The installed package includes `builtin:object`, `builtin:device`,
 `builtin:loading`, `builtin:warning` and `builtin:wifi`. Use those references
-directly as literals, fallbacks, or input values. External images use names in
-`appearance.assets`. A runtime asset value can also be an HTTP(S) URL, a
-root-relative path, an image data URL, or a blob URL. A replacement appears
+directly as literals, fallbacks, or input values. These fields also accept names
+in `appearance.assets`, HTTP(S) URLs, root-relative paths, image data URLs,
+and blob URLs. A replacement appears
 once loaded. Tint multiplies the source pixel color and defaults to white.
 Deleting a bound input with `null` restores its fallback.
 

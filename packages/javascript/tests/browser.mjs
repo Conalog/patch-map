@@ -359,19 +359,19 @@ async function verifyLifecycle(page) {
   const pendingRequest = page.waitForRequest('**/late-patchmap.svg');
   await page.evaluate(async () => {
     const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
-    const create = source => {
+    const create = (source, direct = false) => {
       const host = document.createElement('div');
       host.style.cssText = 'position:fixed;left:0;top:0;width:100px;height:100px';
       document.body.append(host);
       const structure = [{kind: 'object', id: 'A', placement: {x: 0, y: 0}, bounds: {width: 40, height: 40}}];
       const appearance = {
-        assets: {icon: {source}},
-        definitions: {a: {elements: [{id: 'icon', kind: 'image', asset: 'icon'}, {id: 'square', kind: 'rect'}]}},
+        ...(direct ? {} : {assets: {icon: {source}}}),
+        definitions: {a: {elements: [{id: 'icon', kind: 'image', asset: direct ? source : 'icon'}, {id: 'square', kind: 'rect'}]}},
         layoutView: {scene: [{ref: 'A', definition: 'a'}]},
       };
       return {host, viewer: createDiagnosticViewer(host, {document: {schemaVersion: 1, structure, appearance}, backend: window.patchmapBackend})};
     };
-    const {host, viewer} = create('/late-patchmap.svg');
+    const {host, viewer} = create('/late-patchmap.svg', true);
     window.lifecycleTest = {host, viewer, create};
   });
   await pendingRequest;
