@@ -156,6 +156,7 @@ export function convertBlueprint(data, options = {}) {
       elements = [],
       seen = new Set();
     const authored = item.components ?? [];
+    const roleCounts = new Map();
     const padding = spacing(item.padding);
     const standaloneText = item.type === 'text';
     const naturalSize = standaloneText && item.size === undefined;
@@ -165,10 +166,16 @@ export function convertBlueprint(data, options = {}) {
         componentId = component.id ? componentId : `${component.type}:${index}`;
       if (seen.has(componentId)) fail(id, 'components', 'duplicate component ID');
       seen.add(componentId);
-      const keyPrefix = `component:${componentId}:`;
-      const bind = (key, value) => {
-        inputs[keyPrefix + key] = value;
-        return { input: keyPrefix + key };
+      const count = (roleCounts.get(component.type) ?? 0) + 1;
+      roleCounts.set(component.type, count);
+      const role = count === 1 ? component.type : `${component.type}${count}`;
+      const inputKeys = {};
+      const inputKey = (field, suffix = field) =>
+        inputKeys[field] ??= role + suffix.charAt(0).toUpperCase() + suffix.slice(1);
+      const bind = (field, value, suffix) => {
+        const key = inputKey(field, suffix);
+        inputs[key] = value;
+        return { input: key };
       };
       const margin = spacing(component.margin);
       const style = options.componentStyle?.(item, component) ?? {};
@@ -197,7 +204,7 @@ export function convertBlueprint(data, options = {}) {
         ...component,
         id: componentId,
         type: component.type,
-        keyPrefix,
+        inputKeys,
         frameWidth,
         frameHeight,
         contentWidth,
@@ -229,20 +236,21 @@ export function convertBlueprint(data, options = {}) {
           if (!dynamic) return;
         }
         const key = sourceKey(source);
-        const visibleKey = asset ? `${keyPrefix}asset:${key}:visible` : `${keyPrefix}visible`;
+        imageIndex++;
+        const visibleKey = dynamic ? inputKey('visible') : `${role}Image${imageIndex}Visible`;
         inputs[visibleKey] = Boolean(asset) && !variant && component.show !== false;
         if (asset) binding.variants[key] = { visibleKey, asset };
         if (dynamic) binding.imageVisibleKey = visibleKey;
         const tint = resolveColor(variant?.tint ?? component.tint ?? 0xffffff);
         elements.push({
           ...base,
-          id: `${componentId}:asset:${++imageIndex}`,
+          id: `${componentId}:asset:${imageIndex}`,
           kind: 'image',
-          asset: dynamic ? {input: keyPrefix + 'asset', ...(asset ? {fallback: asset} : {})} : asset,
+          asset: dynamic ? {input: inputKey('asset'), ...(asset ? {fallback: asset} : {})} : asset,
           ...(componentAlpha !== 1 ? {alpha: componentAlpha} : {}),
           frame: overrideFrame(frame, variant?.frame),
           visible: { input: visibleKey },
-          tint: component.type === 'icon' ? {input: keyPrefix + 'tint', fallback: tint} : tint,
+          tint: component.type === 'icon' ? {input: inputKey('tint'), fallback: tint} : tint,
         });
       };
       const source = component.source ?? {};
@@ -263,14 +271,14 @@ export function convertBlueprint(data, options = {}) {
           ...base,
           kind: 'text',
           visible: bind('visible', component.show !== false),
-          text: bind('text', String(component.text ?? '')),
+          text: bind('text', String(component.text ?? ''), ''),
           fill: bind('fill', resolveColor(blueprintTextColor(component, standaloneText))),
           ...(textAlpha !== 1 ? {alpha: textAlpha} : {}),
           ...policy,
           ...(!standaloneText ? {
-            font: {size: {input: keyPrefix + 'fontSize', fallback: policy.font.size}},
-            wrap: {input: keyPrefix + 'wrap', fallback: policy.wrap},
-            overflow: {input: keyPrefix + 'overflow', fallback: policy.overflow},
+            font: {size: {input: inputKey('fontSize'), fallback: policy.font.size}},
+            wrap: {input: inputKey('wrap'), fallback: policy.wrap},
+            overflow: {input: inputKey('overflow'), fallback: policy.overflow},
           } : {}),
           ...(style.fitAlign !== undefined || (fitAlign && fitAlign !== 'center') ? {fitAlign} : {}),
         });
@@ -315,8 +323,8 @@ export function convertBlueprint(data, options = {}) {
             'heightFraction',
             typeof height === 'string' ? Number.parseFloat(height) / Number.parseFloat(maxHeight)
               : frameHeight ? authoredHeight / frameHeight : 0,
+            'height',
           );
-          element.fill = { input: keyPrefix + 'fill' };
         }
         elements.push(element);
       } else {

@@ -98,6 +98,12 @@ partial `frame`, text options `font`, `wrap`, `overflow`, `fitAlign`, or
 `tint` and partial `frame`). Host-specific approximations can append
 `losses: [{field, reason}]`. Import also returns a `targets` Map keyed by the
 original IDs with component bindings for applying later source-format updates.
+Converted inputs use role names such as `backgroundFill`, `barVisible`, `barFill`,
+and `barHeight` (a fraction between 0 and 1). Within one definition, repeated
+roles are numbered in render order (`barHeight`, `bar2Height`, and so on).
+Consumers translating source updates can read the exact keys from each
+`componentBindings[].inputKeys` and the visibility keys for fixed images from
+`componentBindings[].variants`. Each object or grid cell supplies its own values.
 `resolveColor(value)` and `resolveAsset(source)` on the result use the same color
 policy and asset references as the import. Use `resolveImageSource(source)` to
 resolve an image URL or a built-in reference for runtime use. Pixi aliases for

@@ -37,8 +37,8 @@ test('standalone images, labels and rectangles own their placement exactly once'
     assert.equal(label.appearance.elements[0].fitAlign, 'left-top');
     assert.deepEqual(label.appearance.elements[0].font,{size:12});
     assert.equal(label.appearance.elements[0].wrap,'word');
-    assert.equal(label.inputs['component:content:fill'], '#334455');
-    assert.equal(label.inputs['component:content:text'], 'Roof');
+    assert.equal(label.inputs.textFill, '#334455');
+    assert.equal(label.inputs.text, 'Roof');
     assert.ok(losses.some(entry => entry.id === 'label' && entry.field.endsWith('.fontFamily')));
     const icon = core.objects.get('item').appearance.elements[0];
     assert.deepEqual([icon.frame.x, icon.frame.y], [3, -7]);
@@ -60,12 +60,12 @@ test('conversion emits canonical text policies and explicit host overrides witho
     font:{size:10},wrap:'none',overflow:'ellipsis',fitAlign:'left-top',frame:{height:14},fontSize:72,
   } : {}});
   const [name,value,omitted]=document.appearance.definitions['definition:inverter'].elements;
-  assert.deepEqual(name.font,{size:{input:'component:name:fontSize',fallback:10}});
-  assert.deepEqual(name.overflow,{input:'component:name:overflow',fallback:'ellipsis'});
+  assert.deepEqual(name.font,{size:{input:'textFontSize',fallback:10}});
+  assert.deepEqual(name.overflow,{input:'textOverflow',fallback:'ellipsis'});
   assert.equal(name.fitAlign,'left-top');
   assert.equal(name.frame.height,14);
-  assert.deepEqual(value.font,{size:{input:'component:value:fontSize',fallback:{min:8,max:14}}});
-  assert.deepEqual(value.wrap,{input:'component:value:wrap',fallback:'word'});
+  assert.deepEqual(value.font,{size:{input:'text2FontSize',fallback:{min:8,max:14}}});
+  assert.deepEqual(value.wrap,{input:'text2Wrap',fallback:'word'});
   assert.equal(omitted.font.size.fallback,16);
   assert.ok([name,value,omitted].every(element=>!Object.hasOwn(element,'fontSize')&&!Object.hasOwn(element,'fit')));
   assert.deepEqual(source,before);
@@ -188,7 +188,12 @@ test('converted grid shares input definitions and preserves connections and loca
   const source = [
     {id: 'group', type: 'group', attrs: {x: 30, y: -15}, children: [
       {id: 'grid', type: 'grid', attrs: {x: 10, y: 5}, cells: [[1, null, 2]], gap: 2,
-        item: {size: 20, components: [{type: 'bar', tint: 'brand', source: {fill: 'white'}}]}},
+        item: {size: 20, components: [
+          {id: 'panel-shell', type: 'background', source: {fill: 'white'}},
+          {id: 'power-bar', type: 'bar', tint: 'brand'},
+          {id: 'reference-bar', type: 'bar', tint: '#003300'},
+          {id: 'panel-label', type: 'text', tint: '#002244'},
+        ]}},
     ]},
     {id: 'wire', type: 'relations', links: [{source: 'grid.0.0', target: 'grid.0.2', zIndex: 3}]},
   ];
@@ -201,22 +206,38 @@ test('converted grid shares input definitions and preserves connections and loca
     assert.deepEqual(core.structure.cellsOf('grid'), ['grid.0.0', 'grid.0.2']);
     assert.deepEqual(core.structure.serialMembersOf('wire'), ['grid.0.0', 'grid.0.2']);
     assert.equal(core.structure.get('grid.0.2').placement.x, 84);
-    assert.equal(core.values('grid.0.0')['component:bar:fill'], '#ff0000');
-    assert.equal(targets.get('grid.0.0').componentBindings, targets.get('grid.0.2').componentBindings);
+    const bindings = targets.get('grid.0.0').componentBindings;
+    assert.equal(bindings, targets.get('grid.0.2').componentBindings);
+    assert.deepEqual(bindings.map(({id, inputKeys}) => [id, inputKeys.fill, inputKeys.heightFraction]), [
+      ['panel-shell', 'backgroundFill', undefined],
+      ['power-bar', 'barFill', 'barHeight'],
+      ['reference-bar', 'bar2Fill', 'bar2Height'],
+      ['panel-label', 'textFill', undefined],
+    ]);
     assert.equal(initialInputs[0].inputs, initialInputs[1].inputs);
+    core.objects.update('grid.0.0', {inputs: {barVisible: false, barFill: '#0000ff', barHeight: 0.6}});
+    const first = core.values('grid.0.0');
+    assert.deepEqual([first.barVisible, first.barFill, first.barHeight], [false, '#0000ff', 0.6]);
+    assert.deepEqual([first.backgroundVisible, first.backgroundFill, first.textFill], [true, '#ffffff', '#002244']);
+    assert.deepEqual([first.bar2Visible, first.bar2Fill, first.bar2Height], [true, '#003300', 1]);
+    const second = core.values('grid.0.2');
+    assert.deepEqual([second.barVisible, second.barFill, second.barHeight], [true, '#ff0000', 1]);
     assert.throws(() => convertBlueprint(document), /legacy blueprint/);
   } finally { core.dispose(); }
 });
 
 test('host frame and image variants emit v1 fields and bindings only', () => {
   const input = [{id: 'p', type: 'item', components: [{type: 'icon', source: '/icon.svg'}]}];
-  const {document, initialInputs, resolveAsset, resolveImageSource} = convertBlueprint(input, {componentStyle: () => ({
+  const {document, initialInputs, resolveAsset, resolveImageSource, targets} = convertBlueprint(input, {componentStyle: () => ({
     frame: {inset: {left: 2}},
     imageVariants: [{source: '/warning.svg', frame: {inset: {left: 2, right: 3}}}],
   })});
   const elements = document.appearance.definitions['definition:p'].elements;
-  assert.deepEqual(elements[0].asset, {input:'component:icon:asset',fallback:resolveAsset('/icon.svg')});
-  assert.deepEqual(elements[1].tint, {input:'component:icon:tint',fallback:'#ffffff'});
+  assert.deepEqual(elements[0].asset, {input:'iconAsset',fallback:resolveAsset('/icon.svg')});
+  assert.deepEqual(elements[1].tint, {input:'iconTint',fallback:'#ffffff'});
+  const [binding] = targets.get('p').componentBindings;
+  assert.deepEqual(binding.inputKeys, {visible:'iconVisible',asset:'iconAsset',tint:'iconTint'});
+  assert.equal(binding.variants['/warning.svg'].visibleKey, 'iconImage2Visible');
   assert.equal(resolveAsset('/new.svg'), null);
   assert.equal(resolveImageSource({src:'/new.svg'}), '/new.svg');
   assert.deepEqual(elements.map(element => element.frame.inset), [

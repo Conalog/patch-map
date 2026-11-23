@@ -101,7 +101,10 @@ export interface ConvertOptions {
 
 export interface ComponentBinding extends BlueprintComponent {
   id: string;
-  keyPrefix: string;
+  inputKeys: Partial<Record<
+    'visible' | 'fill' | 'heightFraction' | 'text' | 'fontSize' | 'wrap' | 'overflow' | 'asset' | 'tint',
+    string
+  >>;
   frameWidth: number;
   frameHeight: number;
   contentWidth: number;
