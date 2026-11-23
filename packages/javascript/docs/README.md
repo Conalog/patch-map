@@ -74,8 +74,10 @@ Metadata fields are written directly to the converted object or grid
 `attributes`. An existing attribute takes precedence for a duplicate key.
 For `display: 'panelGroup'`, imported metadata omits `size` and `spec.model`.
 For `display: 'inverter'`, the importer omits the model and cached string list.
-DC switches and MPPTs become unplaced objects in `structure`. Scoped string
-parents become hierarchy edges from the MPPT to the original connection.
+DC switches and MPPTs become unplaced objects in `structure` with their original
+IDs. The legacy scoped parent path resolves to a hierarchy edge from the MPPT to
+the original connection. Distinct nodes whose IDs collide in the v1 namespace
+get numeric suffixes and conversion diagnostics.
 Other inverter specification fields are preserved.
 Child components retain their local offsets, and unsupported child rotations are
 reported in `losses`. Standalone text starts at its authored origin and uses

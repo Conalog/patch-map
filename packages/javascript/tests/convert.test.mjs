@@ -270,19 +270,23 @@ test('conversion flattens metadata and filters panel-group metadata only', () =>
   } finally { core.dispose(); }
 });
 
-test('conversion moves inverter wiring to scoped structural nodes and resolves string parents', () => {
+test('conversion resolves scoped string parents and gives colliding wiring nodes independent IDs', () => {
   const inverter = id => ({id, type: 'item', attrs: {display: 'inverter', metadata: {
     inverterType: 'string', spec: {model: 'legacy-model'}, strings: ['cached-only'],
     wiring: {dcSwitches: [{id: 'dc', name: 'DC1', mppts: [{id: 'mppt', name: 'MPPT1'}]}]},
   }}});
   const string = (id, parent) => ({id, type: 'relations', attrs: {display: 'string', metadata: {parent}},
     links: [{source: 'roof.0.0', target: 'roof.0.1'}]});
+  const second = inverter('i2');
+  second.attrs.metadata.wiring.dcSwitches[0].mppts.push({id: 'mppt~2'});
   const {document, targets, losses} = convertBlueprint([
     {id: 'roof', type: 'grid', cells: [[1, 1]], item: {size: 20}},
-    inverter('i1'), inverter('i2'),
-    string('s1', 'i1:dc:mppt'), string('s2', 'i2:dc:mppt'), string('direct', 'i1'),
+    {id: 'dc', type: 'item'},
+    inverter('i1'), second,
+    string('s1', 'i1:dc:mppt'), string('s2', 'i2:dc:mppt'), string('direct', 'i1'), string('bare', 'mppt'),
   ]);
-  assert.equal(losses.length, 0);
+  assert.equal(losses.filter(({reason}) => reason.includes('colliding wiring node ID remapped')).length, 3);
+  assert.ok(losses.some(({id, field}) => id === 'bare' && field === 'attrs.metadata.parent'));
   assert.deepEqual(document.structure.find(({id}) => id === 'i1').attributes,
     {display: 'inverter', inverterType: 'string'});
   assert.deepEqual(targets.get('i1').attrs.metadata.strings, ['cached-only']);
@@ -290,8 +294,7 @@ test('conversion moves inverter wiring to scoped structural nodes and resolves s
   assert.ok(document.appearance.layoutView.scene.every(({ref}) => !ref.includes(':')));
   const core = createDocumentCore(document);
   try {
-    for (const [owner, stringId] of [['i1', 's1'], ['i2', 's2']]) {
-      const dc = `${owner}:dc`, mppt = `${dc}:mppt`;
+    for (const [owner, stringId, dc, mppt] of [['i1', 's1', 'dc~2', 'mppt'], ['i2', 's2', 'dc~3', 'mppt~3']]) {
       assert.equal(core.structure.parentOf(dc), owner);
       assert.equal(core.structure.parentOf(mppt), dc);
       assert.equal(core.structure.parentOf(stringId), mppt);
@@ -299,8 +302,38 @@ test('conversion moves inverter wiring to scoped structural nodes and resolves s
       assert.deepEqual(core.structure.get(mppt).attributes, {display: 'mppt', label: 'MPPT1'});
       assert.deepEqual(core.structure.serialMembersOf(stringId), ['roof.0.0', 'roof.0.1']);
     }
+    assert.equal(core.structure.parentOf('mppt~2'), 'dc~3');
     assert.equal(core.structure.parentOf('direct'), 'i1');
+    assert.equal(core.structure.parentOf('bare'), undefined);
   } finally { core.dispose(); }
+});
+
+test('moving a DC switch and an MPPT changes the hierarchy without changing their IDs', () => {
+  function makeBlueprint(moved) {
+    const dc1 = {id: 'dc1', mppts: moved ? [] : [{id: 'tracker'}]};
+    const dc2 = {id: 'dc2', mppts: moved ? [{id: 'tracker'}] : []};
+    const inverter = (id, dcSwitches) => ({id, type: 'item', attrs: {display: 'inverter',
+      metadata: {inverterType: 'string', wiring: {dcSwitches}}}});
+    return [
+      {id: 'roof', type: 'grid', cells: [[1, 1]], item: {size: 20}},
+      inverter('i1', moved ? [] : [dc1]), inverter('i2', moved ? [dc2, dc1] : [dc2]),
+      {id: 'string', type: 'relations', attrs: {display: 'string',
+        metadata: {parent: moved ? 'i2:dc2:tracker' : 'i1:dc1:tracker'}},
+      links: [{source: 'roof.0.0', target: 'roof.0.1'}]},
+    ];
+  }
+  for (const moved of [false, true]) {
+    const {document, losses} = convertBlueprint(makeBlueprint(moved));
+    assert.deepEqual(losses, []);
+    const core = createDocumentCore(document);
+    try {
+      assert.equal(core.structure.get('dc1').attributes.display, 'dcSwitch');
+      assert.equal(core.structure.get('tracker').attributes.display, 'mppt');
+      assert.equal(core.structure.parentOf('dc1'), moved ? 'i2' : 'i1');
+      assert.equal(core.structure.parentOf('tracker'), moved ? 'dc2' : 'dc1');
+      assert.equal(core.structure.parentOf('string'), 'tracker');
+    } finally { core.dispose(); }
+  }
 });
 
 test('duplicate MPPT IDs leave the string connection available and report unresolved hierarchy', () => {

@@ -570,29 +570,42 @@ export function convertBlueprint(data, options = {}) {
     });
   }
   const logicalParents = new Map();
-  const mpptIds = new Set();
+  const logicalIdsByPath = new Map();
+  const mpptIdsByPath = new Map();
+  const wiringNodes = [];
   for (const [inverterId, {type, wiring}] of inverterWiring) {
     if (!objectIds.has(inverterId)) continue;
     const report = reason => loss(inverterId, 'attrs.metadata.wiring', reason);
-    for (const {id, parent, attributes} of inverterWiringNodes(inverterId, type, wiring, report)) {
-      if (ids.has(id) || !objectIds.has(parent)) {
-        report(`wiring node with duplicate ID or unresolved parent omitted: ${id}`);
-        continue;
-      }
-      reserve(id);
-      objectIds.add(id);
-      logicalParents.set(id, parent);
-      if (attributes.display === 'mppt') mpptIds.add(id);
-      document.structure.push({kind: 'object', id, placement: null, attributes});
+    for (const node of inverterWiringNodes(inverterId, type, wiring, report))
+      wiringNodes.push({ ...node, inverterId });
+  }
+  const originalWiringIds = new Set(wiringNodes.map(({id}) => id));
+  const nextSuffix = new Map();
+  for (const {id: originalId, path, parent, attributes, inverterId} of wiringNodes) {
+    let id = originalId;
+    if (ids.has(id)) {
+      let suffix = nextSuffix.get(originalId) ?? 2;
+      do { id = `${originalId}~${suffix++}`; } while (ids.has(id) || originalWiringIds.has(id));
+      nextSuffix.set(originalId, suffix);
+      loss(inverterId, 'attrs.metadata.wiring', `colliding wiring node ID remapped: ${originalId} → ${id}`);
     }
+    reserve(id);
+    objectIds.add(id);
+    logicalParents.set(id, logicalIdsByPath.get(parent) ?? parent);
+    logicalIdsByPath.set(path, id);
+    if (attributes.display === 'mppt') mpptIdsByPath.set(path, id);
+    document.structure.push({kind: 'object', id, placement: null, attributes});
   }
   for (const id of [...objectIds, ...connections]) {
     const target = targets.get(id);
-    const parent = logicalParents.get(id) ?? target?.attrs?.metadata?.parent;
-    if (typeof parent !== 'string' || !parent) continue;
-    const scopedStringParent = target?.display === 'string' && parent.includes(':');
-    const parentExists = scopedStringParent ? mpptIds.has(parent) : objectIds.has(parent) || connections.has(parent);
-    if (!parentExists) {
+    const storedParent = logicalParents.get(id);
+    const parentRef = storedParent ?? target?.attrs?.metadata?.parent;
+    if (typeof parentRef !== 'string' || !parentRef) continue;
+    const scopedStringParent = target?.display === 'string' && parentRef.includes(':');
+    const parentFromPath = (scopedStringParent ? mpptIdsByPath : logicalIdsByPath).get(parentRef);
+    const parent = storedParent ?? parentFromPath ??
+      (!scopedStringParent && !logicalParents.has(parentRef) ? parentRef : undefined);
+    if (parent === undefined || (!objectIds.has(parent) && !connections.has(parent))) {
       loss(id, 'attrs.metadata.parent', 'unresolved hierarchy parent omitted');
       continue;
     }
