@@ -49,6 +49,8 @@ const definitions = {panel, wire:{kind:'line', color:'#276fa1', width:3, cap:'ro
 
 글자색은 `fill`에 최종 CSS 색 문자열 또는 `{input: 'labelColor'}`로 지정한다. 기본색은 `#10243b`다. Pixi 원본의 독립 텍스트 `style.fill`과 장비 라벨 `tint`는 변환기에서 v1 `fill`로 옮긴다.
 
+이미지의 `asset`은 등록 자산 이름 또는 `{input: 'iconSource', fallback: 'defaultIcon'}`이다. 바인딩에는 자산 이름이나 HTTP(S), 루트 상대 경로, 이미지 data URL, blob URL을 전달할 수 있다. `fallback`은 생략하거나 등록 자산 이름으로 지정한다. `tint`는 이미지 색에 곱하는 색이며 `{input: 'iconColor', fallback: '#fff'}`로 갱신할 수 있다. 기본은 흰색이다. 사용 중인 새 이미지가 준비되면 해당 요소를 표시한다.
+
 텍스트 `frame.width`와 `frame.height`는 각 축을 독립적으로 계산한다.
 
 | 축의 값 | 크기 |
@@ -62,6 +64,8 @@ const definitions = {panel, wire:{kind:'line', color:'#276fa1', width:3, cap:'ro
 텍스트 요소의 `font.size`는 도면 로컬 단위다. 생략하면 14를 쓴다. 숫자는 고정 크기, `{min, max}`는 두 경계 안에서 프레임에 들어가는 가장 큰 크기, `'contain'`은 상하한 없이 프레임에 맞추기다. 숫자와 경계는 양의 유한수이고 `min ≤ max`다. `{min, max}`와 `'contain'`에는 내용에 의존하지 않고 계산할 수 있는 프레임의 두 축이 필요하다.
 
 `wrap`은 기본 `'none'`이며 직접 작성한 개행을 보존한다. `'word'`는 나눌 수 있는 공백에서 줄을 바꾸고 긴 한 단어는 유지한다. `'char'`는 한글이나 결합 이모지 같은 한 글자 단위로 줄을 바꿀 수 있다. 크기와 줄바꿈을 적용한 후에도 넘치면 `overflow: 'clip'`(기본)은 프레임 경계에서 자르고, `'ellipsis'`는 생략되는 줄의 끝에 `…`를 붙인다. 기호 하나도 들어가지 않는 너비에서는 해당 줄이 비어 보인다.
+
+`font.size`, `wrap`, `overflow`도 `{input, fallback}`으로 연결할 수 있다. 실행 중 글자 크기에는 양의 유한수를 전달한다. 값이 없거나 잘못되면 작성한 `fallback` 또는 필드 기본값을 사용한다. `font.size`의 fallback에는 고정 크기와 프레임 맞춤 설정을 쓸 수 있다.
 
 ```js
 { id: 'power', kind: 'text', text: {input: 'watts'},

@@ -1,6 +1,7 @@
 import chroma from 'chroma-js';
 import {blueprintFrame, blueprintRotation} from './blueprint-frame.mjs';
 import {blueprintText, blueprintTextColor} from './blueprint-text.mjs';
+import {isImageSource} from './image-source.mjs';
 const SIDES = ['top', 'right', 'bottom', 'left'];
 const plain = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const sourceKey = (source) => (typeof source === 'string' ? source : source?.src);
@@ -143,7 +144,7 @@ export function convertBlueprint(data, options = {}) {
     const key = sourceKey(source);
     if (typeof key !== 'string') return null;
     const url = options.resolveImage?.(key) ?? key;
-    return typeof url === 'string' && /^(?:https?:\/\/|\/|data:image\/)/i.test(url) ? url : null;
+    return isImageSource(url) ? url : null;
   }
   function registerAsset(source) {
     const url = imageUrl(source);
@@ -233,27 +234,30 @@ export function convertBlueprint(data, options = {}) {
           `components.${componentId}.attrs`,
           'component rotation/reflection is not represented by v1',
         );
+      let imageIndex = 0;
       const addImage = (source, variant) => {
         const asset = registerAsset(source);
-        if (!asset) {
+        const dynamic = component.type === 'icon' && !variant;
+        if (!asset && (!dynamic || sourceKey(source) != null)) {
           loss(id, `components.${componentId}.source`, 'unresolved image asset');
-          return false;
+          if (!dynamic) return;
         }
         const key = sourceKey(source);
-        const visibleKey = `${keyPrefix}asset:${key}:visible`;
-        inputs[visibleKey] = !variant && component.show !== false;
-        binding.variants[key] = { visibleKey, asset };
+        const visibleKey = asset ? `${keyPrefix}asset:${key}:visible` : `${keyPrefix}visible`;
+        inputs[visibleKey] = Boolean(asset) && !variant && component.show !== false;
+        if (asset) binding.variants[key] = { visibleKey, asset };
+        if (dynamic) binding.imageVisibleKey = visibleKey;
+        const tint = resolveColor(variant?.tint ?? component.tint ?? 0xffffff);
         elements.push({
           ...base,
-          id: `${componentId}:asset:${Object.keys(binding.variants).length}`,
+          id: `${componentId}:asset:${++imageIndex}`,
           kind: 'image',
-          asset,
+          asset: dynamic ? {input: keyPrefix + 'asset', ...(asset ? {fallback: asset} : {})} : asset,
           ...(componentAlpha !== 1 ? {alpha: componentAlpha} : {}),
           frame: overrideFrame(frame, variant?.frame),
           visible: { input: visibleKey },
-          tint: resolveColor(variant?.tint ?? component.tint ?? 0xffffff),
+          tint: component.type === 'icon' ? {input: keyPrefix + 'tint', fallback: tint} : tint,
         });
-        return true;
       };
       const source = component.source ?? {};
       if (
@@ -267,6 +271,8 @@ export function convertBlueprint(data, options = {}) {
         const textAlpha = componentAlpha * text.alpha;
         const fitAlign = style.fitAlign ?? (standaloneText ? 'left-top' :
           frame.anchor === 'none' ? 'left-top' : frame.anchor);
+        const policy = text.policy;
+        if (!standaloneText) binding.textWrap = policy.wrap;
         elements.push({
           ...base,
           kind: 'text',
@@ -274,7 +280,12 @@ export function convertBlueprint(data, options = {}) {
           text: bind('text', String(component.text ?? '')),
           fill: bind('fill', resolveColor(blueprintTextColor(component, standaloneText))),
           ...(textAlpha !== 1 ? {alpha: textAlpha} : {}),
-          ...text.policy,
+          ...policy,
+          ...(!standaloneText ? {
+            font: {size: {input: keyPrefix + 'fontSize', fallback: policy.font.size}},
+            wrap: {input: keyPrefix + 'wrap', fallback: policy.wrap},
+            overflow: {input: keyPrefix + 'overflow', fallback: policy.overflow},
+          } : {}),
           ...(style.fitAlign !== undefined || (fitAlign && fitAlign !== 'center') ? {fitAlign} : {}),
         });
         for (const entry of text.losses) loss(id,`components.${componentId}.style.${entry.field}`,entry.reason);
@@ -537,5 +548,5 @@ export function convertBlueprint(data, options = {}) {
     sceneById.has(id) ? [sceneById.get(id)] : [],
   );
   return { document, initialInputs, losses, targets, resolveColor,
-    resolveAsset: source => assetBySource.get(imageUrl(source)) ?? null };
+    resolveAsset: source => assetBySource.get(imageUrl(source)) ?? null, resolveImageSource: imageUrl };
 }

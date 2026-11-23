@@ -59,6 +59,10 @@ export function resolve(value, inputs) {
   return Object.hasOwn(inputs, value.input) ? inputs[value.input] : undefined;
 }
 
+export function bindingFallback(value) {
+  return value?.input === undefined ? value : value.fallback;
+}
+
 export function autoFrameAxis(value, outerSize) {
   return value === 'auto' || (value === undefined && outerSize === undefined);
 }

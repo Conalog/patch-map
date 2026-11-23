@@ -5,11 +5,12 @@ import {readObjectGeometry} from './geometry-reader.mjs';
 import * as THREE from 'three';
 import {createDocumentCore} from './core.mjs';
 import {transformPoint} from './structure.mjs';
-import {frameAnchors, layout, resolve, projectElement} from './element-geometry.mjs';
+import {bindingFallback, frameAnchors, layout, resolve, projectElement} from './element-geometry.mjs';
 import {createOrderedBatches, meshBounds} from './rect-batch.mjs';
 import {createGlyphAtlas} from './glyph-atlas.mjs';
 import {defaultTextFont, loadDefaultFont} from './default-font.mjs';
-import {effectiveTextSize, layoutTextFrame, textLayout, usesAutoTextFrame} from './text-layout.mjs';
+import {layoutTextFrame, resolveTextPolicy, textLayout, usesAutoTextFrame} from './text-layout.mjs';
+import {isImageSource} from './image-source.mjs';
 import {drawBackend, openBackend} from './three-backend.mjs';
 import {createSelectionModel} from './selection-model.mjs';
 import {createSelectionPicker} from './selection-picking.mjs';
@@ -20,6 +21,11 @@ import {heightProgress} from './height-motion.mjs';
 const layer = {side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false};
 const baseLabelTexels = 256;
 const minTexelsPerEm = 32;
+
+function changesAutoTextFrame({definition, autoFrame}, key) {
+  return autoFrame && (definition.text?.input === key || definition.font?.size?.input === key ||
+    definition.wrap?.input === key || definition.overflow?.input === key);
+}
 
 function interpolate({from, to, start}, now, duration) {
   const fraction = heightProgress(now, start, duration);
@@ -136,6 +142,7 @@ export function mountViewer(container, options = {}, diagnostics) {
   const batches = createOrderedBatches(plane);
   const assets = core.assets();
   const images = new Map();
+  const unusedImages = new Set();
   const labelTextures = new Map();
   const glyphAtlas = createGlyphAtlas();
   const glyphLayouts = new Map();
@@ -264,6 +271,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     releaseCore();
     scene.clear();
     images.clear();
+    unusedImages.clear();
     nodes.clear();
     pickOrder.length = 0;
     animations.clear();
@@ -292,25 +300,60 @@ export function mountViewer(container, options = {}, diagnostics) {
 
   function loadImage(key, objectId) {
     if (!images.has(key)) {
-      const image = {owners: new Set(), ready: false, failed: false, texture: null};
+      const asset = Object.hasOwn(assets, key) ? assets[key] : undefined;
+      const image = {key, temporary: !asset, owners: new Map(), ready: false, failed: false, texture: null};
       function complete(failed) {
-        if (stats.disposed) {
-          if (!failed) image.texture.dispose();
-          return;
-        }
+        if (stats.disposed || images.get(key) !== image) return;
         image.ready = !failed;
         image.failed = failed;
         if (failed) stats.assetErrors++;
-        for (const id of image.owners) dirty.add(id);
+        for (const id of image.owners.keys()) dirty.add(id);
         request();
       }
-      image.texture = new THREE.TextureLoader().load(assets[key].source, () => complete(false), undefined, () => complete(true));
+      image.texture = new THREE.TextureLoader().load(asset?.source ?? key, () => complete(false), undefined, () => complete(true));
       image.texture.colorSpace = THREE.SRGBColorSpace;
       images.set(key, image);
     }
     const image = images.get(key);
-    image.owners.add(objectId);
+    image.owners.set(objectId, (image.owners.get(objectId) ?? 0) + 1);
+    if (image.temporary) unusedImages.delete(image);
     return image;
+  }
+
+  function setImage(node, element, key) {
+    const previous = element.image;
+    if (key === previous?.key) return;
+    if (previous) {
+      const count = previous.owners.get(node.id) - 1;
+      if (count) previous.owners.set(node.id, count);
+      else previous.owners.delete(node.id);
+      if (previous.temporary && !previous.owners.size) unusedImages.add(previous);
+    }
+    element.image = key ? loadImage(key, node.id) : null;
+    element.mesh.material.map = element.image?.texture ?? null;
+  }
+
+  function refreshImage(node, element, inputs) {
+    const {definition, mesh} = element;
+    if (!mesh.visible) {
+      if (element.image?.temporary) setImage(node, element, undefined);
+      return;
+    }
+    if (definition.asset.input !== undefined) {
+      const source = resolve(definition.asset, inputs);
+      const key = typeof source === 'string' && (Object.hasOwn(assets, source) || isImageSource(source))
+        ? source : bindingFallback(definition.asset);
+      setImage(node, element, key);
+    }
+    if (definition.tint?.input !== undefined) {
+      const value = resolve(definition.tint, inputs);
+      const color = typeof value === 'string' || Number.isFinite(value) ? value : bindingFallback(definition.tint) ?? 0xffffff;
+      if (color !== element.color) {
+        mesh.material.color.set(color);
+        element.color = color;
+      }
+    }
+    mesh.visible &&= element.image?.ready === true;
   }
 
   function buildScene() {
@@ -327,15 +370,16 @@ export function mountViewer(container, options = {}, diagnostics) {
           const material = definition.kind === 'rect'
             ? rectMaterial(typeof definition.fill === 'string' ? definition.fill : '#ffffff', definition.radius, opacity, 0, definition.border)
             : new THREE.MeshBasicMaterial({...layer, opacity});
-          if (definition.kind === 'image' && definition.tint != null) material.color.set(definition.tint);
+          const imageTint = definition.kind === 'image' ? bindingFallback(definition.tint) : undefined;
+          if (imageTint != null) material.color.set(imageTint);
           const mesh = meshFor(material, group, definition.kind, !binding.decoration);
-          const image = definition.kind === 'image' ? loadImage(definition.asset, entry.id) : null;
+          const asset = definition.kind === 'image' ? bindingFallback(definition.asset) : undefined;
+          const image = asset ? loadImage(asset, entry.id) : null;
           if (image) mesh.material.map = image.texture;
-          const size = definition.kind === 'text' ? effectiveTextSize(definition) : null;
           return {definition, mesh, image, autoFrame: definition.kind === 'text' && usesAutoTextFrame(definition.frame, object),
-            textPolicy: definition.kind === 'text'
-              ? JSON.stringify([typeof size === 'object' ? [size.min, size.max] : size,
-                definition.wrap ?? 'none', definition.overflow ?? 'clip', definition.fitAlign ?? 'center']) : null,
+            textPolicy: definition.kind === 'text' ? resolveTextPolicy(definition, {}) : null,
+            boundTextPolicy: definition.kind === 'text' && (definition.font?.size?.input !== undefined ||
+              definition.wrap?.input !== undefined || definition.overflow?.input !== undefined),
             alignY: frameAnchors[definition.frame?.anchor ?? 'center'][1], tint: definition.kind === 'rect' && definition.tint
             ? new THREE.Color(definition.tint) : null, text: undefined, textColor: undefined};
         });
@@ -456,11 +500,12 @@ export function mountViewer(container, options = {}, diagnostics) {
 
   function prepareAutoLabel(element, object, inputs, text) {
     const fraction = resolve(element.definition.frame?.heightFraction, inputs);
+    const policy = element.boundTextPolicy ? resolveTextPolicy(element.definition, inputs, element.textPolicy) : element.textPolicy;
     const cached = element.autoLabel;
-    if (cached && cached.text === text && cached.fraction === fraction &&
+    if (cached && cached.text === text && cached.fraction === fraction && cached.policy === policy &&
         cached.width === object.width && cached.height === object.height) return cached;
-    return element.autoLabel = {text, fraction, width: object.width, height: object.height,
-      ...layoutTextFrame(text, element.definition, object, inputs, measureText)};
+    return element.autoLabel = {text, fraction, policy, width: object.width, height: object.height,
+      ...layoutTextFrame(text, element.definition, object, inputs, measureText, policy)};
   }
 
   function nextLabelInView(node, element) {
@@ -472,8 +517,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     const key = frame?.heightFraction?.input;
     if (!labelViewport || element.inView || (!key && !element.autoFrame)) return false;
     const keys = targetDirty.get(node.id)?.keys;
-    if (!keys || !((key && keys.includes(key)) ||
-        (element.autoFrame && keys.includes(element.definition.text?.input)))) return false;
+    if (!keys || !keys.some(input => input === key || changesAutoTextFrame(element, input))) return false;
     // A queued size change can bring an offscreen label into view.
     const inputs = core.values(node.id);
     const rect = element.autoFrame
@@ -552,9 +596,9 @@ export function mountViewer(container, options = {}, diagnostics) {
     const longest = Math.max(Math.abs(box.x), Math.abs(box.y));
     const baseWidth = Math.max(1, Math.round(Math.abs(box.x) / longest * baseLabelTexels));
     const baseHeight = Math.max(1, Math.round(Math.abs(box.y) / longest * baseLabelTexels));
-    const key = JSON.stringify([color, text, baseWidth, baseHeight, frameWidth, frameHeight, element.textPolicy]);
+    const key = JSON.stringify([color, text, baseWidth, baseHeight, frameWidth, frameHeight, element.textPolicy.key]);
     const positioned = (glyphLayouts.get(key) ?? labelTextures.get(key))?.textLayout
-      ?? measured ?? textLayout(text, element.definition, frameWidth, frameHeight, measureText);
+      ?? measured ?? textLayout(text, element.definition, frameWidth, frameHeight, measureText, 1, element.textPolicy);
     // Choose density from the fitted font as well as the frame. The sampling
     // grid stays fixed during a zoom gesture and does not allocate blank space.
     const width = Math.max(baseWidth, Math.min(Number.MAX_SAFE_INTEGER, Math.ceil(frameWidth / positioned.fontSize * minTexelsPerEm)));
@@ -615,7 +659,7 @@ export function mountViewer(container, options = {}, diagnostics) {
 
   function refreshElement(node, element) {
     stats.elementRefreshes++;
-    const {definition, mesh, image, tint} = element;
+    const {definition, mesh, tint} = element;
     const isText = definition.kind === 'text';
     const inputs = isText ? node.target : node.display;
     if (definition.alpha?.input !== undefined) {
@@ -625,6 +669,9 @@ export function mountViewer(container, options = {}, diagnostics) {
     const fractionSource = definition.frame?.heightFraction;
     const text = isText ? String(resolve(definition.text, inputs) ?? '') : undefined;
     const autoLabel = element.autoFrame ? prepareAutoLabel(element, node.placement, inputs, text) : undefined;
+    if (element.boundTextPolicy) {
+      element.textPolicy = autoLabel?.policy ?? resolveTextPolicy(definition, inputs, element.textPolicy);
+    }
     const rect = autoLabel?.rect ?? (element.rect ??= layout(fractionSource === undefined ? definition.frame :
       {...definition.frame, heightFraction: 1}, node.placement));
     const motion = node.tweens.get(fractionSource?.input);
@@ -654,8 +701,8 @@ export function mountViewer(container, options = {}, diagnostics) {
       const yScale = definition.orientation === 'readable' ? Math.abs(node.placement.scaleY ?? 1) : node.placement.scaleY ?? 1;
       mesh.userData.heightMotion = gpuMotion ? {height: targetHeight * yScale, shiftY: (targetHeight - height) * alignment * yScale,
         start: gpuMotion.start, end: gpuMotion.start + animationMs} : null;
-      if (image) mesh.visible &&= image.ready;
-      if (definition.kind === 'rect') {
+      if (definition.kind === 'image') refreshImage(node, element, node.target);
+      else if (definition.kind === 'rect') {
         const value = resolve(definition.fill, inputs);
         const color = typeof value === 'string' ? value : '#ffffff';
         if (color !== element.color) {
@@ -694,6 +741,7 @@ export function mountViewer(container, options = {}, diagnostics) {
       animations.delete(node);
       for (const element of node.elements) {
         releaseLabel(element);
+        if (element.image?.temporary) setImage(node, element, undefined);
         batches.invalidate(element.mesh);
       }
     } else {
@@ -714,7 +762,7 @@ export function mountViewer(container, options = {}, diagnostics) {
       for (const index of indices) {
         const element = node.elements[index];
         if (element.definition.kind !== 'text' || element.definition.frame?.heightFraction?.input === key ||
-            (node.visible && element.autoFrame && element.definition.text?.input === key) ||
+            (node.visible && changesAutoTextFrame(element, key)) ||
             (node.visible && element.inView)) return false;
         hasLabels = true;
       }
@@ -863,6 +911,11 @@ export function mountViewer(container, options = {}, diagnostics) {
       dirty.clear();
       const refreshEnd = onFrame ? performance.now() : 0;
       batches.prepare(now, pendingView.zoom);
+      for (const image of unusedImages) {
+        images.delete(image.key);
+        image.texture.dispose();
+      }
+      unusedImages.clear();
       const drawStart = onFrame ? performance.now() : 0;
       const draws = drawBackend(renderer, batches.scene, camera);
       if (stats.disposed) return;

@@ -31,8 +31,11 @@ if (cell?.kind !== 'cell' || cell.bounds.width !== 20 || cell.placement.angle !=
   throw new Error('Unexpected grid or connectivity from installed headless and converter exports');
 }
 const label = converted.document.appearance.definitions['definition:roof'].elements.find(element => element.id === 'name');
-if (label?.kind !== 'text' || label.alpha !== .5 || label.font?.size !== 9 ||
+const fontSize = label?.kind === 'text' ? label.font?.size : undefined;
+if (label?.kind !== 'text' || label.alpha !== .5 || typeof fontSize !== 'object' ||
+    !('input' in fontSize) || fontSize.input !== 'component:name:fontSize' || fontSize.fallback !== 9 ||
     converted.targets.get(cell.id)?.componentBindings[1].keyPrefix !== 'component:name:' ||
-    converted.resolveAsset('/unregistered.svg') !== null) {
+    converted.resolveAsset('/unregistered.svg') !== null ||
+    converted.resolveImageSource('/unregistered.svg') !== '/unregistered.svg') {
   throw new Error('Unexpected text or binding from installed converter');
 }

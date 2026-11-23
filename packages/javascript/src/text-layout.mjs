@@ -1,4 +1,4 @@
-import {autoFrameAxis, frameAnchors, layout} from './element-geometry.mjs';
+import {autoFrameAxis, bindingFallback, frameAnchors, layout, resolve} from './element-geometry.mjs';
 
 // Both text backends measure the same em at the same reference size.
 const EM = 64;
@@ -26,8 +26,20 @@ function breakSpans(text, wrap) {
   });
 }
 
-export function effectiveTextSize(element) {
-  return element.font?.size ?? 14;
+export function resolveTextPolicy(definition, inputs, previous) {
+  const {font, wrap: wrapSource, overflow: overflowSource} = definition;
+  const override = resolve(font?.size, inputs);
+  const size = Number.isFinite(override) && override > 0 ? override : bindingFallback(font?.size) ?? 14;
+  const wrapValue = resolve(wrapSource, inputs);
+  const wrap = wrapValue === 'none' || wrapValue === 'word' || wrapValue === 'char'
+    ? wrapValue : bindingFallback(wrapSource) ?? 'none';
+  const overflowValue = resolve(overflowSource, inputs);
+  const overflow = overflowValue === 'clip' || overflowValue === 'ellipsis'
+    ? overflowValue : bindingFallback(overflowSource) ?? 'clip';
+  const fitAlign = definition.fitAlign ?? 'center';
+  if (previous?.size === size && previous.wrap === wrap && previous.overflow === overflow) return previous;
+  return {size, wrap, overflow, fitAlign,
+    key: JSON.stringify([typeof size === 'object' ? [size.min, size.max] : size, wrap, overflow, fitAlign])};
 }
 
 // A width-fitted line can round one ulp past its frame when converted back to em.
@@ -56,19 +68,18 @@ export function usesAutoTextFrame(frame, object) {
   return autoFrameAxis(frame?.width, object.width) || autoFrameAxis(frame?.height, object.height);
 }
 
-export function layoutTextFrame(text, definition, object, inputs, measure) {
+export function layoutTextFrame(text, definition, object, inputs, measure, policy) {
   let positioned;
   const rect = layout(definition.frame, object, inputs, (width, height, fraction) => {
-    positioned = textLayout(text, definition, width, height, measure, fraction);
+    positioned = textLayout(text, definition, width, height, measure, fraction, policy ?? resolveTextPolicy(definition, inputs));
     return positioned;
   });
   return {rect, positioned};
 }
 
-export function textLayout(text, definition, width, height, measure, heightFraction = 1) {
-  const size = effectiveTextSize(definition);
-  const align = frameAnchors[definition.fitAlign ?? 'center'];
-  const wrap = definition.wrap ?? 'none';
+export function textLayout(text, definition, width, height, measure, heightFraction = 1, policy = resolveTextPolicy(definition, {})) {
+  const {size, wrap, overflow, fitAlign} = policy;
+  const align = frameAnchors[fitAlign];
   const hardLines = text.split(/\r\n|[\n\r\u2028\u2029]/u);
   const metrics = new Map();
   function metric(line) {
@@ -170,7 +181,7 @@ export function textLayout(text, definition, width, height, measure, heightFract
   const advance = fontSize * LINE_HEIGHT;
   lines ??= linesAt(fontSize);
   const rowLimit = Math.max(1, Math.floor(height / advance + 1e-10));
-  const ellipsis = definition.overflow === 'ellipsis';
+  const ellipsis = overflow === 'ellipsis';
   const truncated = ellipsis && lines.length > rowLimit;
   if (truncated) lines = lines.slice(0, rowLimit);
   if (ellipsis) {

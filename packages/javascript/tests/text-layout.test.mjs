@@ -14,6 +14,21 @@ function layout(text, size, width, height, options = {}) {
 }
 const lines = result => result.lines.map(line => line.text);
 
+test('bound text style uses authored defaults and recomputes content-sized frame geometry', () => {
+  const definition = {frame: {width: 20, height: 'auto'}, font:{size:{input:'size', fallback:10}},
+    wrap:{input:'wrap', fallback:'none'}, overflow:{input:'overflow', fallback:'clip'}};
+  const owner = {width: 40, height: 80};
+  const style = inputs => layoutTextFrame('AB CD', definition, owner, inputs, measure);
+  const authored = style({});
+  assert.equal(authored.positioned.fontSize, 10);
+  assert.deepEqual(lines(authored.positioned), ['AB CD']);
+  assert.deepEqual(style({size: -2, wrap: 'invalid', overflow: true}), authored);
+  const updated = style({size: 18, wrap: 'word', overflow: 'ellipsis'});
+  assert.equal(updated.positioned.fontSize, 18);
+  assert.deepEqual(lines(updated.positioned), ['AB', 'CD']);
+  assert.equal(updated.rect.height, 45);
+});
+
 test('text frame axes inherit, resolve percentages, or fit content independently', () => {
   const owner = {width: 160, height: 40};
   const frameFor = (text, frame, outer = owner, policy = {}, inputs = {}) =>

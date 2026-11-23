@@ -64,13 +64,13 @@ test('conversion emits canonical text policies and explicit host overrides witho
     font:{size:10},wrap:'none',overflow:'ellipsis',fitAlign:'left-top',frame:{height:14},fontSize:72,
   } : {}});
   const [name,value,omitted]=document.appearance.definitions['definition:inverter'].elements;
-  assert.deepEqual(name.font,{size:10});
-  assert.equal(name.overflow,'ellipsis');
+  assert.deepEqual(name.font,{size:{input:'component:name:fontSize',fallback:10}});
+  assert.deepEqual(name.overflow,{input:'component:name:overflow',fallback:'ellipsis'});
   assert.equal(name.fitAlign,'left-top');
   assert.equal(name.frame.height,14);
-  assert.deepEqual(value.font,{size:{min:8,max:14}});
-  assert.equal(value.wrap,'word');
-  assert.deepEqual(omitted.font,{size:16});
+  assert.deepEqual(value.font,{size:{input:'component:value:fontSize',fallback:{min:8,max:14}}});
+  assert.deepEqual(value.wrap,{input:'component:value:wrap',fallback:'word'});
+  assert.equal(omitted.font.size.fallback,16);
   assert.ok([name,value,omitted].every(element=>!Object.hasOwn(element,'fontSize')&&!Object.hasOwn(element,'fit')));
   assert.deepEqual(source,before);
   createDocumentCore(document).dispose();
@@ -83,7 +83,7 @@ test('standalone overflow remains distinct from component style overflow and omi
       style:{fontSize:10,overflow:'hidden'}}]},
   ]);
   assert.equal(document.appearance.definitions['definition:title'].elements[0].overflow,'ellipsis');
-  assert.equal(document.appearance.definitions['definition:item'].elements[0].overflow,'clip');
+  assert.equal(document.appearance.definitions['definition:item'].elements[0].overflow.fallback,'clip');
   assert.ok(losses.some(row=>row.id==='item'&&row.field==='components.label.split'));
   createDocumentCore(document).dispose();
 });
@@ -214,11 +214,15 @@ test('converted grid shares input definitions and preserves connections and loca
 
 test('host frame and image variants emit v1 fields and bindings only', () => {
   const input = [{id: 'p', type: 'item', components: [{type: 'icon', source: '/icon.svg'}]}];
-  const {document, initialInputs} = convertBlueprint(input, {componentStyle: () => ({
+  const {document, initialInputs, resolveAsset, resolveImageSource} = convertBlueprint(input, {componentStyle: () => ({
     frame: {inset: {left: 2}},
     imageVariants: [{source: '/warning.svg', frame: {inset: {left: 2, right: 3}}}],
   })});
   const elements = document.appearance.definitions['definition:p'].elements;
+  assert.deepEqual(elements[0].asset, {input:'component:icon:asset',fallback:resolveAsset('/icon.svg')});
+  assert.deepEqual(elements[1].tint, {input:'component:icon:tint',fallback:'#ffffff'});
+  assert.equal(resolveAsset('/new.svg'), null);
+  assert.equal(resolveImageSource({src:'/new.svg'}), '/new.svg');
   assert.deepEqual(elements.map(element => element.frame.inset), [
     {left: 2}, {left: 2, right: 3},
   ]);

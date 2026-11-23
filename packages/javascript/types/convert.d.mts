@@ -1,6 +1,6 @@
 import type {
   ElementFrame, FrameAlignment, FrameSize, InsetSides, ObjectDefinition, ObjectUpdate,
-  SceneEntry, StoredAppearance, StoredDocument, TextElement,
+  SceneEntry, StoredAppearance, StoredDocument, TextElement, TextOverflow, TextSize, TextWrap,
 } from './document.mjs';
 import type {Bounds, ConnectionLink, Point, StoredStructure} from './headless.mjs';
 
@@ -76,7 +76,10 @@ export interface ConversionLoss {
   reason: string;
 }
 
-export interface ComponentStyle extends Pick<TextElement, 'font' | 'wrap' | 'overflow' | 'fitAlign'> {
+export interface ComponentStyle extends Pick<TextElement, 'fitAlign'> {
+  font?: {size: TextSize};
+  wrap?: TextWrap;
+  overflow?: TextOverflow;
   bounds?: Partial<Bounds>;
   inset?: BlueprintSpacing;
   frame?: ElementFrame<FrameSize | 'auto'>;
@@ -103,6 +106,8 @@ export interface ComponentBinding extends BlueprintComponent {
   contentWidth: number;
   contentHeight: number;
   variants: Record<string, {visibleKey: string; asset: string}>;
+  imageVisibleKey?: string;
+  textWrap?: TextWrap;
 }
 
 export interface BlueprintTarget extends BlueprintRecord {
@@ -128,6 +133,7 @@ export interface ConversionResult {
   targets: Map<string, BlueprintTarget>;
   resolveColor(value: unknown): string;
   resolveAsset(source: BlueprintComponent['source'] | null): string | null;
+  resolveImageSource(source: BlueprintComponent['source'] | null): string | null;
 }
 
 /** Validates legacy data at the import boundary. Use BlueprintInput to check authored examples. */

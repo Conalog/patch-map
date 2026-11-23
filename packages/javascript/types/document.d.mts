@@ -5,6 +5,7 @@ export interface InputBinding {
 }
 
 export type BoundValue<T> = T | InputBinding;
+type BoundStyle<T> = T | (InputBinding & {fallback?: T});
 export type InputValue = number | string | boolean;
 
 export interface ObjectPatch {
@@ -61,17 +62,21 @@ export interface RectangleElement extends ElementFields {
 
 export interface ImageElement extends ElementFields {
   kind: 'image';
-  asset: string;
-  tint?: string | number;
+  asset: BoundStyle<string>;
+  tint?: BoundStyle<string | number>;
 }
+
+export type TextSize = number | {min: number; max: number} | 'contain';
+export type TextWrap = 'none' | 'word' | 'char';
+export type TextOverflow = 'clip' | 'ellipsis';
 
 export interface TextElement extends ElementFields<FrameSize | 'auto'> {
   kind: 'text';
   text?: BoundValue<string>;
   fill?: BoundValue<string>;
-  font?: {size: number | {min: number; max: number} | 'contain'};
-  wrap?: 'none' | 'word' | 'char';
-  overflow?: 'clip' | 'ellipsis';
+  font?: {size: BoundStyle<TextSize>};
+  wrap?: BoundStyle<TextWrap>;
+  overflow?: BoundStyle<TextOverflow>;
   fitAlign?: FrameAlignment;
 }
 
@@ -100,7 +105,7 @@ export interface LineDefinition extends LineStyle {
 type ElementOverride<T extends ElementDefinition = ElementDefinition> = T extends ElementDefinition
   ? Pick<T, 'id'> & Partial<Omit<T, 'id' | 'border' | 'font'>> & (
     T extends RectangleElement ? {border?: Partial<NonNullable<T['border']>>}
-      : T extends TextElement ? {font?: {size?: number | 'contain' | {min?: number; max?: number}}}
+      : T extends TextElement ? {font?: {size?: BoundStyle<number | 'contain' | {min?: number; max?: number}>}}
       : object
   ) : never;
 

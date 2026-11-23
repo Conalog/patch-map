@@ -1,4 +1,5 @@
 import {projectTree} from './tree-view.mjs';
+import {bindingFallback} from './element-geometry.mjs';
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 function check(condition, message) { if (!condition) throw new Error(message); }
@@ -196,8 +197,9 @@ export function compileStoredAppearance(input, graph, selectedView) {
       for (const element of elements) {
         const dimension = element.frame?.[axis];
         check(typeof dimension !== 'string' || !dimension.endsWith('%'), 'FRAME_PERCENT_REQUIRES_BOUNDS');
-        if (dimension === undefined && element.font?.size !== undefined) {
-          check(typeof element.font.size === 'number', 'TEXT_FONT_FIT_REQUIRES_FRAME_SIZE');
+        if (dimension === undefined) {
+          const size = bindingFallback(element.font?.size);
+          check(size === undefined || typeof size === 'number', 'TEXT_FONT_FIT_REQUIRES_FRAME_SIZE');
         }
       }
     }

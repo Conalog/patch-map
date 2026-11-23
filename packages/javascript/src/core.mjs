@@ -2,7 +2,7 @@ import {geometryReaders} from './geometry-reader.mjs';
 import {createViewBounds} from './view-bounds.mjs';
 import {compileStoredAppearance} from './stored-appearance.mjs';
 import {admitStoredStructure, contains, finite, readBounds, structureQueries} from './structure.mjs';
-import {frameAnchors, containsElement, layout, resolve} from './element-geometry.mjs';
+import {bindingFallback, frameAnchors, containsElement, layout, resolve} from './element-geometry.mjs';
 import {layoutTextFrame, usesAutoTextFrame} from './text-layout.mjs';
 
 function record(value) {
@@ -26,6 +26,11 @@ function nonnegative(value) {
   return Number.isFinite(value) && value >= 0;
 }
 
+function boundStyle(value, valid) {
+  return valid(value) || (slot(value) && Object.keys(value).every(key => key === 'input' || key === 'fallback') &&
+    (value.fallback === undefined || valid(value.fallback)));
+}
+
 function validateTextPolicy(element) {
   const {text, font, fitAlign, wrap, overflow} = element;
   if (text !== undefined && typeof text !== 'string' &&
@@ -34,15 +39,17 @@ function validateTextPolicy(element) {
     if (!record(font) || Object.keys(font).some(key => key !== 'size')) throw new Error('INVALID_TEXT_FONT');
     const size = font.size;
     const positive = n => Number.isFinite(n) && n > 0;
-    if (size !== 'contain' && !positive(size) &&
-        !(record(size) && positive(size.min) && positive(size.max) && size.min <= size.max &&
-          Object.keys(size).every(key => key === 'min' || key === 'max'))) throw new Error('INVALID_TEXT_FONT_SIZE');
-    if (typeof size !== 'number' && (element.frame?.width === 'auto' || element.frame?.height === 'auto')) {
+    if (!boundStyle(size, value => value === 'contain' || positive(value) ||
+        (record(value) && positive(value.min) && positive(value.max) && value.min <= value.max &&
+          Object.keys(value).every(key => key === 'min' || key === 'max')))) throw new Error('INVALID_TEXT_FONT_SIZE');
+    const fallback = bindingFallback(size);
+    if (fallback !== undefined && typeof fallback !== 'number' &&
+        (element.frame?.width === 'auto' || element.frame?.height === 'auto')) {
       throw new Error('TEXT_FONT_FIT_REQUIRES_FRAME_SIZE');
     }
   }
-  if (wrap !== undefined && !['none', 'word', 'char'].includes(wrap)) throw new Error('INVALID_TEXT_WRAP');
-  if (overflow !== undefined && !['clip', 'ellipsis'].includes(overflow)) throw new Error('INVALID_TEXT_OVERFLOW');
+  if (wrap !== undefined && !boundStyle(wrap, value => ['none', 'word', 'char'].includes(value))) throw new Error('INVALID_TEXT_WRAP');
+  if (overflow !== undefined && !boundStyle(overflow, value => ['clip', 'ellipsis'].includes(value))) throw new Error('INVALID_TEXT_OVERFLOW');
   if (fitAlign !== undefined && (typeof fitAlign !== 'string' ||
       fitAlign === 'none' || !Object.hasOwn(frameAnchors, fitAlign))) throw new Error('INVALID_TEXT_FIT_ALIGN');
 }
@@ -50,7 +57,8 @@ function validateTextPolicy(element) {
 function inputDependencies(elements) {
   const dependencies = new Map();
   for (const [index, element] of elements.entries()) {
-    for (const value of [element.frame?.heightFraction, element.fill, element.text, element.visible, element.alpha]) {
+    for (const value of [element.frame?.heightFraction, element.fill, element.text, element.visible, element.alpha,
+      element.asset, element.kind === 'image' ? element.tint : undefined, element.font?.size, element.wrap, element.overflow]) {
       if (!slot(value)) continue;
       if (!dependencies.has(value.input)) dependencies.set(value.input, new Set());
       dependencies.get(value.input).add(index);
@@ -108,8 +116,15 @@ function bindAppearance({assets, definitions, scene}, indexLines) {
     if (element.kind === 'rect' && ((element.radius !== undefined && !nonnegative(element.radius)) ||
         (element.border !== undefined && (!record(element.border) || !nonnegative(element.border.width) ||
           typeof element.border.color !== 'string')))) throw new Error('INVALID_RECT_STYLE');
-    if (element.kind === 'image' && (!Object.hasOwn(assets, element.asset) ||
-        typeof assets[element.asset]?.source !== 'string' || !assets[element.asset].source)) throw new Error('UNKNOWN_ASSET');
+    if (element.kind === 'image') {
+      if (!boundStyle(element.asset, value => typeof value === 'string' && Object.hasOwn(assets, value))) {
+        throw new Error('UNKNOWN_ASSET');
+      }
+      if (element.tint !== undefined &&
+          !boundStyle(element.tint, value => typeof value === 'string' || Number.isFinite(value))) {
+        throw new Error('INVALID_IMAGE_TINT');
+      }
+    }
   }
 
   for (const [id, definition] of Object.entries(definitions)) {

@@ -95,8 +95,24 @@ partial `frame`, text options `font`, `wrap`, `overflow`, `fitAlign`, or
 `tint` and partial `frame`). Host-specific approximations can append
 `losses: [{field, reason}]`. Import also returns a `targets` Map keyed by the
 original IDs with component bindings for applying later source-format updates.
-`resolveColor(value)` and `resolveAsset(source)` on the result resolve subsequent
-inputs against the same color policy and registered document assets.
+`resolveColor(value)` and `resolveAsset(source)` on the result use the same color
+policy and registered assets as the import. Use `resolveImageSource(source)` to
+resolve a new icon URL without registering it in the stored document.
+
+## Image elements
+
+```js
+{id: 'status', kind: 'image',
+ asset: {input: 'iconSource', fallback: 'defaultIcon'},
+ tint: {input: 'iconColor', fallback: '#fff'}}
+viewer.objects.update('inverter-1', {inputs: {iconSource: '/icons/warning.svg', iconColor: '#f00'}});
+```
+
+A literal asset and an asset binding's optional fallback refer to entries in
+`appearance.assets`. A runtime asset value accepts a registered name, an HTTP(S)
+URL, a root-relative path, an image data URL, or a blob URL. A replacement appears
+once loaded. Tint multiplies the source pixel color and defaults to white.
+Deleting a bound input with `null` restores its fallback.
 
 ## Text elements
 
@@ -125,10 +141,13 @@ const zoneName = {id: 'zone-a', kind: 'text', placement: {x: 20, y: 16}, text: '
 | `fill` | The final text color as a CSS color string or an input binding, such as `{input: 'labelColor'}`. Defaults to `'#10243b'`. |
 | `alpha` | A number from 0 to 1 or an input binding such as `{input: 'fade'}`. The same field applies to rectangles and images. See [Element alpha](#element-alpha). |
 | `frame.width`, `frame.height` | Set each axis independently. Omit it to use the inset-adjusted outer size, or the content size if the outer size is absent. Use `'auto'` to size to content even inside an owner. A number sets a size in diagram units. A percentage requires an outer size on that axis. |
-| `font.size` | A positive number fixes the size in diagram units. `{min, max}` selects the largest size that fits both frame dimensions, bounded by the positive limits. `'contain'` fits the block without a size limit. Both fit modes require two frame dimensions that can be resolved before measuring the text. |
+| `font.size` | A positive number fixes the size in diagram units. `{min, max}` selects the largest size that fits both frame dimensions, bounded by the positive limits. `'contain'` fits the block without a size limit. Both fit modes require two frame dimensions that can be resolved before measuring the text. Use `{input: 'labelSize', fallback: 14}` to update the fixed size at runtime. |
 | `wrap` | `'none'` (default) keeps authored lines. `'word'` adds breaks at breakable spaces and keeps unbroken tokens together. `'char'` allows breaks between grapheme clusters, including combined emoji. All three honor explicit line breaks. |
 | `overflow` | `'clip'` (default) crops excess ink at the frame. `'ellipsis'` shortens a line that exceeds its width and marks the last visible line when additional lines exceed the height. A frame narrower than the ellipsis leaves that line blank. |
 | `fitAlign` | Aligns each line horizontally within the inset frame and the whole block vertically. Defaults to `'center'` and accepts the same edges and corners as `frame.anchor`. With `'left-top'`, a long equipment name and a short status on the next line both start at the left edge, even if the name is clipped. |
+
+`wrap` and `overflow` also accept `{input, fallback}`. Invalid or absent
+runtime style inputs use the authored fallback or the field default.
 
 The example equipment name uses `readable`. With the camera at 0° and its owner at 135°,
 the name reads at −45°. With its owner at 0°, rotating the camera by 180° turns the name
