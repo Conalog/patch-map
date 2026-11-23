@@ -4,9 +4,11 @@ import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
+import {builtinImageAlias, builtinImageNames} from '../src/builtin-images.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const fontDirectory = join(root, '../../shared/assets/fonts');
+const iconDirectory = join(root, '../../shared/assets/icons');
 const output = resolve(process.argv[2] ?? join(root, 'artifacts/packages'));
 const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
 const staging = await mkdtemp(join(tmpdir(), 'patch-map-pack-'));
@@ -18,7 +20,7 @@ try {
     packages: 'external', outExtension: {'.js': '.mjs'},
     loader: {'.woff2': 'binary'},
     plugins: [{
-      name: 'pack-default-font',
+      name: 'pack-builtin-assets',
       setup(build) {
         // Binary payloads remain reachable when consumer tools relocate the module.
         build.onLoad({filter: /default-font-source\.mjs$/}, () => ({
@@ -26,6 +28,16 @@ try {
             export function loadFontBytes() { return bytes; }`,
           resolveDir: root,
         }));
+        build.onLoad({filter: /builtin-image-source\.mjs$/}, async () => {
+          const sources = await Promise.all(builtinImageNames.map(async name => {
+            const bytes = await readFile(join(iconDirectory, name + '.svg'), 'base64');
+            return [builtinImageAlias(name), `data:image/svg+xml;base64,${bytes}`];
+          }));
+          return {contents: `const sources = ${JSON.stringify(Object.fromEntries(sources))};
+            export function builtinImageSource(reference) {
+              return Object.hasOwn(sources, reference) ? sources[reference] : undefined;
+            }`};
+        });
       },
     }],
   });

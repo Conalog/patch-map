@@ -1,4 +1,5 @@
 import {geometryReaders} from './geometry-reader.mjs';
+import {isBuiltinImage} from './builtin-images.mjs';
 import {createViewBounds} from './view-bounds.mjs';
 import {compileStoredAppearance} from './stored-appearance.mjs';
 import {admitStoredStructure, contains, finite, readBounds, structureQueries} from './structure.mjs';
@@ -117,7 +118,8 @@ function bindAppearance({assets, definitions, scene}, indexLines) {
         (element.border !== undefined && (!record(element.border) || !nonnegative(element.border.width) ||
           typeof element.border.color !== 'string')))) throw new Error('INVALID_RECT_STYLE');
     if (element.kind === 'image') {
-      if (!boundStyle(element.asset, value => typeof value === 'string' && Object.hasOwn(assets, value))) {
+      if (!boundStyle(element.asset, value => typeof value === 'string' &&
+        (isBuiltinImage(value) || Object.hasOwn(assets, value)))) {
         throw new Error('UNKNOWN_ASSET');
       }
       if (element.tint !== undefined &&

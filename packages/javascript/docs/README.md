@@ -99,21 +99,26 @@ partial `frame`, text options `font`, `wrap`, `overflow`, `fitAlign`, or
 `losses: [{field, reason}]`. Import also returns a `targets` Map keyed by the
 original IDs with component bindings for applying later source-format updates.
 `resolveColor(value)` and `resolveAsset(source)` on the result use the same color
-policy and registered assets as the import. Use `resolveImageSource(source)` to
-resolve a new icon URL without registering it in the stored document.
+policy and asset references as the import. Use `resolveImageSource(source)` to
+resolve an image URL or a built-in reference for runtime use. Pixi aliases for
+the five built-in icons default to their `builtin:` references. A host resolver
+can supply a custom image source for an alias.
 
 ## Image elements
 
 ```js
-{id: 'status', kind: 'image',
- asset: {input: 'iconSource', fallback: 'defaultIcon'},
- tint: {input: 'iconColor', fallback: '#fff'}}
-viewer.objects.update('inverter-1', {inputs: {iconSource: '/icons/warning.svg', iconColor: '#f00'}});
+const waiting = {id: 'waiting', kind: 'image', asset: 'builtin:loading'};
+const status = {id: 'status', kind: 'image',
+  asset: {input: 'iconSource', fallback: 'builtin:device'},
+  tint: {input: 'iconColor', fallback: '#fff'}};
+viewer.objects.update('inverter-1', {inputs: {iconSource: 'builtin:warning', iconColor: '#f00'}});
 ```
 
-A literal asset and an asset binding's optional fallback refer to entries in
-`appearance.assets`. A runtime asset value accepts a registered name, an HTTP(S)
-URL, a root-relative path, an image data URL, or a blob URL. A replacement appears
+The installed package includes `builtin:object`, `builtin:device`,
+`builtin:loading`, `builtin:warning` and `builtin:wifi`. Use those references
+directly as literals, fallbacks, or input values. External images use names in
+`appearance.assets`. A runtime asset value can also be an HTTP(S) URL, a
+root-relative path, an image data URL, or a blob URL. A replacement appears
 once loaded. Tint multiplies the source pixel color and defaults to white.
 Deleting a bound input with `null` restores its fallback.
 

@@ -7,6 +7,9 @@ const document = {
   appearance: {
     definitions: {panel: {elements: [
       {kind: 'rect', id: 'body', fill: '#bbbbbb'},
+      ...(['device', 'loading', 'object', 'warning', 'wifi'] as const).map(name =>
+        ({kind: 'image' as const, id: name, asset: `builtin:${name}`})),
+      {kind: 'image', id: 'dynamic', asset: {input: 'icon', fallback: 'builtin:device'}},
       {kind: 'text', id: 'label', text: {input: 'label'}, alpha: {input: 'fade'},
         frame: {width: '75%', height: 'auto'}, wrap: 'word'},
     ]}},
@@ -23,7 +26,7 @@ async function run() {
     let selected: readonly string[] = [];
     const stop = viewer.on('objectschange', event => { revision = event.revision; });
     viewer.on('selectionchange', event => { selected = event.selected; });
-    viewer.objects.update('panel', {inputs: {label: 'ON', fade: .5}});
+    viewer.objects.update('panel', {inputs: {label: 'ON', fade: .5, icon: 'builtin:wifi'}});
     viewer.objects.updateMany(['panel'], {inputs: {fade: 0}});
     viewer.objects.updateMany([{objectId: 'panel', inputs: {fade: null}}]);
     stop();

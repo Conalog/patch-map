@@ -4,15 +4,15 @@
 and native-font provenance. JavaScript and Flutter publication artifacts are
 self-contained; consumers do not need the repository or its preparation tools.
 
-The private Three.js tarball bundles the canonical WOFF2 bytes into a lazy
-module and includes their SIL Open Font License. Three.js still takes icon and
-image assets from the host. Flutter sources, outputs and preparation remain active.
+The private Three.js tarball embeds the canonical SVGs and bundles the WOFF2
+bytes into a lazy module with their SIL Open Font License. The five built-in
+icons use `builtin:` references. Hosts supply other images through the asset catalog.
 
 ## Sources and outputs
 
 | Input | JavaScript | Flutter |
 | --- | --- | --- |
-| `shared/assets/icons/*.svg` | supplied by the host | generated `assets/icons/` |
+| `shared/assets/icons/*.svg` | SVG data URLs embedded in the Three.js tarball | generated `assets/icons/` |
 | `shared/assets/fonts/FiraCode-VF.woff2` | lazy binary module in the Three.js tarball | generated `assets/fonts/FiraCode-VF.woff2` |
 | `shared/assets/fonts/FiraCode-VF.ttf` | unused | generated native font |
 | `shared/assets/fonts/LICENSE.txt` | `FiraCode-OFL.txt` in the Three.js tarball | generated font license |
@@ -44,7 +44,7 @@ npm run assets:prepare                 # current root command: Flutter only
 
 The historical JavaScript build/prepack prepared its license and read SVG/font
 sources directly. The Three.js rebuild uses `npm run pack:local` from
-`packages/javascript` to include the font and license from `shared/assets/`.
+`packages/javascript` to include the icons, font and license from `shared/assets/`.
 Flutter's repository analyze/test/package commands prepare assets before pub
 resolution and before creating the alternate-SDK example copy. Native host CI
 and Dart candidate CI prepare them before their direct Flutter commands.

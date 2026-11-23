@@ -1,4 +1,5 @@
 import chroma from 'chroma-js';
+import {builtinImageAlias, isBuiltinImage} from './builtin-images.mjs';
 import {blueprintFrame, blueprintRotation, hasBlueprintScale} from './blueprint-frame.mjs';
 import {blueprintText, blueprintTextColor} from './blueprint-text.mjs';
 import {isImageSource} from './image-source.mjs';
@@ -131,12 +132,13 @@ export function convertBlueprint(data, options = {}) {
   function imageUrl(source) {
     const key = sourceKey(source);
     if (typeof key !== 'string') return null;
-    const url = options.resolveImage?.(key) ?? key;
-    return isImageSource(url) ? url : null;
+    const url = options.resolveImage?.(key) ?? builtinImageAlias(key) ?? key;
+    return isBuiltinImage(url) || isImageSource(url) ? url : null;
   }
   function registerAsset(source) {
     const url = imageUrl(source);
     if (!url) return null;
+    if (isBuiltinImage(url)) return url;
     if (!assetBySource.has(url)) {
       const name = `asset-${assetBySource.size + 1}`;
       assetBySource.set(url, name);
@@ -534,5 +536,9 @@ export function convertBlueprint(data, options = {}) {
     sceneById.has(id) ? [sceneById.get(id)] : [],
   );
   return { document, initialInputs, losses, targets, resolveColor,
-    resolveAsset: source => assetBySource.get(imageUrl(source)) ?? null, resolveImageSource: imageUrl };
+    resolveAsset(source) {
+      const url = imageUrl(source);
+      return isBuiltinImage(url) ? url : assetBySource.get(url) ?? null;
+    },
+    resolveImageSource: imageUrl };
 }

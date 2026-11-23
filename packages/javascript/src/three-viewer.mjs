@@ -11,6 +11,8 @@ import {createGlyphAtlas} from './glyph-atlas.mjs';
 import {defaultTextFont, loadDefaultFont} from './default-font.mjs';
 import {layoutTextFrame, resolveTextPolicy, textLayout, usesAutoTextFrame} from './text-layout.mjs';
 import {isImageSource} from './image-source.mjs';
+import {isBuiltinImage} from './builtin-images.mjs';
+import {builtinImageSource} from './builtin-image-source.mjs';
 import {drawBackend, openBackend} from './three-backend.mjs';
 import {createSelectionModel} from './selection-model.mjs';
 import {createSelectionPicker} from './selection-picking.mjs';
@@ -301,7 +303,9 @@ export function mountViewer(container, options = {}, diagnostics) {
   function loadImage(key, objectId) {
     if (!images.has(key)) {
       const asset = Object.hasOwn(assets, key) ? assets[key] : undefined;
-      const image = {key, temporary: !asset, owners: new Map(), ready: false, failed: false, texture: null};
+      const builtin = builtinImageSource(key);
+      const source = builtin ?? (asset ? builtinImageSource(asset.source) ?? asset.source : key);
+      const image = {key, temporary: !asset && !builtin, owners: new Map(), ready: false, failed: false, texture: null};
       function complete(failed) {
         if (stats.disposed || images.get(key) !== image) return;
         image.ready = !failed;
@@ -310,7 +314,7 @@ export function mountViewer(container, options = {}, diagnostics) {
         for (const id of image.owners.keys()) dirty.add(id);
         request();
       }
-      image.texture = new THREE.TextureLoader().load(asset?.source ?? key, () => complete(false), undefined, () => complete(true));
+      image.texture = new THREE.TextureLoader().load(source, () => complete(false), undefined, () => complete(true));
       image.texture.colorSpace = THREE.SRGBColorSpace;
       images.set(key, image);
     }
@@ -341,7 +345,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     }
     if (definition.asset.input !== undefined) {
       const source = resolve(definition.asset, inputs);
-      const key = typeof source === 'string' && (Object.hasOwn(assets, source) || isImageSource(source))
+      const key = typeof source === 'string' && (isBuiltinImage(source) || Object.hasOwn(assets, source) || isImageSource(source))
         ? source : bindingFallback(definition.asset);
       setImage(node, element, key);
     }

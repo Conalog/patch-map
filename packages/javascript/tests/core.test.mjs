@@ -328,3 +328,24 @@ test('inset sides merge across named, scene, cell and tree overrides', () => {
   }
   assert.deepEqual(doc, original);
 });
+
+test('built-in image references are admitted without asset declarations', () => {
+  const names = ['device', 'loading', 'object', 'warning', 'wifi'];
+  const source = asset => ({schemaVersion: 1, structure: [], appearance: {
+    layoutView: {scene: [{id: 'icons', placement: {x: 0, y: 0}, bounds: {width: 20, height: 20},
+      definition: {elements: [{id: 'icon', kind: 'image', asset}]}}]},
+  }});
+  for (const name of names) {
+    const ref = `builtin:${name}`;
+    for (const asset of [ref, {input: 'icon', fallback: ref}]) {
+      const core = createDocumentCore(source(asset));
+      try {
+        core.objects.update('icons', {inputs: {icon: ref}});
+        assert.equal(core.objects.get('icons').inputs.icon, ref);
+      } finally { core.dispose(); }
+    }
+  }
+  for (const asset of ['builtin:missing', {input: 'icon', fallback: 'builtin:missing'}]) {
+    assert.throws(() => createDocumentCore(source(asset)), /UNKNOWN_ASSET/);
+  }
+});

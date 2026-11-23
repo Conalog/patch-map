@@ -59,6 +59,12 @@ test('installed tarball resolves declarations and runs in Node and Chromium', as
     try {
       const page = await browser.newPage();
       await page.addInitScript(() => {
+        const imageSources = [];
+        window.patchMapImageSources = imageSources;
+        const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+        Object.defineProperty(HTMLImageElement.prototype, 'src', {
+          ...src, set(value) { imageSources.push(value); src.set.call(this, value); },
+        });
         const NativeFontFace = window.FontFace;
         window.FontFace = class extends NativeFontFace {
           constructor(family, source, descriptors) {
@@ -67,6 +73,8 @@ test('installed tarball resolves declarations and runs in Node and Chromium', as
           }
         };
       });
+      const requests = [];
+      page.on('request', request => requests.push(request.url()));
       await page.route(browserUrl + '/', route => route.fulfill({contentType: 'text/html', body:
         '<!doctype html><div id="map" style="width:320px;height:200px"></div><script type="module" src="/app.js"></script>'}));
       await page.route(browserUrl + '/app.js', route => route.fulfill({contentType: 'text/javascript', body: bundle.text}));
@@ -75,6 +83,21 @@ test('installed tarball resolves declarations and runs in Node and Chromium', as
         page.waitForEvent('pageerror').then(error => { throw error; }),
       ]);
       await Promise.all([page.goto(browserUrl), result]);
+      await page.waitForFunction(() => new Set(window.patchMapImageSources).size >= 5);
+      const imageDigests = await page.evaluate(async () => {
+        const sources = [...new Set(window.patchMapImageSources)];
+        return Promise.all(sources.map(async source => {
+          if (!source.startsWith('data:image/svg+xml')) throw new Error(`Unexpected image source: ${source}`);
+          const bytes = await (await fetch(source)).arrayBuffer();
+          const hash = await crypto.subtle.digest('SHA-256', bytes);
+          return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
+        }));
+      });
+      const iconSource = new URL('../../../shared/assets/icons/', import.meta.url);
+      const expectedIcons = await Promise.all(['device', 'loading', 'object', 'warning', 'wifi'].map(async name =>
+        createHash('sha256').update(await readFile(new URL(`${name}.svg`, iconSource))).digest('hex')));
+      assert.deepEqual(imageDigests.sort(), expectedIcons.sort());
+      assert.deepEqual(requests.filter(url => /\/icons\/|\/shared\/.*\.svg(?:[?#]|$)/.test(url)), []);
       const digest = await page.evaluate(async () => {
         const hash = await crypto.subtle.digest('SHA-256', window.patchMapFontBytes);
         return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');

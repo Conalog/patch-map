@@ -306,3 +306,22 @@ test('conversion omits owner and group scale once per source record while preser
   assert.ok(losses.some(row=>row.id==='scaled'&&row.field==='components.label.attrs'));
   createDocumentCore(document).dispose();
 });
+
+test('legacy built-in icon names resolve to canonical references without registering assets', () => {
+  const names = ['device', 'loading', 'object', 'warning', 'wifi'];
+  const input = names.map(name => ({id: name, type: 'item', size: 40,
+    components: [{id: 'icon', type: 'icon', source: name}]}));
+  const result = convertBlueprint(input);
+  for (const name of names) {
+    const ref = `builtin:${name}`;
+    assert.equal(result.resolveAsset(name), ref);
+    assert.equal(result.resolveImageSource(name), ref);
+    assert.equal(result.document.appearance.definitions[`definition:${name}`].elements[0].asset.fallback, ref);
+  }
+  assert.equal(Object.keys(result.document.appearance.assets ?? {}).length, 0);
+  createDocumentCore(result.document).dispose();
+
+  const override = convertBlueprint(input, {resolveImage: name => `/custom/${name}.svg`});
+  assert.equal(override.resolveImageSource('device'), '/custom/device.svg');
+  assert.notEqual(override.document.appearance.definitions['definition:device'].elements[0].asset.fallback, 'builtin:device');
+});

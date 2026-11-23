@@ -1,4 +1,5 @@
 import {projectTree} from './tree-view.mjs';
+import {isBuiltinImage} from './builtin-images.mjs';
 import {bindingFallback} from './element-geometry.mjs';
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -68,7 +69,10 @@ export function compileStoredAppearance(input, graph, selectedView) {
   const appearance = structuredClone(input);
   const {assets = {}, definitions = {}} = appearance;
   check(record(assets) && record(definitions), 'INVALID_APPEARANCE_DICTIONARY');
-  for (const asset of Object.values(assets)) check(record(asset) && id(asset.source), 'INVALID_ASSET');
+  for (const asset of Object.values(assets)) {
+    check(record(asset) && id(asset.source) &&
+      (!asset.source.startsWith('builtin:') || isBuiltinImage(asset.source)), 'INVALID_ASSET');
+  }
   const palette = Object.create(null);
   const byValue = new Map();
   let generated = 0;

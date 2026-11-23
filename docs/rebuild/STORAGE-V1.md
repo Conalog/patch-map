@@ -19,7 +19,7 @@
 
 ## 두 뷰의 표현
 
-`appearance` 바로 아래에 `assets`, `definitions`, `layoutView`, `treeView`를 둔다. 표현은 구조 ID를 `ref`로 참조한다. `definition`은 정의 이름이나 인라인 객체를 받는다. 객체 정의는 순서 있는 `elements`에 `rect`, `text`, `image`를 조합한다. 몸체와 값 막대 모두 `rect`를 사용한다. 자산은 이름을 통해 `assets[name].source`를 참조한다.
+`appearance` 바로 아래에 `assets`, `definitions`, `layoutView`, `treeView`를 둔다. 표현은 구조 ID를 `ref`로 참조한다. `definition`은 정의 이름이나 인라인 객체를 받는다. 객체 정의는 순서 있는 `elements`에 `rect`, `text`, `image`를 조합한다. 몸체와 값 막대 모두 `rect`를 사용한다. 외부 자산은 이름을 통해 `assets[name].source`를 참조한다. 내장 SVG는 `image.asset` 또는 입력 바인딩의 `fallback`에 `builtin:object`, `builtin:device`, `builtin:loading`, `builtin:warning`, `builtin:wifi`를 지정한다.
 
 ```js
 const panel = {elements: [
