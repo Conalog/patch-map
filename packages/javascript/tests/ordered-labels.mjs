@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import {prepareReferenceFont} from './default-font-reference.mjs';
 
 // The oracle uses PNG images, which remain on the independent texture alias path.
 // It deliberately does not import the batcher or depend on local benchmark artifacts.
 export async function verifyOrderedLabels(page) {
+  await prepareReferenceFont(page);
   const initial = await page.evaluate(async () => {
     const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const {WebGPURenderer} = await import('three/webgpu');
@@ -39,7 +41,7 @@ export async function verifyOrderedLabels(page) {
       const context = canvas.getContext('2d');
       context.fillStyle = fill;
       context.textAlign = 'center';
-      context.font = '600 64px sans-serif';
+      context.font = '600 64px "Fira Code Reference", sans-serif';
       context.textBaseline = 'alphabetic';
       const m = context.measureText(text);
       const scale = 14 / 64;

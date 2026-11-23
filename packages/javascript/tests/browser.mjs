@@ -135,7 +135,7 @@ async function verifyFramePublication(page) {
   assert.equal(await page.evaluate(() => frameTest.selected.length), 0);
   await page.waitForFunction(() => frameTest.viewer.diagnostics.snapshot().assets[0]?.ready, undefined, {polling: 50});
   await page.evaluate(() => frameTest.advance());
-  await sample(28, 32, [128, 0, 127, 255]);
+  await sample(28, 37, [128, 0, 127, 255]);
   await sample(40, 44, [0, 128, 127, 255]);
   await sample(30, 55, [255, 0, 255, 255]);
   assert.equal(await page.evaluate(() => frameTest.viewer.diagnostics.snapshot().objects[0].elements[2].text), 'TEST');
@@ -180,10 +180,10 @@ async function verifyFramePublication(page) {
 
   await page.evaluate(() => frameTest.viewer.objects.update('B', {visible: false}));
   assert.equal(await pick(30, 33), 'B');
-  await sample(28, 32, [128, 0, 127, 255]);
+  await sample(28, 37, [128, 0, 127, 255]);
   await page.evaluate(() => frameTest.advance());
   assert.equal(await pick(30, 33), 'A');
-  await sample(28, 32, [255, 0, 0, 255]);
+  await sample(28, 37, [255, 0, 0, 255]);
 
   await page.evaluate(() => {
     frameTest.viewer.objects.update('B', {visible: true});

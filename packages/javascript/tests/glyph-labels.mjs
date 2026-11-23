@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import {prepareReferenceFont} from './default-font-reference.mjs';
 
 // PNGs are authored as whole strings with the existing Canvas font/layout contract.
 // No atlas implementation, ignored fixture, or production raster helper is imported.
 export async function verifyGlyphLabels(page) {
+  await prepareReferenceFont(page);
   const results = [];
   const failures = [];
   const denseNumber = '1234567890'.repeat(4);
@@ -45,7 +47,7 @@ export async function verifyGlyphLabels(page) {
         const context = canvas.getContext('2d');
         context.fillStyle = color;
         context.textAlign = 'center';
-        context.font = '600 64px sans-serif';
+        context.font = '600 64px "Fira Code Reference", sans-serif';
         context.textBaseline = 'alphabetic';
         const lines = text.split('\n');
         const metrics = lines.map(line => context.measureText(line));

@@ -174,7 +174,7 @@ test('alpha reverse maps v1 default font and explicit text policies',()=>{
       font,wrap,overflow});
     const {records}=adaptV1ToAlpha(fixture,{usesBar:true,usesText:true,formatText:String},200);
     const {style}=records[0].item.components.find(row=>row.id==='text');
-    assert.deepEqual(style,{fontFamily:'sans-serif',fontWeight:600,align:'center',...expected});
+    assert.deepEqual(style,{fontFamily:'FiraCode',fontWeight:600,align:'center',...expected});
   }
   const fixture=storedFixture();
   prepareBenchmarkScene(fixture,'mixed');

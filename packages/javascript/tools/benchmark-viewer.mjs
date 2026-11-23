@@ -334,9 +334,12 @@ const record = {
 };
 for (const file of ['core.mjs', 'structure.mjs', 'stored-appearance.mjs', 'tree-view.mjs', 'view-bounds.mjs', 'element-geometry.mjs', 'geometry-reader.mjs',
   'selection-model.mjs', 'selection-region.mjs', 'selection-picking.mjs', 'selection-pointer.mjs',
-  'selection-preview.mjs', 'pointer-observation.mjs', 'camera-geometry.mjs', 'viewport.mjs', 'viewer-signal.mjs', 'diagnostics.mjs', 'three-viewer.mjs', 'rect-batch.mjs', 'three-backend.mjs', 'glyph-atlas.mjs', 'text-layout.mjs']) {
+  'selection-preview.mjs', 'pointer-observation.mjs', 'camera-geometry.mjs', 'viewport.mjs', 'viewer-signal.mjs', 'diagnostics.mjs', 'three-viewer.mjs', 'rect-batch.mjs', 'three-backend.mjs', 'glyph-atlas.mjs', 'text-layout.mjs',
+  'default-font.mjs', 'default-font-source.mjs']) {
   record.hashes[file] = createHash('sha256').update(await readFile(new URL(`../src/${file}`, import.meta.url))).digest('hex');
 }
+const font = new URL('../../../shared/assets/fonts/FiraCode-VF.woff2', import.meta.url);
+record.hashes['FiraCode-VF.woff2'] = createHash('sha256').update(await readFile(font)).digest('hex');
 const output = new URL(`${id}.json`, resultDir);
 const browser = await chromium.launch({channel: 'chrome', headless: true, args: ['--use-gl=angle', '--use-angle=metal']});
 try {

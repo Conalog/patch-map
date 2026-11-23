@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {cp, mkdtemp, readdir, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -32,7 +33,9 @@ test('installed tarball resolves declarations and runs in Node and Chromium', as
   await cp(join(root, 'tests/package-consumer'), consumer, {recursive: true});
 
   const installed = join(consumer, 'node_modules/@conalog/patch-map');
-  assert.deepEqual((await readdir(installed)).sort(), ['LICENSE', 'dist', 'package.json', 'types']);
+  assert.deepEqual((await readdir(installed)).sort(), ['FiraCode-OFL.txt', 'LICENSE', 'dist', 'package.json', 'types']);
+  const fontSource = new URL('../../../shared/assets/fonts/', import.meta.url);
+  assert.deepEqual(await readFile(join(installed, 'FiraCode-OFL.txt')), await readFile(new URL('LICENSE.txt', fontSource)));
   const manifest = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'));
   assert.deepEqual(Object.keys(manifest.exports).sort(), ['.', './convert', './diagnostics', './headless']);
   assert.equal(manifest.private, true);
@@ -55,6 +58,15 @@ test('installed tarball resolves declarations and runs in Node and Chromium', as
       args: ['--use-gl=angle', '--use-angle=metal']});
     try {
       const page = await browser.newPage();
+      await page.addInitScript(() => {
+        const NativeFontFace = window.FontFace;
+        window.FontFace = class extends NativeFontFace {
+          constructor(family, source, descriptors) {
+            super(family, source, descriptors);
+            if (family === 'PatchMap Fira Code') window.patchMapFontBytes = source;
+          }
+        };
+      });
       await page.route(browserUrl + '/', route => route.fulfill({contentType: 'text/html', body:
         '<!doctype html><div id="map" style="width:320px;height:200px"></div><script type="module" src="/app.js"></script>'}));
       await page.route(browserUrl + '/app.js', route => route.fulfill({contentType: 'text/javascript', body: bundle.text}));
@@ -63,6 +75,11 @@ test('installed tarball resolves declarations and runs in Node and Chromium', as
         page.waitForEvent('pageerror').then(error => { throw error; }),
       ]);
       await Promise.all([page.goto(browserUrl), result]);
+      const digest = await page.evaluate(async () => {
+        const hash = await crypto.subtle.digest('SHA-256', window.patchMapFontBytes);
+        return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
+      });
+      assert.equal(digest, createHash('sha256').update(await readFile(new URL('FiraCode-VF.woff2', fontSource))).digest('hex'));
     } finally {
       await browser.close();
     }

@@ -140,10 +140,12 @@ or both outer bounds. The frame starts at the placement on an axis without outer
 bounds, plus its inset and offset. When outer bounds exist, `frame.anchor`
 positions the frame within them. Camera fit includes auto-sized decoration frames.
 
-Zoom scales text along with the drawing. Layout uses the renderer's 600-weight
-sans-serif font and a 1.25 em line advance. Omitting `font.size` uses 14
-diagram units. A label at its minimum size applies the selected overflow policy.
-The reader validates element and frame fields when admitting the document.
+Zoom scales text along with the drawing. Text measurement and both raster paths
+use the bundled Fira Code 6.2 Variable at weight 600 and a 1.25 em line advance.
+The browser uses its sans-serif fallback for glyphs such as Korean that Fira Code
+does not cover. Omitting `font.size` uses 14 diagram units. A label at its minimum
+size applies the selected overflow policy. The reader validates element and
+frame fields when admitting the document.
 
 ## Element alpha
 
@@ -466,8 +468,10 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
   materials. Rounded bars clamp the analytic radius to the actual size.
   Eligible 0–1 height slots interpolate on the GPU using the viewer's frame
   timestamp. A new goal starts at the height of the last submitted frame.
-- `createViewer` returns a handle immediately. `ready` resolves after the first
-  successful submitted frame. Input during startup is accepted. `backend: 'auto'`
+- `createViewer` returns a handle immediately. Views containing text load the
+  bundled font once per document before the initial fit and frame. `ready`
+  resolves after the first successful submitted frame. Input during startup is
+  accepted. `backend: 'auto'`
   tries WebGPU and uses WebGL2 when unavailable during startup. Explicit
   `webgpu` or `webgl2` requires that backend. Initialization failure or early
   disposal rejects `ready`. Device loss or uncaptured GPU error closes the view.
@@ -503,8 +507,8 @@ and qualification results.
 Live backend switching, full alpha round-trip conversion, editing/Undo and grid mutation
 are out of the local scope, along with
 shape-general geometry, overflow/image-alpha precise hit, relation selection,
-public editor transactions, shared-definition replacement, SVG editor, font loader,
-custom text typography, general miter/bevel joins, asset retry policy or long-run leak
+public editor transactions, shared-definition replacement, SVG editor,
+custom font registration, general miter/bevel joins, asset retry policy or long-run leak
 qualification. The local tarball passes strict TypeScript checks in a fresh
 NodeNext project and a Bundler project. The same consumer runs structure and
 conversion in Node and renders in Chrome WebGL2. Registry release qualification

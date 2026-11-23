@@ -1,13 +1,15 @@
 import * as THREE from 'three';
+import {defaultTextFont} from './default-font.mjs';
 
 // A viewer owns one immutable page. New values only measure text and change quads.
 const PAGE_SIZE = 512;
 const PADDING = 8;
 const CHARACTERS = '0123456789.+-% WkVAhm°C/';
 const SUPPORTED = new Set(CHARACTERS);
+const ADJACENT_PUNCTUATION = /[.+%/-]{2}/;
 
 function useFont(context) {
-  context.font = '600 64px sans-serif';
+  context.font = defaultTextFont;
   context.textAlign = 'left';
   context.textBaseline = 'alphabetic';
 }
@@ -92,9 +94,13 @@ export function createGlyphAtlas() {
         !Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) return null;
     let characters = positioned.lines.length - 1;
     let numeric = false;
-    for (const {text} of positioned.lines) for (const character of text) {
-      if (++characters > 32 || !SUPPORTED.has(character)) return null;
-      numeric ||= character >= '0' && character <= '9';
+    for (const {text} of positioned.lines) {
+      // Fira Code can join punctuation without changing its total advance.
+      if (ADJACENT_PUNCTUATION.test(text)) return null;
+      for (const character of text) {
+        if (++characters > 32 || !SUPPORTED.has(character)) return null;
+        numeric ||= character >= '0' && character <= '9';
+      }
     }
     if (!numeric || !prepare()) return null;
     useFont(context);

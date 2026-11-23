@@ -6,6 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+const fontDirectory = join(root, '../../shared/assets/fonts');
 const output = resolve(process.argv[2] ?? join(root, 'artifacts/packages'));
 const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
 const staging = await mkdtemp(join(tmpdir(), 'patch-map-pack-'));
@@ -15,6 +16,18 @@ try {
     absWorkingDir: root, entryPoints: entries, outdir: join(staging, 'dist'),
     bundle: true, splitting: true, format: 'esm', target: 'es2022',
     packages: 'external', outExtension: {'.js': '.mjs'},
+    loader: {'.woff2': 'binary'},
+    plugins: [{
+      name: 'pack-default-font',
+      setup(build) {
+        // Binary payloads remain reachable when consumer tools relocate the module.
+        build.onLoad({filter: /default-font-source\.mjs$/}, () => ({
+          contents: `import bytes from ${JSON.stringify(join(fontDirectory, 'FiraCode-VF.woff2'))};
+            export function loadFontBytes() { return bytes; }`,
+          resolveDir: root,
+        }));
+      },
+    }],
   });
   const bundlePath = path => path.replace('./src/', './dist/');
   const exports = Object.fromEntries(Object.entries(pkg.exports).map(([key, entry]) =>
@@ -24,6 +37,7 @@ try {
   await writeFile(join(staging, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
   await cp(join(root, 'types'), join(staging, 'types'), {recursive: true});
   await copyFile(join(root, '../../LICENSE'), join(staging, 'LICENSE'));
+  await copyFile(join(fontDirectory, 'LICENSE.txt'), join(staging, 'FiraCode-OFL.txt'));
   await mkdir(output, {recursive: true});
   execFileSync('npm', ['pack', '--ignore-scripts', '--pack-destination', output],
     {cwd: staging, stdio: 'inherit'});

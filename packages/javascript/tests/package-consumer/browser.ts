@@ -28,6 +28,8 @@ async function run() {
     viewer.objects.updateMany([{objectId: 'panel', inputs: {fade: null}}]);
     stop();
     await viewer.ready;
+    const [font] = await window.document.fonts.load('600 64px "PatchMap Fira Code"', 'ON');
+    if (font?.status !== 'loaded') throw new Error('Default font must be loaded on the first frame');
     const pose = viewer.camera.getState();
     if (!pose || !host.querySelector('canvas[aria-label="Test map"]') ||
         revision !== 3 || viewer.objects.get('panel')?.inputs?.label !== 'ON' ||

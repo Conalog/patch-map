@@ -8,6 +8,7 @@ import {transformPoint} from './structure.mjs';
 import {frameAnchors, layout, resolve, projectElement} from './element-geometry.mjs';
 import {createOrderedBatches, meshBounds} from './rect-batch.mjs';
 import {createGlyphAtlas} from './glyph-atlas.mjs';
+import {defaultTextFont, loadDefaultFont} from './default-font.mjs';
 import {effectiveTextSize, layoutTextFrame, textLayout, usesAutoTextFrame} from './text-layout.mjs';
 import {drawBackend, openBackend} from './three-backend.mjs';
 import {createSelectionModel} from './selection-model.mjs';
@@ -76,7 +77,7 @@ function drawLabel(color, width, height, positioned, frameWidth, frameHeight) {
   const scale = positioned.fontSize / 64;
   context.fillStyle = color;
   context.textAlign = 'center';
-  context.font = '600 64px sans-serif';
+  context.font = defaultTextFont;
   context.textBaseline = 'alphabetic';
   const originX = left / width * frameWidth, originY = top / height * frameHeight;
   context.scale(canvas.width / spanX * (width / frameWidth) * scale,
@@ -536,7 +537,7 @@ export function mountViewer(container, options = {}, diagnostics) {
       const canvas = document.createElement('canvas');
       canvas.width = canvas.height = 1;
       textMeasureContext = canvas.getContext('2d');
-      textMeasureContext.font = '600 64px sans-serif';
+      textMeasureContext.font = defaultTextFont;
       textMeasureContext.textAlign = 'center';
       textMeasureContext.textBaseline = 'alphabetic';
     }
@@ -957,13 +958,18 @@ export function mountViewer(container, options = {}, diagnostics) {
     throw error;
   }
 
-  openBackend(backend, capture, pixelRatio, dispose, lifetime.signal).then(({renderer: candidate, actual, release}) => {
+  // Prepare the font alongside the backend. Fit and the first frame both need its metrics.
+  const fontReady = labels.length ? loadDefaultFont(document) : null;
+  fontReady?.catch(dispose);
+  openBackend(backend, capture, pixelRatio, dispose, lifetime.signal).then(async ({renderer: candidate, actual, release}) => {
     if (stats.disposed) {
       release().catch(() => {});
       return;
     }
-    renderer = candidate;
     releaseBackend = release;
+    await fontReady;
+    if (stats.disposed) return;
+    renderer = candidate;
     stats.backend = actual;
     if (capture && (actual === 'webgpu' || !renderer.getContext().getContextAttributes().preserveDrawingBuffer)) {
       captured = document.createElement('canvas');

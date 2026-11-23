@@ -69,7 +69,7 @@ export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}, animati
           tint: element.fill, margin: {left: horizontal, right: horizontal, top: vertical, bottom: vertical},
           attrs: {...attrs, x: rectangle.x - reference.x - horizontal,
             y: rectangle.y - reference.y - vertical}, style: {
-            fontFamily: 'sans-serif', fontWeight: 600, align: 'center',
+            fontFamily: 'FiraCode', fontWeight: 600, align: 'center',
             wordWrap: wrap !== 'none', ...(wrap === 'none' ? {} : {breakWords:wrap === 'char'}),
             ...font, overflow: element.overflow === 'ellipsis' ? 'ellipsis' : 'hidden',
           },
