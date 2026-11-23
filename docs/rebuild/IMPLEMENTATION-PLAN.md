@@ -55,6 +55,7 @@
 | 선택, 포인터와 뷰별 강조 | `src/selection-*.mjs`, `src/pointer-observation.mjs`, `src/view-highlight.mjs` | 해당 `tests/*.test.mjs`; 화면 변경 시 `tests/selection-browser.mjs`, `tests/view-highlight-browser.mjs` |
 | 프레임 발행·배칭·글리프·백엔드 수명 | `src/three-viewer.mjs`, `src/rect-batch.mjs`, `src/glyph-atlas.mjs`, `src/three-backend.mjs` | `npm run test:browser`; 영향에 따라 `tests/frame-reentry.mjs`, `tests/schema-geometry-browser.mjs`, `tests/ordered-images.mjs` |
 | 공개 blueprint → v1 변환 | `src/convert.mjs` (`@conalog/patch-map/convert`) | `node --test tests/convert.test.mjs`와 패키지 소비 위젯 검증 |
+| 로컬 배포본의 공개 ESM·타입 | `package.json`, `types/`, `tools/pack-local.mjs` | `npm run test:package`로 별도 소비자에 설치하고 Node·Chrome에서 확인 |
 | 기준 도면 기준 fixture 생성 | `tools/kuchinashi.mjs`, `tools/kuchinashi-v1.mjs` | `node --test tests/kuchinashi.test.mjs tests/kuchinashi-v1.test.mjs`와 원본 변환 손실 보고 |
 | 대형 갱신과 성능 계측 | `tools/benchmark-viewer.mjs`, `tools/benchmark-input-worker.mjs`, `tools/benchmark-protocol.json` | 아래 실행표와 패키지 문서의 실제 맵 명령 |
 

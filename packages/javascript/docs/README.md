@@ -4,11 +4,19 @@ This worktree contains the private Three.js implementation of `@conalog/patch-ma
 Use `createViewer` from the package root to open a view. For read-only structural queries in Node or the browser, import `createStructure` from `@conalog/patch-map/headless`. The [viewer contract](../../../docs/rebuild/VIEWER-API-PROPOSAL.md) defines the service interface. Package release qualification is pending.
 
 Run `npm run pack:local` in `packages/javascript` to build the ESM entry points
-and create a private npm tarball in `artifacts/packages`. To install it alongside
+with TypeScript declarations and create a private npm tarball in
+`artifacts/packages`. To install it alongside
 an existing PatchMap version, copy the tarball into the consumer and install it
 under a separate dependency name, for example
 `npm install @conalog/patch-map-three@file:vendor/conalog-patch-map-1.0.0-alpha.12.tgz`.
 The tarball declares its exact Three.js dependency.
+
+The root entry exports types such as `StoredDocument`, `ViewerOptions` and
+`Viewer`. Import `StructureDocument` and `StructureQueries` from `/headless`
+or `ConvertOptions` and `ConversionResult` from `/convert`. Both subpaths can
+be used in a Node project without DOM types. The converter validates legacy data
+at runtime. Use `BlueprintInput` when authoring legacy fixtures in TypeScript.
+`/diagnostics` remains an untyped entry for local instrumentation.
 
 ## Open a stored document
 
@@ -373,6 +381,7 @@ Use Node 22, then from `packages/javascript`:
 ```sh
 npm ci --ignore-scripts
 npm test
+npm run test:package  # fresh tarball install, TypeScript and installed Google Chrome
 npm run serve
 # open http://127.0.0.1:4319/examples/index.html
 npm run test:storage-browser
@@ -496,7 +505,10 @@ are out of the local scope, along with
 shape-general geometry, overflow/image-alpha precise hit, relation selection,
 public editor transactions, shared-definition replacement, SVG editor, font loader,
 custom text typography, general miter/bevel joins, asset retry policy or long-run leak
-qualification. Package build/export/types/release compatibility remains unfinished.
+qualification. The local tarball passes strict TypeScript checks in a fresh
+NodeNext project and a Bundler project. The same consumer runs structure and
+conversion in Node and renders in Chrome WebGL2. Registry release qualification
+is pending.
 
 ## Real-map checks
 

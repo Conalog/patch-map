@@ -998,9 +998,9 @@ export function mountViewer(container, options = {}, diagnostics) {
     interaction: Object.freeze({configure: pointer.setInteraction, cancelGesture: pointer.cancel}),
     highlight: highlight.api,
     /**
-     * @template {keyof import('./viewer-signal.mjs').ViewerEvents} E
+     * @template {keyof import('../types/index.mjs').ViewerEvents} E
      * @param {E} type
-     * @param {(event: import('./viewer-signal.mjs').ViewerEvents[E]) => void} listener
+     * @param {(event: import('../types/index.mjs').ViewerEvents[E]) => void} listener
      * @returns {() => void}
      */
     on(type, listener) {

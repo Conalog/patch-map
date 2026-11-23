@@ -10,6 +10,8 @@
 
 D39에서 공개 진입점을 정리했다. 패키지 루트는 `createViewer`, `/headless`는 읽기 전용 `createStructure`를 제공한다. 기존 blueprint는 `/convert`의 `convertBlueprint`로 v1 문서와 초기 입력을 만든 뒤 뷰어에 전달한다. 열린 뷰에서 위치·크기·가시성·입력을 바꾸려면 `viewer.objects`를 사용한다. [헤드리스 조회 예제](../../packages/javascript/docs/README.md#headless-structure-queries)
 
+세 공개 진입점의 TypeScript 선언을 로컬 ESM tarball에 포함한다. 새 소비자 프로젝트에서 NodeNext와 Bundler 해석으로 타입을 검사하고 Node에서 구조 조회·변환, Chrome WebGL2에서 뷰어 생성·갱신·해제를 실행한다. [로컬 패키지 검증](../../packages/javascript/docs/README.md#local-qualification-and-limits)
+
 2026-11-21 D37의 반환 인터페이스를 배치도와 트리에 적용했다. `createViewer(host, options)`는 동기적으로 `objects`, `structure`, `camera`, `selection`, `interaction`, `highlight`, `on`, `ready`, `dispose`를 제공한다. 객체 조회는 가장 최근 수락된 상태를 읽고, 카메라 조회와 포인터 판정은 마지막으로 제출된 화면을 읽는다. 프레임 측정과 픽셀 캡처는 `/diagnostics` 진입점을 사용한다. [확정 설계](VIEWER-API-PROPOSAL.md) · [패키지 사용법](../../packages/javascript/docs/README.md)
 
 Chrome 158 WebGL2·WebGPU에서 회전 도중의 중심·배율·회전을 복원한 뒤 픽셀과 같은 위치의 클릭 ID가 일치했다. 실제 기준 도면 배치도와 트리에서 같은 셀 `HXuYYJMgaZG2xy9.0.5`를 선택했다. 트리 맞춤은 표시된 격자 노드 자체를 대상으로 삼고, 격자 노드가 없으면 표시된 구성 셀을 사용한다. [공개 인터페이스 검사](../../packages/javascript/tests/viewer-interface-browser.mjs) · [두 뷰 클릭 검사](../../packages/javascript/tests/stored-views-browser.mjs) · [맞춤 범위 검사](../../packages/javascript/tests/view-bounds.test.mjs)

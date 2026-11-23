@@ -76,7 +76,8 @@ private JavaScript rebuild. See [release operations](releases.md).
   dependency waiting on successful runs, but host builds may consume runner time
   even when Flutter verification fails.
 - Routers link to one owner instead of copying contracts.
-- The historical npm `verify:package` gate checked installed tarball consumers.
-  That gate is not implemented for the private JavaScript rebuild.
+- For the private JavaScript rebuild, run `npm run test:package` in
+  `packages/javascript/` to check the installed ESM tarball and declarations.
+  Release qualification remains pending.
 - Tests, source, engineering docs, performance tooling, verification code, and
   generated artifacts must not enter the published tarball.

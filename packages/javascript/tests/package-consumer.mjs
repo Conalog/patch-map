@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {cp, mkdtemp, readdir, readFile, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import test from 'node:test';
+import {fileURLToPath} from 'node:url';
+import {build} from 'esbuild';
+import {chromium} from 'playwright-core';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const tsc = join(root, 'node_modules/typescript/bin/tsc');
+const browserUrl = 'https://patchmap-consumer.test';
+
+function run(file, args, cwd) {
+  execFileSync(file, args, {cwd, stdio: 'inherit'});
+}
+
+test('installed tarball resolves declarations and runs in Node and Chromium', async t => {
+  const consumer = await mkdtemp(join(tmpdir(), 'patch-map-consumer-'));
+  t.after(() => rm(consumer, {recursive: true, force: true}));
+  const packer = join(root, 'tools/pack-local.mjs');
+  run(process.execPath, [packer, consumer], root);
+  const archives = (await readdir(consumer)).filter(name => name.endsWith('.tgz'));
+  assert.equal(archives.length, 1);
+
+  await writeFile(join(consumer, 'package.json'), JSON.stringify({
+    name: 'patch-map-consumer', private: true, type: 'module',
+  }));
+  run('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline',
+    join(consumer, archives[0])], consumer);
+  await cp(join(root, 'tests/package-consumer'), consumer, {recursive: true});
+
+  const installed = join(consumer, 'node_modules/@conalog/patch-map');
+  assert.deepEqual((await readdir(installed)).sort(), ['LICENSE', 'dist', 'package.json', 'types']);
+  const manifest = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'));
+  assert.deepEqual(Object.keys(manifest.exports).sort(), ['.', './convert', './diagnostics', './headless']);
+  assert.equal(manifest.private, true);
+  assert.equal(manifest.devDependencies, undefined);
+
+  await t.test('strict NodeNext consumer without DOM types', () => {
+    run(process.execPath, [tsc, '--strict', '--module', 'NodeNext', '--lib', 'ES2022',
+      '--outDir', 'out', 'node.mts'], consumer);
+    run(process.execPath, ['out/node.mjs'], consumer);
+  });
+
+  await t.test('strict browser consumer and WebGL2 viewer from installed package', async () => {
+    run(process.execPath, [tsc, '--strict', '--noEmit', '--module', 'ESNext',
+      '--moduleResolution', 'Bundler', '--target', 'ES2022', '--lib', 'ES2022,DOM', 'browser.ts', 'invalid.ts'], consumer);
+    const {outputFiles: [bundle]} = await build({
+      absWorkingDir: consumer, entryPoints: ['browser.ts'], platform: 'browser',
+      format: 'esm', target: 'es2022', bundle: true, write: false,
+    });
+    const browser = await chromium.launch({channel: 'chrome', headless: true,
+      args: ['--use-gl=angle', '--use-angle=metal']});
+    try {
+      const page = await browser.newPage();
+      await page.route(browserUrl + '/', route => route.fulfill({contentType: 'text/html', body:
+        '<!doctype html><div id="map" style="width:320px;height:200px"></div><script type="module" src="/app.js"></script>'}));
+      await page.route(browserUrl + '/app.js', route => route.fulfill({contentType: 'text/javascript', body: bundle.text}));
+      const result = Promise.race([
+        page.waitForSelector('#map[data-result="passed"]'),
+        page.waitForEvent('pageerror').then(error => { throw error; }),
+      ]);
+      await Promise.all([page.goto(browserUrl), result]);
+    } finally {
+      await browser.close();
+    }
+  });
+});
