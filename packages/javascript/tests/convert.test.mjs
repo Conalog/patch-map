@@ -308,7 +308,7 @@ test('conversion resolves scoped string parents and gives colliding wiring nodes
   } finally { core.dispose(); }
 });
 
-test('moving a DC switch and an MPPT changes the hierarchy without changing their IDs', () => {
+test('hierarchy UUIDs are stable across reconversion and moving a DC switch and an MPPT', () => {
   function makeBlueprint(moved) {
     const dc1 = {id: 'dc1', mppts: moved ? [] : [{id: 'tracker'}]};
     const dc2 = {id: 'dc2', mppts: moved ? [{id: 'tracker'}] : []};
@@ -322,8 +322,16 @@ test('moving a DC switch and an MPPT changes the hierarchy without changing thei
       links: [{source: 'roof.0.0', target: 'roof.0.1'}]},
     ];
   }
-  for (const moved of [false, true]) {
-    const {document, losses} = convertBlueprint(makeBlueprint(moved));
+  const original = convertBlueprint(makeBlueprint(false));
+  const reparented = convertBlueprint(makeBlueprint(true));
+  assert.deepEqual(convertBlueprint(makeBlueprint(false)).document, original.document);
+  const hierarchies = original.document.structure.filter(row => row.kind === 'hierarchy');
+  assert.equal(hierarchies.length, 4);
+  for (const {id, target} of hierarchies) {
+    assert.match(id, /^[\da-f]{8}-[\da-f]{4}-5[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/);
+    assert.equal(reparented.document.structure.find(row => row.kind === 'hierarchy' && row.target === target)?.id, id);
+  }
+  for (const [{document, losses}, moved] of [[original, false], [reparented, true]]) {
     assert.deepEqual(losses, []);
     const core = createDocumentCore(document);
     try {
@@ -334,6 +342,25 @@ test('moving a DC switch and an MPPT changes the hierarchy without changing thei
       assert.equal(core.structure.parentOf('string'), 'tracker');
     } finally { core.dispose(); }
   }
+});
+
+test('conversion reserves authored IDs when allocating hierarchy IDs', () => {
+  const source = [
+    {id: 'parent', type: 'item'},
+    {id: 'child', type: 'item', attrs: {metadata: {parent: 'parent'}}},
+  ];
+  const baseline = convertBlueprint(source).document.structure.find(row => row.kind === 'hierarchy');
+  const blocked = [...source, {id: baseline.id, type: 'item'}];
+  const {document, losses} = convertBlueprint(blocked);
+  const edge = document.structure.find(row => row.kind === 'hierarchy');
+  assert.notEqual(edge.id, baseline.id);
+  assert.deepEqual(losses, []);
+  assert.deepEqual(convertBlueprint(blocked).document, document);
+  const core = createDocumentCore(document);
+  try {
+    assert.equal(core.structure.get(baseline.id).kind, 'object');
+    assert.deepEqual(core.structure.get(edge.id), edge);
+  } finally { core.dispose(); }
 });
 
 test('duplicate MPPT IDs leave the string connection available and report unresolved hierarchy', () => {

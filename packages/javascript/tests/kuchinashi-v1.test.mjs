@@ -30,7 +30,9 @@ test('v1 import preserves occupancy, source paint order, rotated placement, per-
   const grid=document.structure[0];
   assert.deepEqual([grid.rows,grid.columns,grid.emptyCells],[1,3,[[0,1]]]);
   assert.equal(grid.placement.angle,135);
-  assert.deepEqual(document.structure[3],{kind:'hierarchy',id:'S:parent',source:'I',target:'S'});
+  const {id: edgeId, ...edge} = document.structure[3];
+  assert.match(edgeId, /^[\da-f]{8}-[\da-f]{4}-5[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/);
+  assert.deepEqual(edge,{kind:'hierarchy',source:'I',target:'S'});
   assert.deepEqual(document.appearance.layoutView.scene.map(row=>row.ref),['G','I','S']);
   assert.equal(document.appearance.definitions.G.elements[0].orientation,undefined);
   assert.equal(document.appearance.definitions.G.elements[1].orientation,'readable');
@@ -265,7 +267,7 @@ if (process.env.PATCHMAP_KUCHINASHI_SOURCE) {
     const grids=new Set(document.structure.filter(row=>row.kind==='grid').map(row=>row.id));
     const owner=id=>[...grids].find(grid=>id.startsWith(grid+'.'));
     assert.equal(connections.filter(row=>new Set(row.links.flatMap(link=>[owner(link.source),owner(link.target)])).size>1).length,15);
-    assert.deepEqual(document.structure.find(row=>row.kind==='hierarchy'&&row.target==='C29ZwIFD7KB7VO9'),{kind:'hierarchy',id:'C29ZwIFD7KB7VO9:parent',source:'ib4yQzD9I1HYrVN',target:'C29ZwIFD7KB7VO9'});
+    assert.equal(graph.parentOf('C29ZwIFD7KB7VO9'),'ib4yQzD9I1HYrVN');
     assert.deepEqual(document.structure.filter(row=>['HXuYYJMgaZG2xy9','qGCkIFIKXX9z4wW'].includes(row.id)).map(row=>[row.rows,row.columns]),[[2,6],[2,18]]);
     assert.equal(document.structure.some(row=>row.attributes?.display==='mppt'),false);
     assert.deepEqual(result.losses,[]);

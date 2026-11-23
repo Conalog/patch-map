@@ -3,6 +3,7 @@ import {builtinImageAlias, isBuiltinImage} from './builtin-images.mjs';
 import {blueprintFrame, blueprintRotation, hasBlueprintScale} from './blueprint-frame.mjs';
 import {blueprintText, blueprintTextColor} from './blueprint-text.mjs';
 import {inverterWiringNodes} from './blueprint-wiring.mjs';
+import {allocateHierarchyId} from './hierarchy-id.mjs';
 import {isImageSource} from './image-source.mjs';
 const SIDES = ['top', 'right', 'bottom', 'left'];
 const plain = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -609,9 +610,7 @@ export function convertBlueprint(data, options = {}) {
       loss(id, 'attrs.metadata.parent', 'unresolved hierarchy parent omitted');
       continue;
     }
-    let hierarchyId = `${id}:parent`;
-    while (ids.has(hierarchyId)) hierarchyId += ':parent';
-    ids.add(hierarchyId);
+    const hierarchyId = allocateHierarchyId(id, ids);
     document.structure.push({ kind: 'hierarchy', id: hierarchyId, source: parent, target: id });
   }
   // Map insertion preserves the recursively authored layer order, including relations.

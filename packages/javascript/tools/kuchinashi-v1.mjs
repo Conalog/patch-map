@@ -2,6 +2,7 @@ import {createDocumentCore} from '../src/core.mjs';
 import {blueprintFrame, blueprintRotation, hasBlueprintScale} from '../src/blueprint-frame.mjs';
 import {frameAnchors} from '../src/element-geometry.mjs';
 import {blueprintText, blueprintTextColor} from '../src/blueprint-text.mjs';
+import {allocateHierarchyId} from '../src/hierarchy-id.mjs';
 
 const sides = ['top', 'right', 'bottom', 'left'];
 
@@ -236,9 +237,8 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
     const legacy = sourceById.get(connection.id);
     const parent = legacy.attrs?.metadata?.parent;
     if (parent !== undefined && occupied.has(parent)) {
-      let id = `${connection.id}:parent`, suffix = 1;
-      while (allIds.has(id)) id = `${connection.id}:parent:${suffix++}`;
-      allIds.add(id); childIds.add(connection.id);
+      const id = allocateHierarchyId(connection.id, allIds);
+      childIds.add(connection.id);
       document.structure.push({kind:'hierarchy',id,source:parent,target:connection.id});
     } else if (parent !== undefined && !subset) {
       loss(connection.id,'attrs.metadata.parent',`Parent ${parent} is absent; connection retained as a root`);
