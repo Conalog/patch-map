@@ -62,3 +62,63 @@ test('late image and shared label material survive a partial block release', () 
     image.dispose(); label.dispose(); plane.dispose();
   }
 });
+
+test('spare runs are reused before expiring and release only their own resources while idle', {timeout: 8000}, async () => {
+  const plane = new THREE.PlaneGeometry(1, 1);
+  const batches = createOrderedBatches(plane);
+  const group = new THREE.Group();
+  const texture = new THREE.Texture({width: 2, height: 2});
+  const imageMaterial = new THREE.MeshBasicMaterial({map: texture});
+  const paint = new THREE.MeshBasicMaterial();
+  paint.userData.rectangle = {color: paint.color, borderColor: paint.color, borderWidth: 0};
+  function add(kind, material) {
+    const mesh = new THREE.Mesh(plane, material);
+    mesh.renderOrder = group.children.length;
+    group.add(mesh);
+    batches.track(mesh, kind);
+    batches.invalidate(mesh);
+    return mesh;
+  }
+  const runs = () => batches.scene.children.filter(mesh => mesh.geometry.isInstancedBufferGeometry);
+  try {
+    add('rect', paint);
+    const icon = add('image', imageMaterial);
+    add('rect', paint);
+    batches.prepare(0, 1);
+    const [active, spare] = runs();
+    let geometryReleases = 0;
+    let materialReleases = 0;
+    const retired = Promise.withResolvers();
+    const spareGeometry = spare.geometry;
+    spareGeometry.addEventListener('dispose', () => geometryReleases++);
+    active.material.addEventListener('dispose', () => materialReleases++);
+    spare.addEventListener('dispose', retired.resolve);
+    function showIcon(visible) {
+      icon.visible = visible;
+      batches.invalidate(icon);
+      batches.prepare(0, 1);
+    }
+    showIcon(false);
+    assert.equal(spare.visible, false);
+    showIcon(true);
+    assert.equal(runs()[1], spare);
+    assert.equal(spare.geometry, spareGeometry);
+    assert.equal(spare.visible, true);
+    assert.equal(geometryReleases, 0);
+    showIcon(false);
+    await retired.promise;
+    assert.deepEqual(runs(), [active]);
+    assert.equal(geometryReleases, 1);
+    assert.equal(materialReleases, 0);
+    showIcon(true);
+    assert.equal(runs().length, 2);
+    assert.notEqual(runs()[1], spare);
+    showIcon(false);
+    batches.dispose();
+    assert.equal(batches.scene.children.length, 0);
+    assert.equal(materialReleases, 1);
+  } finally {
+    batches.dispose();
+    imageMaterial.dispose(); paint.dispose(); texture.dispose(); plane.dispose();
+  }
+});

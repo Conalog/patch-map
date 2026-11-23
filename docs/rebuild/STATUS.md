@@ -14,6 +14,8 @@ D39에서 공개 진입점을 정리했다. 패키지 루트는 `createViewer`, 
 
 이 tarball을 로컬 대시보드에 설치해 기준 도면 9,336패널과 보조 도면 2,844패널의 저장 도면에서 렌더링·클릭·표시 갱신을 확인했다. Chrome 158의 WebGL2와 WebGPU에서 각각 도면을 12회 교체하고 기준 도면를 5분간 갱신한 뒤 해제했다. 두 백엔드 모두 남은 GPU 컨텍스트·device, 캔버스, 추적한 이전 세션 참조가 0개였다. 열린 뷰의 JS 힙은 120초 이후 WebGL2 273.5–275.7 MiB, WebGPU 272.2–274.5 MiB 범위였고, 활성 버퍼는 270초부터 종료까지 각각 2,879→2,924개와 2,641→2,676개로 증가했다. 같은 90개 갱신 배치를 WebGL2에서 세 번 반복해도 버퍼가 2,662→2,717→2,752개로 늘어 개방 중 자원 상한은 미확인이다. [재현 조건과 측정 원본](../../packages/javascript/artifacts/dashboard-typed-qualification/REPORT.md)
 
+이후 숨은 인스턴싱 배치의 재사용 유예를 2초로 두고 계속 유휴 상태인 메시와 geometry를 해제했다. 동일한 기준 도면 갱신을 세 번 재생했을 때 수정본 버퍼는 WebGL2 2,517→2,512→2,517개, WebGPU 2,344→2,349→2,344개였다. 아이콘을 숨긴 뒤 약 3초 유휴 버퍼는 WebGL2 2,632–2,637개에서 1,211개, WebGPU 2,440–2,460개에서 1,021–1,039개로 줄었다. 백엔드별 기준·수정본 독립 2회에서 프레임 콜백 p95는 각각 9.9–10.8→10.2ms와 12.8–13.7→13.1–13.2ms였다. 선택·갱신과 해제 뒤 재표시의 픽셀이 일치했다. [동일 입력 비교](../../packages/javascript/artifacts/idle-batch-retirement/REPORT.md)
+
 2026-11-21 D37의 반환 인터페이스를 배치도와 트리에 적용했다. `createViewer(host, options)`는 동기적으로 `objects`, `structure`, `camera`, `selection`, `interaction`, `highlight`, `on`, `ready`, `dispose`를 제공한다. 객체 조회는 가장 최근 수락된 상태를 읽고, 카메라 조회와 포인터 판정은 마지막으로 제출된 화면을 읽는다. 프레임 측정과 픽셀 캡처는 `/diagnostics` 진입점을 사용한다. [확정 설계](VIEWER-API-PROPOSAL.md) · [패키지 사용법](../../packages/javascript/docs/README.md)
 
 Chrome 158 WebGL2·WebGPU에서 회전 도중의 중심·배율·회전을 복원한 뒤 픽셀과 같은 위치의 클릭 ID가 일치했다. 실제 기준 도면 배치도와 트리에서 같은 셀 `HXuYYJMgaZG2xy9.0.5`를 선택했다. 트리 맞춤은 표시된 격자 노드 자체를 대상으로 삼고, 격자 노드가 없으면 표시된 구성 셀을 사용한다. [공개 인터페이스 검사](../../packages/javascript/tests/viewer-interface-browser.mjs) · [두 뷰 클릭 검사](../../packages/javascript/tests/stored-views-browser.mjs) · [맞춤 범위 검사](../../packages/javascript/tests/view-bounds.test.mjs)

@@ -4,6 +4,8 @@ import {rectangleLayer, textureLayer} from './three-backend.mjs';
 const names = ['rectBounds', 'rectShape', 'rectFill', 'rectBorder', 'rectTiming'];
 const dimOffset = names.length * 4;
 const stride = dimOffset + 1;
+const idleRunMs = 2000;
+const retirementBudgetMs = 2;
 function place(source, frame, region) {
   const group = source.parent;
   const angle = group.rotation.z;
@@ -137,15 +139,17 @@ export function createOrderedBatches(plane) {
   const blocks = [];
   const entries = new WeakMap();
   const pendingBlocks = new Set();
+  const idleBlocks = new Set();
   const mixedLayers = new Map();
   const imageLayers = new Map();
+  let retirementTimer;
   let atlasLayer;
   const frame = {};
 
   function track(source, kind, dimsWithBackground = false) {
     let block = blocks.at(-1);
     if (!block || block.entries.length === 512) {
-      block = {entries: [], runs: [], changed: new Set(), rebuild: true,
+      block = {entries: [], runs: [], activeRuns: 0, changed: new Set(), rebuild: true,
         maps: new Map(), visibleLabels: 0, checkMaps: false, separateLabels: false,
         labelSlots: false, mixed: null, reservedGlyphs: 0,
         imageMaps: new Map(), imagePalette: [], imageLayers: new Map(), checkImages: false};
@@ -367,10 +371,36 @@ export function createOrderedBatches(plane) {
     }
   }
 
+  function disposeRun(run) {
+    run.mesh.geometry.dispose();
+    run.mesh.dispose();
+  }
+
+  function retireIdleRuns() {
+    retirementTimer = undefined;
+    const now = performance.now();
+    let next = Infinity;
+    for (const block of idleBlocks) {
+      const {runs, activeRuns} = block;
+      // Higher slots become idle first and can be removed without moving other slots.
+      while (runs.length > activeRuns && runs.at(-1).retireAt <= now) {
+        const run = runs.pop();
+        scene.remove(run.mesh);
+        disposeRun(run);
+        if (performance.now() - now >= retirementBudgetMs) {
+          retirementTimer = setTimeout(retireIdleRuns, 16);
+          return;
+        }
+      }
+      if (runs.length === activeRuns) idleBlocks.delete(block);
+      else next = Math.min(next, runs.at(-1).retireAt);
+    }
+    if (next < Infinity) retirementTimer = setTimeout(retireIdleRuns, Math.max(0, next - performance.now()));
+  }
+
   function rebuild(block) {
     let activeRun = null;
     let runIndex = 0;
-    for (const run of block.runs) run.mesh.visible = false;
     for (const entry of block.entries) {
       const {source} = entry;
       const imageSlot = entry.kind === 'image' ? block.imagePalette.indexOf(entry.map) : -1;
@@ -423,6 +453,20 @@ export function createOrderedBatches(plane) {
         placeAlias(entry);
       }
     }
+    if (runIndex < block.activeRuns) {
+      const retireAt = performance.now() + idleRunMs;
+      for (let i = runIndex; i < block.activeRuns; i++) {
+        const run = block.runs[i];
+        run.mesh.visible = false;
+        run.retireAt = retireAt;
+      }
+      idleBlocks.add(block);
+      retirementTimer ??= setTimeout(retireIdleRuns, idleRunMs);
+    } else if (runIndex === block.runs.length && idleBlocks.delete(block) && !idleBlocks.size) {
+      clearTimeout(retirementTimer);
+      retirementTimer = undefined;
+    }
+    block.activeRuns = runIndex;
     block.rebuild = false;
   }
 
@@ -440,7 +484,7 @@ export function createOrderedBatches(plane) {
           else if (entry.active) placeAlias(entry);
         }
       }
-      for (const run of block.runs) run.flush();
+      for (let i = 0; i < block.activeRuns; i++) block.runs[i].flush();
       block.changed.clear();
     }
     pendingBlocks.clear();
@@ -450,9 +494,12 @@ export function createOrderedBatches(plane) {
     scene, prepare, track, invalidate, reserveGlyphs, setSelectionOutlineVisible, setHighlightTarget,
     setDimMultiplier(value) { rectangles.dimMultiplier.value = value; },
     dispose() {
+      clearTimeout(retirementTimer);
+      retirementTimer = undefined;
+      idleBlocks.clear();
       for (const block of blocks) {
         releaseImageLayers(block);
-        for (const run of block.runs) run.mesh.geometry.dispose();
+        for (const run of block.runs) disposeRun(run);
         for (const entry of block.entries) entry.texture?.material.dispose();
       }
       for (const layer of mixedLayers.values()) layer.material.dispose();
