@@ -79,9 +79,9 @@ IDs. The legacy scoped parent path resolves to a hierarchy edge from the MPPT to
 the original connection. Distinct nodes whose IDs collide in the v1 namespace
 get numeric suffixes and conversion diagnostics.
 Other inverter specification fields are preserved.
-Imported hierarchy rows have generated 15-character Nano IDs. The importer
-uses the child ID and checks for collisions with existing IDs. Changing only
-the parent keeps the hierarchy ID stable.
+Imported hierarchy rows have generated 15-character alphanumeric Nano IDs.
+The importer uses the child ID and checks for collisions with existing IDs.
+Changing only the parent keeps the hierarchy ID stable.
 Child components retain their local offsets, and unsupported child rotations are
 reported in `losses`. Standalone text starts at its authored origin and uses
 `style.fill` with a black default. Pixi item and grid text use `tint` with a white

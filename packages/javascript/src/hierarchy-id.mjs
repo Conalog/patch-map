@@ -1,6 +1,7 @@
-import {sha512} from '@noble/hashes/sha2.js';
-import {customRandom, urlAlphabet} from 'nanoid';
+import {shake256} from '@noble/hashes/sha3.js';
+import {customRandom} from 'nanoid';
 
+const alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 const encoder = new TextEncoder();
 
 export function allocateHierarchyId(target, ids) {
@@ -9,8 +10,8 @@ export function allocateHierarchyId(target, ids) {
   let id;
   do {
     const seed = encoder.encode(JSON.stringify(['patch-map/hierarchy', target, attempt++]));
-    const bytes = sha512(seed);
-    id = customRandom(urlAlphabet, 15, size => bytes.subarray(0, size))();
+    const bytes = shake256.create().update(seed);
+    id = customRandom(alphabet, 15, size => bytes.xof(size))();
   } while (ids.has(id));
   ids.add(id);
   return id;
