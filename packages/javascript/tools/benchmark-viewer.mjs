@@ -54,6 +54,8 @@ async function measure(page, fixture, mode) {
     let intervals = 0;
     let delivered = 0;
     let apiMs = 0;
+    let apiBuildMs = 0, apiAcceptMs = 0;
+    const batchTimings = [];
     let prior;
     let lastSubmission = 0;
     let scoreEnd = Infinity;
@@ -115,10 +117,10 @@ async function measure(page, fixture, mode) {
         }
         for (const [id, revision, deferred] of frame.applied) {
           const entry = pending.get(id);
-          if (entry?.visible && visible(entry.geometry) && deferred.includes('level') && !(usesText && view.zoom >= .4)) continue;
+          if (entry?.visible && visible(entry.geometry) && deferred.includes('bar') && !(usesText && view.zoom >= .4)) continue;
           finishUpdate(id, revision, frame.submitted);
         }
-        for (const [id, revision, key] of frame.effects) if (key === 'level') finishUpdate(id, revision, frame.submitted);
+        for (const [id, revision, key] of frame.effects) if (key === 'bar') finishUpdate(id, revision, frame.submitted);
         for (const [id, revision] of frame.logical) {
           if (pending.get(id)?.revision !== revision) continue;
           pending.delete(id);
@@ -246,14 +248,19 @@ async function measure(page, fixture, mode) {
               if (previous) statuses[previous.visible ? 'superseded' : 'logicalOnly']++;
               pending.set(id, {revision: next, scheduled: data.scheduled, geometry, visible: visible(geometry)});
               expected[index] = value;
-              updates.push({objectId: id, inputs: {
-                ...(usesBar ? {level: value / 1000} : {}),
-                ...(usesText ? {valueText: `${value} W`} : {}),
-              }});
+              updates.push({objectId: id, elements: [
+                ...(usesBar ? [{id: 'bar', frame: {heightFraction: value / 1000}}] : []),
+                ...(usesText ? [{id: 'benchmark-text', text: `${value} W`}] : []),
+              ]});
             }
+            const builtAt = performance.now();
             viewer.objects.updateMany(updates);
+            const acceptedAt = performance.now();
             delivered += updates.length;
-            apiMs += performance.now() - start;
+            apiBuildMs += builtAt - start;
+            apiAcceptMs += acceptedAt - builtAt;
+            apiMs += acceptedAt - start;
+            batchTimings.push({rows: updates.length, buildMs: builtAt - start, acceptMs: acceptedAt - builtAt});
           } catch (error) { reject(error); }
         };
         worker.postMessage({...workload, seed: protocol.seed, count: panelIds.length,
@@ -281,9 +288,9 @@ async function measure(page, fixture, mode) {
     for (const [index, id] of panelIds.entries()) {
       const value = expected[index];
       const drawn = final.get(id);
-      const logic = viewer.diagnostics.core.values(id);
-      if (usesBar && (logic.level !== value / 1000 || drawn.level !== value / 1000) ||
-          usesText && (logic.valueText !== `${value} W` || drawn.valueText !== `${value} W`)) mismatches++;
+      const logic = viewer.diagnostics.core.elementValues(id);
+      if (usesBar && (logic.bar.frame.heightFraction !== value / 1000 || drawn.bar.frame.heightFraction !== value / 1000) ||
+          usesText && (logic['benchmark-text'].text !== `${value} W` || drawn['benchmark-text'].text !== `${value} W`)) mismatches++;
     }
     const unfinished = [...pending.values()].filter(entry => entry.visible).length;
     const unfinishedFraction = unfinished / Math.max(1, unfinished + statuses.completed + statuses.superseded + statuses.exited);
@@ -301,7 +308,7 @@ async function measure(page, fixture, mode) {
       batchP95: percentile(frames.map(frame => frame.batch), .95),
       visibleSubmitP95: percentile(lag, .95),
       unfinishedFraction,
-      peakDraws, peakQueue, apiMs, fullVisible,
+      peakDraws, peakQueue, apiMs, apiBuildMs, apiAcceptMs, fullVisible,
     };
     const correctness = !contextLost && intervals === expectedBatches && delivered === expectedDelivered && mismatches === 0 && remaining === 0;
     const withinBudget = metrics.callbackP95 !== null && metrics.callbackP95 <= protocol.p95CallbackLimitMs &&
@@ -312,7 +319,7 @@ async function measure(page, fixture, mode) {
     host.remove();
     return {backend: snapshot.stats.backend, panels: panelIds.length, paintProbe, checkpoints, correctness, withinBudget, intervals,
       expectedBatches, delivered, expectedDelivered, mismatches, remaining, unfinished, statuses, metrics, longFrames,
-      contextLost, frameSamples: frames, resources: snapshot.renderer, usedJSHeapSize: performance.memory?.usedJSHeapSize,
+      contextLost, batchTimings, frameSamples: frames, resources: snapshot.renderer, usedJSHeapSize: performance.memory?.usedJSHeapSize,
       disposed: viewer.diagnostics.stats.disposed};
   }, {fixture, mode, protocol, requestedBackend: args.backend, diagnostic: args.diagnostic === true});
   await Promise.race([page.waitForFunction(() => window.benchmarkProbeReady, undefined, {timeout: 20000}), running]);
@@ -332,7 +339,7 @@ const record = {
     initial: createHash('sha256').update(initialBytes).digest('hex'),
   },
 };
-for (const file of ['core.mjs', 'structure.mjs', 'stored-appearance.mjs', 'tree-view.mjs', 'view-bounds.mjs', 'element-geometry.mjs', 'geometry-reader.mjs',
+for (const file of ['core.mjs', 'element-patch.mjs', 'structure.mjs', 'stored-appearance.mjs', 'tree-view.mjs', 'view-bounds.mjs', 'element-geometry.mjs', 'geometry-reader.mjs',
   'selection-model.mjs', 'selection-region.mjs', 'selection-picking.mjs', 'selection-pointer.mjs',
   'selection-preview.mjs', 'pointer-observation.mjs', 'camera-geometry.mjs', 'viewport.mjs', 'viewer-signal.mjs', 'diagnostics.mjs', 'three-viewer.mjs', 'rect-batch.mjs', 'three-backend.mjs', 'glyph-atlas.mjs', 'text-layout.mjs',
   'default-font.mjs', 'default-font-source.mjs', 'height-motion.mjs']) {
@@ -355,7 +362,18 @@ try {
           // Start from a plain same-origin document so the viewer owns all GPU work.
           await page.goto(new URL('/__patchmap_test_identity', base).href);
           await page.setContent(`<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/webgpu":"/node_modules/three/build/three.webgpu.js","three/tsl":"/node_modules/three/build/three.tsl.js"}}</script>`);
+          let profiler;
+          if (args.diagnostic) {
+            profiler = await page.context().newCDPSession(page);
+            await profiler.send('Profiler.enable');
+            await profiler.send('Profiler.start');
+          }
           const run = await measure(page, fixture, mode);
+          if (profiler) {
+            const {profile} = await profiler.send('Profiler.stop');
+            await writeFile(new URL(`${id}-${factor}-${mode}-${repeat}.cpuprofile`, resultDir), JSON.stringify(profile));
+            await profiler.detach();
+          }
           record.runs.push({factor, mode, repeat, ...run, errors});
           await writeFile(output, JSON.stringify(record));
           console.log(JSON.stringify({factor, mode, repeat, correctness: run.correctness, withinBudget: run.withinBudget,

@@ -23,6 +23,25 @@ function around(p, radius = .05) {
   return [point(p.x - radius, p.y - radius), point(p.x + radius, p.y + radius)];
 }
 
+test('point, box and paint use the submitted extension when structural bounds are missing', () => {
+  const label = node('label', {width: undefined, height: undefined});
+  const other = node('empty', {height: undefined});
+  const mesh = meshFor({x: 25, y: 15, angle: 0, width: 10, height: 8});
+  label.hitElements = [{mesh}];
+  for (const extra of [[], Array.from({length: 129}, (_, i) => node(`distant${i}`, {x: i + 200, y: 200}))]) {
+    const picker = createSelectionPicker([label, other, ...extra], () => 0, 0);
+    assert.equal(picker.point(point(25, 15)), 'label');
+    assert.deepEqual(picker.box(point(10, 0), point(40, 30), false), ['label']);
+    assert.deepEqual(picker.box(point(10, 0), point(25, 30), true), ['label']);
+    assert.deepEqual(picker.box(point(10, 0), point(25, 30), false), []);
+    assert.deepEqual(picker.stroke(point(10, 15), point(35, 15), 0, new Set()), ['label']);
+    assert.deepEqual(picker.box(point(-100, -100), point(400, 400), false), ['label', ...extra.map(node => node.selectionId)]);
+    mesh.visible = false;
+    assert.deepEqual(picker.box(point(-10, -10), point(40, 30), false), []);
+    mesh.visible = true;
+  }
+});
+
 // Keep the pre-index traversal as an oracle: geometry, filters and aliases are
 // evaluated in painter order for boxes and reverse painter order for strokes.
 function linearPicker(order, frameTime = () => 0, duration = 200) {
@@ -141,7 +160,7 @@ test('follow/readable extended elements participate in point, partial/full box a
 test('animated extensions use the published timestamp, signed height and anchor shift', () => {
   for (const orientation of ['follow', 'readable']) {
     const target = node('animated', {x: 30, y: 40, angle: 135});
-    const definition = {kind: 'rect', orientation, frame: {heightFraction: {input: 'height'}, anchor: 'top'}};
+    const definition = {kind: 'rect', orientation, frame: {heightFraction: 0, anchor: 'top'}};
     const initial = projectElement(target.placement, definition, {x: 30, y: 0, width: 10, height: 4});
     const halfway = projectElement(target.placement, definition, {x: 30, y: 0, width: 10, height: 10});
     const complete = projectElement(target.placement, definition, {x: 30, y: 0, width: 10, height: 16});

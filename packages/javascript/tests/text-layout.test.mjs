@@ -15,15 +15,15 @@ function layout(text, size, width, height, options = {}) {
 const lines = result => result.lines.map(line => line.text);
 
 test('bound text style uses authored defaults and recomputes content-sized frame geometry', () => {
-  const definition = {frame: {width: 20, height: 'auto'}, font:{size:{input:'size', fallback:10}},
-    wrap:{input:'wrap', fallback:'none'}, overflow:{input:'overflow', fallback:'clip'}};
+  const definition = {frame: {width: 20, height: 'auto'}, font:{size:10},
+    wrap:'none', overflow:'clip'};
   const owner = {width: 40, height: 80};
-  const style = inputs => layoutTextFrame('AB CD', definition, owner, inputs, measure);
+  const style = patch => layoutTextFrame('AB CD', {...definition,...patch}, owner, measure);
   const authored = style({});
   assert.equal(authored.positioned.fontSize, 10);
   assert.deepEqual(lines(authored.positioned), ['AB CD']);
-  assert.deepEqual(style({size: -2, wrap: 'invalid', overflow: true}), authored);
-  const updated = style({size: 18, wrap: 'word', overflow: 'ellipsis'});
+
+  const updated = style({font:{size:18}, wrap:'word', overflow:'ellipsis'});
   assert.equal(updated.positioned.fontSize, 18);
   assert.deepEqual(lines(updated.positioned), ['AB', 'CD']);
   assert.equal(updated.rect.height, 45);
@@ -32,14 +32,14 @@ test('bound text style uses authored defaults and recomputes content-sized frame
 test('text frame axes inherit, resolve percentages, or fit content independently', () => {
   const owner = {width: 160, height: 40};
   const frameFor = (text, frame, outer = owner, policy = {}, inputs = {}) =>
-    layoutTextFrame(text, {frame, font:{size:10}, ...policy}, outer, inputs, measure);
+    layoutTextFrame(text, {frame, font:{size:10}, ...policy}, outer, measure);
   assert.deepEqual(frameFor('AA', undefined).rect, {x:0, y:0, width:160, height:40});
   assert.deepEqual(frameFor('AA', {width:'auto', height:'auto'}).rect, {x:75, y:13.75, width:10, height:12.5});
   const wrapped = frameFor('AA BB', {width:'10%', height:'auto', anchor:'left-top', inset:5}, owner,
     {wrap:'word', overflow:'ellipsis'});
   assert.deepEqual(wrapped.rect, {x:5, y:5, width:15, height:25});
   assert.deepEqual(lines(wrapped.positioned), ['AA','BB']);
-  const fraction = frameFor('AA BB', {width:15, height:'auto', heightFraction:{input:'level'}, anchor:'bottom'},
+  const fraction = frameFor('AA BB', {width:15, height:'auto', heightFraction:.5, anchor:'bottom'},
     owner, {wrap:'word', overflow:'ellipsis'}, {level:.5});
   assert.deepEqual(fraction.rect, {x:72.5, y:27.5, width:15, height:12.5});
   assert.deepEqual(lines(fraction.positioned), ['AA…']);
@@ -49,45 +49,49 @@ test('text frame axes inherit, resolve percentages, or fit content independently
   assert.equal(frameFor('', {width:'auto', height:'auto'}).rect.width, 0);
 });
 
-test('the v1 reader validates auto axes against resolved decoration bounds and font policy', () => {
-  const document = {schemaVersion:1, structure:[], appearance:{definitions:{labels:{elements:[
+test('the v1 reader validates auto axes against resolved object bounds and font policy', () => {
+  const document = {schemaVersion:1, structure:[
+{kind:'object', id:'caption', placement:{x:0,y:0}, bounds:{width:15}}
+], appearance:{definitions:{labels:{elements:[
     {kind:'text', id:'caption', text:'AA BB', wrap:'word', frame:{width:'100%', height:20}},
-  ]}}, layoutView:{scene:[{id:'caption', placement:{x:0,y:0}, bounds:{width:15}, definition:'labels',
-    overrides:{elements:[{id:'caption', frame:{height:'auto'}}]}}]}}};
+  ]}}, layoutView:{scene:[{ref:'caption', selectable:false, definition:'labels', overrides:{elements:[{id:'caption', frame:{height:'auto'}}]}}]}}};
   createDocumentCore(document).dispose();
   const [caption] = document.appearance.layoutView.scene;
-  delete caption.bounds;
+  delete document.structure[0].bounds;
   assert.throws(() => createDocumentCore(document), /FRAME_PERCENT_REQUIRES_BOUNDS/);
-  caption.bounds = {width:15};
+  document.structure[0].bounds = {width:15};
   caption.overrides.elements[0].font = {size:'contain'};
   assert.throws(() => createDocumentCore(document), /TEXT_FONT_FIT_REQUIRES_FRAME_SIZE/);
   caption.overrides = {elements:[{id:'caption', font:{size:{min:8,max:14}}}]};
   createDocumentCore(document).dispose();
-  document.appearance.layoutView.scene = [{id:'point', placement:{x:20,y:16}, kind:'text', text:'AA'}];
+  document.structure = [{kind:'object',id:'point',placement:{x:20,y:16}}];
+  document.appearance.layoutView.scene = [{ref:'point', selectable:false, elements:[{id:'content', kind:'text', text:'AA'}]}];
   createDocumentCore(document).dispose();
   const point = document.appearance.layoutView.scene[0];
-  point.font = {size:'contain'};
+  point.elements[0].font = {size:'contain'};
   assert.throws(() => createDocumentCore(document), /TEXT_FONT_FIT_REQUIRES_FRAME_SIZE/);
-  delete point.font;
-  point.kind = 'rect';
-  assert.throws(() => createDocumentCore(document), /INVALID_DECORATION_GEOMETRY/);
-  point.bounds = {width:20,height:20};
-  delete point.text;
-  point.frame = {width:'auto'};
+  delete point.elements[0].font;
+  point.elements[0].kind = 'rect';
+  assert.throws(() => createDocumentCore(document), /ELEMENT_BOUNDS_REQUIRED/);
+  document.structure[0].bounds = {width:20,height:20};
+  delete point.elements[0].text;
+  point.elements[0].frame = {width:'auto'};
   assert.throws(() => createDocumentCore(document), /INVALID_ELEMENT_FRAME_SIZE/);
 });
 
 test('auto frame extents update diagnostic hit and fit without changing structure bounds', () => {
-  const document = {schemaVersion:1, structure:[{kind:'object', id:'panel', placement:{x:0,y:0}, bounds:{width:5,height:5}}],
-    appearance:{layoutView:{scene:[{ref:'panel', definition:{elements:[{kind:'text', id:'label',
-      text:{input:'label'}, extendHitArea:true, frame:{width:'auto', height:'auto', anchor:'left-top'}, font:{size:10}}]}},
-      {kind:'text', id:'note', placement:{x:20,y:16,angle:90}, text:{input:'label'}, font:{size:10}}]}}};
+  const document = {schemaVersion:1, structure:[{kind:'object', id:'panel', placement:{x:0,y:0}, bounds:{width:5,height:5}},
+{kind:'object', id:'note', placement:{x:20,y:16,angle:90}}
+],
+    appearance:{layoutView:{scene:[{ref:'panel', elements:[{kind:'text', id:'label',
+      text:"", extendHitArea:true, frame:{width:'auto', height:'auto', anchor:'left-top'}, font:{size:10}}]},
+      {ref:'note', selectable:false, elements:[{id:'content', kind:'text', text:"", font:{size:10}}]}]}}};
   const core = createDocumentCore(document, 'layoutView', measure);
   try {
-    core.objects.updateMany(['panel', 'note'], {inputs:{label:'A'}});
+    core.objects.updateMany([{objectId:'panel',elements:[{id:'label',text:'A'}]},{objectId:'note',elements:[{id:'content',text:'A'}]}]);
     assert.equal(core.hit(12, 3), null);
     assert.deepEqual(core.viewBounds({targets:'note'}), {left:7.5, top:16, right:20, bottom:21});
-    core.objects.updateMany(['panel', 'note'], {inputs:{label:'AAAA'}});
+    core.objects.updateMany([{objectId:'panel',elements:[{id:'label',text:'AAAA'}]},{objectId:'note',elements:[{id:'content',text:'AAAA'}]}]);
     assert.equal(core.hit(12, 3), 'panel');
     assert.equal(core.hit(10, 26), null);
     assert.deepEqual(core.structure.get('panel').bounds, {width:5, height:5});
@@ -207,7 +211,7 @@ test('the v1 reader admits canonical text options and rejects unsupported fields
     assert.equal(textLayout('abc', read(fields), 100, 40, measure).fontSize, 14);
   }
   assert.equal(read({fill:'#ff0000'}).fill, '#ff0000');
-  assert.deepEqual(read({fill:{input:'labelColor'}}).fill, {input:'labelColor'});
+  assert.throws(()=>read({fill:{input:'labelColor'}}),/INVALID_ELEMENT_FILL/);
   assert.equal(read({font:{size:'contain'}}).font.size, 'contain');
 });
 
@@ -217,7 +221,7 @@ test('the v1 reader validates stored text literals and input bindings', () => {
     appearance:{definitions:{d:{elements:[{id:'label',kind:'text'}]}},
       layoutView:{scene:[{ref:'p',definition:'d'}]}}};
   const element = doc.appearance.definitions.d.elements[0];
-  for (const value of ['', 'label', {input:'name'}]) {
+  for (const value of ['', 'label']) {
     element.text = value;
     const core = createDocumentCore(doc);
     assert.deepEqual(core.objects.get('p').appearance.elements[0].text, value);
@@ -226,14 +230,15 @@ test('the v1 reader validates stored text literals and input bindings', () => {
   delete element.text;
   const core = createDocumentCore(doc);
   core.dispose();
-  for (const value of [null, 0, false, [], {}, {input:''}, {input:0}, {input:'name',extra:true}, {other:'name'}]) {
+  for (const value of [null, 0, false, [], {}, {input:'name'}, {input:''}, {input:0}, {input:'name',extra:true}, {other:'name'}]) {
     element.text = value;
     assert.throws(() => createDocumentCore(doc), /INVALID_TEXT_VALUE/);
   }
   element.text = 'base';
-  doc.appearance.layoutView.scene[0].overrides = {elements:[{id:'label',text:{input:'name',extra:true}}]};
+  doc.appearance.layoutView.scene[0].overrides = {elements:[{id:'label',text:{input:'old'}}]};
   assert.throws(() => createDocumentCore(doc), /INVALID_TEXT_VALUE/);
   delete doc.appearance.layoutView.scene[0].overrides;
-  doc.appearance.layoutView.scene.push({id:'decoration',kind:'text',text:0,placement:{x:0,y:0},bounds:{width:10,height:10}});
+  doc.structure.push({kind:'object',id:'decoration',placement:{x:0,y:0},bounds:{width:10,height:10}});
+  doc.appearance.layoutView.scene.push({ref:'decoration', elements:[{id:'content', kind:'text', text:0}]});
   assert.throws(() => createDocumentCore(doc), /INVALID_TEXT_VALUE/);
 });

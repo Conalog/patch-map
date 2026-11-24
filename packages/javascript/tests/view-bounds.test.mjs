@@ -115,24 +115,24 @@ test('whole-scene relations retain their rendered center-line bounds while expli
 });
 
 test('filters classify image backgrounds and independent definition/line decorations consistently', () => {
-  const source = document([rectangle('a', 0, 0, 10, 20)], [
+  const source = document([rectangle('a', 0, 0, 10, 20),rectangle('background',-100,-200,500,600),rectangle('title',30,40,10,20)], [
     {ref: 'a', definition: 'body'},
-    {id: 'background', kind: 'image', asset: 'map', placement: {x: -100, y: -200}, bounds: {width: 500, height: 600}},
-    {id: 'title', placement: {x: 30, y: 40}, bounds: {width: 10, height: 20}, definition: 'body'},
+    {ref: 'background', selectable:false, elements:[{id:'content', kind: 'image', asset: 'map'}]},
+    {ref: 'title', selectable:false, definition: 'body'},
     {id: 'guide', kind: 'polyline', points: [[-400, -500], [800, 900]], visible: false},
   ]);
   source.appearance.assets = {map: {source: './map.svg'}};
   const core = createDocumentCore(source), candidates = [];
   assert.deepEqual(core.viewBounds(), {left: -400, top: -500, right: 800, bottom: 900});
   assert.deepEqual(core.viewBounds({filter: candidate => {
-    candidates.push(candidate); return candidate.kind !== 'decoration';
+    candidates.push(candidate); return candidate.id === 'a';
   }}), {left: 0, top: 0, right: 10, bottom: 20});
   assert.deepEqual(candidates, [{id: 'a', kind: 'object', visible: true},
-    {id: 'background', kind: 'decoration', visible: true}, {id: 'title', kind: 'decoration', visible: true},
+    {id: 'background', kind: 'object', visible: true}, {id: 'title', kind: 'object', visible: true},
     {id: 'guide', kind: 'decoration', visible: false}]);
   assert.deepEqual(core.viewBounds({targets: {id: 'background'}}), {left: -100, top: -200, right: 400, bottom: 400});
   close(core.viewBounds({targets: 'guide'}, 90), {left: -900, top: -400, right: 500, bottom: 800});
-  assert.deepEqual(core.viewBounds({filter: candidate => candidate.kind !== 'decoration' || candidate.id === 'title'}),
+  assert.deepEqual(core.viewBounds({filter: candidate => ['a','title'].includes(candidate.id)}),
     {left: 0, top: 0, right: 40, bottom: 60});
   core.dispose();
 });

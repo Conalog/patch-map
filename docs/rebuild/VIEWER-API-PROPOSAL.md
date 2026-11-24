@@ -1,12 +1,12 @@
 # createViewer 반환 인터페이스
 
-2026-11-21 · D37에서 `createViewer(host, options)`라는 이름과 아래 반환 인터페이스를 확정했다. 각 호출은 컨테이너에 배치도 또는 트리 하나를 만들고 독립적인 핸들을 반환한다. 검토 기준은 `dc9224d97`의 Three.js PoC이며, 현재 구현된 호출은 [패키지 사용 문서](../../packages/javascript/docs/README.md)에 있다.
+2026-11-21 · D37에서 `createViewer(host, options)`라는 이름과 아래 반환 인터페이스를 확정했다. 각 호출은 컨테이너에 배치도 또는 트리 하나를 만들고 독립적인 핸들을 반환한다. 검토 기준은 `dc9224d97`의 Three.js PoC이며, 2026-11-24 D45에서 입력 바인딩을 요소 ID 직접 갱신으로 교체했으며, 현재 구현된 호출은 [패키지 사용 문서](../../packages/javascript/docs/README.md)에 있다.
 
 ## 결정 당시의 문제와 채택한 변경
 
 | 서비스에서 하려는 일 | 기준 구현에서 관찰한 문제 | 채택한 인터페이스 |
 |---|---|---|
-| 선택한 패널의 위치·모양·마지막 입력 표시 | 구조와 뷰 코어에서 다른 값을 읽는다. 트리에서도 구조 좌표와 트리에 배치된 좌표가 모두 유효해서 `object(id)`만 보고는 구별하기 어렵다. | `objects.get(id)` 한 번으로 `structure`, `appearance`, `inputs`를 구분해 받는다. |
+| 선택한 패널의 위치·모양·마지막 입력 표시 | 구조와 뷰 코어에서 다른 값을 읽는다. 트리에서도 구조 좌표와 트리에 배치된 좌표가 모두 유효해서 `object(id)`만 보고는 구별하기 어렵다. | `objects.get(id)` 한 번으로 `structure`, `appearance`를 구분해 받고 유효한 요소 속성은 `appearance.elements`에서 읽는다. |
 | 보고 있던 화면을 저장했다가 복원 | `viewport.snapshot()`에는 중심과 배율이 들어가고 회전은 별도로 읽는다. 애니메이션 중에는 두 읽기의 기준 프레임도 다를 수 있다. | `camera.getState()`와 `camera.setState(pose)`가 중심·배율·회전 한 세트를 주고받는다. |
 | 상세창 열기와 선택 개수 표시 | 클릭, 선택 변경, 드래그 진행의 구독 위치가 다르다. 같은 패널의 재클릭과 선택 집합 변경은 다른 사건이다. | 구독은 `on()` 한 곳에서 하고 이벤트 이름으로 의미를 구별한다. |
 | 전체 패널에 값 반영 | 일괄 갱신과 개별 setter가 함께 보여 어느 쪽이 전체 검증과 한 번의 변경 통지를 보장하는지 알아야 한다. | `objects.updateMany()`를 일괄 갱신의 공식 경로로 쓴다. |
@@ -39,9 +39,9 @@ Chrome WebGL2에서 기본 v1 문서를 두 뷰로 열어 확인했다. 최상�
 **왜 객체 조회를 하나로 묶는가.** 선택한 한 셀을 검사할 때 어느 소유자에게 값을 물을지 호출자가 먼저 판별해야 했던 점을 고친다. `objects.get(id)`는 호출 순간의 복사본을 돌려준다. `structure.get(id)`는 그중 구조와 같은 내용을 구조 인덱스에서 직접 읽으므로, 관계 탐색에 뷰 표현이나 입력 복사 비용이 붙지 않는다. 두 호출은 같은 구조 상태를 사용한다. 전체 뷰를 읽는 `getState()`는 한 패널만 필요한 호출에서도 복사 범위가 커진다. 반대로 모든 셀을 수정 가능한 인스턴스로 반환하면 여러 셀의 변경을 원자적으로 검증하는 데 다시 별도 규칙이 필요하다.
 
 - `structure`는 `kind`로 구분하는 구조 레코드다. 생성 셀은 `kind: 'cell'`, `gridId`, `row`, `column`, 도면의 `placement`와 `bounds`를 갖는다. 미배치 설비의 `placement`는 `null`이다. 격자 멤버 열거는 `cellsOf()` 호출에서만 수행한다. 명시적 계층 자식은 `childrenOf()`, 방향을 따르는 직렬 결선 멤버는 `serialMembersOf()`로 읽는다.
-- `appearance`는 현재 뷰에서 해당 논리 ID에 적용한 표현이다. 요소 표현은 `{kind: 'elements', visible, elements}`, 결선은 `{kind: 'line', visible, style}`, 좌표 장식선은 `{kind: 'polyline', visible, points, style}`로 구분한다. 공통 정의와 override를 적용한 결과를 읽으며 `{input: 'output'}` 같은 바인딩은 그대로 남는다. `visible`은 현재 표시 설정이고, 화면 안에 있는지나 애니메이션 중간 높이는 별도의 의미다.
-- `inputs`는 해당 ID에 마지막으로 수락된 이름별 값이다. 입력 가능하고 아직 값이 없으면 `{}`, 입력을 받지 않는 종류면 `undefined`다. `null`로 지운 키는 빠지고 `0`은 남는다. 해당 뷰에 표현이 없는 구조 ID는 `appearance: undefined`, 독립 장식은 `structure: undefined`, 존재하지 않는 ID나 빈 셀은 `get()` 전체가 `undefined`다. 같은 논리 ID가 트리에 여러 번 나와도 원래 ID와 공통 노드 표현을 읽는다. 화면상의 개별 위치는 이 조회 결과에 합치지 않는다.
-- `update`·`updateMany`의 패치 필드는 `inputs`, `visible`, `placement`, `bounds`다. 각 필드가 지원하는 대상 종류, 전체 검증 후 한 번에 수락하는 동작, 결합된 기하·표시 갱신과 대량 입력의 프레임 분산은 [객체 갱신 계약](../../packages/javascript/docs/README.md#updating-objects)을 따른다. `get()`에서 읽을 수 있는 모든 필드가 수정 가능한 것은 아니다. 조회는 필요한 ID에서만 수행하고 일괄 쓰기 경로에서 호출하지 않는다.
+- `appearance`는 현재 뷰에서 해당 논리 ID에 적용한 표현이다. 요소 표현은 `{kind: 'elements', visible, elements}`, 결선은 `{kind: 'line', visible, style}`, 좌표 장식선은 `{kind: 'polyline', visible, points, style}`로 구분한다. 공통 정의와 override, 마지막으로 수락한 요소 패치를 적용한 리터럴 속성을 읽는다. `visible`은 현재 표시 설정이고, 화면 안에 있는지나 애니메이션 중간 높이는 별도의 의미다.
+- 해당 뷰에 표현이 없는 구조 ID는 `appearance: undefined`, 좌표 장식선만 `structure: undefined`, 존재하지 않는 ID나 빈 셀은 `get()` 전체가 `undefined`다. 같은 논리 ID가 트리에 여러 번 나와도 원래 ID와 공통 노드 표현을 읽는다. 화면상의 개별 위치는 이 조회 결과에 합치지 않는다.
+- `update`·`updateMany`의 패치 필드는 `elements`, `visible`, `placement`, `bounds`, `animate`다. `elements`는 요소 ID별 중첩 부분 패치이며 `null`은 도면 작성값으로 복원한다. 각 필드가 지원하는 대상 종류, 전체 검증 후 한 번에 수락하는 동작, 결합된 기하·표시 갱신과 대량 입력의 프레임 분산은 [객체 갱신 계약](../../packages/javascript/docs/README.md#updating-objects)을 따른다. `get()`에서 읽을 수 있는 모든 필드가 수정 가능한 것은 아니다. 조회는 필요한 ID에서만 수행하고 일괄 쓰기 경로에서 호출하지 않는다.
 - 카메라 값은 `{center: [x, y], zoom, rotation}`이다. 중심은 도면 또는 트리 좌표, 배율은 선형 배수, 회전은 시계방향 도다. `camera.getState()`는 첫 제출 전에는 `undefined`, 이후에는 마지막 제출 프레임 값이다. `camera.initial`, `camera.setState(pose)`, `camerasettled`의 `camera`도 같은 형태다. `focus(id)`는 배율을 유지하고 `fit()`은 전체, `fit([])`은 이동할 대상이 없는 경우다. 명령의 `animate` 기본값은 true이고 휠·트랙패드·드래그는 입력을 직접 따른다. `rotateTo`의 회전 방향·시간·취소 핸들과 `fit`의 여백·필터·빈 결과를 보존한다.
 - `click`은 빈 공간에서 `objectId: null`을 보내며 같은 패널을 다시 눌러도 발생한다. `selectionchange`는 실제 집합 변경 때만 `selected, added, removed, source, gesture`를 보낸다. `gesture` 종료는 집합 변경이 없어도 최종 후보를 전달한다. 호버와 툴팁 좌표, 오른쪽 클릭 고정, 필터와 호스트 선택 해석기를 이식한다. 이벤트 통합은 기존 통지를 연결하는 일이며 포인터 이동마다 객체 상세를 만들 필요가 없다.
 - `objectschange`는 수락된 변경의 `revision`과 변경된 `ids`를 전달한다. 상세창이 열려 있을 때 해당 ID가 바뀌면 그 한 건을 다시 읽을 수 있다. 구독자가 후속 변경을 일으킨 경우 이벤트는 원래 리비전을 가리키고, `get()`은 호출한 순간의 최신 값을 읽는다. 개별 객체의 업무 상세와 이력은 서비스가 원래 ID로 조회한다.
@@ -56,13 +56,13 @@ import {createViewer} from '@conalog/patch-map';
 export function mountLayout(host, doc, fitButton, showDetails, reportError) {
   const viewer = createViewer(host, {document: doc, view: 'layoutView'});
   const id = 'roof.0.2';
-  viewer.objects.update(id, {inputs: {output: 0}});
+  viewer.objects.update(id, {elements: [{id: 'bar', frame: {heightFraction: 0}}]});
 
   const panel = viewer.objects.get(id);
   console.log(panel.structure.placement); // {x: 114, y: 18, angle: 0}
   console.log(panel.structure.bounds);    // {width: 40, height: 56}
   console.log(panel.appearance.elements.find(e => e.id === 'body').fill); // '#e6bd67'
-  console.log(panel.inputs.output);       // 0
+  console.log(panel.appearance.elements.find(e => e.id === 'bar').frame.heightFraction); // 0
 
   viewer.on('click', ({objectId}) => {
     showDetails(objectId === null ? undefined : viewer.objects.get(objectId));
@@ -95,8 +95,8 @@ viewer.interaction.cancelGesture();
 
 viewer.objects.updateMany(viewer.structure.cellsOf('roof'), {visible: true});
 viewer.objects.updateMany([
-  {objectId: 'roof.0.0', inputs: {output: 0.72}},
-  {objectId: 'roof.0.2', inputs: {output: null}},
+  {objectId: 'roof.0.0', elements: [{id: 'bar', frame: {heightFraction: 0.72}}]},
+  {objectId: 'roof.0.2', elements: [{id: 'bar', frame: {heightFraction: null}}]},
 ]);
 viewer.objects.update('inv', {placement: {x: 196}, bounds: {width: 60, height: 70}});
 viewer.highlight.set(['roof.0.2', 'inv'], {dimMultiplier: 0.32});
@@ -113,7 +113,7 @@ stop();
 ## 이식 순서와 통과 기준
 
 1. 서비스 예제와 벤치 호출을 나눠 인벤토리를 만든다. `core`의 구조 분석과 객체 갱신은 각각 담당 진입점으로, 이벤트는 `on`으로 옮긴다. 캔버스의 접근성 이름은 생성 옵션 `ariaLabel`로 전달한다. 프레임 관측·통계·전체 스냅샷·픽셀 캡처는 필요한 벤치에서만 여는 진단 도구로 옮긴다. 서비스 예제는 내부 코어와 렌더러에 직접 접근하지 않아야 한다.
-2. 기본 문서로 배치·트리 동일 ID, 빈 칸, 미배치 설비, 독립 장식, 결선의 선/트리 노드 차이, 읽은 값을 수정한 뒤 재조회, 첫 제출 전 입력·해제를 검증한다. 입력이 수락된 직후의 조회와 다음 성공 프레임의 클릭을 별도 단언한다. 회전 도중 저장한 중심·배율·회전을 복원하고 화면 좌표와 선택 ID가 일치하는지 확인한다.
+2. 기본 문서로 배치·트리 동일 ID, 빈 칸, 미배치 설비, 독립 객체, 결선의 선/트리 노드 차이, 읽은 값을 수정한 뒤 재조회, 첫 제출 전 입력·해제를 검증한다. 입력이 수락된 직후의 조회와 다음 성공 프레임의 클릭을 별도 단언한다. 회전 도중 저장한 중심·배율·회전을 복원하고 화면 좌표와 선택 ID가 일치하는지 확인한다.
 3. 실제만큼 많은 패널에 대해 같은 입력·백엔드·카메라 조건에서 변경 전후를 비교한다. 기준 도면 9,336개 일괄 갱신은 한 번의 수락, 기존 부분 재계산·프레임 분산·기존 벤치 예산을 통과해야 한다. 선택·휠 경로의 프레임 비용과 진단 미사용 시 추가 순회 유무도 확인한다. [구현 및 검증 결과](STATUS.md#뷰어-인터페이스-구현)
 
 D37의 범위는 뷰어의 생성 함수와 반환 인터페이스다. D38에서 구형 PoC 입력과 해당 생성 함수를 제거했다. [결정 이력](DECISIONS.md)

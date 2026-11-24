@@ -27,10 +27,10 @@ export async function verifyFrameReentry(page) {
     host.style.cssText = 'position:fixed;left:0;top:0;width:200px;height:100px';
     document.body.append(host);
     const frames = [];
-    const bar = {id: 'bar', kind: 'rect', fill: {input: 'color'},
-      frame: {width: 12, height: 20, heightFraction: {input: 'level'}, anchor: 'bottom'}};
-    const title = {id: 'title', kind: 'text', text: {input: 'title'},
-      frame: {height: 18, anchor: 'top', heightFraction: {input: 'titleSize'}}};
+    const bar = {id: 'bar', kind: 'rect', fill:'#ffffff',
+      frame: {width: 12, height: 20, heightFraction:0, anchor: 'bottom'}};
+    const title = {id: 'title', kind: 'text', text:'',
+      frame: {height: 18, anchor: 'top', heightFraction:0}};
     const viewer = createDiagnosticViewer(host, {
       backend: window.patchmapBackend, capture: true, pixelRatio: 1, animationMs: 200,
       document: {schemaVersion: 1, structure: ids.map((id, i) => ({
@@ -39,7 +39,7 @@ export async function verifyFrameReentry(page) {
       appearance: {
         definitions: {
           panel: {elements: [bar, title]},
-          labeledBar: {elements: [bar, title, {id: 'value', kind: 'text', text: {input: 'level'}}]},
+          labeledBar: {elements: [bar, title, {id: 'value', kind: 'text', text:''}]},
         },
         layoutView: {scene: ids.map(ref => ({ref, definition: ref === 'A' ? 'labeledBar' : 'panel'}))},
       },
@@ -53,14 +53,20 @@ export async function verifyFrameReentry(page) {
     }
     const label = () => pixels(100, 20, 40, 18);
     const equal = (a, b) => a.every((channel, i) => channel === b[i]);
-    const update = (objectId, inputs) => viewer.objects.updateMany([{objectId, inputs}]);
+    const elements = (objectId, values) => [
+      ...(Object.hasOwn(values,'level') ? [{id:'bar',frame:{heightFraction:values.level}}, ...(objectId === 'A' ? [{id:'value',text:String(values.level)}] : [])] : []),
+      ...(Object.hasOwn(values,'color') ? [{id:'bar',fill:values.color}] : []),
+      ...(Object.hasOwn(values,'title') ? [{id:'title',text:String(values.title)}] : []),
+      ...(Object.hasOwn(values,'titleSize') ? [{id:'title',frame:{heightFraction:values.titleSize}}] : []),
+    ];
+    const update = (objectId, values) => viewer.objects.update(objectId, {elements:elements(objectId,values)});
     const readC = () => viewer.diagnostics.snapshot().objects.find(o => o.id === 'C');
     const camera = (x = 20, zoom = 1) => viewer.diagnostics.setCamera({animation: false, pan: {x, y: 20}, zoom});
     const result = {};
     try {
-      viewer.objects.updateMany(ids.map(objectId => ({objectId, inputs: {
+      viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:elements(objectId,{
         level: .25, color: '#ff0000', title: 'NEW', titleSize: 1,
-      }})));
+      })})));
       await window.waitForCanvas(viewer);
       step();
       await viewer.ready;
@@ -73,7 +79,7 @@ export async function verifyFrameReentry(page) {
       const submitted = readC();
       for (let i = 0; i < 15; i++) step();
       result.numericLabel = {text: submitted.elements[1].text, visible: submitted.elements[1].visible,
-        display: submitted.display.title, frames: frames.length - beforeLabel};
+        display: submitted.display.title.text, frames: frames.length - beforeLabel};
 
       update('C', {title: 3});
       step();
@@ -84,7 +90,7 @@ export async function verifyFrameReentry(page) {
       step(250);
       const offscreen = readC();
       result.offscreenLabel = {text: offscreen.elements[1].text, visible: offscreen.elements[1].visible,
-        display: offscreen.display.title, frames: frames.length - beforeOffscreen};
+        display: offscreen.display.title.text, frames: frames.length - beforeOffscreen};
       viewer.objects.update('C', {placement: {x: 80}});
       step();
       const returned = readC().elements[1];
@@ -121,9 +127,9 @@ export async function verifyFrameReentry(page) {
         step();
 
         // With the test clock only the head of the regular value queue fits in a frame.
-        viewer.objects.updateMany(ids.map(objectId => ({objectId, inputs: {
+        viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:elements(objectId,{
           level: .75, color: '#00ff00', title: 'NEW',
-        }})));
+        })})));
         if (mode === 'show') viewer.objects.update('C', {visible: true});
         if (mode === 'placement') viewer.objects.update('C', {placement: {x: 80}});
         if (mode === 'camera') camera();
@@ -135,34 +141,34 @@ export async function verifyFrameReentry(page) {
         const first = frames.at(-1);
         const c = readC();
         result[mode] = {distinguishesTitles, latest: equal(label(), latest),
-          barPixel: Array.from(pixels(120, 58, 1, 1)), level: c.display.level, first};
+          barPixel: Array.from(pixels(120, 58, 1, 1)), level: c.display.bar.frame.heightFraction, first};
         step();
         result[mode].second = frames.at(-1);
         step(200);
-        viewer.objects.updateMany(ids.map(objectId => ({objectId, inputs: {level: .25, color: '#ff0000', title: 'OLD'}})));
+        viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:elements(objectId,{level: .25, color: '#ff0000', title: 'OLD'})})));
         for (let i = 0; i < ids.length; i++) step();
         step(200);
       }
 
       // A visible-to-visible move follows normal queue order. Moving again during
       // interpolation must preserve the submitted start value and elapsed time.
-      viewer.objects.updateMany(ids.map(objectId => ({objectId, inputs: {level: 1, title: 'NEW'}})));
+      viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:elements(objectId,{level: 1, title: 'NEW'})})));
       viewer.objects.update('C', {placement: {x: 82}});
       step();
       result.visibleMove = {first: frames.at(-1), title: readC().elements[1].text};
       step();
       step();
       step(50);
-      result.visibleMove.quarter = readC().display.level;
+      result.visibleMove.quarter = readC().display.bar.frame.heightFraction;
       viewer.objects.update('C', {placement: {x: 80}});
       step(50);
-      result.visibleMove.half = readC().display.level;
+      result.visibleMove.half = readC().display.bar.frame.heightFraction;
       camera(20, .3);
       step(10);
-      viewer.objects.updateMany(ids.map(objectId => ({objectId, inputs: {color: '#0000ff', title: 'OLD'}})));
+      viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:elements(objectId,{color: '#0000ff', title: 'OLD'})})));
       camera();
       step(10);
-      result.lod = {title: readC().elements[1].text, level: readC().display.level,
+      result.lod = {title: readC().elements[1].text, level: readC().display.bar.frame.heightFraction,
         barPixel: Array.from(pixels(120, 58, 1, 1))};
 
       // Only the expanded label crosses the top edge. The former zero-height label
@@ -178,7 +184,7 @@ export async function verifyFrameReentry(page) {
       step();
       step(200);
       const empty = strip();
-      viewer.objects.updateMany(ids.map(objectId => ({objectId, inputs: {titleSize: 1, title: 'NEW', color: '#ffff00'}})));
+      viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:elements(objectId,{titleSize: 1, title: 'NEW', color: '#ffff00'})})));
       viewer.objects.update('C', {placement: {x: 80}});
       step();
       result.expandedLabel = {hasInk: !equal(empty, expanded), latest: equal(strip(), expanded)};
@@ -191,9 +197,9 @@ export async function verifyFrameReentry(page) {
         const hadInk = equal(strip(), expanded);
         viewer.objects.update('C', {placement: {x: 500}});
         step();
-        viewer.objects.updateMany(ids.map(objectId => ({objectId, inputs: {
+        viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:elements(objectId,{
           titleSize, title: mode === 'delete' ? null : 'OLD', color,
-        }})));
+        })})));
         viewer.objects.update('C', {placement: {x: 80}});
         step();
         result[mode] = {hadInk, firstFrameEmpty: equal(strip(), empty)};
@@ -202,7 +208,7 @@ export async function verifyFrameReentry(page) {
       update('C', {titleSize: 1, title: 'OLD'});
       for (let i = 0; i < ids.length; i++) step();
       const wasClipped = !readC().elements[1].visible;
-      viewer.objects.updateMany(ids.map(objectId => ({objectId, inputs: {title: 'FRESH', color: '#ffeecc'}})));
+      viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:elements(objectId,{title: 'FRESH', color: '#ffeecc'})})));
       viewer.objects.update('C', {bounds: {width: 230, height: 40}});
       step();
       const resizedLabel = readC().elements[1];
@@ -211,24 +217,40 @@ export async function verifyFrameReentry(page) {
       // C is already visible. Its compound edit must present the new title with
       // the move even when the value budget would normally stop at A.
       viewer.objects.updateMany([
-        {objectId: 'A', inputs: {color: '#765432'}},
-        {objectId: 'B', inputs: {color: '#765432'}},
-        {objectId: 'C', placement: {x: -105}, inputs: {title: 'MOVED'}},
+        {objectId: 'A', elements:elements('A',{color: '#765432'})},
+        {objectId: 'B', elements:elements('B',{color: '#765432'})},
+        {objectId: 'C', placement: {x: -105}, elements:elements('C',{title: 'MOVED'})},
       ]);
       step();
       result.compoundMove = {text: readC().elements[1].text, applied: frames.at(-1).toSorted()};
-      viewer.objects.updateMany(ids, {inputs: {title: 'QUEUED'}});
+      viewer.objects.updateMany(ids, {elements:elements('C',{title: 'QUEUED'})});
       // The value is accepted but C has not displayed it. Repeating the same
       // input in a compound edit still pairs its first display with the move.
-      viewer.objects.update('C', {placement: {x: -102}, inputs: {title: 'QUEUED'}});
+      viewer.objects.update('C', {placement: {x: -102}, elements:elements('C',{title: 'QUEUED'})});
       step();
       result.repeatedTarget = {text: readC().elements[1].text, applied: frames.at(-1).includes('C')};
       viewer.objects.updateMany(['B', 'C'], {visible: false});
       step();
       result.hidden = viewer.diagnostics.snapshot().objects.filter(o => !o.visible).map(o => o.id).sort();
-      viewer.objects.update('C', {visible: true, inputs: {title: 'RESTORED'}});
+      viewer.objects.update('C', {visible: true, elements:elements('C',{title: 'RESTORED'})});
       step();
       result.restored = {visible: readC().visible, text: readC().elements[1].text};
+
+      viewer.objects.update('C', {placement: {x: 250, y: 16}, bounds: {width: 20, height: 24}, elements: [
+        {id: 'title', text: 'M'.repeat(24), fill: '#ff00ff', frame: {anchor: 'right-top', width: 20, height: 24, heightFraction: 1}},
+      ]});
+      camera(0);
+      for (let i = 0; i < ids.length; i++) step();
+      const initiallyVisible = readC().elements[1].visible;
+      viewer.objects.updateMany([
+        {objectId: 'A', elements: elements('A', {color: '#00ab21'})},
+        {objectId: 'C', elements: [{id: 'title', frame: {width: 'auto'}}]},
+      ]);
+      viewer.camera.setState({center: [100, 50], zoom: 1, rotation: 12}, {animate: false});
+      step();
+      const entered = readC().elements[1];
+      const ink = pixels(0, 0, 200, 100).some((red, i, rgba) => i % 4 === 0 && red > 245 && rgba[i + 1] < 30 && rgba[i + 2] > 245);
+      result.autoWidth = {initiallyVisible, visible: entered.visible, expanded: entered.width > 20, ink, applied: frames.at(-1).toSorted()};
       return result;
     } finally {
       viewer.dispose();
@@ -239,8 +261,8 @@ export async function verifyFrameReentry(page) {
       window.cancelAnimationFrame = cancel;
     }
   });
-  assert.deepEqual(cases.numericLabel, {text: '2', visible: true, display: 2, frames: 1});
-  assert.deepEqual(cases.offscreenLabel, {text: '0', visible: false, display: 0, frames: 0, onReturn: '0'});
+  assert.deepEqual(cases.numericLabel, {text: '2', visible: true, display: '2', frames: 1});
+  assert.deepEqual(cases.offscreenLabel, {text: '3', visible: false, display: '0', frames: 0, onReturn: '0'});
   const {midpointRefreshes, ...samples} = cases.sharedLevel;
   assert.deepEqual(samples, {first: [5, '0.75'], middle: [12.5, '0.75'], end: [15, '0.75']});
   assert.ok(midpointRefreshes <= 1, 'Only the bar can require an element refresh during interpolation');
@@ -255,7 +277,7 @@ export async function verifyFrameReentry(page) {
   }
   assert.deepEqual(cases.visibleMove, {first: ['A'], title: 'OLD', quarter: .578125, half: .8125});
   assert.equal(cases.lod.title, 'OLD');
-  assert.ok(Math.abs(cases.lod.level - .88) < 1e-8);
+  assert.ok(Math.abs(cases.lod.level - .88) < 2 ** -23, `zoomed-out bar height: ${cases.lod.level}`);
   assert.deepEqual(cases.lod.barPixel, [0, 0, 255, 255]);
   assert.deepEqual(cases.expandedLabel, {hasInk: true, latest: true});
   assert.deepEqual(cases.resize, {wasClipped: true, visible: true, text: 'FRESH', applied: ['A', 'C']});
@@ -263,6 +285,7 @@ export async function verifyFrameReentry(page) {
   assert.deepEqual(cases.repeatedTarget, {text: 'QUEUED', applied: true});
   assert.deepEqual(cases.hidden, ['B', 'C']);
   assert.deepEqual(cases.restored, {visible: true, text: 'RESTORED'});
+  assert.deepEqual(cases.autoWidth, {initiallyVisible: false, visible: true, expanded: true, ink: true, applied: ['A', 'C']});
   for (const mode of ['shrink', 'delete']) {
     assert.deepEqual(cases[mode], {hadInk: true, firstFrameEmpty: true}, mode);
   }

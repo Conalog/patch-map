@@ -1,14 +1,40 @@
 # 진행 상태와 다음 논의
 
-갱신일 2026-11-21. 단일 v1 저장 문서에서 구조 단독 분석, 배치도와 자동 결선 트리 렌더, 공통 셀 ID 선택을 구현했다. D33–35의 격자 점유·모양 예외·초기 시야도 문서 경로에서 사용할 수 있다. 예제·수동 벤치·자동 벤치는 v1 문서와 별도 초기 입력을 사용한다. [저장 계약](STORAGE-V1.md) · [실행 예제](../../packages/javascript/examples/storage-v1.html) · [검증 명령](../../packages/javascript/docs/README.md)
+갱신일 2026-11-24. 단일 v1 저장 문서에서 구조 단독 분석, 배치도와 자동 결선 트리 렌더, 공통 셀 ID 선택을 구현했다. D33–35의 격자 점유·모양 예외·초기 시야도 문서 경로에서 사용할 수 있다. 예제·수동 벤치·자동 벤치는 리터럴 속성의 v1 문서와 선택적인 초기 요소 패치를 사용한다. [저장 계약](STORAGE-V1.md) · [실행 예제](../../packages/javascript/examples/storage-v1.html) · [검증 명령](../../packages/javascript/docs/README.md)
 
-기준 도면 원본을 로컬 변환해 40개 격자·9,336개 패널·389개 결선·8,947개 링크와 인버터 부모 26개를 확인했다. 격자 경계를 넘는 스트링은 15개다. WebGL2와 WebGPU에서 INV01 → STR01의 같은 셀을 배치와 트리에서 실제 클릭하고, 숨기기 전후 픽셀과 원래 구조 좌표를 대조했다. 불투명 round 선을 사용하는 이 원본의 변환 손실 보고는 0건이다. 원본·이미지·측정 산출물은 로컬에 둔다.
+기준 도면 원본을 로컬 변환해 40개 격자·9,336개 패널·389개 결선·8,947개 링크와 인버터 부모 26개를 확인했다. 격자 경계를 넘는 스트링은 15개다. WebGL2와 WebGPU에서 INV01 → STR01의 같은 셀을 배치와 트리에서 실제 클릭하고, 숨기기 전후 픽셀과 원래 구조 좌표를 대조했다. D47 적용 후 원본의 비흰색 이미지 tint 생략 진단은 29건이다. 원본·이미지·측정 산출물은 로컬에 둔다.
 
 배치와 트리에서 클릭·다중·범위·페인트 선택이 기존 시야를 유지한다. 서비스가 단축키와 연관 설비 규칙을 정하고 두 뷰의 선택 변경을 구독할 수 있다. [사용법과 이벤트](../../packages/javascript/docs/README.md#selection-and-host-input) 공개 편집 API와 트리 초기 펼침, 정밀 hit는 후속 범위다. 지도 좌표 변환은 호스트 경계로 남아 있다. 장시간 사용과 모든 부하·기기 조합의 성능 인증은 별도다.
 
+## 공통 표현과 이미지 자산
+
+D51–52에 따라 구성·배치가 같고 자산·색상만 다른 표현을 공통 정의와 overrides로 묶는다. 실제 도면의 edge/inverter는 equipment 하나를 참조한다. 공유 이미지 정의는 asset 없이 배치만 저장하고 모든 사용처가 overrides에서 edge/inverter 같은 자산을 지정한다. 실제 바인딩에 자산이 없으면 거절한다. [현재 JSON](../../packages/javascript/artifacts/converted-json-20261124/converted-v1.json) · [검증 기록](../../packages/javascript/artifacts/shared-variants/REPORT.md)
+
+## 변환 표현 이름과 결선 속성
+
+D50에 따라 스트링 결선의 attributes.display와 일반 결선 속성을 보존하고 빈 attributes는 생략한다. 독립 이미지·사각형 요소 ID는 image·rect를 사용하고 공유 정의는 원본 분류에 따른 이름을 쓴다. 실제 도면의 d3/d4/d5는 edge/panel/inverter로 바뀌었고 객체 ID·관계·표현 공유는 유지한다. [현재 JSON](../../packages/javascript/artifacts/converted-json-20261124/converted-v1.json) · [검증 기록](../../packages/javascript/artifacts/converter-names/REPORT.md)
+
+## 구조 이름
+
+D49에 따라 객체·격자·결선·계층 레코드의 선택적 문자열 label을 최상위에 둔다. 구조 조회와 뷰어 객체 조회에서 읽을 수 있고 표현 text와 자동 연결하지 않는다. 변환기는 기존 이름을 승격하고 attributes.label 중복을 제거한다. [현재 JSON](../../packages/javascript/artifacts/converted-json-20261124/converted-v1.json)
+
+## 독립 객체와 변환 정밀도
+
+D48에 따라 독립 이미지·사각형·텍스트의 ID·위치·영역·속성을 모두 structure에 둔다. scene은 ref로 표현을 연결하며 객체형 장식의 appearance 단독 배치를 거절한다. 텍스트는 구조 bounds의 축을 생략해 내용 크기로 표시할 수 있고 위치·크기·요소 갱신은 같은 objects API를 사용한다. 변환 숫자는 소수점 둘째 자리까지 반올림하며 런타임 갱신 정밀도는 유지한다. [현재 JSON](../../packages/javascript/artifacts/converted-json-20261124/converted-v1.json) · [검증 기록](../../packages/javascript/artifacts/structure-objects/REPORT.md)
+
+## 객체·요소 ID로 직접 갱신
+
+D45에 따라 입력 바인딩을 제거했다. `objects.update(객체ID, {elements:[{id:요소ID, …부분 속성}]})`가 중첩 속성을 병합하며, `null`은 도면 작성값으로 복원한다. 변환기는 역할별 요소 ID와 원래 컴포넌트의 대응 정보를 반환하며 초기값은 문서 자체에 쓴다. 공유 정의를 사용하는 다른 객체는 바뀌지 않는다. 기존 도면은 Pixi 변환기를 다시 실행해야 한다. 18,672패널 동일 부하와 실제 서비스의 272패널 대시보드를 WebGL2·WebGPU에서 검증했다. 첫 구현에서 프레임 간격 p95는 기존과 같은 16.8ms이나 갱신 생성·수락 누적 비용은 약 2.6배 증가했다. 정의 공유를 유지하고 초기 입력 JSON을 제거해 같은 원본의 전달 데이터는 약 23% 줄었다. [직접 수정 API 첫 검증](../../packages/javascript/artifacts/direct-elements/REPORT.md)
+
+후속 프로파일에서 변경하지 않은 속성 재검증과 중복 전체 비교를 줄였다. 직접 API를 유지한 동일 72,844건 부하의 누적 생성·수락 시간 중앙값은 WebGL2 382.2→255.4ms, WebGPU 320.4→227.0ms였다. 수정 전 코드를 마지막에 재실행한 결과도 포함했으며, 수정 후 프레임 간격 p95 16.8ms·최종 값 일치·제출 지연 예산을 통과했다. 수정 전 각 백엔드 첫 실행의 제출 예산 초과와 수정 후 WebGPU의 큰 실행 편차도 보존한다. 구형 입력 API의 CPU 비용까지 회복했다고 판단하지 않는다. [최적화 조건과 전체 결과](../../packages/javascript/artifacts/direct-update-perf/REPORT.md)
+
+남은 비용을 대상으로 단일 인덱스 처리·commit 인덱스 재사용·필드별 검증 mask를 추가 비교했으나 반복되는 이득을 확인하지 못했다. 세 실험을 원복하고 위 최적화본을 유지한다. 같은 입력의 새 기준·후보·역순 기준 대조에서 두 백엔드의 값과 제출 예산을 확인했다. [추가 검토와 미채택 근거](../../packages/javascript/artifacts/direct-update-perf-2/REPORT.md)
+
+D46에서 인라인 `definition` 래퍼를 제거했다. 공유 참조는 문자열 `definition`만, 인라인 객체·장식은 ID가 명시된 `elements`만 사용한다. 격자·트리의 기본 표현 상속과 `overrides`는 유지한다. 기존 래퍼와 단일 장식의 암묵적 요소 ID 형식은 받지 않으므로 이전 v1 도면은 다시 변환해야 한다. 원본131개 구조 항목과 객체·요소 ID, 바인딩·실효 상태 및 직접 수정·복원이 동일함을 확인했다. [현재 JSON](../../packages/javascript/artifacts/converted-json-20261124/converted-v1.json) · [검증 기록](../../packages/javascript/artifacts/inline-elements-schema/REPORT.md)
+
 ## 뷰어 인터페이스 구현
 
-D39에서 공개 진입점을 정리했다. 패키지 루트는 `createViewer`, `/headless`는 읽기 전용 `createStructure`를 제공한다. 기존 blueprint는 `/convert`의 `convertBlueprint`로 v1 문서와 초기 입력을 만든 뒤 뷰어에 전달한다. 열린 뷰에서 위치·크기·가시성·입력을 바꾸려면 `viewer.objects`를 사용한다. [헤드리스 조회 예제](../../packages/javascript/docs/README.md#headless-structure-queries)
+D39에서 공개 진입점을 정리했다. 패키지 루트는 `createViewer`, `/headless`는 읽기 전용 `createStructure`를 제공한다. 기존 blueprint는 `/convert`의 `convertBlueprint`로 초기값을 포함하는 v1 문서를 만든 뒤 뷰어에 전달한다. 열린 뷰에서 위치·크기·가시성·요소 속성을 바꾸려면 `viewer.objects`를 사용한다. [헤드리스 조회 예제](../../packages/javascript/docs/README.md#headless-structure-queries)
 
 세 공개 진입점의 TypeScript 선언을 로컬 ESM tarball에 포함한다. 새 소비자 프로젝트에서 NodeNext와 Bundler 해석으로 타입을 검사하고 Node에서 구조 조회·변환, Chrome WebGL2에서 뷰어 생성·갱신·해제를 실행한다. [로컬 패키지 검증](../../packages/javascript/docs/README.md#local-qualification-and-limits)
 
@@ -44,7 +70,7 @@ D43의 요소 투명도를 사각형·텍스트·이미지에 적용했고, D44�
 
 ## 객체 상태 변경
 
-단일 객체에는 `viewer.objects.update(id, patch)`를 쓴다. 여러 객체가 같은 변경을 받으면 `updateMany(ids, patch)`, 서로 다른 변경을 받으면 `updateMany(rows)`를 쓴다. 한 patch에서 `inputs`, `visible`, `placement`, `bounds`를 함께 전달할 수 있다. 어느 한 행이라도 유효하지 않으면 묶음 전체를 거절한다. 원본 도면에 저장할 변경은 서비스가 반영한다. [API와 예시](../../packages/javascript/docs/README.md#updating-objects)
+단일 객체에는 `viewer.objects.update(id, patch)`를 쓴다. 여러 객체가 같은 변경을 받으면 `updateMany(ids, patch)`, 서로 다른 변경을 받으면 `updateMany(rows)`를 쓴다. 한 patch에서 `elements`, `visible`, `placement`, `bounds`를 함께 전달할 수 있다. 요소는 ID로 지정하고 하나라도 유효하지 않은 행이 있으면 묶음 전체를 거절한다. 원본 도면에 저장할 변경은 서비스가 반영한다. [API와 예시](../../packages/javascript/docs/README.md#updating-objects)
 
 Chrome 158의 WebGL2와 WebGPU에서 인버터 크기·라벨·클릭 영역·연결선이 같은 제출 프레임에 반영됐다. 대기 중인 라벨의 목표값을 이동과 함께 다시 보내는 경우에도 첫 이동 프레임이 새 라벨을 표시했다. 합성 도면과 실제 기준 도면 배치도·트리에서 같은 셀 ID가 선택됐고 숨김·복원 동작도 확인했다. [프레임 검사](../../packages/javascript/tests/frame-reentry.mjs) · [두 뷰 검사](../../packages/javascript/tests/stored-views-browser.mjs)
 

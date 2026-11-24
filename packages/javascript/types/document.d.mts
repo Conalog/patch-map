@@ -1,15 +1,7 @@
 import type {Bounds, CellCoordinate, Coordinate, Placement, StructureDocument} from './headless.mjs';
 
-export interface InputBinding {
-  input: string;
-}
-
-export type BoundValue<T> = T | InputBinding;
-type BoundStyle<T> = T | (InputBinding & {fallback?: T});
-export type InputValue = number | string | boolean;
-
 export interface ObjectPatch {
-  inputs?: Record<string, InputValue | null>;
+  elements?: readonly ElementPatch[];
   animate?: boolean;
   visible?: boolean;
   placement?: {x?: number; y?: number; angle?: number};
@@ -38,7 +30,7 @@ export interface ElementFrame<Size extends FrameSize | 'auto' = FrameSize> {
   y?: number;
   width?: Size;
   height?: Size;
-  heightFraction?: BoundValue<number>;
+  heightFraction?: number;
   inset?: number | InsetSides;
   anchor?: FrameAlignment | 'none';
 }
@@ -46,16 +38,16 @@ export interface ElementFrame<Size extends FrameSize | 'auto' = FrameSize> {
 interface ElementFields<Size extends FrameSize | 'auto' = FrameSize> {
   id: string;
   frame?: ElementFrame<Size>;
-  visible?: BoundValue<boolean>;
+  visible?: boolean;
   orientation?: 'follow' | 'readable';
   extendHitArea?: boolean;
-  alpha?: BoundValue<number>;
+  alpha?: number;
 }
 
 export interface RectangleElement extends ElementFields {
   kind: 'rect';
-  fill?: BoundValue<string>;
-  border?: {width: number; color: string};
+  fill?: string;
+  border?: {width?: number; color?: string};
   radius?: number;
   tint?: string | number;
 }
@@ -63,8 +55,7 @@ export interface RectangleElement extends ElementFields {
 export interface ImageElement extends ElementFields {
   kind: 'image';
   /** Registered asset name, built-in reference, or direct image URL. */
-  asset: BoundStyle<string>;
-  tint?: BoundStyle<string | number>;
+  asset: string;
 }
 
 export type TextSize = number | {min: number; max: number} | 'contain';
@@ -73,19 +64,44 @@ export type TextOverflow = 'clip' | 'ellipsis';
 
 export interface TextElement extends ElementFields<FrameSize | 'auto'> {
   kind: 'text';
-  text?: BoundValue<string>;
-  fill?: BoundValue<string>;
-  font?: {size: BoundStyle<TextSize>};
-  wrap?: BoundStyle<TextWrap>;
-  overflow?: BoundStyle<TextOverflow>;
+  text?: string;
+  fill?: string;
+  font?: {size?: TextSize};
+  wrap?: TextWrap;
+  overflow?: TextOverflow;
   fitAlign?: FrameAlignment;
+}
+
+export interface ElementPatch {
+  id: string;
+  frame?: ({ [K in keyof Omit<ElementFrame<FrameSize | 'auto'>, 'inset'>]?: ElementFrame<FrameSize | 'auto'>[K] | null } & {
+    inset?: number | {[K in keyof InsetSides]?: number | null} | null;
+  }) | null;
+  visible?: boolean | null;
+  orientation?: 'follow' | 'readable' | null;
+  extendHitArea?: boolean | null;
+  alpha?: number | null;
+  fill?: string | null;
+  border?: {width?: number | null; color?: string | null} | null;
+  radius?: number | null;
+  /** Rectangle elements only. */
+  tint?: string | number | null;
+  asset?: string | null;
+  text?: string | null;
+  font?: {size?: number | 'contain' | {min?: number | null; max?: number | null} | null} | null;
+  wrap?: TextWrap | null;
+  overflow?: TextOverflow | null;
+  fitAlign?: FrameAlignment | null;
 }
 
 export type ElementDefinition = RectangleElement | TextElement | ImageElement;
 
+type DefinitionElement = RectangleElement | TextElement | (Omit<ImageElement, 'asset'> & {asset?: string});
+
 export interface ObjectDefinition {
   kind?: 'object';
-  elements: readonly ElementDefinition[];
+  /** Shared image layout may leave asset to each bound override. */
+  elements: readonly DefinitionElement[];
   visible?: boolean;
   selectable?: boolean;
 }
@@ -104,65 +120,57 @@ export interface LineDefinition extends LineStyle {
 }
 
 type ElementOverride<T extends ElementDefinition = ElementDefinition> = T extends ElementDefinition
-  ? Pick<T, 'id'> & Partial<Omit<T, 'id' | 'border' | 'font'>> & (
+  ? Pick<T, 'id'> & Partial<Omit<T, 'id' | 'kind' | 'border' | 'font'>> & (
     T extends RectangleElement ? {border?: Partial<NonNullable<T['border']>>}
-      : T extends TextElement ? {font?: {size?: BoundStyle<number | 'contain' | {min?: number; max?: number}>}}
+      : T extends TextElement ? {font?: {size?: number | 'contain' | {min?: number; max?: number}}}
       : object
   ) : never;
 
-export interface ObjectOverrides extends Omit<Partial<ObjectDefinition>, 'elements'> {
+export interface ObjectOverrides extends Omit<Partial<ObjectDefinition>, 'elements' | 'kind'> {
   elements?: readonly ElementOverride[];
 }
 
-interface ObjectBinding {
-  definition?: string | ObjectDefinition;
-  overrides?: ObjectOverrides;
+type ObjectPresentation =
+  | {definition: string; elements?: never; overrides?: ObjectOverrides}
+  | {elements: readonly ElementDefinition[]; definition?: never; overrides?: never};
+
+type ObjectBinding = (ObjectPresentation | {
+  definition?: never; elements?: never; overrides?: ObjectOverrides;
+}) & {visible?: boolean; selectable?: boolean};
+
+type ObjectSceneEntry = ObjectPresentation & {
+  ref: string;
   visible?: boolean;
   selectable?: boolean;
-}
-
-interface ObjectSceneEntry extends ObjectBinding {
-  ref: string;
-  definition: string | ObjectDefinition;
   cellOverrides?: readonly (ObjectBinding & {cell: CellCoordinate})[];
-}
+};
 
 interface GridChildrenEntry {
   ref: string;
   visible?: boolean;
-  children: readonly (ObjectBinding & {ref: string; definition: string | ObjectDefinition})[];
+  children: readonly (ObjectPresentation & {ref: string; visible?: boolean; selectable?: boolean})[];
 }
 
-interface LineBinding {
-  definition?: string | LineDefinition;
-  overrides?: Partial<LineDefinition>;
-  visible?: boolean;
-}
+type LineReference = {
+  definition: string;
+  overrides?: Partial<Omit<LineDefinition, 'kind'>>;
+  color?: never; width?: never; cap?: never; join?: never; alpha?: never;
+};
 
-interface ConnectionEntry extends LineBinding {
-  ref: string;
-  definition: string | LineDefinition;
-}
+type ConnectionEntry = {ref: string; visible?: boolean} & (
+  | LineReference & {kind?: never}
+  | LineDefinition & {definition?: never; overrides?: never}
+);
 
-export interface PolylineEntry extends LineBinding, LineStyle {
+export type PolylineEntry = {
   id: string;
   kind: 'polyline';
   points: readonly Coordinate[];
-}
-
-interface DecorationBinding {
-  id: string;
-  placement: Placement;
   visible?: boolean;
-}
+} & (LineReference | LineStyle & {definition?: never; overrides?: never});
 
-export type SceneDecoration = DecorationBinding & (
-  | {bounds?: Partial<Bounds>; definition: string | ObjectDefinition; overrides?: ObjectOverrides}
-  | {bounds: Bounds} & (Omit<RectangleElement, 'id' | 'visible'> | Omit<ImageElement, 'id' | 'visible'>)
-  | {bounds?: Partial<Bounds>} & Omit<TextElement, 'id' | 'visible'>
-);
-
-export type SceneEntry = ObjectSceneEntry | GridChildrenEntry | ConnectionEntry | PolylineEntry | SceneDecoration;
+/** Object presentations reference structure; only coordinate polylines are standalone. */
+export type SceneEntry = ObjectSceneEntry | GridChildrenEntry | ConnectionEntry | PolylineEntry;
 
 export interface LayoutView {
   scene: readonly SceneEntry[];
@@ -171,7 +179,7 @@ export interface LayoutView {
 export interface TreeView {
   direction?: 'left-to-right' | 'top-to-bottom';
   roots?: readonly string[];
-  defaultNode: ObjectBinding & {definition: string | ObjectDefinition; size: Bounds};
+  defaultNode: ObjectPresentation & {size: Bounds; visible?: boolean; selectable?: boolean};
   nodes?: readonly (ObjectBinding & {ref: string; size?: Partial<Bounds>})[];
 }
 

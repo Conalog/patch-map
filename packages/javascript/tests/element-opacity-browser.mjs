@@ -21,12 +21,12 @@ export async function verifyElementOpacity(page) {
       {...canvasText, id: 'canvas3'},
       {...canvasText, id: 'canvasAlias', text: 'WW'},
     ];
-    const elements = entries.map((entry, index) => ({...entry, alpha: {input: 'alpha'},
+    const elements = entries.map((entry, index) => ({...entry, alpha: 1,
       frame: {width: 50, height: 56, x: index * 55 + 2, anchor: 'none'}}));
     const documentInput = {schemaVersion: 1,
       structure: [{id: 'owner', kind: 'object', placement: {x: 0, y: 0}, bounds: {width, height: 56}}],
       appearance: {assets: colors, layoutView: {scene: [
-        {ref: 'owner', definition: {elements}},
+        {ref: 'owner', elements},
         {id: 'line', kind: 'polyline', points: [[4, 65], [496, 65]], width: 6, color: '#000', alpha: .5},
       ]}}};
     const viewer = createDiagnosticViewer(host, {document: documentInput, backend: window.patchmapBackend,
@@ -41,7 +41,7 @@ export async function verifyElementOpacity(page) {
     }
     async function update(alpha) {
       const before = viewer.diagnostics.stats.frames;
-      viewer.objects.update('owner', {inputs: {alpha}});
+      viewer.objects.update('owner', {elements: entries.map(({id})=>({id,alpha}))});
       const deadline = performance.now() + 10000;
       while (viewer.diagnostics.stats.frames === before) {
         if (performance.now() > deadline) throw Error('Element opacity update did not submit');

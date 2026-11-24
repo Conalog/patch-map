@@ -1,25 +1,55 @@
 [
   {
     "objectId": "G1.0.0",
-    "inputs": {
-      "level": 0.4,
-      "valueText": "40\nW"
-    }
+    "elements": [
+      {
+        "id": "fill",
+        "frame": {
+          "heightFraction": 0.4
+        }
+      },
+      {
+        "id": "value",
+        "text": "40\nW"
+      }
+    ]
   },
   {
     "objectId": "I1",
-    "inputs": {
-      "level": 0.6,
-      "valueText": "60\nkW",
-      "warningVisible": false
-    }
+    "elements": [
+      {
+        "id": "fill",
+        "frame": {
+          "heightFraction": 0.6
+        }
+      },
+      {
+        "id": "value",
+        "text": "60\nkW"
+      },
+      {
+        "id": "status",
+        "visible": false
+      }
+    ]
   },
   {
     "objectId": "E1",
-    "inputs": {
-      "level": 0.8,
-      "valueText": "80%",
-      "warningVisible": true
-    }
+    "elements": [
+      {
+        "id": "fill",
+        "frame": {
+          "heightFraction": 0.8
+        }
+      },
+      {
+        "id": "value",
+        "text": "80%"
+      },
+      {
+        "id": "status",
+        "visible": true
+      }
+    ]
   }
 ]

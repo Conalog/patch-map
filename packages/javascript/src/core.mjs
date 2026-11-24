@@ -1,9 +1,10 @@
-import {geometryReaders} from './geometry-reader.mjs';
+import {patchElement, sameElement} from './element-patch.mjs';
+import {runtimeReaders} from './geometry-reader.mjs';
 import {isImageReference} from './image-source.mjs';
 import {createViewBounds} from './view-bounds.mjs';
-import {compileStoredAppearance} from './stored-appearance.mjs';
+import {compileStoredAppearance, validateElementContext} from './stored-appearance.mjs';
 import {admitStoredStructure, contains, finite, readBounds, structureQueries} from './structure.mjs';
-import {bindingFallback, frameAnchors, containsElement, layout, resolve} from './element-geometry.mjs';
+import {frameAnchors, containsElement, layout, usesOwnerPivot} from './element-geometry.mjs';
 import {layoutTextFrame, usesAutoTextFrame} from './text-layout.mjs';
 
 function record(value) {
@@ -14,78 +15,80 @@ const commonFields = ['id', 'kind', 'frame', 'visible', 'orientation', 'extendHi
 const elementFields = {
   rect: new Set([...commonFields, 'fill', 'border', 'radius', 'tint']),
   text: new Set([...commonFields, 'text', 'fill', 'font', 'wrap', 'overflow', 'fitAlign']),
-  image: new Set([...commonFields, 'asset', 'tint']),
+  image: new Set([...commonFields, 'asset']),
 };
 const frameFields = new Set(['x', 'y', 'width', 'height', 'heightFraction', 'inset', 'anchor']);
 const insetSides = new Set(['top', 'right', 'bottom', 'left']);
-
-function slot(value) {
-  return record(value) && Object.hasOwn(value, 'input') && typeof value.input === 'string' && value.input.length > 0;
-}
 
 function nonnegative(value) {
   return Number.isFinite(value) && value >= 0;
 }
 
-function boundStyle(value, valid) {
-  return valid(value) || (slot(value) && Object.keys(value).every(key => key === 'input' || key === 'fallback') &&
-    (value.fallback === undefined || valid(value.fallback)));
-}
-
-function validateTextPolicy(element) {
+function validateTextPolicy(element, previous) {
   const {text, font, fitAlign, wrap, overflow} = element;
-  if (text !== undefined && typeof text !== 'string' &&
-      !(slot(text) && Object.keys(text).length === 1)) throw new Error('INVALID_TEXT_VALUE');
-  if (font !== undefined) {
+  if (text !== previous?.text && text !== undefined && typeof text !== 'string') throw new Error('INVALID_TEXT_VALUE');
+  if (font !== previous?.font && font !== undefined) {
     if (!record(font) || Object.keys(font).some(key => key !== 'size')) throw new Error('INVALID_TEXT_FONT');
     const size = font.size;
     const positive = n => Number.isFinite(n) && n > 0;
-    if (!boundStyle(size, value => value === 'contain' || positive(value) ||
-        (record(value) && positive(value.min) && positive(value.max) && value.min <= value.max &&
-          Object.keys(value).every(key => key === 'min' || key === 'max')))) throw new Error('INVALID_TEXT_FONT_SIZE');
-    const fallback = bindingFallback(size);
-    if (fallback !== undefined && typeof fallback !== 'number' &&
-        (element.frame?.width === 'auto' || element.frame?.height === 'auto')) {
-      throw new Error('TEXT_FONT_FIT_REQUIRES_FRAME_SIZE');
-    }
+    if (!(size === undefined || size === 'contain' || positive(size) ||
+        (record(size) && positive(size.min) && positive(size.max) && size.min <= size.max &&
+          Object.keys(size).every(key => key === 'min' || key === 'max')))) throw new Error('INVALID_TEXT_FONT_SIZE');
   }
-  if (wrap !== undefined && !boundStyle(wrap, value => ['none', 'word', 'char'].includes(value))) throw new Error('INVALID_TEXT_WRAP');
-  if (overflow !== undefined && !boundStyle(overflow, value => ['clip', 'ellipsis'].includes(value))) throw new Error('INVALID_TEXT_OVERFLOW');
-  if (fitAlign !== undefined && (typeof fitAlign !== 'string' ||
+  // A frame edit can invalidate an unchanged fit policy.
+  if (font !== previous?.font || element.frame?.width !== previous?.frame?.width || element.frame?.height !== previous?.frame?.height) {
+    const size = font?.size;
+    if (size !== undefined && typeof size !== 'number' &&
+        (element.frame?.width === 'auto' || element.frame?.height === 'auto')) throw new Error('TEXT_FONT_FIT_REQUIRES_FRAME_SIZE');
+  }
+  if (wrap !== previous?.wrap && wrap !== undefined && !['none', 'word', 'char'].includes(wrap)) throw new Error('INVALID_TEXT_WRAP');
+  if (overflow !== previous?.overflow && overflow !== undefined && !['clip', 'ellipsis'].includes(overflow)) throw new Error('INVALID_TEXT_OVERFLOW');
+  if (fitAlign !== previous?.fitAlign && fitAlign !== undefined && (typeof fitAlign !== 'string' ||
       fitAlign === 'none' || !Object.hasOwn(frameAnchors, fitAlign))) throw new Error('INVALID_TEXT_FIT_ALIGN');
 }
 
-function inputDependencies(elements) {
-  const dependencies = new Map();
-  for (const [index, element] of elements.entries()) {
-    for (const value of [element.frame?.heightFraction, element.fill, element.text, element.visible, element.alpha,
-      element.asset, element.kind === 'image' ? element.tint : undefined, element.font?.size, element.wrap, element.overflow]) {
-      if (!slot(value)) continue;
-      if (!dependencies.has(value.input)) dependencies.set(value.input, new Set());
-      dependencies.get(value.input).add(index);
-    }
-  }
-  return dependencies;
-}
-
-function validateFrame(frame, kind) {
-  if (!record(frame) || Object.keys(frame).some(key => !frameFields.has(key))) throw new Error('INVALID_ELEMENT_FRAME');
+function validateFrame(frame, kind, previous) {
+  if (!record(frame) || (!previous && Object.keys(frame).some(key => !frameFields.has(key)))) throw new Error('INVALID_ELEMENT_FRAME');
   for (const key of ['width', 'height']) {
     const value = frame[key];
-    if (value !== undefined && !nonnegative(value) && !(kind === 'text' && value === 'auto') &&
-        !(typeof value === 'string' && /^\d+(?:\.\d+)?%$/.test(value))) {
-      throw new Error('INVALID_ELEMENT_FRAME_SIZE');
-    }
+    if (value !== previous?.[key] && value !== undefined && !nonnegative(value) && !(kind === 'text' && value === 'auto') &&
+        !(typeof value === 'string' && /^\d+(?:\.\d+)?%$/.test(value))) throw new Error('INVALID_ELEMENT_FRAME_SIZE');
   }
-  if (frame.anchor !== undefined && (typeof frame.anchor !== 'string' || !Object.hasOwn(frameAnchors, frame.anchor))) {
-    throw new Error('INVALID_ELEMENT_ANCHOR');
-  }
-  if (frame.heightFraction !== undefined && !Number.isFinite(frame.heightFraction) && !slot(frame.heightFraction)) {
+  if (frame.anchor !== previous?.anchor && frame.anchor !== undefined &&
+      (typeof frame.anchor !== 'string' || !Object.hasOwn(frameAnchors, frame.anchor))) throw new Error('INVALID_ELEMENT_ANCHOR');
+  if (frame.heightFraction !== previous?.heightFraction && frame.heightFraction !== undefined && !Number.isFinite(frame.heightFraction)) {
     throw new Error('INVALID_ELEMENT_HEIGHT_FRACTION');
   }
-  if (frame.inset !== undefined && !Number.isFinite(frame.inset) &&
-      !(record(frame.inset) && Object.entries(frame.inset).every(([side, value]) => insetSides.has(side) && Number.isFinite(value)))) {
-    throw new Error('INVALID_ELEMENT_INSETS');
+  if (frame.inset !== previous?.inset && frame.inset !== undefined && !Number.isFinite(frame.inset) &&
+      !(record(frame.inset) && Object.entries(frame.inset).every(([side, value]) => insetSides.has(side) && Number.isFinite(value)))) throw new Error('INVALID_ELEMENT_INSETS');
+  for (const axis of ['x','y']) if (frame[axis] !== previous?.[axis] && frame[axis] !== undefined) finite(frame[axis], 'frame.' + axis);
+}
+
+// Runtime patches preserve kind/ID, reject unknown fields, and share unchanged
+// subtrees. Only changed fields need revalidation; admission checks everything.
+function validateElement(element, assets, previous, template = false) {
+  if (!previous) {
+    if (!record(element) || typeof element.id !== 'string' || !element.id) throw new Error('INVALID_ELEMENT_ID');
+    if (typeof element.kind !== 'string' || !Object.hasOwn(elementFields, element.kind)) throw new Error('UNSUPPORTED_ELEMENT');
+    if (Object.keys(element).some(key => !elementFields[element.kind].has(key))) throw new Error('INVALID_ELEMENT_FIELDS');
+  }
+  if (element.orientation !== previous?.orientation && element.orientation !== undefined && !['follow', 'readable'].includes(element.orientation)) throw new Error('INVALID_ORIENTATION');
+  if (element.extendHitArea !== previous?.extendHitArea && element.extendHitArea !== undefined && typeof element.extendHitArea !== 'boolean') throw new Error('INVALID_EXTENDED_HIT');
+  if (element.frame !== previous?.frame && element.frame !== undefined) validateFrame(element.frame, element.kind, previous?.frame);
+  if (element.kind === 'text') validateTextPolicy(element, previous);
+  if (element.visible !== previous?.visible && element.visible !== undefined && typeof element.visible !== 'boolean') throw new Error('INVALID_ELEMENT_VISIBILITY');
+  if (element.fill !== previous?.fill && element.fill !== undefined && typeof element.fill !== 'string') throw new Error('INVALID_ELEMENT_FILL');
+  if (element.alpha !== previous?.alpha && element.alpha !== undefined && (!nonnegative(element.alpha) || element.alpha > 1)) throw new Error('INVALID_ELEMENT_ALPHA');
+  if (element.kind === 'rect') {
+    if (element.tint !== previous?.tint && element.tint !== undefined && !(typeof element.tint === 'string' || Number.isFinite(element.tint))) throw new Error('INVALID_RECT_TINT');
+    if ((element.radius !== previous?.radius && element.radius !== undefined && !nonnegative(element.radius)) ||
+        (element.border !== previous?.border && element.border !== undefined && (!record(element.border) ||
+          Object.keys(element.border).some(key => key !== 'width' && key !== 'color') ||
+          (element.border.width !== undefined && !nonnegative(element.border.width)) ||
+          (element.border.color !== undefined && typeof element.border.color !== 'string')))) throw new Error('INVALID_RECT_STYLE');
+  }
+  if (element.kind === 'image') {
+    if ((!previous || element.asset !== previous.asset) && !(template && element.asset === undefined) && !isImageReference(element.asset, assets)) throw new Error('UNKNOWN_ASSET');
   }
 }
 
@@ -95,48 +98,16 @@ function bindAppearance({assets, definitions, scene}, indexLines) {
   const sequence = [];
   const elementsByDefinition = new Map();
 
-  function validateElement(element) {
-    if (!record(element) || typeof element.id !== 'string' || !element.id) throw new Error('INVALID_ELEMENT_ID');
-    if (typeof element.kind !== 'string' || !Object.hasOwn(elementFields, element.kind)) throw new Error('UNSUPPORTED_ELEMENT');
-    if (Object.keys(element).some(key => !elementFields[element.kind].has(key))) throw new Error('INVALID_ELEMENT_FIELDS');
-    if (element.orientation !== undefined && !['follow', 'readable'].includes(element.orientation)) throw new Error('INVALID_ORIENTATION');
-    if (element.extendHitArea !== undefined && typeof element.extendHitArea !== 'boolean') throw new Error('INVALID_EXTENDED_HIT');
-    if (element.frame !== undefined) {
-      validateFrame(element.frame, element.kind);
-      for (const axis of ['x','y']) if (element.frame[axis] !== undefined) finite(element.frame[axis], 'frame.' + axis);
-    }
-    if (element.kind === 'text') validateTextPolicy(element);
-    if (element.visible !== undefined && typeof element.visible !== 'boolean' && !slot(element.visible)) {
-      throw new Error('INVALID_ELEMENT_VISIBILITY');
-    }
-    if (element.fill !== undefined && typeof element.fill !== 'string' && !slot(element.fill)) {
-      throw new Error('INVALID_ELEMENT_FILL');
-    }
-    if (element.alpha !== undefined && !slot(element.alpha) &&
-        (!nonnegative(element.alpha) || element.alpha > 1)) throw new Error('INVALID_ELEMENT_ALPHA');
-    if (element.kind === 'rect' && ((element.radius !== undefined && !nonnegative(element.radius)) ||
-        (element.border !== undefined && (!record(element.border) || !nonnegative(element.border.width) ||
-          typeof element.border.color !== 'string')))) throw new Error('INVALID_RECT_STYLE');
-    if (element.kind === 'image') {
-      if (!boundStyle(element.asset, value => isImageReference(value, assets))) {
-        throw new Error('UNKNOWN_ASSET');
-      }
-      if (element.tint !== undefined &&
-          !boundStyle(element.tint, value => typeof value === 'string' || Number.isFinite(value))) {
-        throw new Error('INVALID_IMAGE_TINT');
-      }
-    }
-  }
 
   for (const [id, definition] of Object.entries(definitions)) {
     const elements = definition.elements;
     const ids = new Set();
     for (const element of elements) {
-      validateElement(element);
+      validateElement(element, assets, undefined, true);
       if (ids.has(element.id)) throw new Error('DUPLICATE_ELEMENT');
       ids.add(element.id);
     }
-    elementsByDefinition.set(id, {elements, dependencies: inputDependencies(elements)});
+    elementsByDefinition.set(id, {elements, authored: elements, values: Object.fromEntries(elements.map(element => [element.id, element])), elementIndex: new Map(elements.map((element, index) => [element.id, index])), elementIndices: new Map(elements.map((element, index) => [element.id, [index]]))});
   }
 
   for (const node of scene) {
@@ -173,7 +144,6 @@ function runtimeCore(admitted, projection, view, measureText) {
   // Tree edges are anonymous projected geometry rather than independently
   // addressable logical objects. Only authored layout lines enter this index.
   const {assets, bindings, lines, sequence} = bindAppearance(projection.appearance, view === 'layoutView');
-  const inputs = new Map();
   const visibilityOverrides = new Map();
   const queries = Object.freeze(structureQueries(admitted, alive));
   let subscriptions = [];
@@ -214,8 +184,7 @@ function runtimeCore(admitted, projection, view, measureText) {
       appearance = {kind: line.kind === 'polyline' ? 'polyline' : 'line', visible: line.visible !== false, style};
       if (line.kind === 'polyline') appearance.points = structuredClone(line.points);
     }
-    const acceptsInputs = admitted.objects.has(ref) || objects.has(ref) || relations.has(ref) || grids.has(ref);
-    return {structure, appearance, inputs: acceptsInputs ? {...inputs.get(ref)} : undefined};
+    return {structure, appearance};
   }
 
   function prepareGeometry(current, patch, fields) {
@@ -230,7 +199,7 @@ function runtimeCore(admitted, projection, view, measureText) {
     }
     if (fields.bounds) {
       Object.assign(next, fields.bounds);
-      if (current.bounds) next.bounds = fields.bounds;
+      next.bounds = fields.bounds;
     }
     return next;
   }
@@ -255,36 +224,35 @@ function runtimeCore(admitted, projection, view, measureText) {
     return fields;
   }
 
-  function decorationFrames(object, binding) {
+  function contentFrames(object, binding) {
     const missingBounds = object.width === undefined || object.height === undefined;
-    const values = inputs.get(object.id) ?? {};
     const frames = [];
     for (const element of binding.elements) {
       if (element.kind !== 'text') continue;
       const auto = usesAutoTextFrame(element.frame, object);
       if (!missingBounds && !auto) continue;
-      const text = String(resolve(element.text, values) ?? '');
+      const text = String(element.text ?? '');
       if (!text.length || (auto && !measureText)) continue;
-      frames.push({element, rectangle: layoutTextFrame(text, element, object, values, measureText).rect});
+      frames.push({element, rectangle: layoutTextFrame(text, element, object, measureText).rect});
     }
     return frames;
   }
 
   const bounds = createViewBounds({sequence, objects, graph: admitted, bindings,
-    isVisible, selectedRef, duplicates, view, decorationFrames});
+    isVisible, selectedRef, duplicates, view, contentFrames});
 
-  function inputOwner(id) {
+  function elementOwner(id) {
     const ref = selectedRef(id);
     if (!admitted.objects.has(ref) && !objects.has(ref) && !relations.has(ref) && !grids.has(ref)) throw new Error('UNKNOWN_OBJECT:' + id);
     return ref;
   }
 
-  function emit(ids, reason, keys, geometryIds, visibilityIds, immediate) {
+  function emit(ids, reason, keys, geometryIds, visibilityIds, heightActions) {
     const change = {ids, reason, revision: ++revision};
     if (keys) change.keys = keys;
     if (geometryIds) change.geometryIds = geometryIds;
     if (visibilityIds) change.visibilityIds = visibilityIds;
-    if (immediate?.size) change.immediate = immediate;
+    if (heightActions?.size) change.heightActions = heightActions;
     if (!subscriptions.length) return;
     // A listener can commit another change while this revision is being delivered.
     const recipients = subscriptions;
@@ -323,57 +291,72 @@ function runtimeCore(admitted, projection, view, measureText) {
     if (failures) throw new AggregateError(failures, 'SUBSCRIPTION_ERRORS');
   }
 
-  function readInputs(patch) {
-    if (!record(patch)) throw new Error('INPUTS_OBJECT_REQUIRED');
-    const entries = Object.entries(patch);
-    for (const [, value] of entries) {
-      if (value !== null && typeof value !== 'boolean' && typeof value !== 'string' && !Number.isFinite(value)) {
-        throw new Error('INVALID_INPUT');
+  function prepareElements(pending, id, changes, rewritten, context, heightActions, animate) {
+    const binding = bindings.get(id);
+    if (!binding) throw new Error('OBJECT_APPEARANCE_REQUIRED:' + id);
+    if (!Array.isArray(changes)) throw new Error('ELEMENTS_ARRAY_REQUIRED');
+    let next = pending.get(id);
+    if (!next) pending.set(id, next = new Map());
+    const previousActions = heightActions.get(id);
+    let actions = previousActions;
+    for (const patch of changes) {
+      if (!record(patch) || typeof patch.id !== 'string') throw new Error('INVALID_ELEMENT_PATCH');
+      const index = binding.elementIndex.get(patch.id);
+      if (index === undefined) throw new Error('UNKNOWN_ELEMENT:' + patch.id);
+      const pendingValue = next.get(patch.id);
+      const current = pendingValue ?? binding.elements[index];
+      const element = patchElement(current, patch, binding.authored[index]);
+      if (element !== current) {
+        validateElement(element, assets, current);
+        if (binding.contentSized) validateElementContext(element, context ?? object(id));
       }
-    }
-    return entries;
-  }
-
-  function prepareInputs(pending, id, entries) {
-    const previous = pending.get(id);
-    if (!previous) pending.set(id, entries);
-    else {
-      const merged = previous instanceof Map ? previous : new Map(previous);
-      for (const [key, value] of entries) merged.set(key, value);
-      pending.set(id, merged);
-    }
-  }
-
-  function commitInputs(pending, pendingImmediate) {
-    const changed = new Map();
-    for (const [id, patch] of pending) {
-      const current = inputs.get(id) ?? Object.create(null);
-      const keys = [];
-      const immediate = pendingImmediate?.get(id);
-      for (const [key, value] of patch) {
-        if (value === null) {
-          if (Object.hasOwn(current, key)) {
-            delete current[key];
-            keys.push(key);
-          }
-        } else if (!Object.is(current[key], value)) {
-          current[key] = value;
-          keys.push(key);
-        } else if (typeof value === 'number' && immediate?.has(key)) {
-          // The renderer can still be moving toward this unchanged target.
-          keys.push(key);
+      if (pendingValue) rewritten.add(element);
+      next.set(patch.id, element);
+      if (element.kind !== 'text' && Object.hasOwn(patch, 'frame') &&
+          (patch.frame === null || Object.hasOwn(patch.frame, 'heightFraction'))) {
+        // Most owners write one animated height. Store its ID inline and
+        // allocate a policy map only for immediate or mixed actions.
+        if (animate && (actions === undefined || actions === patch.id)) {
+          actions = patch.id;
+        } else {
+          if (typeof actions === 'string') actions = new Map([[actions, true]]);
+          (actions ??= new Map()).set(patch.id, animate);
         }
       }
-      if (!keys.length) continue;
-      inputs.set(id, current);
-      changed.set(id, keys);
     }
-    if (duplicates?.size) {
-      for (const [id, keys] of changed) {
-        const immediate = pendingImmediate?.get(id);
-        for (const displayId of duplicates.get(id) ?? []) {
-          changed.set(displayId, keys);
-          if (immediate) pendingImmediate.set(displayId, immediate);
+    if (actions !== previousActions) heightActions.set(id, actions);
+  }
+
+  function commitElements(pending, heightActions, rewritten) {
+    const changed = new Map();
+    for (const [id, changes] of pending) {
+      const binding = bindings.get(id);
+      const keys = [];
+      const previousValues = binding.values;
+      const actions = heightActions.get(id);
+      for (const [elementId, value] of changes) {
+        const index = binding.elementIndex.get(elementId);
+        if (binding.elements[index] === value || (rewritten.has(value) && sameElement(binding.elements[index], value))) {
+          if (typeof actions !== 'string' && actions?.get(elementId) === false) keys.push(elementId);
+          continue;
+        }
+        if (binding.elements === binding.authored) binding.elements = binding.elements.slice();
+        binding.elements[index] = value;
+        if (binding.values === previousValues) binding.values = {...previousValues};
+        binding.values[elementId] = value;
+        keys.push(elementId);
+      }
+      if (!keys.length && !actions) continue;
+      if (keys.length) changed.set(id, keys);
+      for (const displayId of duplicates?.get(id) ?? []) {
+        const other = bindings.get(displayId);
+        if (other) {
+          if (keys.length) {
+            other.elements = binding.elements;
+            other.values = binding.values;
+            changed.set(displayId, keys);
+          }
+          if (actions) heightActions.set(displayId, actions);
         }
       }
     }
@@ -397,8 +380,8 @@ function runtimeCore(admitted, projection, view, measureText) {
     return changed;
   }
 
-  function commitObjects(pendingInputs, pendingGeometry, pendingVisibility, publishValues, pendingImmediate) {
-    const keys = commitInputs(pendingInputs, pendingImmediate);
+  function commitObjects(pendingElements, pendingGeometry, pendingVisibility, publishValues, heightActions, rewritten) {
+    const keys = commitElements(pendingElements, heightActions, rewritten);
     let geometryIds;
     let resized = false;
     for (const [id, next] of pendingGeometry ?? []) {
@@ -413,23 +396,35 @@ function runtimeCore(admitted, projection, view, measureText) {
       for (const relationId of reverseRelations.get(id) ?? []) geometryIds.add(relationId);
       // An identical supplied input can still have work queued in the view.
       // Preserve that owner signal so its moved frame consumes pending values.
-      if (pendingInputs.has(id) && !keys.has(id)) keys.set(id, []);
+      if (pendingElements.has(id) && !keys.has(id)) keys.set(id, []);
     }
     const visibilityIds = commitVisibility(pendingVisibility);
     const categories = Number(keys.size > 0) + Number(!!geometryIds) + Number(!!visibilityIds);
+    if (!categories && !publishValues) return;
+    let reason, ids;
     if (categories > 1) {
-      const ids = new Set(keys.keys());
-      for (const id of geometryIds ?? []) ids.add(id);
-      for (const id of visibilityIds ?? []) ids.add(id);
-      emit([...ids], 'objects', keys.size ? keys : undefined, geometryIds, visibilityIds, pendingImmediate);
-    } else if (geometryIds) emit([...geometryIds], resized ? 'geometry' : 'placement');
-    else if (visibilityIds) emit([...visibilityIds], 'visibility');
-    else if (keys.size || publishValues) emit([...keys.keys()], 'values', keys, undefined, undefined, pendingImmediate);
+      const changedIds = new Set(keys.keys());
+      for (const id of geometryIds ?? []) changedIds.add(id);
+      for (const id of visibilityIds ?? []) changedIds.add(id);
+      ids = [...changedIds];
+      reason = 'objects';
+    } else if (geometryIds) {
+      ids = [...geometryIds];
+      reason = resized ? 'geometry' : 'placement';
+    } else if (visibilityIds) {
+      ids = [...visibilityIds];
+      reason = 'visibility';
+    } else {
+      ids = [...keys.keys()];
+      reason = 'values';
+    }
+    emit(ids, reason, keys.size || reason === 'values' ? keys : undefined,
+      reason === 'objects' ? geometryIds : undefined, reason === 'objects' ? visibilityIds : undefined, heightActions);
   }
 
   function validateObjectPatch(patch, row = false) {
     if (!record(patch) || Object.keys(patch).some(key =>
-      !['inputs', 'visible', 'placement', 'bounds', 'animate'].includes(key) && !(row && key === 'objectId')) ||
+      !['elements', 'visible', 'placement', 'bounds', 'animate'].includes(key) && !(row && key === 'objectId')) ||
       (Object.hasOwn(patch, 'animate') && typeof patch.animate !== 'boolean')) {
       throw new Error('INVALID_OBJECT_PATCH');
     }
@@ -438,16 +433,15 @@ function runtimeCore(admitted, projection, view, measureText) {
   function updateObjects(updates, patch, shared) {
     alive();
     if (!Array.isArray(updates)) throw new Error('UPDATES_ARRAY_REQUIRED');
-    let sharedInputs;
     let sharedGeometry;
     if (shared) {
       validateObjectPatch(patch);
-      if (Object.hasOwn(patch, 'inputs')) sharedInputs = readInputs(patch.inputs);
       if (Object.hasOwn(patch, 'visible') && typeof patch.visible !== 'boolean') throw new Error('INVALID_VISIBILITY');
       sharedGeometry = validateGeometryFields(patch);
     }
-    const pendingInputs = new Map();
-    let pendingImmediate;
+    const pendingElements = new Map();
+    const rewritten = new WeakSet();
+    const heightActions = new Map();
     let pendingGeometry;
     let pendingVisibility;
     let publishValues = !updates.length;
@@ -456,34 +450,23 @@ function runtimeCore(admitted, projection, view, measureText) {
       if (!shared) validateObjectPatch(change, true);
       const id = shared ? update : change.objectId;
       if (aliases?.has(id)) throw new Error(`UNKNOWN_OBJECT:${id}`);
-      const owner = inputOwner(id);
-      if (Object.hasOwn(change, 'inputs')) {
-        const entries = sharedInputs ?? readInputs(change.inputs);
-        prepareInputs(pendingInputs, owner, entries);
-        if (change.animate === false) {
-          const immediate = pendingImmediate?.get(owner) ?? new Set();
-          for (const [key] of entries) immediate.add(key);
-          (pendingImmediate ??= new Map()).set(owner, immediate);
-        } else if (pendingImmediate?.has(owner)) {
-          const immediate = pendingImmediate.get(owner);
-          for (const [key] of entries) immediate.delete(key);
-          if (!immediate.size) pendingImmediate.delete(owner);
-        }
-        publishValues = true;
-      }
+      const owner = elementOwner(id);
       if (Object.hasOwn(change, 'placement') || Object.hasOwn(change, 'bounds')) {
-        const decoration = bindings.get(id)?.decoration;
-        if (decoration && Object.hasOwn(change, 'bounds')) throw new Error('DECORATION_BOUNDS_UNSUPPORTED');
-        const current = pendingGeometry?.get(id) ?? admitted.objects.get(id) ?? (decoration ? objects.get(id) : undefined);
+        const current = pendingGeometry?.get(id) ?? admitted.objects.get(id);
         if (!current) throw new Error(`UNKNOWN_OBJECT:${id}`);
         const next = prepareGeometry(current, change, sharedGeometry);
         (pendingGeometry ??= new Map()).set(id, next);
+      }
+      if (Object.hasOwn(change, 'elements')) {
+        prepareElements(pendingElements, owner, change.elements, rewritten, pendingGeometry?.get(owner),
+          heightActions, change.animate !== false);
+        publishValues = true;
       }
       if (Object.hasOwn(change, 'visible')) {
         prepareVisibility(pendingVisibility ??= new Map(), id, change.visible);
       }
     }
-    commitObjects(pendingInputs, pendingGeometry, pendingVisibility, publishValues, pendingImmediate);
+    commitObjects(pendingElements, pendingGeometry, pendingVisibility, publishValues, heightActions, rewritten);
   }
 
   function subscribe(listener, service = false) {
@@ -527,7 +510,10 @@ function runtimeCore(admitted, projection, view, measureText) {
       if (override !== undefined) binding.visible = override;
       return binding;
     },
-    values(id) { alive(); return {...inputs.get(inputOwner(id))}; },
+    elementValues(id) {
+      alive();
+      return structuredClone(bindings.get(id)?.values ?? {});
+    },
     assets() { alive(); return structuredClone(assets); },
     visible(id) { alive(); object(id); return isVisible(id, bindings.get(id)); },
     subscribe(listener) { return subscribe(listener); },
@@ -544,20 +530,20 @@ function runtimeCore(admitted, projection, view, measureText) {
         const object = objects.get(id);
         if (contains(object, x, y)) return selectedRef(id);
         if (object.placement === null) continue;
-        const values = inputs.get(selectedRef(id)) ?? {};
-        for (const element of binding.elements) {
-          if (!element.extendHitArea || resolve(element.visible, values) === false) continue;
+        for (const [index, element] of binding.elements.entries()) {
+          if (!element.extendHitArea || element.visible === false) continue;
           let rectangle;
           if (element.kind === 'text') {
-            const text = String(resolve(element.text, values) ?? '');
+            const text = String(element.text ?? '');
             if (!text.length) continue;
             if (usesAutoTextFrame(element.frame, object)) {
               if (!measureText) continue;
-              rectangle = layoutTextFrame(text, element, object, values, measureText).rect;
+              rectangle = layoutTextFrame(text, element, object, measureText).rect;
             }
           }
-          rectangle ??= layout(element.frame, object, values);
-          if (rectangle.width > 0 && rectangle.height > 0 && containsElement(object, element, rectangle, x, y)) return selectedRef(id);
+          rectangle ??= layout(element.frame, object);
+          if (rectangle.width > 0 && rectangle.height > 0 &&
+              containsElement(object, element, rectangle, x, y, usesOwnerPivot(binding.authored[index]))) return selectedRef(id);
         }
       }
       return null;
@@ -565,7 +551,7 @@ function runtimeCore(admitted, projection, view, measureText) {
     dispose() {
       if (disposed) return;
       disposed = true;
-      geometryReaders.delete(runtime);
+      runtimeReaders.delete(runtime);
       bounds.dispose();
       for (const subscription of subscriptions) subscription.active = false;
       subscriptions = [];
@@ -582,12 +568,14 @@ function runtimeCore(admitted, projection, view, measureText) {
       bindings.clear();
       lines.clear();
       for (const key of Object.keys(assets)) delete assets[key];
-      inputs.clear();
       visibilityOverrides.clear();
       reverseRelations.clear();
       sequence.length = 0;
     },
   };
-  geometryReaders.set(runtime, id => { alive(); return object(id); });
+  runtimeReaders.set(runtime, {
+    geometry: object,
+    elements: id => bindings.get(id)?.values ?? {},
+  });
   return runtime;
 }

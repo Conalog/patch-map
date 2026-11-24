@@ -1,5 +1,5 @@
 import type {
-  ElementFrame, FrameAlignment, FrameSize, InputValue, InsetSides, ObjectDefinition,
+  ElementFrame, FrameAlignment, FrameSize, InsetSides, ObjectDefinition, LineDefinition,
   SceneEntry, StoredAppearance, StoredDocument, TextElement, TextOverflow, TextSize, TextWrap,
 } from './document.mjs';
 import type {Bounds, ConnectionLink, Point, StoredStructure} from './headless.mjs';
@@ -86,7 +86,6 @@ export interface ComponentStyle extends Pick<TextElement, 'fitAlign'> {
   frame?: ElementFrame<FrameSize | 'auto'>;
   imageVariants?: readonly {
     source: string | BlueprintImageSource;
-    tint?: BlueprintColor;
     frame?: ElementFrame;
   }[];
   losses?: readonly Omit<ConversionLoss, 'id'>[];
@@ -101,16 +100,15 @@ export interface ConvertOptions {
 
 export interface ComponentBinding extends BlueprintComponent {
   id: string;
-  inputKeys: Partial<Record<
-    'visible' | 'fill' | 'heightFraction' | 'text' | 'fontSize' | 'wrap' | 'overflow' | 'asset' | 'tint',
-    string
-  >>;
+  /** Primary element ID when conversion emitted a primary element. */
+  elementId?: string;
+  elementIds: string[];
   frameWidth: number;
   frameHeight: number;
   contentWidth: number;
   contentHeight: number;
-  variants: Record<string, {visibleKey: string; asset: string}>;
-  imageVisibleKey?: string;
+  variants: Record<string, {elementId: string; asset: string}>;
+  imageElementId?: string;
   textWrap?: TextWrap;
 }
 
@@ -125,14 +123,13 @@ export interface ConvertedDocument extends StoredDocument {
   structure: StoredStructure[];
   appearance: StoredAppearance & {
     assets: Record<string, {source: string}>;
-    definitions: Record<string, ObjectDefinition>;
+    definitions: Record<string, ObjectDefinition | LineDefinition>;
     layoutView: {scene: SceneEntry[]};
   };
 }
 
 export interface ConversionResult {
   document: ConvertedDocument;
-  initialInputs: {objectIds: string[]; inputs: Record<string, InputValue>}[];
   losses: ConversionLoss[];
   targets: Map<string, BlueprintTarget>;
   resolveColor(value: unknown): string;

@@ -3,21 +3,22 @@ import {layout} from '../src/element-geometry.mjs';
 import {transformPoint} from '../src/structure.mjs';
 const fixture=()=>JSON.parse(fs.readFileSync(new URL('../examples/small.json',import.meta.url),'utf8'));
 
-test('rectangle, text and image alpha accept fixed values and input bindings', () => {
+test('rectangle, text and image alpha accept fixed numeric alpha', () => {
   const kinds = ['rect', 'text', 'image'];
   function read(fields) {
     const elements = kinds.map(kind => ({id: kind, kind, ...fields, ...(kind === 'image' ? {asset: 'icon'} : {})}));
-    const source = {schemaVersion: 1, structure: [], appearance: {
+    const source = {schemaVersion: 1, structure: [
+{kind:'object', id:'labels', placement:{x: 0, y: 0}, bounds:{width: 20, height: 20}}
+], appearance: {
       assets: {icon: {source: '/icon.svg'}},
-      layoutView: {scene: [{id: 'labels', placement: {x: 0, y: 0}, bounds: {width: 20, height: 20},
-        definition: {elements}}]},
+      layoutView: {scene: [{ref:'labels', selectable:false, elements}]},
     }};
     const core = createDocumentCore(source);
     try {
       return core.objects.get('labels').appearance.elements.map(element => element.alpha);
     } finally { core.dispose(); }
   }
-  for (const alpha of [0, .5, 1, {input: 'fade'}]) {
+  for (const alpha of [0, .5, 1]) {
     assert.deepEqual(read({alpha}), [alpha, alpha, alpha]);
   }
   for (const alpha of [-.01, 1.01, Infinity, null, '0.5', {input: ''}]) {
@@ -30,6 +31,10 @@ test('connection and polyline styles round-trip numeric alpha', () => {
   const document = fixture();
   const connection = document.appearance.layoutView.scene.find(row => row.ref === 'R1');
   const polyline = document.appearance.layoutView.scene.find(row => row.id === 'divider');
+  const {ref, visible, ...style} = connection;
+  document.appearance.definitions.connection = style;
+  for (const key of Object.keys(connection)) delete connection[key];
+  Object.assign(connection,{ref,visible,definition:'connection'});
   connection.overrides = {alpha: .25};
   polyline.alpha = 0;
   const core = createDocumentCore(document);
@@ -48,36 +53,57 @@ test('connection and polyline styles round-trip numeric alpha', () => {
   assert.throws(() => createDocumentCore(document), /INVALID_LINE_DEFINITION/);
 });
 test('core imports in Node without DOM or Three; immutable admission, empty/hidden distinction',()=>{const f=fixture(),c=createDocumentCore(f);f.structure[0].placement.x=999;assert.equal(c.object('I1').x,180);assert.throws(()=>c.object('G1.0.1'),/UNKNOWN/);assert.ok(c.object('G1.0.2'));assert.equal(c.visible('G1.0.2'),false);assert.equal(c.structure.get('R1').links.length,3);const o=c.object('G1.0.2'),p=transformPoint(o,20,40);assert.notEqual(c.hit(p.x,p.y),'G1.0.2');c.objects.update('G1.0.2', {visible: true});assert.equal(c.hit(p.x,p.y),'G1.0.2');});
-test('batch validation atomic; independent input state; explicit null clears but zero persists',()=>{const f=fixture(),c=createDocumentCore(f);assert.throws(()=>c.objects.updateMany([{objectId:'I1',inputs:{level:.8}},{objectId:'missing',inputs:{}}]));assert.deepEqual(c.values('I1'),{});c.objects.updateMany([{objectId:'I1',inputs:{level:0,valueText:'0'}}]);assert.equal(c.values('I1').level,0);assert.deepEqual(c.values('E1'),{});c.objects.updateMany([{objectId:'I1',inputs:{level:null}}]);assert.equal(c.values('I1').level,undefined);assert.equal(c.values('I1').valueText,'0');});
-test('value dirty excludes other objects; placement includes related relation; IDs stable',()=>{const f=fixture(),c=createDocumentCore(f),changes=[];c.subscribe(x=>changes.push(x));c.objects.updateMany([{objectId:'I1',inputs:{level:.4}}]);assert.deepEqual(changes.at(-1).ids,['I1']);c.objects.update('I1', {placement: {x:200}});assert.deepEqual(changes.at(-1).ids,['I1','R1']);assert.equal(c.object('G1.0.2').id,'G1.0.2');});
+test("batch validation atomic; independent element state; explicit null restores authored values but zero persists", () => {
+
+const c=createDocumentCore(fixture()), before=c.objects.get('I1');
+assert.throws(()=>c.objects.updateMany([{objectId:'I1',elements:[{id:'fill',frame:{heightFraction:.8}}]},{objectId:'missing',elements:[]}]));
+assert.deepEqual(c.objects.get('I1'),before);
+c.objects.update('I1',{elements:[{id:'fill',frame:{heightFraction:0}},{id:'value',text:'0'}]});
+assert.equal(c.elementValues('I1').fill.frame.heightFraction,0);
+assert.equal(c.elementValues('E1').value.text,'');
+c.objects.update('I1',{elements:[{id:'fill',frame:{heightFraction:null}}]});
+assert.equal(c.elementValues('I1').fill.frame.heightFraction,0);
+assert.equal(c.elementValues('I1').value.text,'0');
+
+});
+test('value dirty excludes other objects; placement includes related relation; IDs stable',()=>{const f=fixture(),c=createDocumentCore(f),changes=[];c.subscribe(x=>changes.push(x));c.objects.updateMany([{objectId:'I1',elements:[{id:"fill",frame:{heightFraction:.4}}]}]);assert.deepEqual(changes.at(-1).ids,['I1']);c.objects.update('I1', {placement: {x:200}});assert.deepEqual(changes.at(-1).ids,['I1','R1']);assert.equal(c.object('G1.0.2').id,'G1.0.2');});
 test('display-array order drives topmost object; hidden preserves slot; reversed inputs do not alter sequence',()=>{const f=fixture();f.structure[1].placement=f.structure[0].placement;const c=createDocumentCore(f);assert.equal(c.hit(190,30),'E1');c.objects.update('E1', {visible: false});assert.equal(c.hit(190,30),'I1');c.objects.update('E1', {visible: true});assert.equal(c.hit(190,30),'E1');assert.deepEqual(c.sequence().map(x=>x.id),['R1','G1.0.0','G1.0.2','I1','E1','divider']);});
-test('rounded bar uses resolved size; 0 and missing are zero geometry, layout does not mutate structure',()=>{const o={width:40,height:70};assert.equal(layout({inset:4,anchor:'bottom',heightFraction:{input:'level'}},o,{level:.5}).height,31);assert.equal(layout({heightFraction:{input:'level'}},o,{level:0}).height,0);assert.equal(layout({heightFraction:{input:'level'}},o,{}).height,0);assert.equal(o.height,70);});
-test('bad endpoints, duplicate IDs, numeric order, grid mismatch fail admission; dispose idempotent',()=>{for(const mutate of [f=>f.structure.find(row=>row.kind==='connection').links[0].target='absent',f=>f.structure[1].id='I1',f=>f.appearance.layoutView.scene[2].order=1,f=>f.appearance.layoutView.scene[1].children[0].ref='I1']){const f=fixture();mutate(f);assert.throws(()=>createDocumentCore(f));}const f=fixture(),c=createDocumentCore(f);c.dispose();c.dispose();assert.throws(()=>c.values('I1'),/DISPOSED/);});
+test("rounded bar uses resolved size; 0 and missing are zero geometry, layout does not mutate structure", () => {
+
+const o={width:40,height:70};
+assert.equal(layout({inset:4,anchor:'bottom',heightFraction:.5},o).height,31);
+assert.equal(layout({heightFraction:0},o).height,0);
+assert.equal(layout({},o).height,70);
+assert.equal(o.height,70);
+
+});
+test('bad endpoints, duplicate IDs, numeric order, grid mismatch fail admission; dispose idempotent',()=>{for(const mutate of [f=>f.structure.find(row=>row.kind==='connection').links[0].target='absent',f=>f.structure[1].id='I1',f=>f.appearance.layoutView.scene[2].order=1,f=>f.appearance.layoutView.scene[1].children[0].ref='I1']){const f=fixture();mutate(f);assert.throws(()=>createDocumentCore(f));}const f=fixture(),c=createDocumentCore(f);c.dispose();c.dispose();assert.throws(()=>c.elementValues('I1'),/DISPOSED/);});
 
 test('placement cannot alter IDs or shape; selectable=false is respected',()=>{const f=fixture();f.appearance.layoutView.scene[2].selectable=false;const c=createDocumentCore(f);assert.throws(()=>c.objects.update('I1', {placement: {id:'renamed'}}),/PLACEMENT_FIELD/);assert.equal(c.object('I1').id,'I1');assert.equal(c.hit(190,30),null);});
 
-test('valid input batches publish once while rejected batches leave values, revision and notifications intact', () => {
-  const f = fixture();
-  const core = createDocumentCore(f);
-  const changes = [];
-  core.subscribe(change => changes.push(change));
-  core.objects.updateMany([
-    {objectId: 'I1', inputs: {level: .4, warningVisible: false}},
-    {objectId: 'I1', inputs: {valueText: '40 W'}},
-    {objectId: 'I1', inputs: {level: 0}},
-  ]);
-  assert.deepEqual(core.values('I1'), {level: 0, warningVisible: false, valueText: '40 W'});
-  assert.deepEqual(changes.map(change => change.ids), [['I1']]);
-  assert.equal(core.revision, 1);
-  assert.throws(() => core.objects.updateMany([
-    {objectId: 'I1', inputs: {level: .7}},
-    {objectId: 'missing', inputs: {level: 0}},
-  ]), /UNKNOWN_OBJECT/);
-  assert.equal(core.revision, 1);
-  assert.equal(changes.length, 1);
-  assert.equal(core.values('I1').level, 0);
-  core.objects.updateMany([{objectId: 'I1', inputs: {level: null}}]);
-  assert.deepEqual(core.values('I1'), {warningVisible: false, valueText: '40 W'});
+test("valid element batches publish once while rejected batches leave values, revision and notifications intact", () => {
+
+const core=createDocumentCore(fixture()),changes=[];
+core.subscribe(change=>changes.push(change));
+core.objects.updateMany([
+ {objectId:'I1',elements:[{id:'fill',frame:{heightFraction:.4}},{id:'status',visible:false}]},
+ {objectId:'I1',elements:[{id:'value',text:'40 W'}]},
+ {objectId:'I1',elements:[{id:'fill',frame:{heightFraction:0}}]},
+]);
+assert.equal(core.elementValues('I1').fill.frame.heightFraction,0);
+assert.equal(core.elementValues('I1').status.visible,false);
+assert.equal(core.elementValues('I1').value.text,'40 W');
+assert.deepEqual(changes.map(change=>change.ids),[['I1']]);
+assert.equal(core.revision,1);
+assert.throws(()=>core.objects.updateMany([
+ {objectId:'I1',elements:[{id:'fill',frame:{heightFraction:.7}}]},
+ {objectId:'missing',elements:[]},
+]),/UNKNOWN_OBJECT/);
+assert.equal(core.revision,1);assert.equal(changes.length,1);
+core.objects.update('I1',{elements:[{id:'value',text:null}]});
+assert.equal(core.elementValues('I1').value.text,'');
+assert.equal(core.elementValues('I1').status.visible,false);
+
 });
 
 test('appearance rejects duplicate scene identities and missing override targets', () => {
@@ -104,7 +130,7 @@ test('nested writes publish committed revisions to active subscribers in FIFO or
     }
   });
   core.subscribe(change => received.push(['second', change.revision]));
-  core.objects.updateMany([{objectId: 'I1', inputs: {level: .5}}]);
+  core.objects.updateMany([{objectId: 'I1', elements:[{id:"fill",frame:{heightFraction:.5}}]}]);
   assert.deepEqual(received, [
     ['first', 1], ['second', 1], ['first', 2], ['second', 2], ['first', 3], ['second', 3],
   ]);
@@ -170,27 +196,23 @@ test('malformed override bounds and geometry fail admission instead of first ren
   }
 });
 
-test('layout preserves relative bottom placement within asymmetric inset', () => {
-  const box = layout(
-    {width: '50%', height: '50%', heightFraction: {input: 'level'}, inset: {top: 3, right: 3, bottom: 5, left: 3}, anchor: 'bottom'},
-    {width: 40, height: 80}, {level: .5},
-  );
-  assert.deepEqual(box, {x: 11.5, y: 57, width: 17, height: 18});
+test("layout preserves relative bottom placement within asymmetric inset", () => {
+
+const rect=layout({inset:{top:20,right:4,bottom:4,left:4},anchor:'bottom',heightFraction:.5},{width:60,height:80});
+assert.deepEqual(rect,{x:4,y:48,width:52,height:28});
+
 });
 
-test('input dependencies share definitions and notify only keys with effective changes', () => {
-  const f = fixture();
-  const core = createDocumentCore(f);
-  const {bindings} = core.paintPlan();
-  assert.equal(bindings.get('G1.0.0').elements, bindings.get('G1.0.2').elements);
-  assert.equal(bindings.get('G1.0.0').dependencies, bindings.get('G1.0.2').dependencies);
-  const indices = bindings.get('I1').dependencies.get('level');
-  assert.deepEqual([...indices].map(index => bindings.get('I1').elements[index].id), ['fill']);
-  const notifications = [];
-  core.subscribe(change => notifications.push(change));
-  core.objects.updateMany([{objectId: 'I1', inputs: {level: .3, valueText: '3 W'}}]);
-  core.objects.updateMany([{objectId: 'I1', inputs: {level: .3, valueText: '4 W'}}]);
-  assert.deepEqual(notifications[1].keys.get('I1'), ['valueText']);
+test("input dependencies share definitions and notify only keys with effective changes", () => {
+
+const core=createDocumentCore(fixture()),plan=core.paintPlan();
+assert.equal(plan.bindings.get('G1.0.0').elements,plan.bindings.get('G1.0.2').elements);
+assert.equal(plan.bindings.get('G1.0.0').elementIndex,plan.bindings.get('G1.0.2').elementIndex);
+const changes=[];core.subscribe(change=>changes.push(change));
+core.objects.update('I1',{elements:[{id:'fill',frame:{heightFraction:.3}},{id:'value',text:'3 W'}]});
+core.objects.update('I1',{elements:[{id:'fill',frame:{heightFraction:.3}},{id:'value',text:'4 W'}]});
+assert.deepEqual(changes[1].keys.get('I1'),['value']);
+
 });
 
 test('temporary visibility changes affect picking and paint snapshots while preserving authored data', () => {
@@ -207,7 +229,7 @@ test('temporary visibility changes affect picking and paint snapshots while pres
 
   core.objects.update(cell, {visible: true});
   core.objects.update('I1', {visible: false});
-  core.objects.updateMany([{objectId: cell, inputs: {level: .6}}]);
+  core.objects.updateMany([{objectId: cell, elements:[{id:"fill",frame:{heightFraction:.6}}]}]);
   core.objects.update('I1', {placement: {x: 500}});
   const snapshot = core.paintPlan();
   assert.equal(initial.bindings.get(cell).visible, false);
@@ -224,6 +246,8 @@ test('temporary visibility changes affect picking and paint snapshots while pres
 
   core.objects.update(cell, {visible: false});
   core.objects.update('I1', {visible: true});
+  core.objects.update(cell,{elements:[{id:'fill',frame:{heightFraction:null}}]});
+  core.objects.update('I1',{placement:{x:180}});
   assert.deepEqual(core.paintPlan(), initial);
   assert.notEqual(core.hit(point.x, point.y), cell);
   assert.deepEqual(source, authored);
@@ -241,16 +265,16 @@ test('service object changes retain revision FIFO across reentry and isolate imm
     assert.ok(Object.isFrozen(change) && Object.isFrozen(change.ids));
     observed.push(change);
     if (change.revision===1) {
-      core.objects.update('I1',{inputs:{level:.8}});
-      assert.equal(core.objects.get('I1').inputs.level,.8);
+      core.objects.update('I1',{elements:[{id:"fill",frame:{heightFraction:.8}}]});
+      assert.equal(core.elementValues('I1').fill.frame.heightFraction,.8);
     }
   });
-  core.objects.update('I1',{inputs:{level:.2}});
+  core.objects.update('I1',{elements:[{id:"fill",frame:{heightFraction:.2}}]});
   assert.deepEqual(observed,[{revision:1,ids:['I1']},{revision:2,ids:['I1']}]);
   assert.equal(diagnostic.length,2);
   assert.equal(stop(),true);
   assert.equal(stop(),false);
-  core.objects.update('I1',{inputs:{level:0}});
+  core.objects.update('I1',{elements:[{id:"fill",frame:{heightFraction:0}}]});
   assert.equal(observed.length,2);
   core.dispose();
   assert.throws(()=>core.onObjectsChange(()=>{}),/DISPOSED/);
@@ -263,7 +287,7 @@ test('service changes never clone input keys or details and preserve accepted wr
   core.subscribe(()=>{});
   core.onObjectsChange(change=>{
     if(change.revision===1) {
-      core.objects.update('I1',{inputs:{level:.6}});
+      core.objects.update('I1',{elements:[{id:"fill",frame:{heightFraction:.6}}]});
       throw failure;
     }
   });
@@ -271,17 +295,18 @@ test('service changes never clone input keys or details and preserve accepted wr
   const clone=globalThis.structuredClone;
   globalThis.structuredClone=()=>assert.fail('input writes or service events cloned details or diagnostic maps');
   try {
-    assert.throws(()=>core.objects.updateMany(['I1','E1'],{inputs:{level:.4}}),error=>error===failure);
-    core.objects.update('I1',{inputs:{level:.7}});
+    assert.throws(()=>core.objects.updateMany(['I1','E1'],{elements:[{id:"fill",frame:{heightFraction:.4}}]}),error=>error===failure);
+    core.objects.update('I1',{elements:[{id:"fill",frame:{heightFraction:.7}}]});
   } finally { globalThis.structuredClone=clone; }
   assert.deepEqual(received,[{revision:1,ids:['I1','E1']},{revision:2,ids:['I1']},{revision:3,ids:['I1']}]);
-  assert.equal(core.objects.get('I1').inputs.level,.7);
+  assert.equal(core.elementValues('I1').fill.frame.heightFraction,.7);
   core.dispose();
 });
 
-test('a renderer plus service observer accepts 9336 inputs once without cloning the bulk key map', () => {
+test('a renderer plus service observer accepts 9336 element patches once without cloning the bulk key map', () => {
   const source=fixture(), grid=source.structure.find(row=>row.kind==='grid');
   Object.assign(grid,{rows:24,columns:389,emptyCells:[]});
+  source.appearance.layoutView.scene[1]={ref:'G1',definition:'panel'};
   const core=createDocumentCore(source), ids=core.structure.cellsOf(grid.id), service=[];
   assert.equal(ids.length,9336);
   let raw;
@@ -290,13 +315,13 @@ test('a renderer plus service observer accepts 9336 inputs once without cloning 
   const clone=globalThis.structuredClone;
   let clones=0;
   globalThis.structuredClone=(...args)=>{ clones++; return clone(...args); };
-  try { core.objects.updateMany(ids,{inputs:{level:.5,valueText:'500 W'}}); }
+  try { core.objects.updateMany(ids,{elements:[{id:"fill",frame:{heightFraction:.5}},{id:"value",text:'500 W'}]}); }
   finally { globalThis.structuredClone=clone; }
   assert.equal(clones,0);
   assert.equal(core.revision,1);
   assert.equal(raw.keys.size,9336);
   assert.deepEqual(service,[{revision:1,ids}]);
-  assert.equal(core.objects.get(ids.at(-1)).inputs.level,.5);
+  assert.equal(core.elementValues(ids.at(-1)).fill.frame.heightFraction,.5);
   core.dispose();
 });
 
@@ -331,21 +356,22 @@ test('inset sides merge across named, scene, cell and tree overrides', () => {
 
 test('built-in image references are admitted without asset declarations', () => {
   const names = ['device', 'loading', 'object', 'warning', 'wifi'];
-  const source = asset => ({schemaVersion: 1, structure: [], appearance: {
-    layoutView: {scene: [{id: 'icons', placement: {x: 0, y: 0}, bounds: {width: 20, height: 20},
-      definition: {elements: [{id: 'icon', kind: 'image', asset}]}}]},
+  const source = asset => ({schemaVersion: 1, structure: [
+{kind:'object', id:'icons', placement:{x: 0, y: 0}, bounds:{width: 20, height: 20}}
+], appearance: {
+    layoutView: {scene: [{ref:'icons', selectable:false, elements: [{id: 'icon', kind: 'image', asset}]}]},
   }});
   for (const name of names) {
     const ref = `builtin:${name}`;
-    for (const asset of [ref, {input: 'icon', fallback: ref}]) {
+    for (const asset of [ref, ref]) {
       const core = createDocumentCore(source(asset));
       try {
-        core.objects.update('icons', {inputs: {icon: ref}});
-        assert.equal(core.objects.get('icons').inputs.icon, ref);
+        core.objects.update('icons', {elements:[{id:'icon',asset:ref}]});
+        assert.equal(core.elementValues('icons').icon.asset, ref);
       } finally { core.dispose(); }
     }
   }
-  for (const asset of ['builtin:missing', {input: 'icon', fallback: 'builtin:missing'}]) {
+  for (const asset of ['builtin:missing', 'builtin:missing']) {
     assert.throws(() => createDocumentCore(source(asset)), /UNKNOWN_ASSET/);
   }
 });

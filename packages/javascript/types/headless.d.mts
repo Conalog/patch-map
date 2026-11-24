@@ -15,20 +15,24 @@ export interface Placement extends Point {
 export type Coordinate = readonly [x: number, y: number];
 export type CellCoordinate = readonly [row: number, column: number];
 
-interface ObjectFields {
-  kind: 'object';
+interface StructureIdentity {
   id: string;
+  /** Human-readable name, independent of appearance text. */
+  label?: string;
+}
+
+interface ObjectFields extends StructureIdentity {
+  kind: 'object';
   attributes?: Record<string, unknown>;
 }
 
 export type StoredObject = ObjectFields & (
-  | {placement: Placement; bounds: Bounds}
-  | {placement: null; bounds?: Bounds}
+  | {placement: Placement; bounds?: Partial<Bounds>}
+  | {placement: null; bounds?: Partial<Bounds>}
 );
 
-interface GridFields {
+interface GridFields extends StructureIdentity {
   kind: 'grid';
-  id: string;
   rows: number;
   columns: number;
   cellBounds: Bounds;
@@ -48,15 +52,15 @@ export interface ConnectionLink {
   target: string;
 }
 
-export interface StoredConnection {
+export interface StoredConnection extends StructureIdentity {
   kind: 'connection';
-  id: string;
   links: readonly ConnectionLink[];
+  /** Service data, such as display: 'string' for a string circuit. */
+  attributes?: Record<string, unknown>;
 }
 
-export interface StoredHierarchy extends ConnectionLink {
+export interface StoredHierarchy extends ConnectionLink, StructureIdentity {
   kind: 'hierarchy';
-  id: string;
 }
 
 export type StoredStructure = StoredObject | StoredGrid | StoredConnection | StoredHierarchy;
@@ -73,13 +77,12 @@ export function createStructure(document: StructureDocument & {appearance?: unkn
 export type ResolvedPlacement = Placement & {angle: number};
 
 export type ObjectStructure = ObjectFields & (
-  | {placement: ResolvedPlacement; bounds: Bounds}
-  | {placement: null; bounds?: Bounds}
+  | {placement: ResolvedPlacement; bounds?: Partial<Bounds>}
+  | {placement: null; bounds?: Partial<Bounds>}
 );
 
-export interface CellStructure {
+export interface CellStructure extends StructureIdentity {
   kind: 'cell';
-  id: string;
   gridId: string;
   row: number;
   column: number;

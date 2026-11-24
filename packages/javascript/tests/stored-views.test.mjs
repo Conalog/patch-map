@@ -6,6 +6,130 @@ const fixture = () => JSON.parse(readFileSync(new URL('../examples/storage-v1.js
 const grid = d => d.appearance.layoutView.scene[0];
 const ids = core => core.sequence().filter(e=>e.type==='object').map(e=>e.id);
 
+test('equal authored overrides share resolved definitions without sharing later object updates', () => {
+  const doc = {schemaVersion:1,structure:[],appearance:{definitions:{equipment:{elements:[
+    {id:'body',kind:'rect',fill:'#ffffff'}, {id:'icon',kind:'image',frame:{width:20,height:20}},
+  ]}},layoutView:{scene:[]}}};
+  for (let i=0;i<1000;i++) {
+    const id='device'+i, asset=i%2 ? '/inverter.svg' : '/edge.svg';
+    doc.structure.push({kind:'object',id,placement:{x:i*40,y:0},bounds:{width:40,height:40}});
+    // Property order is not part of a partial override's meaning.
+    doc.appearance.layoutView.scene.push({ref:id,definition:'equipment',overrides:{elements:[
+      i%4<2 ? {id:'icon',asset} : {asset,id:'icon'},
+    ]}});
+  }
+  const core=createDocumentCore(doc);
+  try {
+    const bindings=[...core.paintPlan().bindings.values()];
+    assert.equal(new Set(bindings.map(b=>b.elements)).size,2);
+    assert.equal(new Set(bindings.map(b=>b.elementIndex)).size,2);
+    core.objects.update('device0',{elements:[{id:'icon',asset:'/changed.svg'}]});
+    assert.equal(core.elementValues('device2').icon.asset,'/edge.svg');
+    core.objects.update('device0',{elements:[{id:'icon',asset:null}]});
+    assert.equal(core.elementValues('device0').icon.asset,'/edge.svg');
+    assert.equal(core.elementValues('device1').icon.asset,'/inverter.svg');
+  } finally {core.dispose();}
+});
+
+test('image assets are resolved for applied bindings in both stored views', () => {
+  const document = {schemaVersion:1,structure:['a','b'].map((id,index) => ({
+    kind:'object',id,placement:{x:index*20,y:0},bounds:{width:20,height:20},
+  })),appearance:{
+    definitions:{equipment:{elements:[{id:'icon',kind:'image'}]}},
+    assets:{site:{source:'/site.svg'}},
+    layoutView:{scene:[]},
+    treeView:{roots:['wire'],defaultNode:{definition:'equipment',size:{width:20,height:20}},nodes:[]},
+  }};
+  document.structure.push({kind:'connection',id:'wire',links:[{source:'a',target:'b'}]});
+  const override = asset => ({elements:[{id:'icon',asset}]});
+  const {layoutView,treeView} = document.appearance;
+  layoutView.scene.push({ref:'a',definition:'equipment',overrides:override('site')});
+  treeView.nodes.push(...['wire','a','b'].map(ref => ({ref,overrides:override('site')})));
+  for (const view of ['layoutView','treeView']) createDocumentCore(document,view).dispose();
+
+  delete layoutView.scene[0].overrides;
+  assert.throws(() => createDocumentCore(document,'treeView'),/IMAGE_ASSET_REQUIRED/);
+  layoutView.scene[0].overrides = override('site');
+  const member = treeView.nodes.pop();
+  assert.throws(() => createDocumentCore(document,'layoutView'),/IMAGE_ASSET_REQUIRED/);
+  treeView.nodes.push({...member,overrides:override('unregistered')});
+  assert.throws(() => createDocumentCore(document,'layoutView'),/UNKNOWN_ASSET/);
+});
+
+test('inline grid images require an asset before cell overrides are applied', () => {
+  const document = {schemaVersion:1,structure:[{
+    kind:'grid',id:'grid',placement:{x:0,y:0},rows:1,columns:1,cellBounds:{width:20,height:20},
+  }],appearance:{layoutView:{scene:[{
+    ref:'grid',elements:[{id:'icon',kind:'image'}],
+    cellOverrides:[{cell:[0,0],overrides:{elements:[{id:'icon',asset:'/cell.svg'}]}}],
+  }]}}};
+  assert.throws(() => createDocumentCore(document),/IMAGE_ASSET_REQUIRED/);
+  document.appearance.layoutView.scene[0].elements[0].asset = '/common.svg';
+  const core = createDocumentCore(document);
+  try { assert.equal(core.elementValues('grid.0.0').icon.asset,'/cell.svg'); }
+  finally { core.dispose(); }
+});
+
+test('override caching keeps base definitions and invalid fields distinct', () => {
+  const make = () => ({schemaVersion:1,structure:['a','b','c'].map((id,i)=>({kind:'object',id,
+    placement:{x:i*40,y:0},bounds:{width:40,height:40}})),appearance:{definitions:{
+    red:{elements:[{id:'body',kind:'rect',fill:'#ff0000'}]},
+    green:{elements:[{id:'body',kind:'rect',fill:'#00ff00'}]},
+  },layoutView:{scene:['a','b','c'].map((ref,i)=>({ref,definition:i===2?'green':'red',
+    overrides:{elements:[{id:'body',alpha:.5}]}}))}}});
+  const core=createDocumentCore(make());
+  try {assert.equal(core.elementValues('a').body.fill,'#ff0000');assert.equal(core.elementValues('c').body.fill,'#00ff00');}
+  finally {core.dispose();}
+  for (const patch of [{id:'body',alpha:.5,unknown:undefined},{id:'body',alpha:NaN},{id:'body',alpha:Infinity}]) {
+    const doc=make();doc.appearance.layoutView.scene[1].overrides.elements=[patch];
+    assert.throws(()=>createDocumentCore(doc),/INVALID_ELEMENT_FIELDS|INVALID_ELEMENT_ALPHA/);
+  }
+});
+
+test('stored overrides cannot specify definition or element kinds, even unchanged kinds', () => {
+  for (const patch of [{kind:'object'},{elements:[{id:'body',kind:'rect'}]}]) {
+    const doc=fixture();grid(doc).overrides=patch;
+    assert.throws(()=>createDocumentCore(doc),/OVERRIDE_KIND_CHANGE/);
+  }
+  const doc=fixture();doc.appearance.layoutView.scene[1].overrides={kind:'line'};
+  assert.throws(()=>createDocumentCore(doc),/OVERRIDE_KIND_CHANGE/);
+});
+
+test('inline elements exclude wrapper references, redundant overrides and implicit decoration IDs', () => {
+  for (const presentation of [
+    {definition:{elements:[]}},
+    {definition:'panel',elements:[]},
+    {elements:[],overrides:{elements:[]}},
+  ]) {
+    const d=fixture();d.appearance.layoutView.scene[0]={ref:'roof',...presentation};
+    assert.throws(()=>createDocumentCore(d),/INVALID_DEFINITION_REFERENCE|MIXED_INLINE_APPEARANCE/);
+  }
+  const d=fixture();
+  d.appearance.layoutView.scene.push({id:'implicit',placement:{x:0,y:0},kind:'text',text:'Area'});
+  assert.throws(()=>createDocumentCore(d),/SCENE_OBJECT_REF_REQUIRED/);
+  const line=fixture();
+  line.appearance.layoutView.scene[1]={ref:'string',definition:'wire',width:3};
+  assert.throws(()=>createDocumentCore(line),/MIXED_INLINE_APPEARANCE/);
+});
+
+test('inline grid inheritance preserves element IDs and resets to the authored cell override', () => {
+  const d=fixture();
+  const common=d.appearance.definitions.panel;
+  const row=grid(d);delete row.definition;row.elements=common.elements;
+  row.cellOverrides=[{cell:[0,2],overrides:{elements:[{id:'body',fill:'#aabbcc'}]}}];
+  d.appearance.treeView.defaultNode.elements=d.appearance.definitions.node.elements;
+  delete d.appearance.treeView.defaultNode.definition;
+  const core=createDocumentCore(d),tree=createDocumentCore(d,'treeView');
+  try {
+    assert.deepEqual(core.binding('roof.0.2').elements.map(e=>e.id),common.elements.map(e=>e.id));
+    core.objects.update('roof.0.2',{elements:[{id:'body',fill:'#ff0000'}]});
+    core.objects.update('roof.0.2',{elements:[{id:'body',fill:null}]});
+    assert.equal(core.elementValues('roof.0.2').body.fill,'#aabbcc');
+    assert.equal(core.elementValues('roof.0.0').body.fill,common.elements[0].fill);
+    assert.ok(tree.objects.get('inv').appearance.elements.length);
+  } finally {core.dispose();tree.dispose();}
+});
+
 test('document version and retired fields fail at the storage boundary', () => {
   for (const mutate of [
     d=>delete d.schemaVersion, d=>d.schemaVersion='1', d=>d.schemaVersion=2, d=>d.initial=[],
@@ -26,28 +150,31 @@ test('shared definitions, stable element order, nested partial overrides and ind
   const d=fixture(), scene=d.appearance.layoutView.scene;
   scene[0].cellOverrides[0].overrides={elements:[
     {id:'name',frame:{width:19}},{id:'bar',frame:{inset:4}}]};
-  scene.push({id:'tile',kind:'rect',placement:{x:300,y:300},bounds:{width:12,height:12},fill:'#888888'});
-  scene.push({id:'image',kind:'image',asset:'icon',placement:{x:320,y:300},bounds:{width:8,height:8}});
+  d.structure.push({kind:'object',id:'tile',placement:{x:300,y:300},bounds:{width:12,height:12}}, {kind:'object',id:'image',placement:{x:320,y:300},bounds:{width:8,height:8}});
+  scene.push({ref:'tile', selectable:false, elements:[{id:'content', kind:'rect', fill:'#888888'}]});
+  scene.push({ref:'image', selectable:false, elements:[{id:'content', kind:'image', asset:'icon'}]});
   d.appearance.assets.icon={source:'./warning.svg'};
   scene.push({id:'guide',kind:'polyline',definition:'wire',points:[[20,20],[20,30],[45,30]]});
   d.appearance.layoutView.scene[1].visible=false;
   const c=createDocumentCore(d);
   const plan=c.paintPlan(), a=plan.bindings.get('roof.0.0'), b=plan.bindings.get('roof.1.0'), varied=plan.bindings.get('roof.0.2');
   assert.equal(a.elements,b.elements);
-  assert.equal(a.dependencies,b.dependencies);
+  assert.equal(a.elementIndex,b.elementIndex);
   assert.deepEqual(varied.elements.map(e=>e.id),['body','bar','name']);
-  assert.deepEqual(varied.elements[1].frame,{inset:4,anchor:'bottom',heightFraction:{input:'output'}});
+  assert.deepEqual(varied.elements[1].frame,{inset:4,anchor:'bottom',heightFraction:0});
   assert.deepEqual(varied.elements[2].frame,{height:16,anchor:'top',width:19});
   assert.equal(a.elements[1].frame.inset,3);
   assert.equal(c.hit(304,304),null);
-  assert.equal(c.structure.get('tile'),undefined);
+  assert.equal(c.structure.get('tile').kind,'object');
   assert.equal(c.sequence().find(n=>n.id==='string').style.visible,false);
-  c.objects.updateMany([{objectId:'roof.0.2',inputs:{output:0,caption:'A'}}]);
-  c.objects.updateMany([{objectId:'roof.0.2',inputs:{caption:'B'}}]);
-  assert.deepEqual(c.values('roof.0.2'),{output:0,caption:'B'});
-  c.objects.updateMany([{objectId:'roof.0.2',inputs:{output:null}}]);
-  assert.deepEqual(c.values('roof.0.2'),{caption:'B'});
-  assert.deepEqual(c.values('roof.0.0'),{});
+  c.objects.updateMany([{objectId:'roof.0.2',elements:[{id:"bar",frame:{heightFraction:0}},{id:"name",text:'A'}]}]);
+  c.objects.updateMany([{objectId:'roof.0.2',elements:[{id:"name",text:'B'}]}]);
+  assert.equal(c.elementValues('roof.0.2').bar.frame.heightFraction,0);
+  assert.equal(c.elementValues('roof.0.2').name.text,'B');
+  c.objects.updateMany([{objectId:'roof.0.2',elements:[{id:"bar",frame:{heightFraction:null}}]}]);
+  assert.equal(c.elementValues('roof.0.2').bar.frame.heightFraction,0);
+  assert.equal(c.elementValues('roof.0.2').name.text,'B');
+  assert.equal(c.elementValues('roof.0.0').name.text,'PV');
   d.appearance.definitions.panel.elements[1].frame.inset=100;
   assert.equal(c.binding('roof.0.0').elements[1].frame.inset,3);
   c.dispose();
@@ -66,12 +193,16 @@ test('independent decorations reuse named definitions and compile inline element
     {id:'bg',kind:'rect',fill:'#ccc'},
     {id:'label',kind:'text',text:'A 구역',frame:{width:80,height:16}},
   ]};
-  const doc = {schemaVersion:1,structure:[],appearance:{
+  const doc = {schemaVersion:1,structure:[
+{kind:'object', id:'zone-title', placement:placement, bounds:bounds},
+{kind:'object', id:'inline-title', placement:placement, bounds:bounds},
+{kind:'object', id:'legend', placement:placement, bounds:bounds}
+],appearance:{
     definitions:{zoneTitle:title},
     layoutView:{scene:[
-      {id:'zone-title',placement,bounds,definition:'zoneTitle'},
-      {id:'inline-title',placement,bounds,definition:{elements:title.elements}},
-      {id:'legend',placement,bounds,definition:'zoneTitle',overrides:{
+      {ref:'zone-title', selectable:false, definition:'zoneTitle'},
+      {ref:'inline-title', selectable:false, elements:title.elements},
+      {ref:'legend', selectable:false, definition:'zoneTitle', overrides:{
         elements:[{id:'label',text:'범례',frame:{width:70}}],
       }},
     ]},
@@ -88,7 +219,7 @@ test('independent decorations reuse named definitions and compile inline element
     ]);
     for (const id of ids(core)) {
       assert.equal(core.binding(id).selectable, false);
-      assert.equal(core.structure.get(id), undefined);
+      assert.equal(core.structure.get(id).kind, 'object');
     }
     assert.equal(core.hit(30,22), null);
   } finally {
@@ -134,9 +265,9 @@ test('branch connections remain nodes, directed members preserve original IDs ac
   assert.ok(displayed.includes('branch') && !displayed.includes('roof.1.1'));
   const copies=displayed.filter(id=>c.selectionId(id)==='roof.0.2');
   assert.equal(copies.length,2);
-  c.objects.updateMany([{objectId:'roof.0.2',inputs:{power:7}}]);
+  c.objects.updateMany([{objectId:'roof.0.2',elements:[{id:'name',text:'7'}]}]);
   for(const id of copies) {
-    assert.deepEqual(c.values(id),{power:7});
+    assert.equal(c.elementValues(id).name.text,'7');
     const o=c.object(id); assert.equal(c.hit(o.x+1,o.y+1),'roof.0.2');
   }
   c.dispose();
@@ -193,7 +324,7 @@ test('geometry commits position and bounds together, updating only the object an
     assert.throws(() => core.objects.update('inv', {placement, bounds: {width: 5, height: 5}}));
   }
   assert.throws(() => core.objects.update('inv', {id: 'replacement'}));
-  for (const id of ['roof', 'roof.0.0', 'mppt', 'wire', 'note', 'missing']) {
+  for (const id of ['roof', 'roof.0.0', 'mppt', 'wire', 'missing']) {
     assert.throws(() => core.objects.update(id, {bounds: inv.bounds}));
   }
   const tree = createDocumentCore(doc, 'treeView');
@@ -207,13 +338,15 @@ test('geometry commits position and bounds together, updating only the object an
   assert.throws(() => core.objects.update('inv', {}), /DISPOSED/);
 });
 
-test('connection input slots can be shared across hosts rendering different views', () => {
-  for (const view of ['layoutView','treeView']) {
-    const c=createDocumentCore(fixture(),view);
-    c.objects.updateMany([{objectId:'string', inputs:{caption:'18A'}}]);
-    assert.deepEqual(c.values('string'),{caption:'18A'});
-    c.dispose();
-  }
+test("connection input slots can be shared across hosts rendering different views", () => {
+
+const layout=createDocumentCore(fixture(),'layoutView'), tree=createDocumentCore(fixture(),'treeView');
+assert.throws(()=>layout.objects.update('string',{elements:[{id:'name',text:'18 A'}]}),/OBJECT_APPEARANCE_REQUIRED/);
+tree.objects.update('string',{elements:[{id:'name',text:'18 A'}]});
+assert.equal(tree.elementValues('string').name.text,'18 A');
+assert.equal(layout.objects.get('string').appearance.kind,'line');
+layout.dispose();tree.dispose();
+
 });
 
 test('sparse grid view binds just its occupied cells and exceptions', () => {
@@ -236,66 +369,44 @@ test('sparse grid view binds just its occupied cells and exceptions', () => {
   core.dispose();
 });
 
-test('polyline validates the final style including direct fields over a named line', () => {
+test('polyline validates overrides applied to a named line', () => {
   const d=fixture();
-  d.appearance.layoutView.scene.push({id:'guide',kind:'polyline',points:[[0,0],[10,10]],definition:'wire',width:'bad'});
+  d.appearance.layoutView.scene.push({id:'guide',kind:'polyline',points:[[0,0],[10,10]],definition:'wire',overrides:{width:'bad'}});
   assert.throws(()=>createDocumentCore(d),/INVALID_LINE_DEFINITION/);
 });
 
-test('object details separate structural placement, current appearance and accepted inputs in both views', () => {
-  const source = fixture();
-  source.appearance.layoutView.scene.push({id:'guide',kind:'polyline',definition:'wire',
-    points:[[0,0],[10,20]],visible:false,width:2});
-  const layout = createDocumentCore(source), tree = createDocumentCore(source,'treeView');
-  try {
-    for (const core of [layout,tree]) {
-      core.objects.update('roof.0.2',{inputs:{output:0,caption:'old',cleared:true},visible:false});
-      core.objects.update('roof.0.2',{inputs:{caption:'new',cleared:null}});
-      const detail = core.objects.get('roof.0.2');
-      assert.deepEqual(detail.structure, {kind:'cell',id:'roof.0.2',gridId:'roof',row:0,column:2,
-        placement:{x:114,y:18,angle:0},bounds:{width:40,height:56}});
-      assert.deepEqual(detail.structure, core.structure.get('roof.0.2'));
-      assert.deepEqual(detail.inputs,{output:0,caption:'new'});
-      assert.equal(detail.appearance.kind,'elements');
-      assert.equal(detail.appearance.visible,false);
-      assert.equal(core.objects.get('roof.0.1'),undefined);
-      assert.equal(core.objects.get('missing'),undefined);
-      assert.deepEqual(core.objects.get('mppt').structure,{kind:'object',id:'mppt',placement:null});
-      assert.deepEqual(core.objects.get('mppt').inputs,{});
-      assert.equal(core.objects.get('inv-mppt').inputs,undefined);
-      assert.equal(core.objects.get('inv-mppt').appearance,undefined);
-      assert.equal(Object.hasOwn(detail.appearance,'placement'),false);
-      detail.structure.placement.x=999;
-      detail.inputs.output=1;
-      detail.appearance.elements[0].fill='changed';
-      assert.equal(core.objects.get('roof.0.2').structure.placement.x,114);
-      assert.equal(core.objects.get('roof.0.2').inputs.output,0);
-      assert.notEqual(core.objects.get('roof.0.2').appearance.elements[0].fill,'changed');
-    }
-    const panel=layout.objects.get('roof.0.2');
-    assert.equal(panel.appearance.elements.find(e=>e.id==='body').fill,'#e6bd67');
-    assert.deepEqual(panel.appearance.elements.find(e=>e.id==='bar').frame.heightFraction,{input:'output'});
-    assert.equal(tree.objects.get('string').appearance.kind,'elements');
-    assert.deepEqual(layout.objects.get('string').appearance,{kind:'line',visible:true,
-      style:{width:3,color:'#276fa1',cap:'round',join:'round'}});
-    assert.equal(layout.objects.get('mppt').appearance,undefined);
-    assert.equal(layout.objects.get('note').structure,undefined);
-    assert.deepEqual(layout.objects.get('note').inputs,{});
-    assert.equal(tree.objects.get('note'),undefined);
-    for (const edge of tree.sequence().filter(item=>item.type==='decoration')) {
-      assert.equal(tree.objects.get(edge.id),undefined);
-    }
-    const guide=layout.objects.get('guide');
-    assert.deepEqual(guide,{structure:undefined,inputs:undefined,appearance:{kind:'polyline',visible:false,
-      points:[[0,0],[10,20]],style:{width:2,color:'#276fa1',cap:'round',join:'round'}}});
-    guide.appearance.points[0][0]=999;
-    guide.appearance.style.width=100;
-    assert.equal(layout.objects.get('guide').appearance.points[0][0],0);
-    assert.equal(layout.objects.get('guide').appearance.style.width,2);
-    layout.objects.update('inv',{placement:{x:300},bounds:{width:60,height:70}});
-    assert.deepEqual(layout.objects.get('inv').structure,layout.structure.get('inv'));
-  } finally { layout.dispose(); tree.dispose(); }
-  assert.throws(()=>layout.objects.get('inv'),/DISPOSED/);
+test("object details separate structural placement, current appearance and accepted element values in both views", () => {
+
+const document=fixture();
+const layout=createDocumentCore(document),tree=createDocumentCore(document,'treeView');
+try {
+ for(const core of [layout,tree]){
+  core.objects.update('roof.0.2',{elements:[{id:'name',text:'new'}],visible:false});
+  const detail=core.objects.get('roof.0.2');
+  assert.deepEqual(detail.structure,core.structure.get('roof.0.2'));
+  assert.deepEqual(detail.structure,{kind:'cell',id:'roof.0.2',gridId:'roof',row:0,column:2,
+   placement:{x:114,y:18,angle:0},bounds:{width:40,height:56}});
+  assert.equal(detail.appearance.visible,false);
+  assert.equal(detail.appearance.elements.find(element=>element.id==='name').text,'new');
+  assert.equal(Object.hasOwn(detail,'inputs'),false);
+  assert.equal(core.objects.get('roof.0.1'),undefined);
+  assert.equal(core.objects.get('missing'),undefined);
+  assert.equal(core.objects.get('inv-mppt').appearance,undefined);
+  detail.structure.placement.x=999;
+  detail.appearance.elements[0].fill='changed';
+  assert.equal(core.structure.get('roof.0.2').placement.x,114);
+  assert.notEqual(core.objects.get('roof.0.2').appearance.elements[0].fill,'changed');
+ }
+ assert.equal(tree.objects.get('string').appearance.kind,'elements');
+ assert.equal(layout.objects.get('string').appearance.kind,'line');
+ assert.equal(layout.objects.get('mppt').appearance,undefined);
+ assert.equal(layout.objects.get('note').structure.kind,'object');
+ assert.equal(tree.objects.get('note').structure.kind,'object');
+ layout.objects.update('inv',{placement:{x:300},bounds:{width:60,height:70}});
+ assert.deepEqual(layout.objects.get('inv').structure,layout.structure.get('inv'));
+}finally{layout.dispose();tree.dispose()}
+assert.throws(()=>layout.objects.get('inv'),/DISPOSED/);
+
 });
 
 test('repeated tree nodes expose their common appearance only through the original logical ID', () => {
@@ -308,7 +419,7 @@ test('repeated tree nodes expose their common appearance only through the origin
     assert.equal(copies.length,2);
     const changes=[];
     core.onObjectsChange(change=>changes.push(change));
-    core.objects.update('roof.0.2',{inputs:{output:0},visible:false});
+    core.objects.update('roof.0.2',{elements:[{id:'name',text:'0'}],visible:false});
     assert.deepEqual(changes,[{revision:1,ids:['roof.0.2']}]);
     for (const id of copies) {
       if (id !== 'roof.0.2') {
@@ -334,7 +445,7 @@ test('authored logical IDs with the private display prefix remain publicly reada
     const detail=core.objects.get('@view/0');
     assert.deepEqual(detail.structure,{kind:'object',id:'@view/0',placement:null});
     assert.equal(detail.appearance.kind,'elements');
-    assert.deepEqual(detail.inputs,{});
+    assert.equal(Object.hasOwn(detail,'inputs'),false);
     const copies=ids(core).filter(id=>core.selectionId(id)==='roof.0.2');
     assert.equal(copies.length,2);
     const alias=copies.find(id=>id!=='roof.0.2');
@@ -347,12 +458,23 @@ test('authored logical IDs with the private display prefix remain publicly reada
 test('stored decoration placement rejects unsupported fields', () => {
   for (const field of ['scaleX', 'scaleY', 'other']) {
     for (const value of [1, -1, 0]) {
-      const document = {schemaVersion: 1, structure: [], appearance: {
+      const document = {schemaVersion: 1, structure: [
+{kind:'object', id:'decoration', placement:{x:0,y:0,[field]:value}, bounds:{width:10,height:10}}
+], appearance: {
         definitions: {body: {elements: [{id:'body',kind:'rect',fill:'#123456'}]}},
-        layoutView: {scene: [{id:'decoration',placement:{x:0,y:0,[field]:value},
-          bounds:{width:10,height:10},definition:'body'}]},
+        layoutView: {scene: [{ref:'decoration', selectable:false, definition:'body'}]},
       }};
-      assert.throws(() => createDocumentCore(document), /INVALID_DECORATION_GEOMETRY/);
+      assert.throws(() => createDocumentCore(document), /INVALID_PLACEMENT_FIELDS/);
     }
+  }
+});
+
+test('object presentations require structural IDs instead of appearance-owned placement', () => {
+  for(const kind of ['rect','image','text']) {
+    const element={id:'element',kind,...(kind==='image'?{asset:'builtin:warning'}:{})};
+    const source={schemaVersion:1,structure:[],appearance:{layoutView:{scene:[
+      {id:'old-object',placement:{x:0,y:0},bounds:{width:40,height:60},elements:[element]},
+    ]}}};
+    assert.throws(()=>createDocumentCore(source),/SCENE_OBJECT_REF_REQUIRED/);
   }
 });

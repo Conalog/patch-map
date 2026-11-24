@@ -1,4 +1,4 @@
-import {autoFrameAxis, bindingFallback, frameAnchors, layout, resolve} from './element-geometry.mjs';
+import {autoFrameAxis, frameAnchors, layout} from './element-geometry.mjs';
 
 // Both text backends measure the same em at the same reference size.
 const EM = 64;
@@ -26,18 +26,12 @@ function breakSpans(text, wrap) {
   });
 }
 
-export function resolveTextPolicy(definition, inputs, previous) {
-  const {font, wrap: wrapSource, overflow: overflowSource} = definition;
-  const override = resolve(font?.size, inputs);
-  const size = Number.isFinite(override) && override > 0 ? override : bindingFallback(font?.size) ?? 14;
-  const wrapValue = resolve(wrapSource, inputs);
-  const wrap = wrapValue === 'none' || wrapValue === 'word' || wrapValue === 'char'
-    ? wrapValue : bindingFallback(wrapSource) ?? 'none';
-  const overflowValue = resolve(overflowSource, inputs);
-  const overflow = overflowValue === 'clip' || overflowValue === 'ellipsis'
-    ? overflowValue : bindingFallback(overflowSource) ?? 'clip';
+export function resolveTextPolicy(definition, previous) {
+  const size = definition.font?.size ?? 14;
+  const wrap = definition.wrap ?? 'none';
+  const overflow = definition.overflow ?? 'clip';
   const fitAlign = definition.fitAlign ?? 'center';
-  if (previous?.size === size && previous.wrap === wrap && previous.overflow === overflow) return previous;
+  if (previous?.size === size && previous.wrap === wrap && previous.overflow === overflow && previous.fitAlign === fitAlign) return previous;
   return {size, wrap, overflow, fitAlign,
     key: JSON.stringify([typeof size === 'object' ? [size.min, size.max] : size, wrap, overflow, fitAlign])};
 }
@@ -68,16 +62,16 @@ export function usesAutoTextFrame(frame, object) {
   return autoFrameAxis(frame?.width, object.width) || autoFrameAxis(frame?.height, object.height);
 }
 
-export function layoutTextFrame(text, definition, object, inputs, measure, policy) {
+export function layoutTextFrame(text, definition, object, measure, policy) {
   let positioned;
-  const rect = layout(definition.frame, object, inputs, (width, height, fraction) => {
-    positioned = textLayout(text, definition, width, height, measure, fraction, policy ?? resolveTextPolicy(definition, inputs));
+  const rect = layout(definition.frame, object, (width, height, fraction) => {
+    positioned = textLayout(text, definition, width, height, measure, fraction, policy ?? resolveTextPolicy(definition));
     return positioned;
   });
   return {rect, positioned};
 }
 
-export function textLayout(text, definition, width, height, measure, heightFraction = 1, policy = resolveTextPolicy(definition, {})) {
+export function textLayout(text, definition, width, height, measure, heightFraction = 1, policy = resolveTextPolicy(definition)) {
   const {size, wrap, overflow, fitAlign} = policy;
   const align = frameAnchors[fitAlign];
   const hardLines = text.split(/\r\n|[\n\r\u2028\u2029]/u);

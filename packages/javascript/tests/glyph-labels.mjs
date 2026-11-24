@@ -73,10 +73,10 @@ export async function verifyGlyphLabels(page) {
       const assets = Object.fromEntries(words.map((text, index) => [index, png(text)]));
       const structure = ['A', 'B'].map((id, index) => ({kind: 'object', id,
         placement: {x: index * 15, y: index * 7}, bounds: {width: 100, height: frameAnchor ? 100 : 64}}));
-      const base = {id: 'base', kind: 'rect', fill: {input: 'background'}, alpha: .35,
-        visible: {input: 'overlap'}};
+      const base = {id: 'base', kind: 'rect', fill: '#10243b', alpha: .35,
+        visible: true};
       const tail = {id: 'tail', kind: 'rect', fill: '#18c456', alpha: .3,
-        frame: {height: 10, anchor: 'bottom'}, visible: {input: 'overlap'}};
+        frame: {height: 10, anchor: 'bottom'}, visible: true};
       const scene = ['A', 'B'].map(ref => ({ref, definition: 'label'}));
       const hosts = [0, 500].map(left => {
         const host = document.createElement('div');
@@ -146,11 +146,11 @@ export async function verifyGlyphLabels(page) {
           interiorColorDelta, interiorPixels, meanChannelDelta: totalDelta / a.values.length};
       }
       function update(index, overlap = false) {
-        const changes = ['A', 'B'].map((objectId, i) => ({objectId, inputs: {
-          label: words[index], background: i ? '#2244cc' : '#d12d38', overlap,
-          ...Object.fromEntries(words.map((_, j) => [`show${j}`, index === j])),
-        }}));
-        viewer.objects.updateMany(changes); reference.objects.updateMany(changes);
+        for(const unit of [viewer,reference]) unit.objects.updateMany(['A','B'].map((objectId,i)=>({objectId,elements:[
+          {id:'base',fill:i?'#2244cc':'#d12d38',visible:overlap},{id:'tail',visible:overlap},
+          ...(unit===viewer ? [{id:'title',text:words[index]}] : words.map((_,j)=>({id:`image${j}`,visible:index===j}))),
+        ]})));
+
       }
       function camera(zoom, clipped = false) {
         for (const unit of [viewer, reference]) unit.diagnostics.setCamera({animation: false, zoom,
@@ -169,12 +169,12 @@ export async function verifyGlyphLabels(page) {
           initialCamera: {pan: {x: 20, y: 20}, zoom: 1}};
         viewer = createDiagnosticViewer(hosts[0], {...options,
           document: {schemaVersion: 1, structure, appearance: {definitions: {label: {elements: [base,
-            {id: 'title', kind: 'text', text: {input: 'label'}, fill: color, ...(fit ? {font: {size: 'contain'}} : {}),
+            {id: 'title', kind: 'text', text: "", fill: color, ...(fit ? {font: {size: 'contain'}} : {}),
               ...(fitAlign ? {fitAlign} : {}), frame}, tail]}}, layoutView: {scene}}}});
         viewer.on('click', event => picked.push(event.objectId));
         reference = createDiagnosticViewer(hosts[1], {...options, document: {schemaVersion: 1, structure, appearance: {assets,
           definitions: {label: {elements: [base, ...words.map((_, i) => ({id: `image${i}`, kind: 'image',
-            asset: String(i), frame, visible: {input: `show${i}`}})), tail]}}, layoutView: {scene}}}});
+            asset: String(i), frame, visible:false})), tail]}}, layoutView: {scene}}}});
         for (const unit of [viewer, reference]) unit.objects.update('B', {visible: false});
         update(0); camera(1);
         await Promise.all([window.waitForCanvas(viewer), window.waitForCanvas(reference)]);
@@ -321,11 +321,11 @@ async function verifyTextAlignmentCache(page) {
         initialCamera: {pan: {x: 20, y: 20}, zoom: 1}, document: {schemaVersion: 1,
           structure: ids.map((id, index) => ({kind: 'object', id, placement: {x: index * 150, y: 0},
             bounds: {width: 100, height: 64}})),
-          appearance: {layoutView: {scene: ids.map(ref => ({ref, definition: {elements: [
-            {id: 'text', kind: 'text', font: {size: 'contain'}, text: {input: 'label'}, fill: '#123456',
+          appearance: {layoutView: {scene: ids.map(ref => ({ref, elements: [
+            {id: 'text', kind: 'text', font: {size: 'contain'}, text: "", fill: '#123456',
               ...(ref === 'default' ? {} : {fitAlign: ref})},
-          ]}}))}}}});
-      const update = text => viewer.objects.updateMany(ids.map(objectId => ({objectId, inputs: {label: text}})));
+          ]}))}}}});
+      const update = text => viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:[{id:"text",text:text}]})));
       update('한국어');
       await viewer.ready;
       const canvasUploads = viewer.diagnostics.stats.textUploads;

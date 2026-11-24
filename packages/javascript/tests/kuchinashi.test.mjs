@@ -49,7 +49,9 @@ test('conversion preserves identity, source and element order, sizes, and link e
   assert.equal(bar.frame.anchor, 'bottom');
   assert.equal(bar.tint, '#0c73bf');
   assert.equal(document.appearance.definitions.device.elements[1].frame.width, 32);
-  assert.deepEqual(initial[0], {objectId: 'cells.0.1', inputs: {level: 1, barVisible: false}});
+  assert.deepEqual(initial,[]);
+  assert.equal(bar.visible,false);
+  assert.equal(bar.frame.heightFraction,1);
 });
 
 test('unsupported conversion details fail with a source ID and field', () => {
@@ -100,6 +102,6 @@ test('the second benchmark copy shifts the v1 map and namespaces cells and conne
   assert.deepEqual(result.get('cells.0.1'),createStructure(document).get('cells.0.1'));
   assert.ok(result.get('copy2/cells.0.1').placement.x>result.get('device').placement.x);
   assert.deepEqual(result.get('copy2/link').links,[{source:'copy2/cells.0.1',target:'copy2/device'}]);
-  assert.equal(doubled.initial.at(-1).objectId,'copy2/cells.0.2');
+  assert.deepEqual(doubled.initial,[]);
   assert.equal(doubled.document.appearance.layoutView.scene[4].definition,'cells');
 });

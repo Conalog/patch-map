@@ -1,0 +1,247 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {createDocumentCore} from '../src/core.mjs';
+import {canInterpolateHeightOnGpu, gpuHeightProgress} from '../src/height-motion.mjs';
+
+function fixture() {
+  return {schemaVersion: 1, structure: [
+    {kind: 'grid', id: 'roof', placement: {x: 0, y: 0}, rows: 1, columns: 2,
+      cellBounds: {width: 40, height: 80}},
+  ], appearance: {
+    definitions: {panel: {elements: [
+      {id: 'background', kind: 'rect', fill: '#ffffff'},
+      {id: 'bar', kind: 'rect', fill: '#008800', frame: {heightFraction: .4, inset: 4, anchor: 'bottom'}},
+      {id: 'value', kind: 'text', text: '40%', font: {size: 12}},
+    ]}},
+    layoutView: {scene: [{ref: 'roof', definition: 'panel'}]},
+  }};
+}
+
+test('direct updates preserve shared definitions, original document, and unaffected objects', () => {
+  const source = fixture(), original = structuredClone(source);
+  const core = createDocumentCore(source);
+  const before = core.elementValues('roof.0.1');
+  core.objects.update('roof.0.0', {elements: [
+    {id: 'bar', fill: '#ff0000', frame: {heightFraction: 0, inset: {top: 8}}},
+    {id: 'value', text: '', visible: false},
+  ]});
+  const changed = core.elementValues('roof.0.0');
+  assert.deepEqual(changed.bar.frame, {heightFraction: 0, inset: {top: 8, right: 4, bottom: 4, left: 4}, anchor: 'bottom'});
+  assert.equal(changed.value.text, '');
+  assert.equal(changed.value.visible, false);
+  assert.deepEqual(core.elementValues('roof.0.1'), before);
+  assert.deepEqual(source, original);
+  const read = core.objects.get('roof.0.0');
+  read.appearance.elements[1].frame.inset.top = 999;
+  assert.equal(core.elementValues('roof.0.0').bar.frame.inset.top, 8);
+});
+
+test('nested null restores authored values and omission retains accepted state', () => {
+  const core = createDocumentCore(fixture());
+  core.objects.update('roof.0.0', {elements: [{id: 'bar', fill: 'red', frame: {inset: {top: 12, left: 2}}}]});
+  core.objects.update('roof.0.0', {elements: [{id: 'bar', fill: null, frame: {inset: {top: null}}}]});
+  let bar = core.elementValues('roof.0.0').bar;
+  assert.equal(bar.fill, '#008800');
+  assert.deepEqual(bar.frame.inset, {top: 4, right: 4, bottom: 4, left: 2});
+  core.objects.update('roof.0.0', {elements: [{id: 'bar', frame: null}]});
+  bar = core.elementValues('roof.0.0').bar;
+  assert.deepEqual(bar.frame, {heightFraction: .4, inset: 4, anchor: 'bottom'});
+});
+
+test('batch validation is atomic across objects, nested fields and geometry', () => {
+  for (const invalid of [
+    {id: 'missing', fill: '#000000'},
+    {id: 'bar', kind: 'text'},
+    {id: 'bar', frame: {width: Infinity}},
+    {id: 'bar', alpha: 2},
+    {id: 'bar', frame: {inset: {top: '8'}}},
+    {id: 'bar', fill: {input: 'color'}},
+  ]) {
+    const core = createDocumentCore(fixture()), before = core.objects.get('roof.0.0');
+    assert.throws(() => core.objects.updateMany([
+      {objectId: 'roof.0.0', visible: false, elements: [{id: 'bar', fill: '#123456'}]},
+      {objectId: 'roof.0.1', elements: [invalid]},
+    ]));
+    assert.equal(core.revision, 0);
+    assert.deepEqual(core.objects.get('roof.0.0'), before);
+  }
+});
+
+test('repeated rows merge partial fields and immediate control follows the final height write', () => {
+  const core = createDocumentCore(fixture()), events = [];
+  core.subscribe(event => events.push(event));
+  core.objects.updateMany([
+    {objectId: 'roof.0.0', animate: false, elements: [{id: 'bar', frame: {inset: 3}}]},
+    {objectId: 'roof.0.0', elements: [{id: 'bar', frame: {heightFraction: .8}}]},
+  ]);
+  assert.deepEqual(core.elementValues('roof.0.0').bar.frame, {heightFraction: .8, inset: 3, anchor: 'bottom'});
+  assert.equal(events.length, 1);
+  assert.equal(events[0].heightActions.get('roof.0.0'), 'bar');
+  core.objects.updateMany([
+    {objectId:'roof.0.0',animate:false,elements:[{id:'bar',frame:{heightFraction:.5}}]},
+    {objectId:'roof.0.0',elements:[{id:'bar',fill:'#ff0000'}]},
+  ]);
+  assert.equal(events[1].heightActions.get('roof.0.0').get('bar'), false);
+  core.objects.update('roof.0.0',{animate:false,elements:[{id:'bar',fill:'#0000ff'}]});
+  assert.equal(events[2].heightActions, undefined);
+
+});
+
+test('GPU timer rejects intervals that Float32 shader timestamps cannot represent', () => {
+  assert.equal(canInterpolateHeightOnGpu(0, .0005), false);
+  assert.equal(canInterpolateHeightOnGpu(2 ** 27, 5), false);
+  assert.equal(canInterpolateHeightOnGpu(2 ** 27, 200), true);
+  assert.equal(canInterpolateHeightOnGpu(500, 5), true);
+  assert.equal(canInterpolateHeightOnGpu(500, Number.MAX_VALUE), false);
+});
+
+test('submitted GPU height progress uses quantized start, time and end', () => {
+  const start = 2 ** 27;
+  assert.equal(canInterpolateHeightOnGpu(start, 24), true);
+  assert.equal(gpuHeightProgress(start + 7, start, 24), 0);
+  assert.equal(gpuHeightProgress(start + 8, start, 24), 0);
+  assert.equal(gpuHeightProgress(start + 17, start + 8, 24), .75);
+  assert.equal(gpuHeightProgress(start + 32, start + 8, 24), 1);
+});
+
+test('diagnostic element values cannot edit shared authored or accepted values', () => {
+  const core = createDocumentCore(fixture());
+  try {
+    core.elementValues('roof.0.0').bar.frame.heightFraction = .7;
+    core.paintPlan().bindings.get('roof.0.0').authored[1].frame.heightFraction = .6;
+    for (const id of ['roof.0.0', 'roof.0.1']) {
+      assert.equal(core.elementValues(id).bar.frame.heightFraction, .4);
+    }
+    assert.equal(core.revision, 0);
+    core.objects.update('roof.0.0', {elements: [{id: 'bar', frame: {heightFraction: .3}}]});
+    core.elementValues('roof.0.0').bar.frame.heightFraction = .8;
+    assert.equal(core.elementValues('roof.0.0').bar.frame.heightFraction, .3);
+    core.objects.update('roof.0.0', {elements: [{id: 'bar', frame: null}]});
+    assert.equal(core.elementValues('roof.0.0').bar.frame.heightFraction, .4);
+  } finally { core.dispose(); }
+});
+
+test('retired input bindings fail both at admission and the public update boundary', () => {
+  const source = fixture();
+  source.appearance.definitions.panel.elements[1].fill = {input: 'fill'};
+  assert.throws(() => createDocumentCore(source), /INVALID_ELEMENT_FILL/);
+  const tinted = fixture();
+  tinted.appearance.definitions.panel.elements[1].tint = {input:'tint'};
+  assert.throws(() => createDocumentCore(tinted), /INVALID_RECT_TINT/);
+  const core = createDocumentCore(fixture());
+  assert.throws(() => core.objects.update('roof.0.0', {inputs: {fill: 'red'}}), /INVALID_OBJECT_PATCH/);
+  assert.equal(core.revision, 0);
+});
+
+
+test('clearing an unauthored nested style restores its field default', () => {
+  const source=fixture();
+  delete source.appearance.definitions.panel.elements[2].font;
+  const core=createDocumentCore(source);
+  core.objects.update('roof.0.0',{elements:[{id:'value',font:{size:18}},{id:'bar',border:{width:2,color:'#123456'}}]});
+  core.objects.update('roof.0.0',{elements:[{id:'value',font:{size:null}},{id:'bar',border:{width:null}}]});
+  const values=core.elementValues('roof.0.0');
+  assert.deepEqual(values.value.font,{});
+  assert.deepEqual(values.bar.border,{color:'#123456'});
+  core.objects.update('roof.0.0',{elements:[{id:'bar',border:{color:null}}]});
+  assert.deepEqual(core.elementValues('roof.0.0').bar.border,{});
+});
+
+
+test('runtime decoration style patches preserve the authored frame context constraints', () => {
+  const core=createDocumentCore({schemaVersion:1,structure:[
+{kind:'object', id:'note', placement:{x:0,y:0}}
+],appearance:{layoutView:{scene:[
+    {ref:'note', selectable:false, elements:[{id:'content', kind:'text', text:'Area'}]},
+  ]}}});
+  for(const patch of [{font:{size:'contain'}},{frame:{width:'100%'}},{frame:{width:80},font:{size:{min:8,max:14}}}]) {
+    assert.throws(()=>core.objects.update('note',{elements:[{id:'content',...patch}]}),/TEXT_FONT_FIT_REQUIRES_FRAME_SIZE|FRAME_PERCENT_REQUIRES_BOUNDS/);
+    assert.equal(core.revision,0);
+  }
+  core.objects.update('note',{elements:[{id:'content',frame:{width:80,height:40},font:{size:'contain'}}]});
+  assert.equal(core.objects.get('note').appearance.elements[0].font.size,'contain');
+});
+
+test('partial validation rechecks fit constraints when only a frame changes', () => {
+  const core=createDocumentCore(fixture());
+  core.objects.update('roof.0.0',{elements:[{id:'value',font:{size:'contain'}}]});
+  const before=core.objects.get('roof.0.0'),revision=core.revision;
+  assert.throws(()=>core.objects.updateMany([
+    {objectId:'roof.0.1',elements:[{id:'bar',fill:'#123456'}]},
+    {objectId:'roof.0.0',elements:[{id:'value',frame:{width:'auto'}}]},
+    {objectId:'roof.0.0',elements:[{id:'value',font:{size:12}}]},
+  ]),/TEXT_FONT_FIT_REQUIRES_FRAME_SIZE/);
+  assert.equal(core.revision,revision);
+  assert.deepEqual(core.objects.get('roof.0.0'),before);
+  assert.equal(core.elementValues('roof.0.1').bar.fill,'#008800');
+  core.objects.update('roof.0.0',{elements:[{id:'value',font:{size:12},frame:{width:'auto'}}]});
+  assert.equal(core.elementValues('roof.0.0').value.frame.width,'auto');
+});
+
+test('repeated writes that return to accepted state preserve no-op notifications', () => {
+  const core=createDocumentCore(fixture()),events=[];
+  core.subscribe(e=>events.push(e));
+  core.objects.updateMany([
+    {objectId:'roof.0.0',elements:[{id:'bar',frame:{heightFraction:.8,inset:{top:12}}}]},
+    {objectId:'roof.0.0',elements:[{id:'bar',frame:null}]},
+    {objectId:'roof.0.1',elements:[{id:'bar',frame:{heightFraction:.7}}]},
+  ]);
+  assert.deepEqual(events[0].ids,['roof.0.1']);
+  assert.equal(events[0].keys.has('roof.0.0'),false);
+  assert.deepEqual(core.elementValues('roof.0.0').bar.frame,{heightFraction:.4,inset:4,anchor:'bottom'});
+});
+
+test('image tint is rejected at admission and atomically during updates; rectangle tint remains supported', () => {
+  const source = fixture();
+  source.appearance.definitions.panel.elements.push({id:'icon',kind:'image',asset:'builtin:warning'});
+  const invalid = structuredClone(source);
+  invalid.appearance.definitions.panel.elements.at(-1).tint = '#ffffff';
+  assert.throws(() => createDocumentCore(invalid), /INVALID_ELEMENT_FIELDS/);
+  const core = createDocumentCore(source);
+  let publications = 0;
+  core.subscribe(() => publications++);
+  try {
+    const before = core.objects.get('roof.0.0');
+    for (const tint of ['red', 0xffffff, null]) {
+      assert.throws(() => core.objects.updateMany([
+        {objectId:'roof.0.0',elements:[{id:'bar',fill:'red'}]},
+        {objectId:'roof.0.1',elements:[{id:'icon',tint}]},
+      ]), /INVALID_ELEMENT_PATCH/);
+      assert.deepEqual(core.objects.get('roof.0.0'), before);
+    }
+    assert.equal(publications, 0);
+    core.objects.update('roof.0.0', {elements:[{id:'bar',tint:0}]});
+    assert.equal(core.elementValues('roof.0.0').bar.tint, 0);
+  } finally { core.dispose(); }
+});
+
+test('a natural-size structural text accepts bounds and dependent font updates atomically', () => {
+  const core=createDocumentCore({schemaVersion:1,structure:[{kind:'object',id:'title',placement:{x:0,y:0}}],appearance:{layoutView:{scene:[
+    {ref:'title',elements:[{id:'text',kind:'text',text:'Area'}]},
+  ]}}});
+  try {
+    core.objects.update('title',{bounds:{width:100,height:30},elements:[{id:'text',font:{size:'contain'}}]});
+    assert.deepEqual(core.structure.get('title').bounds,{width:100,height:30});
+    assert.equal(core.elementValues('title').text.font.size,'contain');
+  }finally{core.dispose();}
+});
+
+test('asset-less shared image layouts require a source on every bound image and retain per-object null resets', () => {
+  const doc={schemaVersion:1,structure:[{kind:'object',id:'a',placement:{x:0,y:0},bounds:{width:20,height:20}}],appearance:{
+    definitions:{equipment:{elements:[{id:'icon',kind:'image'}]}},layoutView:{scene:[
+      {ref:'a',definition:'equipment',overrides:{elements:[{id:'icon',asset:'/authored.svg'}]}},
+    ]},
+  }};
+  const core=createDocumentCore(doc);
+  try{
+    core.objects.update('a',{elements:[{id:'icon',asset:'/changed.svg'}]});
+    core.objects.update('a',{elements:[{id:'icon',asset:null}]});
+    assert.equal(core.elementValues('a').icon.asset,'/authored.svg');
+  }finally{core.dispose();}
+  const missing=structuredClone(doc);delete missing.appearance.layoutView.scene[0].overrides;
+  assert.throws(()=>createDocumentCore(missing),/IMAGE_ASSET_REQUIRED/);
+  const inline=structuredClone(doc);inline.appearance.layoutView.scene=[{ref:'a',elements:[{id:'icon',kind:'image'}]}];
+  assert.throws(()=>createDocumentCore(inline),/IMAGE_ASSET_REQUIRED/);
+  const invalid=structuredClone(doc);invalid.appearance.definitions.equipment.elements[0].asset='not-a-source';
+  assert.throws(()=>createDocumentCore(invalid),/UNKNOWN_ASSET/);
+});

@@ -19,12 +19,12 @@ export async function verifyOrderedImages(page) {
         const key = n => shared ? 'img' + n : id + '-img' + n;
         const img = (n, toggle) => {
           assets[key(n)] = {source: uri(colors[n])};
-          return {kind: 'image', id: 'layer' + n, asset: key(n), tint: index % 2 ? '#fe9471' : '#ffffff',
-            visible: toggle ? {input: toggle} : true, frame: {width: 40, height: 36}};
+          return {kind: 'image', id: 'layer' + n, asset: key(n),
+            visible: true, frame: {width: 40, height: 36}};
         };
         definitions[id] = {elements: [
           {kind: 'rect', id: 'base', fill: '#786254', alpha: .66}, img(0, 'first'),
-          {kind: 'text', id: 'label', text: {input: 'word'}, fill: '#aabbcc', frame: {height: 14}},
+          {kind: 'text', id: 'label', text: '', fill: '#aabbcc', frame: {height: 14}},
           img(1, 'second'), ...(index === 6 ? [img(2)] : []),
           {kind: 'rect', id: 'top', fill: '#5df046', alpha: .31, frame: {width: 20, height: 12}},
         ]};
@@ -57,11 +57,7 @@ export async function verifyOrderedImages(page) {
       }
       for (const step of [0, 1, 2, 3]) {
         for (const {viewer} of units) {
-          viewer.objects.updateMany(objects.map(({id}, i) => ({objectId: id, inputs: {
-            first: step === 0 || (step !== 2 && (i + step) % 2 === 0),
-            second: step !== 2 && (step !== 1 || i % 2 === 0),
-            word: step === 1 ? '단자' : step === 3 ? String(i + 101) : null,
-          }})));
+          viewer.objects.updateMany(objects.map(({id}, i) => ({objectId: id, elements: [{id:'layer0',visible:step === 0 || (step !== 2 && (i + step) % 2 === 0)},{id:'layer1',visible:step !== 2 && (step !== 1 || i % 2 === 0)},{id:'label',text:step === 1 ? '단자' : step === 3 ? String(i + 101) : null}]})));
           viewer.highlight.set(step === 3 ? ['o3', 'o4'] : [], {dimMultiplier: .32});
           viewer.objects.update('o5', {visible: step !== 2});
           viewer.selection.set(['o3']);

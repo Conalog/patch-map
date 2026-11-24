@@ -5,7 +5,7 @@ const record = value => value !== null && typeof value === 'object' && !Array.is
 
 // Uses the core's live tables: placement and visibility changes need no second
 // geometry state. Only non-object scene lookups need a lazily built index.
-export function createViewBounds({sequence, objects, graph, bindings, isVisible, selectedRef, duplicates, view, decorationFrames}) {
+export function createViewBounds({sequence, objects, graph, bindings, isVisible, selectedRef, duplicates, view, contentFrames}) {
   let entries;
   function sceneEntry(id) {
     entries ??= new Map(sequence.map(entry => [entry.id, entry]));
@@ -52,7 +52,7 @@ export function createViewBounds({sequence, objects, graph, bindings, isVisible,
       function includeObject(object) {
         if (!object || object.placement === null) return;
         const binding = bindings.get(object.id);
-        const frames = binding?.decoration && decorationFrames?.(object, binding);
+        const frames = binding && contentFrames?.(object, binding);
         if ((object.width !== undefined && object.height !== undefined) || !frames?.length) {
           for (const u of [0, object.width ?? 0]) for (const v of [0, object.height ?? 0]) {
             const point = transformPoint(object, u, v);
@@ -92,7 +92,7 @@ export function createViewBounds({sequence, objects, graph, bindings, isVisible,
           const a = objects.get(link.source), b = objects.get(link.target);
           if (!a || !b || a.placement === null || b.placement === null) continue;
           for (const object of [a, b]) {
-            const point = transformPoint(object, object.width / 2, object.height / 2);
+            const point = transformPoint(object, (object.width ?? 0) / 2, (object.height ?? 0) / 2);
             include(point.x, point.y);
           }
         }

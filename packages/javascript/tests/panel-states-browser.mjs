@@ -54,7 +54,7 @@ try {
       const id = state.panelIds[0];
       const connected = viewer.structure.connectionsOf(id).flatMap(ref => viewer.structure.serialMembersOf(ref) ?? []);
       viewer.highlight.set(connected, {dimMultiplier: .32});
-      window.monitor = {id, viewer, state, events, camera, initialCamera: camera(), panelStateUpdates, settle};
+      window.monitor = {variant,id, viewer, state, events, camera, initialCamera: camera(), panelStateUpdates, settle};
       return {backend: viewer.diagnostics.stats.backend, panels: state.panelIds.length, id, connected: connected.length,
         assetsReady: viewer.diagnostics.snapshot().assets.every(asset => asset.ready)};
     }, backend);
@@ -67,7 +67,7 @@ try {
       const result = await page.evaluate(async tick => {
         const {id, viewer, state, events, camera, initialCamera, panelStateUpdates, settle} = window.monitor;
         const before = viewer.diagnostics.stats.frames;
-        if (tick) viewer.objects.updateMany(panelStateUpdates(state.panelIds, tick));
+        if (tick) viewer.objects.updateMany(panelStateUpdates(state.panelIds, tick, window.monitor.variant));
         await settle(tick ? before : 0);
         const byId = new Map(viewer.diagnostics.snapshot().objects.map(node => [node.id, node]));
         const elements = byId.get(id).elements;

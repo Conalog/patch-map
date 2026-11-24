@@ -164,7 +164,7 @@ test('hierarchy admits multiple roots but rejects duplicate parent, cycles and i
 
 test('bounds, attributes and storage-only row shapes reject malformed or superseded fields', () => {
   for (const row of [
-    {...object('A'), placement: undefined}, {...object('A'), bounds: undefined},
+    {...object('A'), placement: undefined}, {...object('A'), bounds: null},
     {...object('A'), bounds: {width: 0, height: 20}},
     {...object('A', null), bounds: {width: 10, height: -1}},
     {...object('A'), attributes: []}, {...object('A'), visible: false},
@@ -190,4 +190,41 @@ test('rotated cell geometry and live query placement reject extra placement fiel
     for (const row of [object('A', {x: 0, y: 0, [field]: value}), grid({placement: {x: 0, y: 0, [field]: value}})])
       assert.throws(() => createStructure(document([row])), /INVALID_PLACEMENT_FIELDS/);
   }
+});
+
+test('placed objects preserve optional per-axis bounds independently of appearance', () => {
+  const query=createStructure(document([
+    {kind:'object',id:'point',placement:{x:10,y:20}},
+    {kind:'object',id:'width',placement:{x:30,y:40},bounds:{width:80}},
+    {kind:'object',id:'height',placement:{x:50,y:60},bounds:{height:24}},
+  ]));
+  assert.equal(query.get('point').bounds,undefined);
+  assert.deepEqual(query.get('width').bounds,{width:80});
+  assert.deepEqual(query.get('height').bounds,{height:24});
+});
+
+test('all structural kinds expose optional string labels without inheriting grid labels into cells', () => {
+  const rows=[object('A'),grid({label:'same name'}),connection('S',[['A','G.0.0']]),hierarchy('H','A','S')];
+  rows[0].label='same name';rows[2].label='';rows[3].label='Membership';
+  const map=createStructure(document(rows));
+  assert.equal(map.get('A').label,'same name');
+  assert.equal(map.get('G').label,'same name');
+  assert.equal(map.get('S').label,'');
+  assert.equal(map.get('H').label,'Membership');
+  assert.equal(Object.hasOwn(map.get('G.0.0'),'label'),false);
+  rows[0].label='changed source';map.get('G').label='changed read';
+  assert.equal(map.get('A').label,'same name');assert.equal(map.get('G').label,'same name');
+  for(const index of [0,1,2,3])for(const label of [null,0,false,[],{}]) {
+    const invalid=structuredClone(rows);invalid[index].label=label;
+    assert.throws(()=>createStructure(document(invalid)),/INVALID_STRUCTURE_LABEL/);
+  }
+});
+
+test('connection attributes are opaque detached data and validate like object attributes', () => {
+  const rows=[object('A'),object('B'),{...connection('S',[['A','B']]),attributes:{display:'string',nested:{value:1}}}];
+  const map=createStructure(document(rows));
+  assert.equal(map.get('S').attributes.display,'string');
+  rows[2].attributes.nested.value=2;map.get('S').attributes.nested.value=3;
+  assert.equal(map.get('S').attributes.nested.value,1);
+  assert.throws(()=>createStructure(document([{...rows[2],attributes:[]},...rows.slice(0,2)])),/ATTRIBUTES_OBJECT_REQUIRED/);
 });

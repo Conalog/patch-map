@@ -43,7 +43,11 @@ export function structureQueries({objects, grids, relations, reverseRelations, h
       const value = {kind: object.group === undefined ? 'object' : 'cell', id};
       if (object.group !== undefined) Object.assign(value, {gridId: object.group, row: object.row, column: object.column});
       value.placement = object.placement === null ? null : {x: object.x, y: object.y, angle: object.angle};
-      if (object.width !== undefined) value.bounds = {width: object.width, height: object.height};
+      if (object.width !== undefined || object.height !== undefined) value.bounds = {
+        ...(object.width === undefined ? {} : {width:object.width}),
+        ...(object.height === undefined ? {} : {height:object.height}),
+      };
+      if (object.label !== undefined) value.label = object.label;
       if (Object.hasOwn(object, 'attributes')) value.attributes = object.attributes;
       return structuredClone(value);
     }
@@ -51,11 +55,14 @@ export function structureQueries({objects, grids, relations, reverseRelations, h
     if (grid) {
       const value = {kind: 'grid', id, placement: grid.placement, rows: grid.rows, columns: grid.columns,
         cellBounds: grid.cellBounds, gap: grid.gap};
+      if (grid.label !== undefined) value.label = grid.label;
       if (Object.hasOwn(grid, 'attributes')) value.attributes = grid.attributes;
       return structuredClone(value);
     }
     const connection = relations.get(id);
-    if (connection) return structuredClone({kind: 'connection', id, links: connection.links});
+    if (connection) return structuredClone({kind: 'connection', id, links: connection.links,
+      ...(connection.label === undefined ? {} : {label:connection.label}),
+      ...(Object.hasOwn(connection,'attributes') ? {attributes:connection.attributes} : {})});
     const hierarchy = hierarchies.get(id);
     return hierarchy && {kind: 'hierarchy', ...hierarchy};
   }
@@ -96,10 +103,10 @@ function record(value) {
 }
 
 const storedFields = {
-  object: new Set(['kind', 'id', 'placement', 'bounds', 'attributes']),
-  grid: new Set(['kind', 'id', 'placement', 'rows', 'columns', 'cellBounds', 'gap', 'emptyCells', 'filledCells', 'attributes']),
-  connection: new Set(['kind', 'id', 'links']),
-  hierarchy: new Set(['kind', 'id', 'source', 'target']),
+  object: new Set(['kind', 'id', 'label', 'placement', 'bounds', 'attributes']),
+  grid: new Set(['kind', 'id', 'label', 'placement', 'rows', 'columns', 'cellBounds', 'gap', 'emptyCells', 'filledCells', 'attributes']),
+  connection: new Set(['kind', 'id', 'label', 'links', 'attributes']),
+  hierarchy: new Set(['kind', 'id', 'label', 'source', 'target']),
 };
 
 function storedPlacement(value) {
@@ -113,6 +120,11 @@ function storedPlacement(value) {
 function storedBounds(value) {
   if (!record(value)) throw new Error('BOUNDS_REQUIRED');
   return readBounds(value);
+}
+
+function storedObjectBounds(value) {
+  if (!record(value) || Object.keys(value).some(key => key !== 'width' && key !== 'height')) throw new Error('INVALID_OBJECT_BOUNDS');
+  return Object.fromEntries(Object.entries(value).map(([axis, size]) => [axis, positive(size, axis)]));
 }
 
 function storedAttributes(value) {
@@ -195,6 +207,7 @@ export function admitStoredStructure(rows) {
     if (!record(row) || !Object.hasOwn(storedFields, row.kind)) throw new Error('UNSUPPORTED_STRUCTURE_KIND');
     if (typeof row.id !== 'string' || !row.id || ids.has(row.id)) throw new Error('DUPLICATE_OR_INVALID_ID');
     if (Object.keys(row).some(key => !storedFields[row.kind].has(key))) throw new Error('UNSUPPORTED_STRUCTURE_FIELD');
+    if (row.label !== undefined && typeof row.label !== 'string') throw new Error('INVALID_STRUCTURE_LABEL');
     ids.add(row.id);
   }
 
@@ -210,9 +223,10 @@ export function admitStoredStructure(rows) {
     if (input.kind === 'object') {
       const unplaced = input.placement === null;
       const origin = unplaced ? {placement: null} : storedPlacement(input.placement);
-      const size = unplaced && input.bounds === undefined ? {} : storedBounds(input.bounds);
+      const size = input.bounds === undefined ? {} : storedObjectBounds(input.bounds);
       const object = {id: input.id, ...origin, ...size,
         placement: unplaced ? null : {...origin}, group: undefined};
+      if (input.label !== undefined) object.label = input.label;
       if (input.bounds !== undefined) object.bounds = {...size};
       if (Object.hasOwn(input, 'attributes')) object.attributes = storedAttributes(input.attributes);
       objects.set(input.id, object);
@@ -225,6 +239,7 @@ export function admitStoredStructure(rows) {
     const gap = {x: finite(input.gap?.x ?? 0, 'gap.x'), y: finite(input.gap?.y ?? 0, 'gap.y')};
     const grid = {id: input.id, rows: count, columns, placement: origin, cellBounds: size, gap,
       cells: Object.create(null), members: []};
+    if (input.label !== undefined) grid.label = input.label;
     if (Object.hasOwn(input, 'attributes')) grid.attributes = storedAttributes(input.attributes);
     grids.set(input.id, grid);
     function addCell(index) {
@@ -249,7 +264,9 @@ export function admitStoredStructure(rows) {
 
   for (const input of rows) {
     if (input.kind !== 'connection') continue;
-    const connection = {id: input.id, ...connectedLinks(input.links, objects)};
+    const connection = {id: input.id, ...connectedLinks(input.links, objects),
+      ...(input.label === undefined ? {} : {label:input.label})};
+    if (Object.hasOwn(input,'attributes')) connection.attributes = storedAttributes(input.attributes);
     relations.set(input.id, connection);
     for (const {source, target} of connection.links) {
       for (const id of [source, target]) {
@@ -259,7 +276,7 @@ export function admitStoredStructure(rows) {
     }
   }
 
-  for (const {kind, id, source, target} of rows) {
+  for (const {kind, id, source, target, label} of rows) {
     if (kind !== 'hierarchy') continue;
     const exists = ref => objects.has(ref) || grids.has(ref) || relations.has(ref);
     if (!exists(source) || !exists(target)) throw new Error('UNKNOWN_HIERARCHY_ENDPOINT');
@@ -268,7 +285,7 @@ export function admitStoredStructure(rows) {
     parents.set(target, source);
     if (!children.has(source)) children.set(source, []);
     children.get(source).push(target);
-    hierarchies.set(id, {id, source, target});
+    hierarchies.set(id, {id, source, target, ...(label === undefined ? {} : {label})});
   }
   const complete = new Set();
   for (const target of parents.keys()) {

@@ -75,13 +75,13 @@ export function prepareBenchmarkScene(fixture, mode, {fitPanelLabels = false} = 
     const gridIds = new Set(grids.map(grid => grid.id));
     for (const entry of appearance.layoutView.scene) {
       if (gridIds.has(entry.ref)) {
-        if (entry.definition) definitions.add(entry.definition);
-        for (const child of entry.children ?? []) definitions.add(child.definition);
-        for (const child of entry.cellOverrides ?? []) if (child.definition) definitions.add(child.definition);
+        if (entry.definition || entry.elements) definitions.add(entry.definition ?? entry);
+        for (const child of entry.children ?? []) definitions.add(child.definition ?? child);
+        for (const child of entry.cellOverrides ?? []) if (child.definition || child.elements) definitions.add(child.definition ?? child);
       }
     }
     const label = {
-      id: 'benchmark-text', kind: 'text', text: {input: 'valueText'}, fill: '#10243b',
+      id: 'benchmark-text', kind: 'text', text: formatText(500), fill: '#10243b',
       ...(fitPanelLabels ? {font: {size:'contain'}, frame: {inset: 2}} : {frame: {height: 20}}),
     };
     for (const id of definitions) {
@@ -89,11 +89,10 @@ export function prepareBenchmarkScene(fixture, mode, {fitPanelLabels = false} = 
       definition.elements.push(label);
     }
   }
-  const inputsById = new Map(fixture.initial.map(({objectId, inputs}) => [objectId, inputs]));
-  for (const objectId of panelIds) inputsById.set(objectId, {
-    level: .5, barVisible: usesBar, ...(usesText ? {valueText: formatText(500)} : {}),
-  });
-  const initial = Array.from(inputsById, ([objectId, inputs]) => ({objectId, inputs}));
+  const initial = panelIds.map(objectId => ({objectId, elements: [
+    {id: 'bar', visible: usesBar, frame: {heightFraction: .5}},
+  ]}));
+
   return {panelIds, usesBar, usesText, initial, formatText};
 }
 
@@ -103,10 +102,10 @@ export function decodeBenchmarkInputs(updates, {panelIds, usesBar, usesText, for
     const value = updates[offset + 1];
     changes.push({
       objectId: panelIds[updates[offset]],
-      inputs: {
-        ...(usesBar ? {level: value / 1000} : {}),
-        ...(usesText ? {valueText: formatText(value)} : {}),
-      },
+      elements: [
+        ...(usesBar ? [{id: 'bar', frame: {heightFraction: value / 1000}}] : []),
+        ...(usesText ? [{id: 'benchmark-text', text: formatText(value)}] : []),
+      ],
     });
   }
   return changes;

@@ -2,7 +2,7 @@
 
 2026-11-21. 현재 v1 전용 뷰어의 소유권과 검증 경로다. 제품 요구는 [합의 명세](SPEC.md), 저장 형식은 [v1 계약](STORAGE-V1.md), 완료 상태·실행 증거는 [진행 상태](STATUS.md), 실제 API는 [패키지 문서](../../packages/javascript/docs/README.md)를 따른다. 이전 PoC 구현 단계와 제거된 API는 Git 이력에 남아 있다.
 
-서비스는 `viewer.objects.update(id, patch)` 또는 `updateMany`로 입력·표시·배치·크기를 함께 변경한다. 코어는 한 묶음을 전부 검증한 뒤 한 번 수락한다. 표현 정의·순서 교체, 격자 이동·편집과 영구 저장 API는 후속 범위다.
+서비스는 `viewer.objects.update(id, patch)` 또는 `updateMany`로 요소 속성·표시·배치·크기를 함께 변경한다. 코어는 한 묶음을 전부 검증한 뒤 한 번 수락한다. 표현 정의·순서 교체, 격자 이동·편집과 영구 저장 API는 후속 범위다.
 
 ## 1. 구조 분석과 뷰어 초기화
 
@@ -14,7 +14,8 @@
 | 렌더와 선택 | `src/three-viewer.mjs`는 코어 변경을 구독하고 실제 표시 자원·보간값과 선택에 필요한 표시 경계만 보관한다. | 우선 순위는 코어의 표현 배열에서 한 번 만든다. 뷰어가 같은 순위를 이용해 그리고 선택한다. 서비스는 조회·업무 계산·영구 저장을 담당한다. |
 
 - 구조 표는 정규화한 레코드를 소유한다. 중첩된 격자 셀·관계 끝점도 호출자와 분리한다. 기존 객체/격자 좌상단, 로컬 양의 y 아래, 각도 도 단위 및 회전 행렬을 유지한다.
-- `stored-appearance.mjs`와 `tree-view.mjs`가 뷰별 표현을 투영하고 코어가 바인딩을 소유한다. 표현 정의는 정의마다 한 번 검증한다. 바인딩은 해당 정의와 예외를 참조한다. 예외는 기존 요소 ID에 따라 필요한 중첩 필드를 병합하고, 바뀐 요소의 자산 및 지원 속성을 검증한다. 예외가 없는 요소 자료는 공유하고 객체별 목표값은 따로 둔다.
+- `stored-appearance.mjs`와 `tree-view.mjs`가 뷰별 표현을 투영하고 코어가 바인딩을 소유한다. 저장된 `definition`은 문자열 참조만 받고 인라인 객체·장식은 `elements`를 직접 받는다. 상속·예외를 초기화 때 해석한 뒤 동일한 내부 표현으로 정규화하며 실행 중 갱신 경로는 유지한다. 표현 정의는 정의마다 한 번 검증한다. 바인딩은 해당 정의와 예외를 참조한다. 예외는 기존 요소 ID에 따라 필요한 중첩 필드를 병합하고, 바뀐 요소의 자산 및 지원 속성을 검증한다. 예외가 없는 요소 자료는 공유하고 객체별 목표값은 따로 둔다.
+- 같은 기준 정의와 같은 overrides는 초기화 때 해석 결과를 공유한다. 키 순서가 달라도 같게 처리하며 캐시는 해당 초기화에만 속한다. 실행 중 수정은 객체별로 분리하고 null 복원은 각 객체의 작성값을 따른다.
 - 배치도 scene의 중복 참조와 장식 ID 충돌은 거부한다. 결선 하나의 여러 링크는 순서대로 그린다. 트리에서는 같은 논리 ID가 여러 곳에 나타날 수 있고, `tree-view.mjs`가 화면 노드와 논리 ID의 대응을 관리한다. 구조 조회와 선택 이벤트는 원래 논리 ID를 유지한다. 표현 없는 구조 객체도 분석할 수 있다.
 - `/headless`는 Node에서 Three.js·뷰 상태·표현 모듈을 로드하지 않고, 입력에 `appearance`가 있어도 구조 필드만 읽는다. 뷰어는 루트 진입점에서 제공한다.
 
@@ -23,8 +24,9 @@
 ### 입력 묶음과 표시 목표
 
 1. 코어는 목록의 ID와 각 입력을 먼저 전부 검증한다. 잘못된 항목이 하나라도 있으면 코어 값·리비전·변경 통지가 모두 그대로다. 유효한 묶음은 한 리비전으로 반영한다. 같은 묶음에 ID가 반복되면 목록 순서대로 키를 병합한다. 여러 호출은 코어가 수락한 순서를 따른다.
-2. 누락 키는 유지, `null`은 명시 삭제, 숫자 `0`과 `false`는 유효값이다. `level → 0`은 막대 높이 0이고 입력 삭제 시 해당 막대는 숨긴다. 문구는 별도 슬롯으로 남으며 서비스가 `데이터 없음` 등을 전달한다. 입력 기반 텍스트나 색을 삭제하면 각각 빈 문자열, 초기 기본색으로 복귀한다. 네트워크 응답의 날짜·신선도 판단은 서비스가 한다.
-3. 정규화된 목표값은 코어 한 곳에서 유지한다. 뷰어는 변경 통지에서 ID와 영향을 모으고 프레임에서 해당 객체의 최신 목표를 읽는다. 예를 들어 같은 프레임 전에 `level: .4`, `valueText: "40 W"`, `level: .5`가 들어오면 한 객체에 `.5`와 `"40 W"`가 함께 반영된다. 그릴 값이 같으면 프레임 작업을 추가하지 않는다.
+2. 요소 ID별 중첩 속성은 부분 병합한다. 누락은 유지, `null`은 도면 기본값 복원, 숫자 0과 false는 실제 값이다. 바인딩 없이 `elements` 패치를 받으며 요소 종류·ID·순서는 고정이다.
+   최초 수락 때 전체 정의를 검증하고, 실행 중에는 이미 검증한 불변 하위 자료를 공유하며 변경된 필드만 재검증한다. 프레임과 글꼴 맞춤처럼 서로 의존하는 제약은 함께 확인한다. 병합 결과의 참조가 같으면 변경이 없으며, 같은 묶음에서 반복 수정한 요소가 원래 값으로 돌아가는 경우에만 전체 값 동등성을 확인한다.
+3. 정규화된 목표값은 코어 한 곳에서 유지한다. 뷰어는 변경 통지에서 ID와 영향을 모으고 프레임에서 해당 객체의 최신 목표를 읽는다. 같은 프레임 전에 막대 높이와 텍스트가 여러 번 바뀌면 요소별 최신 목표를 함께 적용한다. 그릴 값이 같으면 프레임 작업을 추가하지 않는다.
 4. 보간이 켜져 있으면 숫자 목표가 바뀔 때 마지막으로 그린 표시값에서 새 목표로 시작한다. 숫자 삭제와 비수치 값은 적용 대상 프레임에 즉시 적용한다. 문구만 바뀐 경우 진행 중인 막대 보간을 재시작하지 않는다. 숨김·LOD 중에도 코어는 최신 입력을 수락한다. 숨겼던 객체나 LOD로 가린 텍스트가 다시 보이는 첫 프레임에는 그동안 가렸던 요소의 최신 목표값을 즉시 표시한다.
 
 ### 프레임 발행과 입력
@@ -54,7 +56,7 @@
 | 카메라와 대상 맞춤 | `src/viewport.mjs`, `src/camera-geometry.mjs`, `src/view-bounds.mjs` | `tests/viewport.test.mjs`, `tests/camera-geometry.test.mjs`, `tests/view-bounds.test.mjs`. 화면 변경 시 `npm run test:browser` |
 | 선택, 포인터와 뷰별 강조 | `src/selection-*.mjs`, `src/pointer-observation.mjs`, `src/view-highlight.mjs` | 해당 `tests/*.test.mjs`; 화면 변경 시 `tests/selection-browser.mjs`, `tests/view-highlight-browser.mjs` |
 | 프레임 발행·배칭·글리프·백엔드 수명 | `src/three-viewer.mjs`, `src/rect-batch.mjs`, `src/glyph-atlas.mjs`, `src/three-backend.mjs` | `npm run test:browser`; 영향에 따라 `tests/frame-reentry.mjs`, `tests/schema-geometry-browser.mjs`, `tests/ordered-images.mjs` |
-| 공개 blueprint → v1 변환 | `src/convert.mjs` (`@conalog/patch-map/convert`) | `node --test tests/convert.test.mjs`와 패키지 소비 위젯 검증 |
+| 공개 blueprint → v1 변환 | `src/convert.mjs` (`@conalog/patch-map/convert`), `src/conversion-precision.mjs`, `src/blueprint-label.mjs`, `src/conversion-definitions.mjs`, `src/conversion-assets.mjs` | `node --test tests/convert.test.mjs`와 패키지 소비 위젯 검증 |
 | 로컬 배포본의 공개 ESM·타입 | `package.json`, `types/`, `tools/pack-local.mjs` | `npm run test:package`로 별도 소비자에 설치하고 Node·Chrome에서 확인 |
 | 기준 도면 기준 fixture 생성 | `tools/kuchinashi.mjs`, `tools/kuchinashi-v1.mjs` | `node --test tests/kuchinashi.test.mjs tests/kuchinashi-v1.test.mjs`와 원본 변환 손실 보고 |
 | 대형 갱신과 성능 계측 | `tools/benchmark-viewer.mjs`, `tools/benchmark-input-worker.mjs`, `tools/benchmark-protocol.json` | 아래 실행표와 패키지 문서의 실제 맵 명령 |
@@ -65,7 +67,7 @@ fixture 생성기와 벤치는 `tools/`에 두고 제품 모듈은 이를 import
 
 ## 4. 재현 가능한 성능 비교
 
-v1 문서와 별도 초기 입력을 같은 실행표로 사용한다. 입력은 `objects.updateMany`로 전달하며, 카메라 변경은 기존 뷰포트 프레임 경로를 사용한다. 원본 및 ×2의 ID·참조·상대 배치와 계측 경계는 벤치 도구가 소유한다. 전체 스냅샷과 픽셀 readback을 프레임 계측 중 반복하지 않는다. 정확성에 실패하면 대형 측정을 멈추고 수정한다.
+초기 요소 값을 담은 v1 문서와 같은 실행표를 사용한다. 입력은 `objects.updateMany`로 전달하며, 카메라 변경은 기존 뷰포트 프레임 경로를 사용한다. 원본 및 ×2의 ID·참조·상대 배치와 계측 경계는 벤치 도구가 소유한다. 전체 스냅샷과 픽셀 readback을 프레임 계측 중 반복하지 않는다. 정확성에 실패하면 대형 측정을 멈추고 수정한다.
 
 | 실행표 항목 | 초기 비교 설정과 통과 기준 |
 | --- | --- |

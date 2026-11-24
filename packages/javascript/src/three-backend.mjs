@@ -5,6 +5,7 @@ import {
   abs, attribute, dFdx, dFdy, float, fwidth, length, max, min, mix, positionGeometry, smoothstep,
   sRGBTransferOETF, step, texture, uniform, uv, varying, vec2, vec3, vec4,
 } from 'three/tsl';
+import {minimumGpuHeightDuration} from './height-motion.mjs';
 
 const orderedLayer = {
   side: DoubleSide, transparent: true, depthTest: false, depthWrite: false,
@@ -117,7 +118,7 @@ export function rectangleLayer(labelMap = null, {time = uniform(0), zoom = unifo
   const bounds = attribute('rectBounds', 'vec4');
   const shape = attribute('rectShape', 'vec4');
   const timing = attribute('rectTiming', 'vec4');
-  const fraction = time.sub(timing.z).div(max(timing.w.sub(timing.z), .001)).clamp(0, 1).toVar();
+  const fraction = time.sub(timing.z).div(max(timing.w.sub(timing.z), minimumGpuHeightDuration)).clamp(0, 1).toVar();
   const progress = fraction.mul(float(2).sub(fraction)).toVar();
   const height = mix(bounds.w, timing.x, progress);
   const x = positionGeometry.x.mul(bounds.z);
@@ -159,7 +160,7 @@ export function rectangleLayer(labelMap = null, {time = uniform(0), zoom = unifo
     : rectangle;
   const images = imageMaps.map((map, index) => {
     const image = texture(map, labelUV);
-    const color = vec4(sRGBTransferOETF(image.rgb.mul(fill.rgb)), image.a.mul(alpha));
+    const color = vec4(sRGBTransferOETF(image.rgb), image.a.mul(alpha));
     // Arithmetic selection keeps implicit texture derivatives out of divergent
     // control flow. Only ready maps enter this palette; the plain shader above
     // has no image sampling when this block has no repeated image assets.

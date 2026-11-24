@@ -59,7 +59,7 @@ export async function verifyOrderedLabels(page) {
       {kind: 'object', id: 'C', placement: {x: 190, y: 100, angle: 27}, bounds: {width: 100, height: 64}},
     ];
     const frame = {width: 70, height: 32};
-    const base = {id: 'base', kind: 'rect', fill: {input: 'background'}, alpha: .5,
+    const base = {id: 'base', kind: 'rect', fill: '#10243b', alpha: .5,
       radius: 6, border: {width: 2, color: '#3ac4d5'}};
     const trailing = {id: 'trailing', kind: 'rect', fill: '#22ff66', alpha: .3,
       frame: {height: 12, anchor: 'bottom'}};
@@ -94,13 +94,11 @@ export async function verifyOrderedLabels(page) {
       }
       return {differing, maximum};
     }
-    function textInputs(text) {
-      return {label: text, ...Object.fromEntries(words.map(word => [`show${word}`, word === text]))};
+    function textElements(text, oracle) {
+      return oracle ? words.map(word=>({id:`title${word}`,visible:word===text})) : [{id:'title',text}];
     }
     function update(texts) {
-      const changes = ids.map((objectId, index) => ({objectId, inputs: textInputs(texts[index])}));
-      viewer.objects.updateMany(changes);
-      reference.objects.updateMany(changes);
+      for (const unit of [viewer,reference]) unit.objects.updateMany(ids.map((objectId,index)=>({objectId,elements:textElements(texts[index],unit===reference)})));
     }
     function camera(zoom) {
       for (const unit of [viewer, reference]) unit.diagnostics.setCamera({animation: false, pan: {x: 20, y: 20}, zoom});
@@ -129,18 +127,18 @@ export async function verifyOrderedLabels(page) {
       viewer = createDiagnosticViewer(host, {
         backend: window.patchmapBackend, capture: true, pixelRatio: 1, initialCamera: {pan: {x: 20, y: 20}, zoom: 1},
         document: {schemaVersion: 1, structure, appearance: {definitions: {panel: {elements: [base,
-          {id: 'title', kind: 'text', text: {input: 'label'}, fill, frame}, trailing]}}, layoutView: {scene}}},
+          {id: 'title', kind: 'text', text: "", fill, frame}, trailing]}}, layoutView: {scene}}},
       });
       viewer.on('click', event => picked.push(event.objectId));
       reference = createDiagnosticViewer(referenceHost, {
         backend: window.patchmapBackend, capture: true, pixelRatio: 1, initialCamera: {pan: {x: 20, y: 20}, zoom: 1},
         document: {schemaVersion: 1, structure, appearance: {assets, definitions: {panel: {elements: [base,
           ...words.map(word => ({id: `title${word}`, kind: 'image', asset: word, frame,
-            visible: {input: `show${word}`}})), trailing]}}, layoutView: {scene}}},
+            visible:false})), trailing]}}, layoutView: {scene}}},
       });
       const colors = ['#d12d38', '#2244cc', '#188843'];
       for (const unit of [viewer, reference]) unit.objects.updateMany(ids.map((objectId, i) =>
-        ({objectId, inputs: {...textInputs('MMMM'), background: colors[i]}})));
+        ({objectId,elements:[...textElements('MMMM',unit===reference),{id:'base',fill:colors[i]}]})));
       await Promise.all([window.waitForCanvas(viewer), window.waitForCanvas(reference)]);
       const deadline = Date.now() + 10000;
       while (!reference.diagnostics.snapshot().assets.every(asset => asset.ready)) {
@@ -155,7 +153,7 @@ export async function verifyOrderedLabels(page) {
       // An overlap pixel in transparent glyph padding still contains both backgrounds.
       const overlap = Array.from(expected.slice((45 * 240 + 70) * 4, (45 * 240 + 70) * 4 + 4));
       // Hide only oracle glyphs: the full comparison must contain real colored ink.
-      reference.objects.updateMany(ids.map(objectId => ({objectId, inputs: textInputs('')})));
+      reference.objects.updateMany(ids.map(objectId => ({objectId, elements: textElements('',true)})));
       step();
       const empty = pixels(reference);
       let ink = 0;
@@ -202,9 +200,7 @@ export async function verifyOrderedLabels(page) {
       test.camera(.3);
       test.step();
       // Oracle images do not implement text LOD, so hide them explicitly.
-      test.reference.objects.updateMany(['A', 'B', 'C'].map(objectId => ({objectId, inputs: {
-        showMMMM: false, showWWWW: false, showIIII: false,
-      }})));
+      test.reference.objects.updateMany(['A', 'B', 'C'].map(objectId => ({objectId, elements: ['MMMM','WWWW','IIII'].map(word=>({id:`title${word}`,visible:false}))})));
       test.step();
       result.lodHidden = {...test.compare(), retained: test.textures().size, releases};
       test.update(['MMMM', 'MMMM', 'MMMM']);

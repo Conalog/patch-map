@@ -121,7 +121,7 @@ try {
         const shape = v.diagnostics.core.object(specimen.panel);
         const members = v.structure.serialMembersOf(specimen.connection);
         // Connection values can arrive before mount and after the first published frame.
-        v.objects.update(specimen.connection, {inputs: {liveName: 'initial'}});
+        if (view === 'treeView') v.objects.update(specimen.connection, {elements:[{id:v.objects.get(specimen.connection).appearance.elements.find(e=>e.kind==='text').id,text:'initial'}]});
         await v.ready;
         const firstCamera = v.diagnostics.snapshot().camera;
         const nextFrame = async action=>{
@@ -183,11 +183,11 @@ try {
       const published = await page.evaluate(async specimen=>{
         const {v,picks,pixel,nextFrame}=window.observed;
         await nextFrame(() => v.objects.updateMany([
-          {objectId: specimen.connection, inputs: {liveName: 'next'}},
+          ...(v.objects.get(specimen.connection).appearance.kind === 'elements' ? [{objectId:specimen.connection,elements:[{id:v.objects.get(specimen.connection).appearance.elements.find(e=>e.kind==='text').id,text:'next'}]}] : []),
           {objectId: specimen.panel, visible: false},
         ]));
         const hidden=pixel(), camera=v.diagnostics.snapshot().camera;
-        return {picks,hidden,camera,connectionValue:v.diagnostics.core.values(specimen.connection).liveName};
+        return {picks,hidden,camera,connectionValue:v.objects.get(specimen.connection).appearance.elements?.find(e=>e.kind==='text')?.text};
       },specimen);
       assert.deepEqual(published.picks,[specimen.panel]);
       assert.notDeepEqual(mount.pixel,published.hidden,'owner must contribute visible pixels at the picked location');
@@ -202,7 +202,7 @@ try {
         close(mount.fitted.center[i],mount.expectedFit.centerWorld[i]);
         close(mount.focused.center[i],mount.expectedCenter[i]);
       }
-      assert.equal(published.connectionValue,'next');
+      assert.equal(published.connectionValue,view==='treeView'?'next':undefined);
       assert.equal(mount.backend,backend);
       assert.ok(mount.members.includes(specimen.panel));
       if (specimen.name==='kuchinashi') {

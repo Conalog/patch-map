@@ -30,7 +30,7 @@ const viewer = createViewer(document.getElementById('map'), {
 const members = viewer.structure.serialMembersOf('string');
 viewer.on('click', ({objectId}) => console.log(objectId, viewer.objects.get(objectId)));
 viewer.on('error', reportError);
-viewer.objects.update(members[1], {inputs: {output: 0.64}});
+viewer.objects.update(members[1], {elements: [{id: 'bar', frame: {heightFraction: 0.64}}]});
 await viewer.ready;
 // When the host unmounts, call viewer.dispose().
 ```
@@ -48,26 +48,23 @@ go directly into `createViewer`.
 import {convertBlueprint} from '@conalog/patch-map/convert';
 import {createViewer} from '@conalog/patch-map';
 
-const {document, initialInputs, losses} = convertBlueprint(blueprint, {
+const {document, losses} = convertBlueprint(blueprint, {
   resolveColor: value => value === 'brand' ? '#1875bb' : value,
   resolveImage: key => key === 'equipment' ? '/icons/equipment.svg' : key,
 });
 const viewer = createViewer(host, {document, view: 'layoutView'});
-for (const {objectIds, inputs} of initialInputs) {
-  viewer.objects.updateMany(objectIds, {inputs});
-}
 await viewer.ready;
 ```
 
 `document` is the serializable v1 layout. Identical ordered element definitions
-are shared. Element IDs are generated within each definition, and structural IDs
-are preserved. `initialInputs` groups objects with identical authored input
-values for seeding the viewer before the first frame. Later changes use the
-viewer’s object APIs. Inspect `losses` (entries with `id`, `field` and
+are shared. A definition used once is emitted as scene `elements` without a definition wrapper; grid templates
+used by multiple cells remain shared. Element IDs are preserved when inlining,
+and structural IDs are preserved. Elements store their initial values directly. Later changes use
+object and element IDs through the viewer’s object APIs. Inspect `losses` (entries with `id`, `field` and
 `reason`) for approximations or omitted content. The importer supports groups,
 layers, grids, items, standalone images/text/rectangles and connections. Owner
 transforms accept `attrs.angle` in degrees and `attrs.rotation` in radians.
-Stored placement contains `x`, `y` and `angle`. Legacy `attrs.scaleX` and
+Stored placement contains `x`, `y` and an optional nonzero `angle`. Legacy `attrs.scaleX` and
 `attrs.scaleY` are omitted during import. Values other than `1` are reported in
 `losses`. Set dimensions through object `bounds` or grid `cellBounds`.
 Metadata fields are written directly to the converted object or grid
@@ -79,6 +76,17 @@ IDs. The legacy scoped parent path resolves to a hierarchy edge from the MPPT to
 the original connection. Distinct nodes whose IDs collide in the v1 namespace
 get numeric suffixes and conversion diagnostics.
 Other inverter specification fields are preserved.
+For scene object references, `visible` and `selectable` fall back to the chosen
+definition and then to `true`. The converter omits redundant `true` flags and
+keeps explicit `false` for hidden or nonselectable content.
+Complete converted elements omit neutral defaults such as `visible: true`,
+zero frame offsets/insets, center anchoring, square corners,
+`wrap: 'none'` and `overflow: 'clip'`. Opaque lines omit `alpha: 1`.
+Colors, text (including empty strings), font sizes, dimensions and authored bar
+`heightFraction` remain explicit. Partial overrides are not compacted.
+Lines with the same width, cap, join and alpha share one named line definition.
+Different colors are stored as scene `overrides.color`; a color common to the
+whole group is stored once in the definition. A line style used once stays inline.
 Imported hierarchy rows have generated 15-character alphanumeric Nano IDs.
 The importer uses the child ID and checks for collisions with existing IDs.
 Changing only the parent keeps the hierarchy ID stable.
@@ -92,7 +100,7 @@ uses Pixi's default of 16. `wordWrap: true` enables word wrapping,
 or character wrapping with `breakWords: true`. Legacy ellipsis maps to v1
 ellipsis. Inspect `losses` for differences such as a visible overflow, an
 independent wrap width, custom fonts and line metrics. Standalone Pixi text with
-no authored size becomes a content-sized decoration and a legacy auto-font
+no authored size becomes a content-sized structural object and a legacy auto-font
 range uses its minimum size, as it does in Pixi without a content frame.
 The importer combines inherited and authored Pixi `attrs.alpha` into element
 `alpha`. For text, it also multiplies the result by `style.alpha`. Connections
@@ -110,25 +118,35 @@ to position its lines within the frame (see [Text elements](#text-elements)).
 Hosts may supply `lineColor` for unstyled connections and
 `componentStyle(item, component)` to return optional sizing `bounds`, `inset`,
 partial `frame`, text options `font`, `wrap`, `overflow`, `fitAlign`, or
-`imageVariants` (each with `source`, optional
-`tint` and partial `frame`). Host-specific approximations can append
+`imageVariants` (each with `source` and an optional partial `frame`). Host-specific approximations can append
 `losses: [{field, reason}]`. Import also returns a `targets` Map keyed by the
 original IDs with component bindings for applying later source-format updates.
 These bindings retain the original component IDs used by the host adapter.
-Converted inputs use role names such as `backgroundFill`, `barVisible`, `barFill`,
-and `barHeight` (a fraction between 0 and 1). Within one definition, repeated
-roles are numbered in render order (`barHeight`, `bar2Height`, and so on).
-Consumers translating source updates can read the exact keys from each
-`componentBindings[].inputKeys` and the visibility keys for fixed images from
-`componentBindings[].variants`. Each object or grid cell supplies its own values.
+Converted element IDs use component role names such as `background`, `bar`,
+`text` and `icon`. Repeated roles are numbered within the definition.
+Each `componentBindings[]` entry maps the original component ID to the
+`elementIds` actually created and any image `variants`. It includes
+`elementId` when conversion creates a primary element. A component can have
+only variants or no rendered elements. Each object or grid cell can update
+its own converted elements.
 `resolveColor(value)` and `resolveAsset(source)` on the result use the same color
 policy and asset references as the import. Use `resolveImageSource(source)` to
 resolve an image URL or a built-in reference for runtime use. Pixi aliases for
 the five built-in icons default to their `builtin:` references. A host resolver
 can supply a custom image source for an alias.
-The importer writes an image source used by a single element directly into the
-definition. When multiple elements reference the same source, it registers
-the source once in `appearance.assets`.
+The importer writes a source used once directly into its inline element or
+element override. When multiple serialized fields reference the same source,
+it registers the source once under a readable role name such as `edge` or
+`inverter` in `appearance.assets`. Name collisions use numbered suffixes. Runtime bindings use the
+same asset references, and `asset: null` restores each object's effective authored source.
+
+Standalone images, rectangles and text are structural objects. Their scene entries use `ref`; object placement and bounds are never stored in element scene entries. Natural-size text can omit either structural bounds axis. It remains addressable by the same object and element APIs, including bounds updates. The converter keeps standalone shapes non-selectable with `selectable: false`.
+
+Conversion rounds numeric document and target fields to two decimal places, including opaque attribute values; decimal ties round away from zero (`10.075 → 10.08`, `-10.075 → -10.08`). It preserves strings and runtime update precision. Positive bounds or font sizes that round to zero are rejected. Only actual numeric values are rounded; text, IDs and URLs are unchanged.
+
+The importer preserves connection attributes, including `display: 'string'` for string circuits, and omits empty `attributes`. A standalone image's element ID is `image`; a standalone rectangle uses `rect`. Internal object components retain role IDs such as `icon` and `background`; runtime consumers use the returned component bindings.
+
+Shared object definition names come from their source display classification (`edge`, `combiner`, `inverter`, `panel`) or primitive kind. Only asset, fill and border-color differences are factored into the existing `overrides.elements`; element ID, kind, order, geometry, text, font, alpha and visibility must match. Field presence must match too. Shared equipment roles use `equipment`; other mixed roles use `object`. Named shared image definitions contain layout only: every scene binding supplies each image asset through `overrides.elements`, even when the asset is the same. An unresolved asset-less binding is rejected; inline images still require `asset`. Composition differences keep separate definitions with numbered suffixes. Definition names and structural IDs have separate roles.
 
 ## Image elements
 
@@ -136,63 +154,64 @@ the source once in `appearance.assets`.
 const waiting = {id: 'waiting', kind: 'image', asset: 'builtin:loading'};
 const plan = {id: 'plan', kind: 'image', asset: '/images/site-plan.png'};
 const status = {id: 'status', kind: 'image',
-  asset: {input: 'iconSource', fallback: '/images/default-device.svg'},
-  tint: {input: 'iconColor', fallback: '#fff'}};
-viewer.objects.update('inverter-1', {inputs: {iconSource: 'builtin:warning', iconColor: '#f00'}});
+  asset: '/images/default-device.svg'};
+viewer.objects.update('inverter-1', {elements: [
+  {id: 'status', asset: 'builtin:warning'},
+]});
 ```
 
 The installed package includes `builtin:object`, `builtin:device`,
-`builtin:loading`, `builtin:warning` and `builtin:wifi`. Use those references
-directly as literals, fallbacks, or input values. These fields also accept names
-in `appearance.assets`, HTTP(S) URLs, root-relative paths, image data URLs,
-and blob URLs. A replacement appears
-once loaded. Tint multiplies the source pixel color and defaults to white.
-Deleting a bound input with `null` restores its fallback.
+`builtin:loading`, `builtin:warning` and `builtin:wifi`. Image sources also
+accept names in `appearance.assets`, HTTP(S) URLs, root-relative paths,
+image data URLs and blob URLs. A replacement appears once loaded.
+Images preserve their source pixel colors; image definitions and patches reject `tint`.
+Legacy non-white image tint is omitted with a conversion loss.
+An element patch with `asset: null` restores its authored image.
 
 ## Text elements
 
 ```js
 const powerLabel = {
-  id: 'power', kind: 'text', text: {input: 'watts'}, fill: '#fff',
+  id: 'power', kind: 'text', text: '0 W', fill: '#fff',
   frame: {inset: 4}, font: {size: {min: 8, max: 14}},
   wrap: 'none', overflow: 'clip',
 };
 const equipmentName = {
-  id: 'name', kind: 'text', text: {input: 'name'}, orientation: 'readable',
+  id: 'name', kind: 'text', text: 'INV 01', orientation: 'readable',
   font: {size: 9}, wrap: 'word', overflow: 'ellipsis', fitAlign: 'top',
 };
 const note = {
-  id: 'note', kind: 'text', text: {input: 'note'},
+  id: 'note', kind: 'text', text: 'Note',
   frame: {width: '75%', height: 'auto', anchor: 'left-top'},
   wrap: 'word', fitAlign: 'left-top',
 };
-// A layoutView.scene decoration with no outer bounds.
-const zoneName = {id: 'zone-a', kind: 'text', placement: {x: 20, y: 16}, text: 'A 구역'};
+// Structure owns placement; the referenced scene owns the text element.
+const zoneObject = {kind:'object',id:'zone-a',placement:{x:20,y:16}};
+const zoneName = {ref:'zone-a',elements:[{id:'label',kind:'text',text:'A 구역'}]};
 ```
 
 | Option | Values and behavior |
 | --- | --- |
-| `text` | A string (including empty) or exactly `{input: name}` with a nonempty string name. Omission produces empty text. Runtime input values retain their existing conversion behavior. |
-| `fill` | The final text color as a CSS color string or an input binding, such as `{input: 'labelColor'}`. Defaults to `'#10243b'`. |
-| `alpha` | A number from 0 to 1 or an input binding such as `{input: 'fade'}`. The same field applies to rectangles and images. See [Element alpha](#element-alpha). |
+| `text` | A string, including empty. Omission produces empty text. |
+| `fill` | The final text color as a CSS color string. Defaults to `'#10243b'`. |
+| `alpha` | A number from 0 to 1. The same field applies to rectangles and images. See [Element alpha](#element-alpha). |
 | `frame.width`, `frame.height` | Set each axis independently. Omit it to use the inset-adjusted outer size, or the content size if the outer size is absent. Use `'auto'` to size to content even inside an owner. A number sets a size in diagram units. A percentage requires an outer size on that axis. |
-| `font.size` | A positive number fixes the size in diagram units. `{min, max}` selects the largest size that fits both frame dimensions, bounded by the positive limits. `'contain'` fits the block without a size limit. Both fit modes require two frame dimensions that can be resolved before measuring the text. Use `{input: 'labelSize', fallback: 14}` to update the fixed size at runtime. |
+| `font.size` | A positive number fixes the size in diagram units. `{min, max}` selects the largest size that fits both frame dimensions, bounded by the positive limits. `'contain'` fits the block without a size limit. Both fit modes require two frame dimensions that can be resolved before measuring the text. Update `font.size` through an element patch. |
 | `wrap` | `'none'` (default) keeps authored lines. `'word'` adds breaks at breakable spaces and keeps unbroken tokens together. `'char'` allows breaks between grapheme clusters, including combined emoji. All three honor explicit line breaks. |
 | `overflow` | `'clip'` (default) crops excess ink at the frame. `'ellipsis'` shortens a line that exceeds its width and marks the last visible line when additional lines exceed the height. A frame narrower than the ellipsis leaves that line blank. |
 | `fitAlign` | Aligns each line horizontally within the inset frame and the whole block vertically. Defaults to `'center'` and accepts the same edges and corners as `frame.anchor`. With `'left-top'`, a long equipment name and a short status on the next line both start at the left edge, even if the name is clipped. |
 
-`wrap` and `overflow` also accept `{input, fallback}`. Invalid or absent
-runtime style inputs use the authored fallback or the field default.
+Text style fields can be updated through an element patch.
 
 The example equipment name uses `readable`. With the camera at 0° and its owner at 135°,
 the name reads at −45°. With its owner at 0°, rotating the camera by 180° turns the name
 through 180° on screen. The half-turn correction uses diagram coordinates.
 
 Auto width fits the widest authored line. Auto height grows with the lines
-produced by wrapping at the resolved width. Text-only decorations can omit either
+produced by wrapping at the resolved width. Text-only objects can omit either
 or both outer bounds. The frame starts at the placement on an axis without outer
 bounds, plus its inset and offset. When outer bounds exist, `frame.anchor`
-positions the frame within them. Camera fit includes auto-sized decoration frames.
+positions the frame within them. Camera fit includes auto-sized text frames.
 
 Zoom scales text along with the drawing. Text measurement and both raster paths
 use the bundled Fira Code 6.2 Variable at weight 600 and a 1.25 em line advance.
@@ -203,16 +222,15 @@ frame fields when admitting the document.
 
 ## Element alpha
 
-Rectangles, text and images accept `alpha: 0.5` or a binding such as
-`alpha: {input: 'fade'}`. A binding uses the latest value on the frame that
-applies the update. Finite runtime numbers are clamped to `[0, 1]`. Missing or
-non-numeric values use the default of `1`. Element alpha multiplies the alpha of
-text ink and image pixels. Use `visible` to control visibility and selection
-participation. Connection and polyline styles accept a numeric `alpha`.
+Rectangles, text and images accept a finite numeric `alpha` in `[0, 1]`.
+Omission defaults to `1`. Runtime `null` restores the authored alpha or this default.
+Element alpha multiplies the alpha of text ink and image pixels. Use `visible`
+to control visibility and selection participation. Connection and polyline styles
+accept a numeric `alpha`.
 
 ```js
-const label = {id: 'status', kind: 'text', text: 'Standby', alpha: {input: 'fade'}};
-viewer.objects.update('inverter-1', {inputs: {fade: 0.5}});
+const label = {id: 'status', kind: 'text', text: 'Standby', alpha: 1};
+viewer.objects.update('inverter-1', {elements: [{id: 'body', alpha: 0.5}]});
 ```
 
 ## Headless structure queries
@@ -229,19 +247,21 @@ const orderedPanelIds = structure.serialMembersOf(stringId);
 
 Each result is detached. The standalone structure keeps the data it was created from. Use `viewer.structure` to query the state of an open view after `viewer.objects.update()`.
 
+Each structural object, grid, connection and hierarchy record accepts an optional string `label`. Empty and duplicate names are valid; IDs remain the identity. Read it through `structure.get(id)?.label` or `objects.get(id)?.structure?.label`. Labels do not populate appearance text, and grid names are not inherited by generated cells. The blueprint importer promotes legacy names to this root field, preferring `label`, then `attrs.label`, then `attrs.metadata.label`, and removes the duplicate attribute field.
+
 ## Reading objects and connections
 
 ```js
 const cell = viewer.objects.get('roof.0.2');
 cell.structure;   // {kind: 'cell', id, gridId, row, column, placement, bounds}
 cell.appearance;  // {kind: 'elements', visible, elements} in this view
-cell.inputs;      // {output: 0.64}
+cell.appearance.elements; // Effective element values, including runtime patches
 const circuits = viewer.structure.connectionsOf('roof.0.2');
 const links = viewer.structure.get(circuits[0]).links;
 ```
 
-- `objects.get(id)` reads detached copies of the latest accepted structure, effective appearance and inputs. Input bindings in authored elements remain expressions. A hidden binding has `visible: false`. A structure with no representation in this view has `appearance: undefined`. Connections in a layout use `{kind: 'line', visible, style}`; coordinate decorations use `{kind: 'polyline', visible, points, style}`.
-- A layout decoration has `structure: undefined`. An input owner starts with `inputs: {}`. A row which cannot receive inputs has `inputs: undefined`. An unknown ID or an empty grid cell returns `undefined` for the whole lookup. A repeated tree node identifies the original logical object. Its structural placement always refers to the source drawing.
+- `objects.get(id)` reads detached copies of the latest accepted structure, effective appearance and element values. Optional element defaults can remain omitted in these records; for example, read visibility as `element.visible ?? true`. A hidden binding has `visible: false`. A structure with no representation in this view has `appearance: undefined`. Connections in a layout use `{kind: 'line', visible, style}`; coordinate decorations use `{kind: 'polyline', visible, points, style}`.
+- Standalone rectangles, images and text have structural object IDs too. Only coordinate polylines have `structure: undefined`. An unknown ID or an empty grid cell returns `undefined` for the whole lookup. A repeated tree node identifies the original logical object.
 - `structure.get(id)` reads just the kind-tagged structure. Enumerate occupied cell IDs with `cellsOf(gridId)`, explicit hierarchy edges with `parentOf(id)` and `childrenOf(id)`, and incident connection IDs with `connectionsOf(id)`. `serialMembersOf(id)` returns the directed path in endpoint order, `null` for a nonlinear connection and `undefined` for any other ID. Empty list queries return `[]`. Headless `createStructure(doc)` supports the same six methods.
 
 ## Camera and viewport
@@ -267,59 +287,83 @@ stop();
 - `viewer.camera.configure({zoomLimits: [min, max], wheel: {activationModifier: 'control'}})` constrains scale and requires Ctrl or ⌘ to activate wheel zoom. The mount options under `camera` accept the same settings. The default interactive range of 0.1–8 accommodates scales established by content fitting. Wheel zoom keeps the cursor anchor fixed and leaves native scrolling available if rejected or at a limit.
 - `camerasettled` fires after 100 ms of quiet following submission. Its `screenBounds` is the visible area's enclosing world rectangle in left/top/right/bottom order.
 
-## Updating objects
+## Stored scene appearances
 
-Use `viewer.objects.update(objectId, patch)` for one logical ID. Use
-`updateMany(ids, patch)` to apply the same change to a list of IDs, or
-`updateMany(rows)` when each object has its own changes. Each row is
-`{objectId, ...patch}`.
+`definition` accepts a shared definition name only. Inline object
+entries write `elements` directly, including explicit local IDs for a single
+text or image. A scene entry cannot combine `definition` with inline `elements`,
+or attach `overrides` to its own inline presentation.
 
 ```js
-viewer.objects.update('roof.0.2', {inputs: {output: 0.64}});
-viewer.objects.updateMany(viewer.structure.cellsOf('roof'), {visible: false});
-viewer.objects.updateMany([
-  {objectId: 'roof.0.0', inputs: {output: 0}},
-  {objectId: 'roof.0.2', inputs: {output: null}},
-]);
+{ref: 'panel', elements: [{id: 'bar', kind: 'rect', fill: '#008800'}]}
+{ref: 'other', definition: 'panelStyle', overrides: {elements: [{id: 'bar', fill: '#ff0000'}]}}
+{ref: 'title', elements: [{id: 'caption', kind: 'text', text: 'Area'}]}
+```
 
-// For an inverter whose text element reads {input: 'label'}.
+Grid cells and tree nodes can inherit a default presentation and supply only
+`overrides`. Element overrides match existing IDs and retain element order and
+kind. Overrides cannot specify definition or element `kind`, including an unchanged kind. Stored overrides are partial authored values; runtime `null` resets to the
+initial value after those overrides have been applied.
+
+An inline connection writes `{ref: 'wire', kind: 'line', width: 4, color: '#112233'}`.
+Shared line styles use `{ref: 'wire', definition: 'line1', overrides: {color: '#112233'}}`.
+Polylines use their existing `kind: 'polyline'` and `points`, with either direct
+style fields or a shared definition reference. Reference and inline style fields
+are mutually exclusive. Definitions resolve when opening a view; changing the
+source document does not modify an already open viewer.
+
+## Updating objects
+
+Use `viewer.objects.update(objectId, patch)` for one logical ID,
+`updateMany(ids, patch)` for the same change across objects, or
+`updateMany([{objectId, ...patch}])` for different changes.
+
+```js
 viewer.objects.update('inv', {
   bounds: {width: 60, height: 70},
-  inputs: {label: 'INV 01'},
+  elements: [
+    {id: 'bar', fill: '#138476', frame: {heightFraction: 0.64}},
+    {id: 'text', text: '640 W', font: {size: 12}},
+    {id: 'icon', frame: {inset: {top: 8}}},
+  ],
 });
+viewer.objects.update('inv', {elements: [{id: 'bar', fill: null}]});
 ```
 
 | Patch field | Meaning |
 |---|---|
-| `inputs` | Values keyed by names chosen in the appearance definition. Accepts finite numbers, strings, booleans and `null`. Omitted keys retain their values, `null` clears a key, and 0 sets a numeric zero. A definition can bind an individual element's visibility or height. Unknown input names are kept until cleared. |
-| `animate` | Optional boolean. Set to `false` to apply the supplied height inputs on their first frame without interpolation, including when resending the current target of an active animation. Applies to each row in a batch. |
-| `visible` | Boolean controlling the object's entire bound representation in this view, including repeated occurrences of its logical ID in the tree. Hiding a layout object preserves its values and its connections. |
-| `placement` | A partial `{x, y, angle}` for a placed layout object or a standalone decoration with placement. Each supplied coordinate must be finite. |
-| `bounds` | Both `width` and `height` in diagram units, finite and positive. Resizing uses the object's existing top-left pivot. Cells, decorations, unplaced equipment and tree nodes retain their authored or projected geometry. |
+| `elements` | Existing elements selected by their local `id`. Nested fields merge. Omitted fields retain their values. `null` restores the corresponding authored field, including scene or cell overrides. A field absent from the authored element returns to its field default. |
+| `animate` | `false` immediately applies the supplied element heights, including an active animation's unchanged target. |
+| `visible` | The entire object's visibility in this viewer, including repeated tree occurrences. |
+| `placement` | Partial `{x, y, angle}` for placed layout objects. |
+| `bounds` | Positive finite `width` and `height` for placed layout objects. |
 
-Each call validates every field and ID before committing. On a validation error
-all prior values and the revision remain intact. Repeated rows for the same ID
-apply in order, with the last supplied value winning for each key or field.
-The core publishes at most one accepted revision per call. A subscriber's
-exception is reported after the accepted change. An update affects this viewer's
-runtime. The host owns persistence and can pass shared inputs to each open view.
+Element patches support the scalar and nested fields of the element's kind,
+including frame, inset, alpha, text, font, image asset and rectangle tint.
+Element IDs, kinds, membership and order are fixed for the lifetime of the view.
+Element IDs need to be unique within their definition. A missing element ID
+or invalid final field rejects the entire batch before any state changes.
+Stored definitions and unaffected objects retain their shared data. An omitted `font.size` uses 14; an omitted rectangle border width/color uses 0/white. Clearing an unauthored nested style restores those field defaults.
+A patch only changes this viewer's runtime. The host owns persistence.
 
-The viewer option `animationMs` sets how long a rectangle or image takes to
-reach a new numeric `frame.heightFraction` with quadratic ease-out. It defaults
-to 0 (immediate). If repeated rows supply the same input, the last row controls
-both its target and whether it animates.
-A text label shows the new value on the first frame that applies the update,
-even when a bar uses the same input. A change used only for text ends there.
+Repeated rows merge in order by object ID, element ID and nested field.
+The last row supplying an element's `frame.heightFraction` (or resetting its whole `frame`) controls its animation flag. Style-only patches keep an active height animation running.
+The viewer's `animationMs` uses quadratic ease-out for rectangle and image
+`frame.heightFraction` changes. Its default is 0. Text changes apply immediately.
+For readable rectangles, the effective authored frame selects the rotation
+pivot for all runtime height patches, including resets.
+Definitions store literal values. Input binding expressions and `inputs`
+updates are rejected.
 
 Subscribe with `viewer.on('objectschange', ({revision, ids}) => …)` to refresh an open inspector. Each event gives the accepted revision and distinct logical IDs. Reentrant changes are delivered in revision order. A query inside a listener reads the latest accepted state. All `viewer.on` calls return an unsubscribe function. Post-mount rendering failures raise `error` with the error object and close the view. Startup failures reject `ready`.
 
 ### Updating an object's layout
 
-With a compound update the object's new placement or size and its dependent
-inputs reach the same submitted frame. Numeric bars can still animate toward
+With a compound update the object's new placement or size and its element
+patches reach the same submitted frame. Numeric bars can still animate toward
 their new targets. The object's selection outline, pointer hits and attached
 lines follow the submitted geometry. Selection and camera stay in place.
-Subsequent `focus` and `fit` commands read the updated bounds. Large inputs-only
+Subsequent `focus` and `fit` commands read the updated bounds. Large element-only
 batches may continue across several frames.
 
 ## Selection and host input
@@ -425,7 +469,7 @@ number from 0 through 1. Invalid input preserves the previous highlight.
 The multiplier applies to each object's or grid cell's elements in paint order,
 including text and images. A tree node uses its original structural ID for
 every occurrence. In the layout, callers list the cells they want to highlight.
-Selection outlines, independent decorations and connecting lines keep their
+Selection outlines and connecting lines keep their
 original appearance. A dimmed node retains its existing hit behavior even at
 zero opacity. Highlighting is local to each mounted view and leaves selection,
 camera and stored data intact. The next submitted frame uses the latest set.
@@ -472,26 +516,18 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
   Pointer selection uses the placement, visibility, order and camera submitted
   by the last successful frame. The diagnostic `core.hit` reads current core state.
   The current PoC checks repeated scene entries during admission. The public policy for multiple bindings of one ref is open.
-- `objects.updateMany([{objectId, inputs}])`: validate whole batch before changing state;
-  omitted input keys retain prior values; **null explicitly clears a key**;
-  numeric 0 remains valid. An absent height input hides only that bar. The
-  service chooses how to display missing labels and icons.
-  Repeated objects merge by key in input order. A rejected batch preserves core
-  values and revision. Identical inputs and keys without render dependencies
-  do not schedule a frame. Core subscribers receive accepted revisions in
-  order, including changes made by another subscriber. Queries in a listener
-  read the latest accepted state. Listener failures propagate to the outermost
-  setter after the remaining notifications have been delivered.
-- Per-object input slots drive rect height/fill, text and visibility. Shared
-  definitions share dependencies and keep independent input values. Stored
-  `overrides.elements` matches by element ID, merges partial nested fields and
-  preserves element order.
+- `objects.updateMany([{objectId, elements}])` validates the whole batch,
+  merges nested fields, preserves omitted properties and restores authored
+  fields with `null`. Changed element IDs identify renderer work.
+  Reentrant subscribers retain revision order and detached notification data.
+- Shared element definitions retain per-object runtime changes.
+  Stored `overrides.elements` matches by element ID and preserves order.
 - Runtime visibility overrides are removed when an object returns to its
   authored visibility. The service owns the original structure and appearance
   documents for editing and persistence. `paintPlan()` returns a detached
   drawing sequence and effective bindings. Flattening consumes grid groups
   and omits unused definitions.
-- Effective input keys invalidate their dependent elements. The renderer merges
+- Changed element IDs invalidate their corresponding elements. The renderer merges
   pending changes per object and processes them in queue order with a 2 ms
   value-preparation budget. A stationary frame starting with more than 1,024
   pending objects uses 5 ms to drain a bulk update. Placement also marks attached
@@ -502,7 +538,7 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
   labels share a texture and they form a majority of the block's visible labels,
   their quads occupy their original positions in the rectangle runs. A block can
   also draw up to two ready image textures used by multiple elements in that
-  block. Each instance keeps its original paint position, tint and highlight.
+  block. Each instance keeps its original paint position, source colors, alpha and highlight.
   Toggling a repeated icon updates its instance slot. Other visible images
   and labels with separate textures interrupt the run at their paint position.
   Blocks using the same label texture share one mixed material. Each run stores
@@ -604,11 +640,20 @@ node tools/benchmark-viewer.mjs --protocol tools/benchmark-protocol.json \
 
 Run the local server for the browser and benchmark commands. Results are written under
 `artifacts/benchmark/`. Omit the case and factor filters for the full matrix.
+The 기준 도면 fixture converter assigns the operational rectangle on each
+panel the `bar` ID used by the benchmark. A custom benchmark fixture should
+provide a `bar` element on each panel.
 Use `--backend webgpu` to compare the native backend. A budget failure produces
 a nonzero exit and preserves the result.
 
+`apiMs` sums row construction, change tracking and synchronous SDK acceptance
+over the measured workload. `apiBuildMs` and `apiAcceptMs` separate those two
+stages; they are cumulative costs, not individual call latency. `--diagnostic`
+also saves a Chrome CPU profile beside the result. Use separate unprofiled runs
+for timing comparisons.
+
 Open [the renderer benchmark page](http://127.0.0.1:4319/examples/benchmark.html)
-with the same server, `artifacts/kuchinashi/full-v1.json` and its external initial inputs. It uses the
+with the same server, `artifacts/kuchinashi/full-v1.json` and its external initial updates. It uses the
 same panel duplication, workload configuration and input worker as the CLI.
 Choose ×1 or ×2, a backend and a workload, then start or stop updates while
 exploring the map. The interactive panel labels fit the number and unit on
@@ -634,7 +679,8 @@ does not expose the CPU frame and draw-call metrics displayed for Three.js.
 
 - `tests/storage-structure.test.mjs`, `stored-views.test.mjs` and `schema-geometry.test.mjs` cover stored graph, view projection and transforms.
 - `tests/stored-views-browser.mjs` compares actual panel clicks, camera and pixels in both views. `tests/schema-geometry-browser.mjs` covers rotated placement, unplaced segments and extended hit on a submitted frame.
-- `tests/core.test.mjs`: focused state/ID/binding/order/change/disposal assertions.
+- `tests/core.test.mjs`: focused state/ID/element/order/change/disposal assertions.
+- `tests/element-updates.test.mjs` and `tests/element-updates-browser.mjs`: atomic element patches, shared-definition isolation, nested resets and runtime geometry/picking.
 - `tests/browser.mjs`: headless installed Chrome WebGPU and WebGL2, interaction,
   zero/missing, visibility, selected owner, alpha-composite pixel, sRGB fill color pixel, dispose.
 - `artifacts/browser-result.json`, `artifacts/small-viewer.png`: latest run.

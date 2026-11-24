@@ -5,15 +5,14 @@ const document = {
   schemaVersion: 1,
   structure: [{kind: 'object', id: 'panel', placement: {x: 0, y: 0}, bounds: {width: 12, height: 24}}],
   appearance: {
-    definitions: {panel: {elements: [
+    layoutView: {scene: [{ref: 'panel', elements: [
       {kind: 'rect', id: 'body', fill: '#bbbbbb'},
       ...(['device', 'loading', 'object', 'warning', 'wifi'] as const).map(name =>
         ({kind: 'image' as const, id: name, asset: `builtin:${name}`})),
-      {kind: 'image', id: 'dynamic', asset: {input: 'icon', fallback: 'builtin:device'}},
-      {kind: 'text', id: 'label', text: {input: 'label'}, alpha: {input: 'fade'},
+      {kind: 'image', id: 'dynamic', asset: 'builtin:device'},
+      {kind: 'text', id: 'label', text: '', alpha: 1,
         frame: {width: '75%', height: 'auto'}, wrap: 'word'},
-    ]}},
-    layoutView: {scene: [{ref: 'panel', definition: 'panel'}]},
+    ]}]},
   },
 } as const satisfies StoredDocument;
 
@@ -26,17 +25,16 @@ async function run() {
     let selected: readonly string[] = [];
     const stop = viewer.on('objectschange', event => { revision = event.revision; });
     viewer.on('selectionchange', event => { selected = event.selected; });
-    viewer.objects.update('panel', {inputs: {label: 'ON', fade: .5, icon: 'builtin:wifi'}});
-    viewer.objects.updateMany(['panel'], {inputs: {fade: 0}});
-    viewer.objects.updateMany([{objectId: 'panel', inputs: {fade: null}}]);
+    viewer.objects.update('panel', {elements: [{id:'label',text:'ON',alpha:.5},{id:'dynamic',asset:'builtin:wifi'}]});
+    viewer.objects.updateMany(['panel'], {elements:[{id:'label',alpha:0}]});
+    viewer.objects.updateMany([{objectId:'panel',elements:[{id:'label',alpha:null}]}]);
     stop();
     await viewer.ready;
     const [font] = await window.document.fonts.load('600 64px "PatchMap Fira Code"', 'ON');
     if (font?.status !== 'loaded') throw new Error('Default font must be loaded on the first frame');
     const pose = viewer.camera.getState();
     if (!pose || !host.querySelector('canvas[aria-label="Test map"]') ||
-        revision !== 3 || viewer.objects.get('panel')?.inputs?.label !== 'ON' ||
-        viewer.objects.get('panel')?.inputs?.fade !== undefined) {
+        revision !== 3 || viewer.objects.get('panel')?.appearance?.kind !== 'elements') {
       throw new Error('Unexpected state from installed viewer');
     }
 

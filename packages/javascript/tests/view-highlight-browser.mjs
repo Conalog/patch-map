@@ -78,9 +78,9 @@ export async function verifyViewHighlight(page) {
       const image = alpha => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path fill="#00ffff" fill-opacity="${alpha}" d="M0 0h16v16H0z"/></svg>`);
       const elements = [
         {id: 'body', kind: 'rect', fill: '#ff0000', border: {width: 4, color: '#00ff00'}},
-        {id: 'bar', kind: 'rect', fill: {input: 'color'}, frame: {inset: 8, heightFraction: {input: 'level'}, anchor: 'bottom'}},
-        {id: 'number', kind: 'text', text: {input: 'number'}, fill: '#ffffff', frame: {y: 6, width: 52, height: 18, anchor: 'top'}},
-        {id: 'korean', kind: 'text', text: {input: 'korean'}, fill: '#ffffff80',
+        {id: 'bar', kind: 'rect', fill: '#10243b', frame: {inset: 8, heightFraction: 0, anchor: 'bottom'}},
+        {id: 'number', kind: 'text', text: '', fill: '#ffffff', frame: {y: 6, width: 52, height: 18, anchor: 'top'}},
+        {id: 'korean', kind: 'text', text: '', fill: '#ffffff80',
           frame: {y: 27, width: 52, height: 16, anchor: 'top'}},
         {id: 'icon', kind: 'image', asset: 'icon', frame: {y: 46, width: 16, height: 16, anchor: 'top'}},
       ];
@@ -97,9 +97,9 @@ export async function verifyViewHighlight(page) {
           return copy;
         })}])),
         layoutView: {scene: [...ids.map(ref => ({ref, definition: ref, selectable: ref !== 'D'})),
-          {ref: 'wire', definition: {kind: 'line', color: '#0000ff', width: 3}},
+          {ref: 'wire', kind: 'line', color: '#0000ff', width: 3},
           {id: 'decoration', kind: 'polyline', points: [[10, 130], [250, 130]], color: '#ff00ff', width: 4}]}});
-      const changes = ids.map(objectId => ({objectId, inputs: {level: 1, color: '#ff0000', number: '12.5', korean: '발전량'}}));
+      const changes = ids.map(objectId => ({objectId, elements:[{id:"bar",frame:{heightFraction:1},fill:'#ff0000'},{id:"number",text:'12.5'},{id:"korean",text:'발전량'}]}));
       const selections = [], hovers = [];
       const viewer = mount({document: {schemaVersion: 1, structure, appearance: appearance({})}});
       viewer.on('click', event => selections.push(event.objectId));
@@ -174,20 +174,20 @@ export async function verifyViewHighlight(page) {
       // Visibility, LOD and latest runtime values must survive highlight rehydration.
       viewer.objects.update('C', {visible: false});
       viewer.highlight.set(['A'], {dimMultiplier: .32});
-      viewer.objects.updateMany([{objectId: 'C', inputs: {level: .25, color: '#0000ff', number: '98.7', korean: '최신값'}}]); advance();
+      viewer.objects.updateMany([{objectId: 'C', elements:[{id:"bar",frame:{heightFraction:.25},fill:'#0000ff'},{id:"number",text:'98.7'},{id:"korean",text:'최신값'}]}]); advance();
       equal(pixel(viewer, 202, 90), clear, 'highlight must not reveal hidden nodes');
       viewer.objects.update('C', {visible: true}); advance();
       const changed = viewer.diagnostics.snapshot().objects.find(node => node.id === 'C');
-      equal(changed.display.level, .25, 'rehydration must consume latest input');
+      equal(changed.display.bar.frame.heightFraction, .25, 'rehydration must consume latest input');
       equal(changed.elements.find(element => element.id === 'korean').text, '최신값', 'rehydrated Korean label');
       viewer.diagnostics.setCamera({pan: {x: 0, y: 0}, zoom: .2, animation: false}); advance();
       check(!viewer.diagnostics.snapshot().objects.find(node => node.id === 'C').elements.find(e => e.id === 'number').visible, 'numeric LOD exit');
-      viewer.objects.updateMany([{objectId: 'C', inputs: {number: '77.7', korean: '재진입'}}]); advance();
+      viewer.objects.updateMany([{objectId: 'C', elements:[{id:"number",text:'77.7'},{id:"korean",text:'재진입'}]}]); advance();
       viewer.diagnostics.setCamera({pan: {x: 0, y: 0}, zoom: 1, animation: false}); advance();
       const returned = viewer.diagnostics.snapshot().objects.find(node => node.id === 'C');
       equal(returned.elements.find(e => e.id === 'number').text, '77.7', 'LOD return must use latest numeric label');
       equal(returned.elements.find(e => e.id === 'korean').text, '재진입', 'LOD return must use latest canvas label');
-      const latest = [{objectId: 'C', inputs: {level: .25, color: '#0000ff', number: '77.7', korean: '재진입'}}];
+      const latest = [{objectId: 'C', elements:[{id:"bar",frame:{heightFraction:.25},fill:'#0000ff'},{id:"number",text:'77.7'},{id:"korean",text:'재진입'}]}];
       reference.objects.updateMany(latest); advance();
       compare(viewer, reference, 'visibility and LOD reentry must retain current alpha');
       viewer.highlight.clear();
@@ -219,9 +219,11 @@ export async function verifyViewHighlight(page) {
           cellBounds: {width: 24, height: 14}, gap: {x: 6, y: 0}},
         {kind: 'connection', id: 'first', links: [{source: shared, target: 'grid.0.1'}]},
         {kind: 'connection', id: 'second', links: [{source: shared, target: 'grid.0.2'}]},
-      ], appearance: {definitions: {node: {elements: [{id: 'body', kind: 'rect', fill: '#000000'}]}},
+
+{kind:'object', id:'note', placement:{x: 8, y: 60}, bounds:{width: 24, height: 14}}
+], appearance: {definitions: {node: {elements: [{id: 'body', kind: 'rect', fill: '#000000'}]}},
         layoutView: {scene: [{ref: 'grid', definition: 'node'},
-          {id: 'note', kind: 'rect', placement: {x: 8, y: 60}, bounds: {width: 24, height: 14}, fill: '#000000'}]},
+          {ref:'note', selectable:false, elements:[{id:'content', kind: 'rect', fill: '#000000'}]}]},
         treeView: {roots: ['first', 'second'], defaultNode: {definition: 'node', size: {width: 24, height: 14}}}}};
       const layout = mount({document: documentV1, view: 'layoutView'});
       const tree = mount({document: documentV1, view: 'treeView'});
@@ -230,12 +232,12 @@ export async function verifyViewHighlight(page) {
         .map(node => tree.diagnostics.core.object(node.id));
       equal(occurrences.length, 2, 'shared logical ID must have two actual tree occurrences');
       const centers = () => occurrences.map(node => pixel(tree, Math.floor(node.x + node.width / 2), Math.floor(node.y + node.height / 2)));
-      layout.highlight.set(['grid.0.1'], {dimMultiplier: 0});
+      layout.highlight.set(['grid.0.1','note'], {dimMultiplier: 0});
       tree.highlight.set([shared], {dimMultiplier: 0}); advance();
       equal(centers(), [[0, 0, 0, 255], [0, 0, 0, 255]], 'every tree occurrence must use logical highlight ID');
       equal(pixel(layout, 20, 15), clear, 'view highlight sets must remain independent');
       equal(pixel(layout, 50, 15), [0, 0, 0, 255], 'layout retains its distinct target');
-      equal(pixel(layout, 20, 67), [0, 0, 0, 255], 'independent rectangle decoration must not be dimmed');
+      equal(pixel(layout, 20, 67), [0, 0, 0, 255], 'explicitly retained standalone rectangle must not be dimmed');
       tree.highlight.set(['grid'], {dimMultiplier: 0}); advance();
       equal(centers(), [clear, clear], 'grid ID must not implicitly expand to cell IDs');
       tree.highlight.set(['first'], {dimMultiplier: 0}); advance();

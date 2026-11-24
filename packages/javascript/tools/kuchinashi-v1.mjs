@@ -1,5 +1,11 @@
+import {blueprintLabel} from '../src/blueprint-label.mjs';
+import {blueprintConnectionAttributes, isLegacySingletonString} from '../src/blueprint-connection.mjs';
+import {
+  compareConversionDecimals, multiplyConversionDecimals, roundConversionNumber, roundConversionNumbers,
+} from '../src/conversion-precision.mjs';
+import chroma from 'chroma-js';
 import {createDocumentCore} from '../src/core.mjs';
-import {blueprintFrame, blueprintRotation, hasBlueprintScale} from '../src/blueprint-frame.mjs';
+import {BlueprintPercentage, blueprintFrame, blueprintRotation, hasBlueprintScale, normalizeBlueprintFrame} from '../src/blueprint-frame.mjs';
 import {frameAnchors} from '../src/element-geometry.mjs';
 import {blueprintText, blueprintTextColor} from '../src/blueprint-text.mjs';
 import {allocateHierarchyId} from '../src/hierarchy-id.mjs';
@@ -27,7 +33,7 @@ function dimension(value, id, field) {
   if (typeof value === 'number') return number(value, id, field, 0);
   const amount = number(value?.value, id, field, 0);
   if (value.unit === 'px') return amount;
-  if (value.unit === '%') return `${amount}%`;
+  if (value.unit === '%') return new BlueprintPercentage(amount);
   fail(id, field, 'expected px or %');
 }
 
@@ -43,7 +49,7 @@ function authoredOrder(values) {
     (a.value.attrs?.zIndex ?? a.value.zIndex ?? 0) - (b.value.attrs?.zIndex ?? b.value.zIndex ?? 0) || a.index - b.index).map(entry => entry.value);
 }
 
-/** Explicit legacy import boundary. Returned initial values are kept outside the stored document. */
+/** Explicit legacy import boundary for the local benchmark fixture. Defaults are stored as literals. */
 export function convertKuchinashiV1(records, resources = {}, {only = null, assetPrefix = '/artifacts/kuchinashi/assets/'} = {}) {
   if (!Array.isArray(records)) throw new Error('Expected a legacy record array');
   const subset = only === null ? null : new Set(only);
@@ -98,38 +104,55 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
     };
     const bounds = {width: number(item.size?.width, id, 'size.width', Number.MIN_VALUE), height: number(item.size?.height, id, 'size.height', Number.MIN_VALUE)};
     const padding = spacing(item.padding, id, 'padding');
+    const components = authoredOrder(item.components ?? []);
+    const hasPanelBar = record.type === 'grid' && components.some(component => component.type === 'bar');
+    let displacedId = 'bar';
+    if (hasPanelBar) {
+      // The panel workload addresses the operational bar by its canonical ID.
+      const authoredIds = new Set();
+      for (const [index, component] of components.entries()) {
+        if (component.type === 'bar' && component.id === 'bar') continue;
+        if (typeof component.id !== 'string' || !component.id) continue;
+        if (authoredIds.has(component.id)) fail(id, `components.${index}.id`, 'DUPLICATE_ELEMENT');
+        authoredIds.add(component.id);
+      }
+      for (let suffix = 2; authoredIds.has(displacedId); suffix++) displacedId = `bar-${suffix}`;
+    }
     let hasBar = false;
-    let barVisible = false;
-    const elements = authoredOrder(item.components ?? []).map((component, index) => {
+    const elements = components.map((component, index) => {
       const field = `components.${index}`;
+      const bar = component.type === 'bar';
+      const elementId = hasPanelBar && bar ? 'bar' : component.id === 'bar' ? displacedId : component.id;
       const attrs = component.attrs ?? {};
       const placement = component.placement ?? (component.type === 'bar' ? 'bottom' : 'center');
       if (!Object.hasOwn(frameAnchors,placement)) fail(id, `${field}.placement`, 'unsupported anchor');
       const margin = spacing(component.margin, id, `${field}.margin`);
       const offsets = {x:number(attrs.x ?? 0, id, `${field}.attrs.x`), y:number(attrs.y ?? 0, id, `${field}.attrs.y`)};
       const fullSize = ['background','text'].includes(component.type);
-      const frame = {
+      const frame = normalizeBlueprintFrame(blueprintFrame(component.type, placement, padding, margin, offsets, {
         width: fullSize ? '100%' : dimension(component.size?.width ?? {unit:'%',value:100}, id, `${field}.size.width`),
         height: fullSize ? '100%' : dimension(component.size?.height ?? {unit:'%',value:100}, id, `${field}.size.height`),
-        ...blueprintFrame(component.type, placement, padding, margin, offsets),
-      };
+      }));
       if (blueprintRotation(attrs) !== 0 || hasBlueprintScale(attrs)) {
         fail(id, `${field}.attrs`, 'component rotation and scale require explicit conversion');
       }
-      const alpha = number(record.attrs?.alpha ?? 1,id,'attrs.alpha',0) * number(attrs.alpha ?? 1,id,`${field}.attrs.alpha`,0);
-      if (alpha > 1) fail(id,field,'alpha must be at most 1');
-      const base = {id: component.id, frame, visible: component.show !== false,
+      const authoredAlpha = multiplyConversionDecimals(number(record.attrs?.alpha ?? 1,id,'attrs.alpha',0),
+        number(attrs.alpha ?? 1,id,`${field}.attrs.alpha`,0));
+      if (compareConversionDecimals(authoredAlpha,1) > 0) fail(id,field,'alpha must be at most 1');
+      const alpha = roundConversionNumber(authoredAlpha);
+      const base = {id: elementId, frame, visible: component.show !== false,
         ...(upright && component.type !== 'background' ? {orientation:'readable'} : {})};
       if (component.type === 'icon') {
+        if (component.tint != null && (!chroma.valid(component.tint) || chroma(component.tint).hex() !== '#ffffff'))
+          loss(id,`${field}.tint`,'Image tint is not supported; source image colors are preserved');
         return {...base, kind:'image',
           asset:imageAsset(component.source?.src,id,`${field}.source.src`),
-          ...(alpha !== 1 ? {alpha} : {}),
-          tint:cssColor(component.tint ?? 0xffffff,colors,id,`${field}.tint`)};
+          ...(alpha !== 1 ? {alpha} : {})};
       }
       if (component.type === 'text') {
         const style = component.style ?? {};
         const text = blueprintText(style);
-        const textAlpha = alpha * text.alpha;
+        const textAlpha = roundConversionNumber(multiplyConversionDecimals(authoredAlpha,text.alpha));
         for (const entry of text.losses) loss(id,`${field}.style.${entry.field}`,entry.reason);
         if (component.split) loss(id,`${field}.split`,'Alpha fixed-character split is not represented by the v1 wrap policy');
         return {...base,kind:'text',text:component.text ?? '',fill:cssColor(blueprintTextColor(component),colors,id,`${field}.style.fill`),
@@ -145,24 +168,21 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
         element.border = {width:number(source.borderWidth,id,`${field}.source.borderWidth`,0),
           color:cssColor(source.borderColor,colors,id,`${field}.source.borderColor`)};
       }
-      if (component.type === 'bar') {
-        if (hasBar) fail(id,field,'multiple bars require distinct runtime input names');
+      if (bar) {
+        if (hasBar) fail(id,field,'local benchmark requires one bar per panel');
         hasBar = true;
-        barVisible = component.show !== false;
-        element.frame.heightFraction = {input:'level'};
-        element.visible = {input:'barVisible'};
+        element.frame.heightFraction = 1;
       }
       return element;
     });
     appearance.definitions[id] = {elements};
     const attributes = structuredClone(attrs);
     for (const key of ['x','y','angle','rotation','scaleX','scaleY','zIndex','alpha']) delete attributes[key];
-    if (record.label !== undefined) attributes.label = record.label;
-    const row = {kind:record.type === 'grid' ? 'grid':'object',id,placement,...(Object.keys(attributes).length ? {attributes}: {})};
+    delete attributes.label;
+    const row = {kind:record.type === 'grid' ? 'grid':'object',id,...blueprintLabel(record),placement,...(Object.keys(attributes).length ? {attributes}: {})};
     function addCell(cellId) {
       if (occupied.has(cellId) || inputIds.has(cellId)) fail(id,'cells','duplicate generated ID');
       occupied.add(cellId); cellsById.add(cellId);
-      if (hasBar) initial.push({objectId:cellId,inputs:{level:1,barVisible}});
     }
     if (record.type === 'grid') {
       if (!Array.isArray(record.cells) || !record.cells.length) fail(id,'cells','nonempty rectangular grid required');
@@ -192,28 +212,34 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
       occupied.add(id);
       document.structure.push({...row,bounds});
       sceneEntries.set(id,{ref:id,definition:id,visible:record.show !== false});
-      if (hasBar) initial.push({objectId:id,inputs:{level:1,barVisible}});
     }
   }
   for (const record of source.filter(record=>record.type === 'relations')) {
     const {id,style = {}} = record;
+    const attributes = blueprintConnectionAttributes(record.attrs);
+    const authoredLinks = record.links ?? [];
+    if (isLegacySingletonString(authoredLinks, attributes, ref => cellsById.has(ref))) {
+      excludedConnections.add(id);
+      loss(id,'links','Removed the legacy single-panel self-connected string and its hierarchy reference; panel retained');
+      continue;
+    }
     const links = [];
-    for (const [index,link] of (record.links ?? []).entries()) {
+    for (const [index,link] of authoredLinks.entries()) {
       if (!occupied.has(link.source) || !occupied.has(link.target)) {
         if (subset) continue;
         fail(id,`links.${index}`,'unknown endpoint');
       }
       links.push({source:link.source,target:link.target});
     }
-    const singleton = links.length === 1 && links[0].source === links[0].target && cellsById.has(links[0].source) && record.attrs?.display === 'string';
-    if (singleton || links.length === 0) {
-      if (!singleton && !subset) fail(id,'links','empty connection requires explicit service mapping');
+    if (links.length === 0) {
+      if (!subset) fail(id,'links','empty connection requires explicit service mapping');
       excludedConnections.add(id);
-      loss(id,'links',singleton ? 'Removed the legacy single-panel self-connected string and its hierarchy reference; panel retained' : 'No retained links in the selected sample');
+      loss(id,'links','No retained links in the selected sample');
       continue;
     }
-    document.structure.push({kind:'connection',id,links});
-    linksReport.push({id,total:record.links.length,included:links.length,excluded:record.links.length-links.length});
+    document.structure.push({kind:'connection',id,...blueprintLabel(record),links,
+      ...(Object.keys(attributes).length ? {attributes} : {})});
+    linksReport.push({id,total:authoredLinks.length,included:links.length,excluded:authoredLinks.length-links.length});
     const definition = {kind:'line',color:cssColor(style.color ?? '#808080',colors,id,'style.color'),
       width:number(style.width ?? 1,id,'style.width',Number.MIN_VALUE),
       cap:style.cap ?? 'butt',join:style.join ?? 'miter'};
@@ -221,21 +247,21 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
     if (style.alpha !== undefined && style.opacity !== undefined) fail(id,'style','alpha and opacity conflict');
     const ownerAlpha = number(record.attrs?.alpha ?? 1,id,'attrs.alpha',0);
     const styleOpacity = style.opacity ?? style.alpha;
-    const alpha = ownerAlpha * number(styleOpacity ?? 1,id,'style.opacity',0);
+    const authoredAlpha = multiplyConversionDecimals(ownerAlpha,number(styleOpacity ?? 1,id,'style.opacity',0));
     if (ownerAlpha > 1 || (styleOpacity ?? 1) > 1) fail(id,'style.opacity','expected opacity at most 1');
+    const alpha = roundConversionNumber(authoredAlpha);
     if (alpha !== 1 || styleOpacity !== undefined) definition.alpha = alpha;
     if (definition.join !== 'round') loss(id,'style.join',`Stored ${definition.join} join; current renderer draws independent segments without that join geometry`);
     if (definition.join === 'round' && definition.cap !== 'round' && links.length > 1) {
       loss(id,'style.join','Stored round joins with non-round caps can differ because the current renderer draws separate capped segments');
     }
-    if (alpha < 1) loss(id,'style.opacity','Translucent segments overlap at joints and can composite darker than a single legacy joined path');
-    sceneEntries.set(id,{ref:id,definition,visible:record.show !== false});
+    if (compareConversionDecimals(authoredAlpha,1) < 0) loss(id,'style.opacity','Translucent segments overlap at joints and can composite darker than a single legacy joined path');
+    sceneEntries.set(id,{ref:id,...definition,visible:record.show !== false});
   }
   const allIds = new Set([...inputIds,...occupied]);
   const childIds = new Set();
   for (const connection of document.structure.filter(row=>row.kind === 'connection')) {
-    const legacy = sourceById.get(connection.id);
-    const parent = legacy.attrs?.metadata?.parent;
+    const parent = connection.attributes?.parent;
     if (parent !== undefined && occupied.has(parent)) {
       const id = allocateHierarchyId(connection.id, allIds);
       childIds.add(connection.id);
@@ -260,8 +286,9 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
     if (appearance.treeView.nodes.some(node=>node.ref === ref)) continue;
     appearance.treeView.nodes.push({ref,overrides:{elements:[{id:'label',text:sourceById.get(ref)?.label ?? ref}]}});
   }
+  Object.assign(document,roundConversionNumbers(document));
   for (const view of ['layoutView','treeView']) createDocumentCore(document,view).dispose();
-  return {document,initial,resources:urls,losses,inventory:{
+  return {document,initial:roundConversionNumbers(initial),resources:urls,losses,inventory:{
     grids:document.structure.filter(row=>row.kind === 'grid').length,objects:document.structure.filter(row=>row.kind === 'object').length,
     panels:cellsById.size,connections:document.structure.filter(row=>row.kind === 'connection').length,
     hierarchy:document.structure.filter(row=>row.kind === 'hierarchy').length,

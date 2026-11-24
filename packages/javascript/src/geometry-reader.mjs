@@ -1,8 +1,16 @@
-export const geometryReaders = new WeakMap();
+export const runtimeReaders = new WeakMap();
 
-// Renderer-only accessor. Public object snapshots include detached attributes.
+// The renderer reads live records. Public and diagnostic queries return copies.
+function readers(core) {
+  const runtime = runtimeReaders.get(core);
+  if (!runtime) throw new Error('DISPOSED');
+  return runtime;
+}
+
 export function readObjectGeometry(core, id) {
-  const read = geometryReaders.get(core);
-  if (!read) throw new Error('DISPOSED');
-  return read(id);
+  return readers(core).geometry(id);
+}
+
+export function readElementValues(core, id) {
+  return readers(core).elements(id);
 }

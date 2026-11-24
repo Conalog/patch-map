@@ -34,16 +34,16 @@ export function inverterWiringNodes(inverterId, inverterType, wiring, report) {
   for (const dcSwitch of uniqueNodes(switches, report)) {
     const dcPath = `${inverterId}:${dcSwitch.id}`;
     const label = typeof dcSwitch.name === 'string' ? dcSwitch.name : dcSwitch.id;
-    nodes.push({id: dcSwitch.id, path: dcPath, parent: inverterId,
-      attributes: {display: 'dcSwitch', label}});
+    nodes.push({id: dcSwitch.id, path: dcPath, parent: inverterId, label,
+      attributes: {display: 'dcSwitch'}});
     if (!Array.isArray(dcSwitch.mppts)) {
       report(`invalid MPPT list omitted: ${dcSwitch.id}`);
       continue;
     }
     for (const mppt of uniqueNodes(dcSwitch.mppts, report)) {
       const label = typeof mppt.name === 'string' ? mppt.name : mppt.id;
-      nodes.push({id: mppt.id, path: `${dcPath}:${mppt.id}`, parent: dcPath,
-        attributes: {display: 'mppt', label}});
+      nodes.push({id: mppt.id, path: `${dcPath}:${mppt.id}`, parent: dcPath, label,
+        attributes: {display: 'mppt'}});
     }
   }
   return nodes;

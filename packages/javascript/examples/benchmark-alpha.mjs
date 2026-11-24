@@ -1,4 +1,4 @@
-import {frameAnchors, layout, resolve} from '../src/element-geometry.mjs';
+import {frameAnchors, layout} from '../src/element-geometry.mjs';
 
 async function loadAlphaPackage() {
   try {
@@ -9,40 +9,39 @@ async function loadAlphaPackage() {
 }
 
 // External comparison boundary: the published alpha accepts its own record format.
-// Three.js and alpha both start from the same storage v1 document and inputs.
+// Three.js and alpha both start from the same storage v1 document and element patches.
 export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}, animationMs) {
   const {document} = fixture;
   if (document?.schemaVersion !== 1 || !Array.isArray(fixture.initial)) {
-    throw new Error('alpha comparison requires storage v1 and external initial inputs');
+    throw new Error('alpha comparison requires storage v1 and external initial updates');
   }
   const {structure, appearance} = document;
   const rows = new Map(structure.map(row => [row.id, row]));
-  const initial = new Map(fixture.initial.map(change => [change.objectId, change.inputs]));
   const heights = new Map();
-  const definition = value => typeof value === 'string' ? appearance.definitions[value] : value;
+  const definition = entry => entry.definition ? appearance.definitions[entry.definition] : entry;
 
-  function item(value, size, grid, inputs, placement) {
+  function item(value, size, grid, placement) {
     const elements = definition(value).elements;
     const components = [];
     // Alpha has one padding frame per item. Resolve each v1 element against
     // that frame, then express its exact size and offset in alpha's vocabulary.
-    const padding = elements.filter(element => element.frame?.heightFraction || element.kind === 'image')
+    const padding = elements.filter(element => element.frame?.heightFraction !== undefined || element.kind === 'image')
       .map(element => element.frame?.inset).find(value => value !== undefined) ?? 0;
     const reference = layout({inset: padding}, size);
     let barHeight = 0;
-    const oriented = elements.filter(element => element.frame?.heightFraction || ['image', 'text'].includes(element.kind));
+    const oriented = elements.filter(element => element.frame?.heightFraction !== undefined || ['image', 'text'].includes(element.kind));
     const readable = oriented.some(element => element.orientation === 'readable');
     if (readable && oriented.some(element => element.orientation !== 'readable') && (placement?.angle ?? 0) !== 0) {
       throw new Error('alpha comparison cannot mix readable and following content');
     }
     for (const element of elements) {
       const frame = element.frame ?? {};
-      const rectangle = layout(frame, size, {level: 1});
+      const rectangle = layout(frame.heightFraction === undefined ? frame : {...frame,heightFraction:1}, size);
       const anchor = frame.anchor ?? 'center';
       const [alignX, alignY] = frameAnchors[anchor];
       const x = rectangle.x - (anchor === 'none' ? 0 : reference.x + (reference.width - rectangle.width) * alignX);
       const y = rectangle.y - (anchor === 'none' ? 0 : reference.y + (reference.height - rectangle.height) * alignY);
-      const alpha = resolve(element.alpha, inputs ?? {});
+      const alpha = element.alpha;
       const attrs = {...(x === 0 ? {} : {x}), ...(y === 0 ? {} : {y}),
         ...(Number.isFinite(alpha) && alpha !== 1 ? {alpha: Math.max(0, Math.min(1, alpha))} : {})};
       if (element.kind === 'text') {
@@ -75,7 +74,8 @@ export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}, animati
         });
         continue;
       }
-      const base = {id: element.id, tint: element.tint, show: element.visible !== false};
+      const base = {id: element.id, show: element.visible !== false,
+        ...(element.kind === 'rect' && element.tint !== undefined ? {tint:element.tint} : {})};
       if (element.kind === 'image') {
         components.push({...base, type: 'icon', size: {width: rectangle.width, height: rectangle.height},
           placement: anchor, attrs, source: appearance.assets[element.asset].source});
@@ -84,10 +84,10 @@ export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}, animati
       if (element.kind !== 'rect') throw new Error('alpha comparison supports only rectangles, images and text');
       const source = {type: 'rect', fill: element.fill, radius: element.radius,
         borderWidth: element.border?.width ?? 0, borderColor: element.border?.color ?? element.fill};
-      if (frame.heightFraction) {
+      if (frame.heightFraction !== undefined) {
         barHeight = rectangle.height;
         components.push({...base, type: 'bar', source, placement: anchor, attrs,
-          size: {width: rectangle.width, height: rectangle.height}, show: grid ? usesBar : inputs?.barVisible === true,
+          size: {width: rectangle.width, height: rectangle.height}, show: grid ? usesBar : element.visible !== false,
           animation: animationMs > 0, animationDuration: animationMs});
       } else {
         // Alpha backgrounds always start with the owner size. Scaling preserves
@@ -106,10 +106,10 @@ export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}, animati
     const row = rows.get(entry.ref);
     if (!row || entry.overrides) throw new Error('alpha comparison does not support decorations or appearance overrides');
     if (row.kind === 'grid') {
-      if (!entry.definition || entry.children || entry.cellOverrides) {
+      if ((!entry.definition && !entry.elements) || entry.children || entry.cellOverrides) {
         throw new Error(`alpha comparison requires a common grid definition: ${row.id}`);
       }
-      const {template, barHeight} = item(entry.definition, row.cellBounds, true, undefined, row.placement);
+      const {template, barHeight} = item(entry, row.cellBounds, true, row.placement);
       const filled = row.filledCells && new Set(row.filledCells.map(([r,c]) => `${r}.${c}`));
       const empty = new Set((row.emptyCells ?? []).map(([r,c]) => `${r}.${c}`));
       const cells = Array.from({length: row.rows}, (_, r) => Array.from({length: row.columns}, (_, c) => {
@@ -121,11 +121,11 @@ export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}, animati
         gap: row.gap, cells, inactiveCellStrategy: 'destroy', item: template};
     }
     if (row.kind === 'object') {
-      const {template} = item(entry.definition, row.bounds, false, initial.get(row.id), row.placement);
+      const {template} = item(entry, row.bounds, false, row.placement);
       return {id: row.id, type: 'item', attrs: row.placement, show: entry.visible !== false, ...template};
     }
     if (row.kind === 'connection') {
-      const style = definition(entry.definition);
+      const style = definition(entry);
       return {id: row.id, type: 'relations', links: row.links, show: entry.visible !== false,
         style: {color: style.color, width: style.width, cap: style.cap, join: style.join,
           ...(style.alpha !== undefined ? {alpha: style.alpha} : {})}};
@@ -160,12 +160,13 @@ export async function createAlphaBenchmarkViewer(stage, {fixture, data, backend,
     }
   }
 
-  function apply(updates, animate = true) {
+  function apply(updates, {animate = true, includeText = data.usesText} = {}) {
+    if (!updates.length || (!data.usesBar && !includeText)) return;
     const targets = updates.map(change => change.objectId);
     const input = {targets};
     if (data.usesBar) input.bar = {height: Float32Array.from(updates,
-      ({objectId, inputs}) => heights.get(objectId) * inputs.level)};
-    if (data.usesText) input.text = {text: updates.map(change => change.inputs.valueText)};
+      ({objectId, elements}) => heights.get(objectId) * elements.find(element => element.id === 'bar').frame.heightFraction)};
+    if (includeText) input.text = {text: updates.map(change => change.elements.find(element => element.id === 'benchmark-text').text)};
     const result = map.updateBatch(input, {animate: animate && data.usesBar, recordHistory: false});
     if (result.status !== 'committed' && result.status !== 'unchanged') {
       throw new Error(`alpha 업데이트 실패 · ${result.code ?? result.status}`);
@@ -186,7 +187,8 @@ export async function createAlphaBenchmarkViewer(stage, {fixture, data, backend,
       throw new Error(`alpha가 요청한 ${requested} 백엔드를 열지 못했습니다.`);
     }
     stats.backend = requested;
-    apply(data.initial.filter(change => heights.has(change.objectId)), false);
+    // The common scene defines the initial text. Only bar heights are initialized by patches.
+    apply(data.initial.filter(change => heights.has(change.objectId)), {animate: false, includeText: false});
     unsubscribe = map.selection.onChange(ids => {
       const [objectId = null] = ids;
       for (const listener of clickListeners) listener({objectId});

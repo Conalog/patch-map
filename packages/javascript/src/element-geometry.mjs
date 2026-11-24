@@ -7,27 +7,35 @@ export const frameAnchors = Object.freeze({
   'left-top': [0, 0], 'right-top': [1, 0], 'left-bottom': [0, 1], 'right-bottom': [1, 1],
   none: [0, 0],
 });
-export function projectElement(object, definition, rectangle) {
+// An authored height fraction identifies a rectangle bar, independently of
+// the effective fraction used to lay out any particular frame.
+export function usesOwnerPivot(authored) {
+  return authored.kind === 'rect' && authored.frame?.heightFraction !== undefined;
+}
+
+export function projectElement(object, definition, rectangle, ownerPivot = usesOwnerPivot(definition)) {
   const x = rectangle.x + rectangle.width / 2;
   const y = rectangle.y + rectangle.height / 2;
   const {width, height} = rectangle;
   if (definition.orientation !== 'readable' || (object.angle ?? 0) === 0) {
-    return {x, y, angle: 0, width, height};
+    return {x, y, angle: 0, width, height, heightDirection: 1};
   }
 
   // The vertical-axis tie matches the legacy readable rectangle projection.
   const radians = object.angle * Math.PI / 180;
   const axisX = Math.cos(radians);
   const halfTurn = axisX < -1e-7 || (Math.abs(axisX) <= 1e-7 && Math.sin(radians) >= 0);
-  if (halfTurn && definition.kind === 'rect' && definition.frame?.heightFraction !== undefined) {
+  if (halfTurn && ownerPivot) {
     // Rotate the bar about the owner center to keep its bottom anchor.
-    return {x: object.width - x, y: object.height - y, angle: Math.PI, width, height};
+    return {x: object.width - x, y: object.height - y, angle: Math.PI, width, height, heightDirection: 1};
   }
-  return {x, y, angle: halfTurn ? Math.PI : 0, width, height};
+  // The center follows the owner's anchor. The mesh-local height shift must
+  // counter its half turn when the rectangle itself supplies the pivot.
+  return {x, y, angle: halfTurn ? Math.PI : 0, width, height, heightDirection: halfTurn ? -1 : 1};
 }
 
-export function containsElement(object, definition, rectangle, x, y) {
-  const projection = projectElement(object, definition, rectangle);
+export function containsElement(object, definition, rectangle, x, y, ownerPivot) {
+  const projection = projectElement(object, definition, rectangle, ownerPivot);
   return containsProjection(object, projection, x, y);
 }
 
@@ -44,20 +52,11 @@ export function containsProjection(object, projection, x, y) {
     Math.abs(localY) <= Math.abs(projection.height) / 2;
 }
 
-export function resolve(value, inputs) {
-  if (value === null || typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, 'input')) return value;
-  return Object.hasOwn(inputs, value.input) ? inputs[value.input] : undefined;
-}
-
-export function bindingFallback(value) {
-  return value?.input === undefined ? value : value.fallback;
-}
-
 export function autoFrameAxis(value, outerSize) {
   return value === 'auto' || (value === undefined && outerSize === undefined);
 }
 
-export function layout(frame = {}, object, inputs = {}, intrinsic) {
+export function layout(frame = {}, object, intrinsic) {
   const raw = frame.inset ?? 0;
   const inset = typeof raw === 'number' ? {top: raw, right: raw, bottom: raw, left: raw} : raw;
   const left = inset.left ?? 0, top = inset.top ?? 0;
@@ -72,7 +71,7 @@ export function layout(frame = {}, object, inputs = {}, intrinsic) {
   };
   let width = size(frame.width, contentWidth);
   const fullHeight = size(frame.height, contentHeight);
-  const value = resolve(frame.heightFraction, inputs);
+  const value = frame.heightFraction;
   const fraction = frame.heightFraction === undefined ? 1
     : Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
   let height = fullHeight === undefined ? undefined : fullHeight * fraction;

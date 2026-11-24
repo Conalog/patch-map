@@ -13,7 +13,7 @@ export async function verifySchemaGeometry(page) {
     const definitions = {panel:{elements:[
       {id:'body',kind:'rect',fill:'#31557a'},
       {id:'bar',kind:'rect',fill:'#2ee584',orientation:'readable',
-        frame:{inset:8,anchor:'bottom',heightFraction:{input:'level'}}},
+        frame:{inset:8,anchor:'bottom',heightFraction:0}},
       {id:'name',kind:'text',text:'123\nW',fill:'#ff003c',font:{size:'contain'},orientation:'readable',
         frame:{x:7,y:-8,width:56,height:24,heightFraction:1}},
     ]}};
@@ -65,7 +65,7 @@ export async function verifySchemaGeometry(page) {
       });
     }
     try {
-      actual.objects.updateMany(structure.map(o=>({objectId:o.id,inputs:{level:.5}})));
+      actual.objects.updateMany(structure.map(o=>({objectId:o.id,elements:[{id:"bar",frame:{heightFraction:.5}}]})));
       await Promise.all([actual.ready,expected.ready]);
       const canvas=document.createElement('canvas');canvas.width=880;canvas.height=360;
       const ctx=canvas.getContext('2d',{willReadFrequently:true});
@@ -89,7 +89,7 @@ export async function verifySchemaGeometry(page) {
         if (expectedInk !== isTextInk(turned, i)) turnedLabelDifferences++;
       }
       const before=actual.diagnostics.snapshot();
-      const done=nextFrame(actual);actual.objects.updateMany([{objectId:'P0',inputs:{level:null}}]);await done;
+      const done=nextFrame(actual);actual.objects.updateMany([{objectId:'P0',elements:[{id:"bar",frame:{heightFraction:null}}]}]);await done;
       const after=actual.diagnostics.snapshot();
       return {different,maximum,labelPixels,turnedLabelDifferences,backend:actual.diagnostics.stats.backend,
         visibleBefore:before.objects[0].elements.map(x=>x.visible),
@@ -123,13 +123,12 @@ export async function verifySchemaPublishedHit(page) {
         frame:{x:50,width:40,height:20,heightFraction:1}},
     ]}},layoutView:{scene:[{ref:'P',definition:'p'},{ref:'B',definition:'p'},
       {ref:'rotated',definition:'p'},{ref:'turn',definition:'p'},
-      {ref:'missing',definition:{kind:'line',width:8,color:'#ff0000',cap:'round',join:'round'}}]}}};
+      {ref:'missing',kind:'line', width:8, color:'#ff0000', cap:'round', join:'round'}]}}};
     const picks=[];
     const viewer=createDiagnosticViewer(host,{document:doc,backend:window.patchmapBackend,pixelRatio:1,capture:true,
       initialCamera:{pan:{x:0,y:0},zoom:1}});
     viewer.on('click', e=>picks.push(e.objectId));
     await viewer.ready;
-    viewer.objects.updateMany([{objectId:'missing',inputs:{label:'Connection status'}}]);
     const canvas=document.createElement('canvas');canvas.width=300;canvas.height=150;
     const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(viewer.diagnostics.frameCanvas,0,0);
     const pixel=Array.from(ctx.getImageData(100,40,1,1).data);
@@ -145,11 +144,11 @@ export async function verifySchemaPublishedHit(page) {
     const result=await page.evaluate(()=>({picks:window.schemaHit.picks,pixel:window.schemaHit.pixel,
       query:window.schemaHit.viewer.structure.get('P').bounds.width,
       unplaced:window.schemaHit.viewer.structure.get('U').placement,
-      relationLabel:window.schemaHit.viewer.diagnostics.core.values('missing').label}));
+      relationLabel:window.schemaHit.viewer.objects.get('missing').appearance.style.color}));
     assert.deepEqual(result.picks,['P',null,'rotated',null,'turn',null]);
     assert.ok(result.pixel[0]!==255 || result.pixel[1]!==0,'Unplaced path must not bridge endpoints');
     assert.equal(result.query,20);assert.equal(result.unplaced,null);
-    assert.equal(result.relationLabel,'Connection status');
+    assert.equal(result.relationLabel,'#ff0000');
     return result;
   } finally {
     await page.evaluate(()=>{window.schemaHit.viewer.dispose();window.schemaHit.host.remove();delete window.schemaHit;});
@@ -169,7 +168,7 @@ export async function verifySchemaImageOrientation(page) {
     ];
     const doc={schemaVersion:1,structure:poses.map(({orientation,...placement},i)=>({kind:'object',id:'image'+i,placement,bounds:{width:60,height:60}})),
       appearance:{definitions:{},layoutView:{scene:poses.map(({orientation},i)=>({ref:'image'+i,
-        definition:{elements:[{id:'icon',kind:'image',asset:source,orientation}]}}))}}};
+        elements:[{id:'icon',kind:'image',asset:source,orientation}]}))}}};
     const viewer=createDiagnosticViewer(host,{document:doc,backend:window.patchmapBackend,capture:true,pixelRatio:1,
       initialCamera:{pan:{x:0,y:0},zoom:1}});
     try {

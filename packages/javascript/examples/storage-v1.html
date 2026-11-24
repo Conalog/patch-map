@@ -140,7 +140,7 @@ addEventListener('pagehide', cleanup, {once:true, signal});
 applyInteraction();
 try {
   const doc = await load(real ? '/artifacts/kuchinashi/full-v1.json' : './storage-v1.json');
-  const inputs = real ? await load('/artifacts/kuchinashi/full-v1-initial.json') : [{objectId:panel,inputs:{output:0.64}}];
+  const initialUpdates = real ? await load('/artifacts/kuchinashi/full-v1-initial.json') : [{objectId:panel,elements:[{id:'bar',frame:{heightFraction:.64}}]}];
   signal.throwIfAborted();
   viewer = createViewer(layoutView, {document: doc, view: 'layoutView', ariaLabel: '설비 배치도'});
   viewer.on('error', error => {
@@ -176,7 +176,7 @@ try {
     selection.title = summary;
     fitSelection.disabled = !selected.length;
   });
-  viewer.objects.updateMany(inputs);
+  viewer.objects.updateMany(initialUpdates);
   await viewer.ready;
   if (!closed) {
     focus.disabled = false;

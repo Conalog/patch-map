@@ -32,16 +32,16 @@ for (const angle of [45, 135]) {
 
     test(`readable bar preserves bottom anchor at ${angle} degrees`, () => {
       const object = {x: 30, y: 40, angle, width: 80, height: 100};
-      const definition = {kind: 'rect', orientation: 'readable', frame: {inset: 10, anchor: 'bottom', heightFraction: {input: 'level'}}};
-      const box = layout(definition.frame, object, {level: .25});
+      const definition = {kind: 'rect', orientation: 'readable', frame: {inset: 10, anchor: 'bottom', heightFraction: .25}};
+      const box = layout({...definition.frame,heightFraction:.25}, object);
       const projection = projectElement(object, definition, box);
       const direction = Math.cos(projection.angle);
       close(projection.x, 40);
       close((projection.y - 50) * direction, 30);
       close(projection.height, 20);
       close(box.height, 20);
-      close(layout(definition.frame, object, {level: .5}).height, 40);
-      close(layout(definition.frame, object, {level: .25}).height, 20);
+      close(layout({...definition.frame,heightFraction:.5}, object).height, 40);
+      close(layout({...definition.frame,heightFraction:.25}, object).height, 20);
     });
 }
 
@@ -50,7 +50,7 @@ test('rotated structural bounds and extended element hit retain the owner ID', (
   const appearance = {definitions: {panel: {elements: [
     {id: 'body', kind: 'rect', fill: '#2563eb'},
     {id: 'name', kind: 'text', text: 'label', orientation: 'readable', extendHitArea: true,
-      font: {size:'contain'}, frame: {x: 50, width: 40, height: 20, heightFraction: {input: 'labelHeight'}}},
+      font: {size:'contain'}, frame: {x: 50, width: 40, height: 20, heightFraction: 0}},
   ]}}, layoutView: {scene: [{ref: 'panel', definition: 'panel'}]}};
   const core = createDocumentCore({schemaVersion: 1, structure, appearance});
   try {
@@ -62,7 +62,7 @@ test('rotated structural bounds and extended element hit retain the owner ID', (
     assert.ok(!contains(object, outside.x, outside.y));
     assert.equal(core.hit(outside.x, outside.y), null);
     for (const labelHeight of [1, .5]) {
-      core.objects.update('panel', {inputs: {labelHeight}});
+      core.objects.update('panel', {elements:[{id:'name',frame:{heightFraction:labelHeight}}]});
       assert.equal(core.hit(outside.x, outside.y), 'panel');
     }
     core.objects.update('panel', {visible: false});
@@ -73,12 +73,37 @@ test('rotated structural bounds and extended element hit retain the owner ID', (
   }
 });
 
+test('rotated rectangles keep the pivot of their authored height policy through live changes', () => {
+  const structure = [{kind: 'object', id: 'panel', placement: {x: 60, y: 50, angle: 180}, bounds: {width: 30, height: 30}}];
+  for (const authoredBar of [false, true]) {
+    const frame = {anchor: 'left-top', x: -25, width: 10, height: 25, ...(authoredBar ? {heightFraction: 1} : {})};
+    const appearance = {layoutView: {scene: [{ref: 'panel', elements: [
+      {id: 'rect', kind: 'rect', orientation: 'readable', extendHitArea: true, frame},
+    ]}]}};
+    const core = createDocumentCore({schemaVersion: 1, structure, appearance});
+    try {
+      const x = authoredBar ? 10 : 80;
+      const originalBounds = core.viewBounds({targets: 'panel'});
+      assert.equal(core.hit(x, 30), 'panel');
+      assert.equal(core.hit(x, 45), 'panel');
+      core.objects.update('panel', {elements: [{id: 'rect', frame: {heightFraction: .5}}]});
+      assert.equal(core.hit(x, 30), authoredBar ? 'panel' : null);
+      assert.equal(core.hit(x, 45), authoredBar ? null : 'panel');
+      assert.equal(core.hit(authoredBar ? 80 : 10, 42), null);
+      core.objects.update('panel', {elements: [{id: 'rect', frame: {heightFraction: null}}]});
+      assert.equal(core.hit(x, 30), 'panel');
+      assert.equal(core.hit(x, 45), 'panel');
+      assert.deepEqual(core.viewBounds({targets: 'panel'}), originalBounds);
+    } finally { core.dispose(); }
+  }
+});
+
 test('missing and cleared bar values leave the body and name independently available', () => {
   const object = {width: 30, height: 80};
-  const frame = {heightFraction: {input: 'level'}, anchor: 'bottom'};
+  const frame = {heightFraction: 0, anchor: 'bottom'};
   assert.equal(layout(frame, object).height, 0);
-  assert.equal(layout(frame, object, {level: 0}).height, 0);
-  assert.equal(layout(frame, object, {level: .5}).height, 40);
+  assert.equal(layout(frame, object).height, 0);
+  assert.equal(layout({...frame,heightFraction:.5}, object).height, 40);
   assert.equal(layout({}, object).height, 80);
 });
 

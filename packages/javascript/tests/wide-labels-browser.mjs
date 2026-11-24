@@ -56,9 +56,7 @@ export async function verifyWideLabels(page) {
       const longLine = '설'.repeat(400);
       const text = Array(100).fill(longLine).join('\n');
       const doc = {schemaVersion: 1, structure: [{id: 'large', kind: 'object', placement: {x: 0, y: 0},
-        bounds: {width: 6000, height: 1800}}], appearance: {layoutView: {scene: [{ref: 'large', definition: {
-          elements: [{id: 'title', kind: 'text', text, font: {size: 14}}],
-        }}]}}};
+        bounds: {width: 6000, height: 1800}}], appearance: {layoutView: {scene: [{ref: 'large', elements: [{id: 'title', kind: 'text', text, font: {size: 14}}]}]}}};
       let stressRaster;
       const fillText = CanvasRenderingContext2D.prototype.fillText;
       CanvasRenderingContext2D.prototype.fillText = function (line, ...args) {

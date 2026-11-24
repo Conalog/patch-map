@@ -27,7 +27,7 @@ export async function verifyViewerInterface(page) {
     layout.on('click', e => events.click.push(e.objectId));
     layout.on('selectionchange', e => events.selection.push(e.selected));
     const before = layout.camera.getState();
-    layout.objects.update(id, {inputs: {output: 0}});
+    layout.objects.update(id, {elements:[{id:"bar",frame:{heightFraction:0}}]});
     const accepted = layout.objects.get(id);
     accepted.structure.placement.x = -1;
     const layoutCell = layout.objects.get(id);
@@ -38,7 +38,7 @@ export async function verifyViewerInterface(page) {
     await Promise.all([layout.ready, tree.ready]);
     return {before, earlyError, keys: Object.keys(layout).sort(), selectionKeys: Object.keys(layout.selection).sort(),
       interactionKeys: Object.keys(layout.interaction).sort(), initial: layout.camera.getState(),
-      canvasName: host.querySelector('canvas').getAttribute('aria-label'), accepted: layoutCell.inputs.output,
+      canvasName: host.querySelector('canvas').getAttribute('aria-label'), accepted: layoutCell.appearance.elements.find(e=>e.id==='bar').frame.heightFraction,
       sameCoordinates: layoutCell.structure.placement.x === tree.objects.get(id).structure.placement.x,
       fill: layoutCell.appearance.elements[0].fill, changes: events.changes,
       layoutLine: layout.objects.get('string').appearance.kind, treeNode: tree.objects.get('string').appearance.kind};
@@ -48,7 +48,7 @@ export async function verifyViewerInterface(page) {
       keys: ['camera','dispose','highlight','interaction','objects','on','ready','selection','structure'],
       selectionKeys: ['add','clear','get','remove','set','toggle'], interactionKeys: ['cancelGesture','configure'],
       initial: {center: [105, 65], zoom: 2, rotation: 0}, canvasName: 'Panel layout', accepted: 0,
-      sameCoordinates: true, fill: '#e6bd67', changes: [{revision: 1, ids: ['roof.0.2']}],
+      sameCoordinates: true, fill: '#e6bd67', changes: [{revision: 1, ids: []}],
       layoutLine: 'line', treeNode: 'elements'});
 
     const point = await page.evaluate(async () => {

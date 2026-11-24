@@ -11,6 +11,7 @@ import {decodeBenchmarkInputs,duplicateScene,prepareBenchmarkScene} from '../too
 import {convertKuchinashiV1} from '../tools/kuchinashi-v1.mjs';
 import {adaptV1ToAlpha} from '../examples/benchmark-alpha.mjs';
 import {layout} from '../src/element-geometry.mjs';
+import {preparePanelStates} from '../tools/benchmark-panel-states.mjs';
 
 function storedFixture() {
   return {document:{schemaVersion:1,structure:[
@@ -18,11 +19,44 @@ function storedFixture() {
     {kind:'object',id:'I',placement:null},
     {kind:'connection',id:'S',links:[{source:'G.0.0',target:'G.1.2'}]},
     {kind:'hierarchy',id:'H',source:'I',target:'S'},
-  ],appearance:{assets:{},definitions:{panel:{elements:[{id:'body',kind:'rect',fill:'#fff'},{id:'bar',kind:'rect',tint:'#123456',frame:{heightFraction:{input:'level'}}}]}},
-    layoutView:{scene:[{ref:'G',definition:'panel'},{ref:'S',definition:{kind:'line',color:'#111',width:2}}]},
+  ],appearance:{assets:{},definitions:{panel:{elements:[{id:'body',kind:'rect',fill:'#fff'},{id:'bar',kind:'rect',tint:'#123456',frame:{heightFraction:0}}]}},
+    layoutView:{scene:[{ref:'G',definition:'panel'},{ref:'S',kind:'line', color:'#111', width:2}]},
     treeView:{direction:'left-to-right',defaultNode:{definition:'panel',size:{width:80,height:40}},roots:['I'],nodes:[{ref:'S'}]}}},
-    initial:[{objectId:'G.0.0',inputs:{level:1,barVisible:false}},{objectId:'G.1.2',inputs:{level:1,barVisible:false}}]};
+    initial:[{objectId:'G.0.0',elements:[{id:'bar',frame:{heightFraction:1},visible:false}]},{objectId:'G.1.2',elements:[{id:'bar',frame:{heightFraction:1},visible:false}]}]};
 }
+
+test('monitor workload replaces inline grid elements with its shared state definition',()=>{
+  const fixture=storedFixture();
+  const entry=fixture.document.appearance.layoutView.scene[0];
+  entry.elements=structuredClone(fixture.document.appearance.definitions.panel.elements);
+  delete entry.definition;
+  const data=preparePanelStates(fixture,'states');
+  assert.equal(entry.definition,'monitor-panel');
+  assert.equal(Object.hasOwn(entry,'elements'),false);
+  const core=createDocumentCore(fixture.document);
+  try {core.objects.updateMany(data.initial);assert.ok(core.elementValues('G.0.0').value);}
+  finally {core.dispose();}
+});
+
+test('monitor workload finds the canonical bar without changing paint order',()=>{
+  const {document,initial}=convertKuchinashiV1([{
+    id:'G',type:'grid',cells:[[1]],item:{size:{width:40,height:80},components:[
+      {id:'surface',type:'background',attrs:{zIndex:2},source:{fill:'#ff0000'}},
+      {id:'authored-bar',type:'bar',attrs:{zIndex:1},size:{width:20,height:30},source:{fill:'#00ff00'}},
+    ]},
+  }]);
+  const data=preparePanelStates({document,initial},'states');
+  const [bar,body,status]=document.appearance.definitions['monitor-panel'].elements;
+  assert.deepEqual([bar.id,bar.fill,body.id,body.fill],['bar','#00ff00','body','#ff0000']);
+  const {heightFraction, ...barFrame}=bar.frame;
+  assert.equal(heightFraction,1);
+  assert.deepEqual(status.frame,barFrame);
+  const core=createDocumentCore(document);
+  try {
+    core.objects.updateMany(data.initial);
+    assert.equal(core.elementValues('G.0.0').bar.frame.height,30);
+  } finally {core.dispose();}
+});
 
 test('stored benchmark retains sparse row order, runtime updates, text definition sharing and original document',()=>{
   const fixture=storedFixture();
@@ -34,7 +68,10 @@ test('stored benchmark retains sparse row order, runtime updates, text definitio
   assert.equal(doubled.document.appearance.definitions.panel.elements.filter(el=>el.id==='benchmark-text').length,1);
   assert.deepEqual(data.initial.map(x=>x.objectId),data.panelIds);
   const updates=decodeBenchmarkInputs(new Uint16Array([3,725,0,0]),data);
-  assert.deepEqual(updates,[{objectId:'copy2/G.1.2',inputs:{level:.725,valueText:'725 W'}},{objectId:'G.0.0',inputs:{level:0,valueText:'0 W'}}]);
+  assert.deepEqual(updates,[
+    {objectId:'copy2/G.1.2',elements:[{id:'bar',frame:{heightFraction:.725}},{id:'benchmark-text',text:'725 W'}]},
+    {objectId:'G.0.0',elements:[{id:'bar',frame:{heightFraction:0}},{id:'benchmark-text',text:'0 W'}]},
+  ]);
   const core=createDocumentCore(doubled.document);
   assert.ok(core.object('copy2/G.1.2').x>core.object('G.1.2').x);
   assert.deepEqual(core.structure.get('copy2/S').links,[{source:'copy2/G.0.0',target:'copy2/G.1.2'}]);
@@ -43,7 +80,7 @@ test('stored benchmark retains sparse row order, runtime updates, text definitio
   assert.equal(doubled.document.appearance.treeView.nodes[1].ref,'copy2/S');
   core.objects.updateMany(data.initial);
   core.objects.updateMany(updates);
-  assert.equal(core.values('copy2/G.1.2').level,.725);
+  assert.equal(core.elementValues('copy2/G.1.2').bar.frame.heightFraction,.725);
   core.dispose();
 });
 
@@ -54,8 +91,8 @@ test('benchmark helpers reject the removed PoC fixture and fill external inputs 
   fixture.initial=[];
   const data=prepareBenchmarkScene(fixture,'text');
   assert.deepEqual(data.initial,[
-    {objectId:'G.0.0',inputs:{level:.5,barVisible:false,valueText:'500 W'}},
-    {objectId:'G.1.2',inputs:{level:.5,barVisible:false,valueText:'500 W'}},
+    {objectId:'G.0.0',elements:[{id:'bar',visible:false,frame:{heightFraction:.5}}]},
+    {objectId:'G.1.2',elements:[{id:'bar',visible:false,frame:{heightFraction:.5}}]},
   ]);
 });
 
@@ -126,7 +163,7 @@ test('alpha comparison exactly projects canonical inset at every bar level',()=>
       const frame=elements.find(element=>element.id===component.id).frame;
       for(const level of component.type==='bar' ? [0,.4,1] : [1]) {
         const actual=alphaRectangle(item,component,component.type==='bar' ? heights.get('G.0.0')*level : undefined);
-        const expected=layout(frame,item.size,{level});
+        const expected=layout(component.type==='bar'?{...frame,heightFraction:level}:frame,item.size);
         for(const key of ['x','y','width','height']) assert.ok(Math.abs(actual[key]-expected[key])<1e-10,`${component.id}.${key}: ${actual[key]} != ${expected[key]}`);
       }
     }
@@ -187,7 +224,7 @@ test('alpha comparison retains partial static rectangle bounds and authored pain
   const fixture=storedFixture();
   const body=fixture.document.appearance.definitions.panel.elements[0];
   Object.assign(body,{radius:3,alpha:.5,border:{width:2,color:'#111'},frame:{inset:4,width:'50%',height:20,anchor:'bottom',x:2,y:-3}});
-  fixture.document.appearance.layoutView.scene[1].definition.alpha = .25;
+  fixture.document.appearance.layoutView.scene[1].alpha = .25;
   const {records}=adaptV1ToAlpha(fixture,{usesBar:true,usesText:false,formatText:String},200);
   const item=records[0].item;
   const component=item.components.find(row=>row.id==='body');
@@ -224,23 +261,31 @@ if (process.env.PATCHMAP_KUCHINASHI_SOURCE) {
       const data=prepareBenchmarkScene(stored,'mixed');
       assert.deepEqual(data.panelIds,factor===1 ? expectedIds:[...expectedIds,...expectedIds.map(id=>'copy2/'+id)]);
       const core=createDocumentCore(stored.document);
-      const {records,heights}=adaptV1ToAlpha(stored,data,200);
-      assert.deepEqual([...heights.keys()],data.panelIds);
-      for(const grid of source.filter(row=>row.type==='grid')) {
-        for(let r=0;r<grid.cells.length;r++) for(let c=0;c<grid.cells[r].length;c++) if(grid.cells[r][c]===1) {
-          const id=`${grid.id}.${r}.${c}`,object=core.object(id);
-          assert.equal(object.x,grid.attrs.x+c*(grid.item.size.width+grid.gap.x));
-          assert.equal(object.y,grid.attrs.y+r*(grid.item.size.height+grid.gap.y));
-          assert.equal(object.width,grid.item.size.width);
-          assert.equal(object.height,grid.item.size.height);
-          assert.deepEqual(data.initial.find(row=>row.objectId===id).inputs,{level:.5,barVisible:true,valueText:'500 W'});
+      try {
+        assert.deepEqual(data.initial.map(change => change.objectId),data.panelIds);
+        core.objects.updateMany(data.initial);
+        for (const id of data.panelIds) {
+          const {bar} = core.elementValues(id);
+          assert.equal(bar.kind,'rect',id);
+          assert.equal(bar.visible,true,id);
+          assert.equal(bar.frame.heightFraction,.5,id);
         }
-      }
-      for(const {id,links,style} of source.filter(row=>row.type==='relations')) {
-        assert.deepEqual(core.structure.get(id).links,links);
-        assert.deepEqual(records.find(row=>row.id===id).style,style);
-      }
-      core.dispose();
+        const {records,heights}=adaptV1ToAlpha(stored,data,200);
+        assert.deepEqual([...heights.keys()],data.panelIds);
+        for(const grid of source.filter(row=>row.type==='grid')) {
+          for(let r=0;r<grid.cells.length;r++) for(let c=0;c<grid.cells[r].length;c++) if(grid.cells[r][c]===1) {
+            const id=`${grid.id}.${r}.${c}`,object=core.object(id);
+            assert.equal(object.x,grid.attrs.x+c*(grid.item.size.width+grid.gap.x));
+            assert.equal(object.y,grid.attrs.y+r*(grid.item.size.height+grid.gap.y));
+            assert.equal(object.width,grid.item.size.width);
+            assert.equal(object.height,grid.item.size.height);
+          }
+        }
+        for(const {id,links,style} of source.filter(row=>row.type==='relations')) {
+          assert.deepEqual(core.structure.get(id).links,links);
+          assert.deepEqual(records.find(row=>row.id===id).style,style);
+        }
+      } finally { core.dispose(); }
     }
   });
 }

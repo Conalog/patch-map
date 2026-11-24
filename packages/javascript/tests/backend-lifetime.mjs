@@ -9,7 +9,7 @@ export async function verifyBackendLifetime(page) {
       const state = window.backendLifetimeTest = {retained: [], units: [], hits: []};
       const structure = [{kind: 'object', id: 'A', placement: {x: 0, y: 0}, bounds: {width: 40, height: 40}}];
       const appearance = {
-        definitions: {box: {elements: [{id: 'fill', kind: 'rect', fill: {input: 'color'}}]}},
+        definitions: {box: {elements: [{id: 'fill', kind: 'rect', fill: '#10243b'}]}},
         layoutView: {scene: [{ref: 'A', definition: 'box'}]},
       };
       function mount(backend, capture = false) {
@@ -55,11 +55,11 @@ export async function verifyBackendLifetime(page) {
         if (ownedGpu) Object.defineProperty(navigator, 'gpu', ownedGpu);
         else delete navigator.gpu;
       }
-      state.live.objects.updateMany([{objectId: 'A', inputs: {color: '#22aa44'}}]);
+      state.live.objects.updateMany([{objectId: 'A', elements:[{id:"fill",fill:'#22aa44'}]}]);
     });
     await page.waitForFunction(() => {
       const {retained, live} = backendLifetimeTest;
-      return live.diagnostics.snapshot().objects[0]?.display.color === '#22aa44' && retained.every(({device, context, deviceLoss}) =>
+      return live.diagnostics.snapshot().objects[0]?.display.fill.fill === '#22aa44' && retained.every(({device, context, deviceLoss}) =>
         device ? deviceLoss && context.getConfiguration() === null && device.onuncapturederror === null : context.isContextLost());
     });
     await page.mouse.click(34, 34);

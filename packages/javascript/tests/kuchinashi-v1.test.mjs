@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import test from 'node:test';
 import {createStructure} from '@conalog/patch-map/headless';
+import {convertBlueprint} from '../src/convert.mjs';
 import {convertKuchinashiV1} from '../tools/kuchinashi-v1.mjs';
 import {layout} from '../src/element-geometry.mjs';
 
@@ -38,14 +39,35 @@ test('v1 import preserves occupancy, source paint order, rotated placement, per-
   assert.equal(document.appearance.definitions.G.elements[1].orientation,'readable');
   assert.equal(document.appearance.definitions.G.elements[1].frame.anchor,'bottom');
   assert.equal(document.appearance.definitions.G.elements[1].frame.height,'90%');
-  assert.deepEqual(document.appearance.layoutView.scene[2].definition,{kind:'line',color:'#335577',width:3,cap:'round',join:'round'});
+  assert.deepEqual(document.appearance.layoutView.scene[2],{ref:'S',visible:true,kind:'line',color:'#335577',width:3,cap:'round',join:'round'});
   assert.deepEqual(document.appearance.treeView.roots,['I']);
   assert.deepEqual(document.appearance.treeView.nodes.find(row=>row.ref==='S').overrides,{elements:[{id:'label',text:'String'}]});
   assert.ok(!('initial' in document));
   assert.ok(!JSON.stringify(document).includes('connectionMembers'));
-  assert.deepEqual(initial.map(row=>row.objectId),['G.0.0','G.0.2']);
+  assert.deepEqual(initial,[]);
+  assert.equal(document.appearance.definitions.G.elements[1].visible,false);
+  assert.equal(document.appearance.definitions.G.elements[1].frame.heightFraction,1);
   assert.equal(inventory.parents,1);
   assert.deepEqual(losses,[]);
+});
+
+test('grid operational bars reserve their benchmark element ID', () => {
+  const source = fixture();
+  const [body,bar] = source[0].item.components;
+  body.id = 'bar';
+  bar.id = 'authored-grid-bar';
+  source[0].item.components.splice(1,0,{...body,id:'bar-2'});
+  source[1].components.push({...bar,id:'authored-object-bar'});
+
+  const {document} = convertKuchinashiV1(source);
+  assert.deepEqual(document.appearance.definitions.G.elements.map(element => element.id),['bar-3','bar-2','bar']);
+  assert.equal(document.appearance.definitions.G.elements[2].frame.heightFraction,1);
+  assert.equal(document.appearance.definitions.I.elements[0].id,'authored-object-bar');
+  assert.equal(bar.id,'authored-grid-bar');
+
+  bar.id = 'bar';
+  const canonical = convertKuchinashiV1(source).document.appearance.definitions.G.elements;
+  assert.deepEqual(canonical.map(element => element.id),['bar-3','bar-2','bar']);
 });
 
 test('alpha spacing preserves padding-based component sizes, anchor margins and text fitting without stored margin',()=>{
@@ -67,7 +89,7 @@ test('alpha spacing preserves padding-based component sizes, anchor margins and 
   assert.deepEqual(source,original);
   for (const [anchor, barY, iconY, textY] of [['top',13,13,13],['center',23,34,17],['bottom',25,47,13]]) {
     const elements = document.appearance.definitions[anchor].elements;
-    const rectangles = elements.map(element => layout(element.frame,{width:100,height:80},{level:1}));
+    const rectangles = elements.map(element => layout(element.frame, {width:100,height:80}));
     assert.deepEqual(rectangles,[
       {x:0,y:0,width:100,height:80},
       {x:37,y:barY,width:38,height:32},
@@ -123,6 +145,22 @@ test('fixture text tint and style alpha follow the shared Pixi component policy'
   assert.ok(!losses.some(row=>row.field.endsWith('.alpha') || row.field.endsWith('.opacity')));
 });
 
+test('fixture alpha rounds once after composing authored component and line factors', () => {
+  const source = fixture();
+  const image = '/status.svg';
+  source[1].attrs.alpha = .1;
+  source[1].components = [
+    {id:'body',type:'background',attrs:{alpha:.35}},
+    {id:'status',type:'icon',attrs:{alpha:.35},source:{src:image}},
+    {id:'text',type:'text',text:'PV',attrs:{alpha:.349},style:{alpha:.146,overflow:'hidden'}},
+  ];
+  source[2].attrs.alpha = .1;
+  source[2].style.opacity = .35;
+  const {document} = convertKuchinashiV1(source,{images:{[image]:'status.svg'}});
+  assert.deepEqual(document.appearance.definitions.I.elements.map(element => element.alpha),[.04,.04,.01]);
+  assert.equal(document.appearance.layoutView.scene.find(entry => entry.ref === 'S').alpha,.04);
+});
+
 test('legacy numeric and axis spacing, including signed sides, normalize into the sole inset field',()=>{
   const source = [{id:'item',type:'item',attrs:{x:0,y:0},size:{width:100,height:80},padding:4,components:[
     {id:'text',type:'text',text:'Name',margin:{x:2,y:3,right:-1}},
@@ -132,16 +170,15 @@ test('legacy numeric and axis spacing, including signed sides, normalize into th
   const [text,bar] = document.appearance.definitions.item.elements;
   assert.deepEqual(text.frame.inset,{top:7,right:3,bottom:7,left:6});
   assert.deepEqual(layout(text.frame,{width:100,height:80}),{x:4.5,y:7,width:91,height:66});
-  assert.deepEqual(layout(bar.frame,{width:100,height:80},{level:1}),{x:4,y:7,width:92,height:72});
+  assert.deepEqual(layout(bar.frame, {width:100,height:80}),{x:4,y:7,width:92,height:72});
   assert.equal(bar.frame.anchor,'bottom');
   source[0].padding = {left:-2,right:-4,top:-1,bottom:-3};
-  assert.deepEqual(layout(convertKuchinashiV1(source).document.appearance.definitions.item.elements[1].frame,
-    {width:100,height:80},{level:1}),{x:-2,y:2,width:106,height:84});
+  assert.deepEqual(layout(convertKuchinashiV1(source).document.appearance.definitions.item.elements[1].frame, {width:100,height:80}),{x:-2,y:2,width:106,height:84});
 });
 
 test('single-panel string migration removes only that self connection and its parent reference',()=>{
   const source=fixture();
-  source.push({id:'single',type:'relations',attrs:{display:'string',metadata:{parent:'I'}},
+  source.push({id:'single',type:'relations',attrs:{metadata:{display:'string',parent:'I'}},
     links:[{source:'G.0.0',target:'G.0.0'}],style:{color:'#ffffff'}});
   const result=convertKuchinashiV1(source);
   assert.deepEqual(result.inventory.removedConnections,['single']);
@@ -153,6 +190,62 @@ test('single-panel string migration removes only that self connection and its pa
   assert.match(result.losses[0].reason,/panel retained/);
   source.at(-1).attrs.display='other';
   assert.equal(convertKuchinashiV1(source).inventory.connections,2);
+});
+
+test('both converters preserve general self loops and classify singleton strings before filtering', () => {
+  const source = fixture();
+  const gridLoop = {source:'G.0.0',target:'G.0.0'};
+  const itemLoop = {source:'I',target:'I'};
+  const mixed = [gridLoop,{source:'G.0.0',target:'I'}];
+  for (const [id,display,links] of [
+    ['single','string',[gridLoop]], ['grid-loop','other',[gridLoop]],
+    ['item-loop','string',[itemLoop]], ['mixed','string',mixed],
+  ]) {
+    source.push({id,type:'relations',attrs:{metadata:{display}},links,
+      style:{color:'#fff',cap:'round',join:'round'}});
+  }
+  for (const convert of [convertBlueprint,convertKuchinashiV1]) {
+    const graph = createStructure(convert(source).document);
+    assert.equal(graph.get('single'),undefined);
+    assert.deepEqual(graph.get('grid-loop').links,[gridLoop]);
+    assert.deepEqual(graph.get('item-loop').links,[itemLoop]);
+    assert.deepEqual(graph.get('mixed').links,mixed);
+    assert.equal(graph.serialMembersOf('mixed'),null);
+  }
+
+  const only = ['G','single','grid-loop','mixed'];
+  const subset = convertKuchinashiV1(source,{}, {only});
+  const fromGeneric = convertBlueprint(source.filter(row => only.includes(row.id)));
+  for (const {document} of [subset,fromGeneric]) {
+    const graph = createStructure(document);
+    assert.equal(graph.get('single'),undefined);
+    assert.deepEqual(graph.get('mixed').links,[gridLoop]);
+    assert.ok(graph.get('G.0.0'));
+  }
+  assert.deepEqual(subset.inventory.removedConnections,['single']);
+  assert.deepEqual(subset.inventory.linksReport.find(row => row.id === 'mixed'),{
+    id:'mixed',total:2,included:1,excluded:1,
+  });
+});
+
+test('fixture percent dimensions round at the same numeric precision boundary', () => {
+  const source = fixture();
+  source[0].item.components[1].size = {width:percent(.024999999999999998),height:percent(.025)};
+  const {frame} = convertKuchinashiV1(source).document.appearance.definitions.G.elements[1];
+  assert.equal(frame.width,'0.02%');
+  assert.equal(frame.height,'0.03%');
+  source[0].item.components[1].size.width = percent(Infinity);
+  assert.throws(() => convertKuchinashiV1(source),/size.width: invalid number/);
+});
+
+test('fixture text insets and centered offsets use the shared decimal frame calculation', () => {
+  const source = fixture();
+  source[1].padding = {top:.1};
+  source[1].components.push({id:'text',type:'text',text:'PV',attrs:{x:.003},
+    margin:{top:.235,left:.1,right:.144}});
+  const {frame} = convertKuchinashiV1(source).document.appearance.definitions.I.elements[0];
+  assert.equal(frame.inset.top,.34);
+  assert.equal(frame.x,.03);
 });
 
 test('explicit import preserves branch links and only reports missing legacy parents',()=>{
@@ -187,7 +280,7 @@ test('migration reports joined translucent path limitations and rejects unsuppor
   source[2].style.opacity=.5;
   const result=convertKuchinashiV1(source);
   assert.deepEqual(result.losses.map(row=>row.field),['style.join','style.opacity']);
-  assert.equal(result.document.appearance.layoutView.scene[2].definition.alpha,.5);
+  assert.equal(result.document.appearance.layoutView.scene[2].alpha,.5);
   source[0].item.components[0].attrs={angle:30};
   assert.throws(()=>convertKuchinashiV1(source),/G.components.0.attrs.*rotation/);
 });
@@ -270,7 +363,14 @@ if (process.env.PATCHMAP_KUCHINASHI_SOURCE) {
     assert.equal(graph.parentOf('C29ZwIFD7KB7VO9'),'ib4yQzD9I1HYrVN');
     assert.deepEqual(document.structure.filter(row=>['HXuYYJMgaZG2xy9','qGCkIFIKXX9z4wW'].includes(row.id)).map(row=>[row.rows,row.columns]),[[2,6],[2,18]]);
     assert.equal(document.structure.some(row=>row.attributes?.display==='mppt'),false);
-    assert.deepEqual(result.losses,[]);
+    const lostTints = source.flatMap(({id,type,item,components}) =>
+      ((type === 'grid' ? item?.components : components) ?? []).flatMap((component,index) =>
+        component.type === 'icon' && component.tint === 'primary.default' ? [{
+          id,field:`components.${index}.tint`,
+          reason:'Image tint is not supported; source image colors are preserved',
+        }] : []));
+    assert.equal(lostTints.length,29);
+    assert.deepEqual(result.losses,lostTints);
   });
 }
 
@@ -286,4 +386,28 @@ test('v1 import omits non-unit owner scale once and leaves unit scales undiagnos
     [{id:'G',field:'attrs',reason:'placement scale omitted'}]);
   source[0].item.components[0].attrs={scaleX:2};
   assert.throws(()=>convertKuchinashiV1(source),/G.components.0.attrs/);
+});
+
+test('fixture writer places object and connection names at the structural root', () => {
+  const source=fixture();source[0].attrs.label='Array';
+  const {document}=convertKuchinashiV1(source);
+  const rows=new Map(document.structure.map(row=>[row.id,row]));
+  assert.equal(rows.get('G').label,'Array');assert.equal(rows.get('I').label,'Inverter');
+  assert.equal(rows.get('S').label,'String');
+  assert.equal(document.structure.some(row=>Object.hasOwn(row.attributes??{},'label')),false);
+  assert.equal(document.structure.find(row=>row.kind==='hierarchy').label,undefined);
+});
+
+test('fixture writer flattens connection metadata and omits empty attributes', () => {
+  const source = fixture();
+  delete source[2].label;
+  source[2].attrs = {x:5,metadata:{display:'string',label:'Circuit',parent:'I',x:10,alpha:.5,note:'retained'}};
+  const graph = createStructure(convertKuchinashiV1(source).document);
+  assert.equal(graph.get('S').label,'Circuit');
+  assert.deepEqual(graph.get('S').attributes,{display:'string',parent:'I',note:'retained'});
+  assert.equal(graph.parentOf('S'),'I');
+  source[2].attrs.parent = 'G.0.0';
+  assert.equal(createStructure(convertKuchinashiV1(source).document).parentOf('S'),'G.0.0');
+  source[2].attrs = {metadata:{label:'Circuit',alpha:.5}};
+  assert.equal(createStructure(convertKuchinashiV1(source).document).get('S').attributes,undefined);
 });

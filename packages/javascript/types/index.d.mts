@@ -1,5 +1,5 @@
 import type {Coordinate, Point, Structure, StructureQueries} from './headless.mjs';
-import type {ElementDefinition, InputValue, LineStyle, ObjectPatch, ObjectUpdate, StoredDocument} from './document.mjs';
+import type {ElementDefinition, LineStyle, ObjectPatch, ObjectUpdate, StoredDocument} from './document.mjs';
 
 export type * from './document.mjs';
 export type {
@@ -44,7 +44,6 @@ export type ObjectAppearance =
 export interface ViewerObject {
   structure: Structure | undefined;
   appearance: ObjectAppearance | undefined;
-  inputs: Record<string, InputValue | undefined> | undefined;
 }
 
 export interface ViewerObjects {

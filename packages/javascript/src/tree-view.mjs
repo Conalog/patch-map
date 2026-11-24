@@ -3,10 +3,40 @@ function compareIds(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-export function projectTree(graph, view, nodeStyle, allocateId) {
-  const horizontal = (view.direction ?? 'left-to-right') === 'left-to-right';
+function treeRoots(graph, view) {
   const roots = new Set(view.roots ?? []);
   for (const parent of graph.children.keys()) if (!graph.parents.has(parent)) roots.add(parent);
+  return roots;
+}
+
+function visitChildren(graph, ref, visit) {
+  const members = graph.relations.get(ref)?.serialMembers ?? [];
+  const explicit = new Set(graph.children.get(ref) ?? []);
+  for (const child of members) visit(child, !explicit.delete(child));
+  for (const child of [...explicit].sort(compareIds)) visit(child, false);
+}
+
+// Admission can check the tree's represented refs without allocating projected boxes or edges.
+export function visitTreeRefs(graph, view, visit) {
+  const branches = [...treeRoots(graph, view)];
+  const visited = new Set();
+  function once(ref) {
+    if (visited.has(ref)) return;
+    visited.add(ref);
+    visit(ref);
+  }
+  for (let index = 0; index < branches.length; index++) {
+    const ref = branches[index];
+    once(ref);
+    visitChildren(graph, ref, (child, leaf) => {
+      if (leaf) once(child);
+      else branches.push(child);
+    });
+  }
+}
+
+export function projectTree(graph, view, nodeStyle, allocateId) {
+  const horizontal = (view.direction ?? 'left-to-right') === 'left-to-right';
 
   const layers = [];
   const nodes = [];
@@ -22,14 +52,11 @@ export function projectTree(graph, view, nodeStyle, allocateId) {
     layers[depth] = Math.max(layers[depth] ?? 0, horizontal ? style.size.width : style.size.height);
     return node;
   }
-  const rootNodes = [...roots].sort(compareIds).map(ref => place(ref, 0, false));
+  const rootNodes = [...treeRoots(graph, view)].sort(compareIds).map(ref => place(ref, 0, false));
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i];
     if (node.leaf) continue;
-    const members = graph.relations.get(node.ref)?.serialMembers ?? [];
-    const explicit = new Set(graph.children.get(node.ref) ?? []);
-    for (const ref of members) node.children.push(place(ref, node.depth + 1, !explicit.delete(ref)));
-    for (const ref of [...explicit].sort(compareIds)) node.children.push(place(ref, node.depth + 1, false));
+    visitChildren(graph, node.ref, (ref, leaf) => node.children.push(place(ref, node.depth + 1, leaf)));
   }
 
   const siblingGap = 16;

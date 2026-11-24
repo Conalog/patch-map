@@ -33,13 +33,19 @@ export async function verifyOffscreenRetention(page) {
         backend: window.patchmapBackend, pixelRatio: 1,
         document: {schemaVersion: 1, structure: ['a', 'b'].map((id, i) =>
           ({kind: 'object', id, placement: {x: i * 50, y: 0}, bounds: {width: 40, height: 40}})),
-        appearance: {definitions: {label: {elements: [{id: 'title', kind: 'text', text: {input: 'title'}}]}},
+        appearance: {definitions: {label: {elements: [{id: 'title', kind: 'text', text: ''}]}},
           layoutView: {scene: ['a', 'b'].map(ref => ({ref, definition: 'label'}))}}},
         initialCamera: {pan: {x: 20, y: 20}, zoom: 1},
         onFrame(frame) { logical = frame.logical; },
       });
-      viewer.objects.updateMany(['a', 'b'].map(objectId => ({objectId, inputs: {title: 'shared'}})));
-      await viewer.ready;
+      viewer.objects.updateMany(['a', 'b'].map(objectId => ({objectId, elements:[{id:"title",text:'shared'}]})));
+      let timer;
+      try {
+        await Promise.race([viewer.ready,new Promise((_,reject)=>{
+          timer=setTimeout(()=>reject(new Error('Offscreen startup timed out: '+JSON.stringify(viewer.diagnostics.stats))),10000);
+        })]);
+      } finally { clearTimeout(timer); }
+
       const textures = submittedLabelTextures();
       const [texture] = textures;
       let releases = 0;
@@ -52,7 +58,7 @@ export async function verifyOffscreenRetention(page) {
       const retained = submittedLabelTextures().has(texture);
       const before = viewer.diagnostics.stats.frames;
       for (let i = 0; i < 1000; i++) {
-        viewer.objects.updateMany([{objectId: 'b', inputs: {title: String(i)}}]);
+        viewer.objects.updateMany([{objectId: 'b', elements:[{id:"title",text:String(i)}]}]);
       }
       const revision = viewer.diagnostics.core.revision;
       await afterFrame();

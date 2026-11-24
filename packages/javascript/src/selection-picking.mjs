@@ -1,6 +1,6 @@
 import {contains} from './structure.mjs';
 import {containsProjection} from './element-geometry.mjs';
-import {heightProgress} from './height-motion.mjs';
+import {gpuHeightProgress} from './height-motion.mjs';
 import {worldRectangle, cameraAngle, cameraRectangle, worldQueryBounds, rectangleContainedByBox, rectangleIntersectsBox, rectangleSegmentEntry} from './selection-region.mjs';
 
 const groupSize = 32;
@@ -17,12 +17,13 @@ function safeBounds(minX, minY, maxX, maxY) {
 
 function emptyGroup(start, end) {
   return {start, end, minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity,
-    extensions: [], dirty: true, unbounded: false, version: 0};
+    extensions: [], dirty: true, unbounded: false, missingBodies: false, version: 0};
 }
 
 function includeBody(group, object) {
-  if (!object || object.placement === null) return;
+  if (!object || object.placement === null) return false;
   const rectangle = worldRectangle(object);
+  if (!rectangle) return false;
   const c = Math.cos(rectangle.angle), s = Math.sin(rectangle.angle);
   const x = (Math.abs(rectangle.width * c) + Math.abs(rectangle.height * s)) / 2;
   const y = (Math.abs(rectangle.width * s) + Math.abs(rectangle.height * c)) / 2;
@@ -32,12 +33,13 @@ function includeBody(group, object) {
   // arithmetic against a distant query. Keep this whole group on exact tests.
   if (!safeBounds(minX, minY, maxX, maxY)) {
     group.unbounded = true;
-    return;
+    return true;
   }
   group.minX = Math.min(group.minX, minX);
   group.minY = Math.min(group.minY, minY);
   group.maxX = Math.max(group.maxX, maxX);
   group.maxY = Math.max(group.maxY, maxY);
+  return true;
 }
 
 function overlaps(group, box, metric = 1) {
@@ -80,7 +82,7 @@ function projection(mesh, time, duration) {
     width: mesh.scale.x, height: -mesh.scale.y};
   const motion = mesh.userData.heightMotion;
   if (motion) {
-    const progress = heightProgress(time, motion.start, duration);
+    const progress = gpuHeightProgress(time, motion.start, duration);
     pose.height += (motion.height - pose.height) * progress;
     pose.x -= Math.sin(pose.angle) * motion.shiftY * progress;
     pose.y += Math.cos(pose.angle) * motion.shiftY * progress;
@@ -116,12 +118,13 @@ export function createSelectionPicker(order, frameTime, duration) {
     group.maxX = group.maxY = -Infinity;
     group.extensions.length = 0;
     group.unbounded = false;
+    group.missingBodies = false;
     for (let i = group.start; i < group.end; i++) {
       const node = order[i];
       // Mesh geometry/visibility and GPU height interpolation stay live. A node
       // with extensions always gets its exact test, outside the static bounds too.
       if (node.hitElements) group.extensions.push(i);
-      else includeBody(group, node.placement);
+      else if (!includeBody(group, node.placement)) group.missingBodies = true;
     }
     group.dirty = false;
   }
@@ -138,12 +141,12 @@ export function createSelectionPicker(order, frameTime, duration) {
     // need this cache, and retired placements can be collected immediately.
     const placement = node.placement;
     let bounds = bodyBounds.get(placement);
-    if (!bounds) {
+    if (bounds === undefined) {
       bounds = worldRectangle(placement);
       bodyBounds.set(placement, bounds);
     }
     const angle = cameraAngle(camera);
-    if (!angle) return bounds;
+    if (!bounds || !angle) return bounds;
     // Pan/zoom do not change camera-axis geometry. Reuse touched footprints
     // throughout a stroke instead of rotating/allocating them on every sample.
     let projected = cameraBounds.get(placement);
@@ -193,11 +196,18 @@ export function createSelectionPicker(order, frameTime, duration) {
           return;
         }
         const region = body(node, camera);
-        const matches = partial
-          ? rectangleIntersectsBox(region, box) || (node.hitElements && extensions(node,
-            pose => rectangleIntersectsBox(cameraRectangle(worldRectangle(node.placement, pose), camera), box)))
-          : rectangleContainedByBox(region, box) && !(node.hitElements && extensions(node,
-            pose => !rectangleContainedByBox(cameraRectangle(worldRectangle(node.placement, pose), camera), box)));
+        let matches;
+        if (partial) {
+          matches = (region && rectangleIntersectsBox(region, box)) || (node.hitElements && extensions(node,
+            pose => rectangleIntersectsBox(cameraRectangle(worldRectangle(node.placement, pose), camera), box)));
+        } else if (!region || rectangleContainedByBox(region, box)) {
+          let hasFootprint = Boolean(region);
+          const outside = node.hitElements && extensions(node, pose => {
+            hasFootprint = true;
+            return !rectangleContainedByBox(cameraRectangle(worldRectangle(node.placement, pose), camera), box);
+          });
+          matches = hasFootprint && !outside;
+        }
         if (matches && (!filter || filter(node.selectionId))) ids.add(node.selectionId);
       }
       const query = worldQueryBounds(box, camera);
@@ -212,7 +222,7 @@ export function createSelectionPicker(order, frameTime, duration) {
           // filter may publish placements and reenter: version persists even
           // if that nested query already refreshed the group's dirty bounds.
           const version = group.version;
-          const contained = !group.unbounded && (rotated
+          const contained = !group.unbounded && !group.missingBodies && (rotated
             ? rectangleContainedByBox(cameraRectangle({cx: group.minX / 2 + group.maxX / 2,
               cy: group.minY / 2 + group.maxY / 2, width: group.maxX - group.minX,
               height: group.maxY - group.minY, angle: 0}, camera), box)
@@ -227,7 +237,8 @@ export function createSelectionPicker(order, frameTime, duration) {
       // Stable sort retains the topmost occurrence for simultaneous contacts.
       function visit(node) {
         if (!node || !node.visible || !node.selectable || visited.has(node.selectionId)) return;
-        let t = rectangleSegmentEntry(body(node, camera), a, b, radius, yScale);
+        const region = body(node, camera);
+        let t = region ? rectangleSegmentEntry(region, a, b, radius, yScale) : Infinity;
         if (t !== 0 && node.hitElements) extensions(node, pose => {
           t = Math.min(t, rectangleSegmentEntry(cameraRectangle(worldRectangle(node.placement, pose), camera), a, b, radius, yScale));
           return t === 0;

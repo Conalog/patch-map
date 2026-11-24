@@ -43,11 +43,11 @@ export async function verifyTextLayout(page) {
         bounds: {width: resized && ['fixed', 'range'].includes(item.id) ? 40 : item.width, height: item.height}}));
       const scene = cases.map((item, index) => {
         const definition = reference ? {kind: 'image', id: 'label', asset: item.id} : {kind: 'text', id: 'label',
-          text: item.text, fill: {input: 'color'}, ...(item.font ? {font: item.font} : {}),
+          text: item.text, fill: '#10243b', ...(item.font ? {font: item.font} : {}),
           ...(item.wrap ? {wrap: item.wrap} : {}),
           ...(item.overflow ? {overflow: item.overflow} : {}), ...(item.fitAlign ? {fitAlign: item.fitAlign} : {})};
         if (reference) assets[item.id] = {source: png(item, structure[index].bounds)};
-        return {ref: item.id, definition: {elements: [definition]}};
+        return {ref: item.id, elements: [definition]};
       });
       return {schemaVersion: 1, structure, appearance: {...(reference ? {assets} : {}), layoutView: {scene}}};
     };
@@ -141,12 +141,12 @@ export async function verifyTextLayout(page) {
     }
     try {
       viewer = createDiagnosticViewer(hosts[0], {...options, document: documentFor(false, false)});
-      viewer.objects.updateMany(cases.map(item => ({objectId: item.id, inputs: {color}})));
+      viewer.objects.updateMany(cases.map(item => ({objectId: item.id, elements:[{id:"label",fill:color}]})));
       await viewer.ready;
       await referenceFor(false);
       for (const [stage, resized, fill] of [['atlas', false, color], ['canvas', false, 'rgb(18, 52, 86)'], ['resized-atlas', true, color]]) {
         const frame = viewer.diagnostics.stats.frames;
-        viewer.objects.updateMany(cases.map(item => ({objectId: item.id, inputs: {color: fill},
+        viewer.objects.updateMany(cases.map(item => ({objectId: item.id, elements:[{id:"label",fill:fill}],
           ...(resized && ['fixed', 'range'].includes(item.id) ? {bounds: {width: 40, height: item.height}} : {})})));
         if (stage !== 'atlas') {
           const deadline = Date.now() + 10000;
@@ -197,20 +197,23 @@ export async function verifyAutoTextFrames(page) {
     const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const host = document.body.appendChild(document.createElement('div'));
     host.style.cssText = 'position:fixed;left:0;top:0;width:440px;height:200px;z-index:50000';
-    const label = {kind:'text', id:'label', text:{input:'value'}, font:{size:16}, fill:'#172331'};
+    const label = {kind:'text', id:'label', text:'', font:{size:16}, fill:'#172331'};
     const documentInput = {
       schemaVersion:1,
       structure:[
         {id:'panel', kind:'object', placement:{x:20,y:25}, bounds:{width:15,height:10}},
         {id:'offscreen', kind:'object', placement:{x:480,y:25}, bounds:{width:10,height:20}},
-      ],
+
+{kind:'object', id:'title', placement:{x:40,y:90}},
+{kind:'object', id:'note', placement:{x:200,y:90}}
+],
       appearance:{layoutView:{scene:[
-        {ref:'panel', definition:{elements:[{...label, extendHitArea:true,
-          frame:{width:'auto',height:'auto',anchor:'left-top'}}]}},
-        {ref:'offscreen', definition:{elements:[{...label, frame:{width:'auto',anchor:'right'}}]}},
-        {...label, id:'title', placement:{x:40,y:90}, text:'Area'},
-        {...label, id:'note', placement:{x:200,y:90}, frame:{width:37,height:'auto',anchor:'left-top'},
-          wrap:'word', overflow:'ellipsis', fitAlign:'left-top'},
+        {ref:'panel', elements:[{...label, extendHitArea:true,
+          frame:{width:'auto',height:'auto',anchor:'left-top'}}]},
+        {ref:'offscreen', elements:[{...label, frame:{width:'auto',anchor:'right'}}]},
+        {ref:'title', selectable:false, elements:[{...label, id:'content', text:'Area'}]},
+        {ref:'note', selectable:false, elements:[{...label, id:'content', frame:{width:37,height:'auto',anchor:'left-top'},
+          wrap:'word', overflow:'ellipsis', fitAlign:'left-top'}]},
       ]}},
     };
     const viewer = createDiagnosticViewer(host, {document:documentInput, backend:window.patchmapBackend,
@@ -245,7 +248,7 @@ export async function verifyAutoTextFrames(page) {
         await new Promise(requestAnimationFrame);
       }
     }
-    viewer.objects.updateMany(['panel','offscreen','note'], {inputs:{value:'1'}});
+    viewer.objects.updateMany(['panel','offscreen','note'].map(objectId=>({objectId,elements:[{id:objectId==='note'?'content':'label',text:'1'}]})));
     window.autoTextFrames = {host, viewer, picks, inkRows, submit,
       update: rows => submit(() => viewer.objects.updateMany(rows))};
     await viewer.ready;
@@ -258,16 +261,16 @@ export async function verifyAutoTextFrames(page) {
         title:inkRows(39,88,66,25).length};
       const firstBounds = viewer.diagnostics.core.viewBounds({targets:'note'});
       await update([
-        {objectId:'panel', inputs:{value:'12345678'}},
-        {objectId:'offscreen', inputs:{value:'1234567890'.repeat(2)}},
-        {objectId:'note', inputs:{value:'ABC DEF GHI'}},
+        {objectId:'panel', elements:[{id:"label",text:'12345678'}]},
+        {objectId:'offscreen', elements:[{id:"label",text:'1234567890'.repeat(2)}]},
+        {objectId:'note', elements:[{id:"content",text:'ABC DEF GHI'}]},
       ]);
       return {before, firstBounds, after:{offscreen:inkRows(330,20,110,40).length,
         note:inkRows(195,88,60,70)}, lastBounds:viewer.diagnostics.core.viewBounds({targets:'note'}),
         owner:viewer.structure.get('panel').bounds};
     });
     await page.mouse.click(63, 33);
-    await page.evaluate(() => window.autoTextFrames.update([{objectId:'panel', inputs:{value:null}}]));
+    await page.evaluate(() => window.autoTextFrames.update([{objectId:'panel', elements:[{id:"label",text:null}]}]));
     await page.mouse.click(63, 33);
     const picks = await page.evaluate(() => window.autoTextFrames.picks);
     assert.deepEqual(picks, [null, 'panel', null]);
@@ -318,10 +321,10 @@ export async function verifyTextPolicyCache(page) {
         initialCamera: {pan: {x: 20, y: 20}, zoom: 1}, document: {schemaVersion: 1,
           structure: policies.map((policy, index) => ({kind: 'object', id: policy.id,
             placement: {x: index * 120, y: 0}, bounds: {width: 100, height: 64}})),
-          appearance: {layoutView: {scene: policies.map(({id, ...policy}) => ({ref: id, definition: {elements: [
-            {id: 'label', kind: 'text', text: '12 34', fill: {input: 'color'}, ...policy},
-          ]}}))}}}});
-      const update = color => viewer.objects.updateMany(policies.map(({id}) => ({objectId: id, inputs: {color}})));
+          appearance: {layoutView: {scene: policies.map(({id, ...policy}) => ({ref: id, elements: [
+            {id: 'label', kind: 'text', text: '12 34', fill: '#10243b', ...policy},
+          ]}))}}}});
+      const update = color => viewer.objects.updateMany(policies.map(({id}) => ({objectId: id, elements:[{id:"label",fill:color}]})));
       update('#123456');
       await viewer.ready;
       const canvas = document.createElement('canvas');
@@ -350,7 +353,9 @@ export async function verifyTextPolicyCache(page) {
       const frame = viewer.diagnostics.stats.frames;
       update('rgb(18, 52, 86)');
       const deadline = Date.now() + 10000;
-      while (viewer.diagnostics.stats.frames === frame) {
+      // Canvas fallbacks are prepared over multiple frames under the work budget.
+      // Compare policies only after all six labels have left the numeric atlas.
+      while (viewer.diagnostics.stats.frames === frame || viewer.diagnostics.stats.glyphLabels !== 0) {
         if (Date.now() > deadline) throw Error('Text policy cache frame did not settle');
         await new Promise(requestAnimationFrame);
       }

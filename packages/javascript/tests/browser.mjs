@@ -1,3 +1,4 @@
+import {verifyDirectElements,verifyConvertedDefaults,verifyConvertedStructureObjects,verifyConvertedVariants} from './element-updates-browser.mjs';
 import {chromium} from 'playwright-core';import assert from 'node:assert/strict';import fs from 'node:fs/promises';
 import path from 'node:path';
 import {verifySelectionGestures, verifySelectionStroke, verifyTreeSelectionOutlines} from './selection-browser.mjs';
@@ -65,20 +66,20 @@ async function verifyFramePublication(page) {
       definitions: {
         a: {elements: [
           {id: 'bg', kind: 'rect', fill: '#ff0000'},
-          {id: 'bar', kind: 'rect', fill: {input: 'color'}, frame: {width: 10, heightFraction: {input: 'level'}, anchor: 'bottom'}},
-          {id: 'label', kind: 'text', text: {input: 'title'}, frame: {height: 14, anchor: 'top'}, fill: '#ffffff'},
+          {id: 'bar', kind: 'rect', fill: '#ffffff', frame: {width: 10, heightFraction: 0, anchor: 'bottom'}},
+          {id: 'label', kind: 'text', text: '', frame: {height: 14, anchor: 'top'}, fill: '#ffffff'},
           {id: 'icon', kind: 'image', asset: 'icon', frame: {width: 10, height: 10}},
         ]},
         b: {elements: [
           {id: 'bg', kind: 'rect', fill: '#0000ff', alpha: .5},
-          {id: 'caption', kind: 'text', text: {input: 'label'}, frame: {height: 10, anchor: 'top'}},
+          {id: 'caption', kind: 'text', text: "", frame: {height: 10, anchor: 'top'}},
         ]},
       },
       layoutView: {scene: [
         {ref: 'A', definition: 'a'},
         {ref: 'B', definition: 'b'},
         {id: 'divider', kind: 'polyline', points: [[0, 35], [40, 35]], color: '#ff00ff', width: 4},
-        {ref: 'R', definition: {kind: 'line', color: '#00ff00', width: 4}},
+        {ref: 'R', kind: 'line', color: '#00ff00', width: 4},
       ]},
     };
     const selected = [];
@@ -117,7 +118,7 @@ async function verifyFramePublication(page) {
         delete window.frameTest;
       },
     };
-    state.viewer.objects.updateMany([{objectId: 'A', inputs: {level: 0, title: 'TEST'}}]);
+    state.viewer.objects.updateMany([{objectId: 'A', elements:[{id:"bar",frame:{heightFraction:0}},{id:"label",text:'TEST'}]}]);
     window.frameTest = state;
     await window.waitForCanvas(state.viewer);
   });
@@ -155,7 +156,7 @@ async function verifyFramePublication(page) {
   // body and its connection. Geometry changes preserve an existing selection.
   const initialView = await page.evaluate(() => frameTest.viewer.camera.getState());
   await page.evaluate(() => frameTest.viewer.objects.update('B', {
-    bounds: {width: 60, height: 70}, inputs: {label: 'INV'},
+    bounds: {width: 60, height: 70}, elements:[{id:'caption',text:'INV'}],
   }));
   const displayedCaption = () => page.evaluate(() => frameTest.viewer.diagnostics.snapshot().objects
     .find(o => o.id === 'B').elements.find(e => e.id === 'caption'));
@@ -169,7 +170,7 @@ async function verifyFramePublication(page) {
   await sample(73, 82, [119, 121, 251, 255]);
   await sample(65, 62, [0, 255, 0, 255]);
   await page.evaluate(() => frameTest.viewer.objects.update('B', {
-    bounds: {width: 40, height: 40}, inputs: {label: null},
+    bounds: {width: 40, height: 40}, elements:[{id:"caption",text:null}],
   }));
   assert.equal(await pick(73, 82), 'B');
   await page.evaluate(() => frameTest.advance());
@@ -215,7 +216,7 @@ async function verifyFramePublication(page) {
   const changes = await page.evaluate(() => {
     const {viewer: v} = frameTest;
     const read = () => v.diagnostics.snapshot().objects.find(o => o.id === 'A');
-    const updates = inputs => v.objects.updateMany([{objectId: 'A', inputs}]);
+    const updates = values => v.objects.update('A', {elements: [...(Object.hasOwn(values,'level') ? [{id:'bar',frame:{heightFraction:values.level}}] : []), ...(Object.hasOwn(values,'title') ? [{id:'label',text:values.title}] : [])]});
     const before = v.diagnostics.stats.orderBuilds;
     updates({level: .4});
     updates({title: '40 W'});
@@ -248,38 +249,47 @@ async function verifyFramePublication(page) {
     updates({level: .2});
     frameTest.advance();
     frameTest.advance(50);
-    const inMotion = read().display.level;
-    v.objects.update('A', {inputs: {level: .2}, animate: false});
+    const inMotion = read().display.bar.frame.heightFraction;
+    v.objects.update('A', {elements:[{id:"bar",frame:{heightFraction:.2}}], animate: false});
     frameTest.advance();
-    const snapped = read().display.level;
+    const snapped = read().display.bar.frame.heightFraction;
     updates({level: .6});
     frameTest.advance();
     frameTest.advance(100);
-    const resumed = read().display.level;
+    const resumed = read().display.bar.frame.heightFraction;
+    updates({level:.8});
+    frameTest.advance();
+    frameTest.advance(50);
+    const beforeStyle=read().display.bar.frame.heightFraction;
+    v.objects.update('A',{animate:false,elements:[{id:'bar',fill:'#00ff00'}]});
+    frameTest.advance(50);
+    const afterStyle=read().display.bar.frame.heightFraction;
+
     return {before, after: v.diagnostics.stats.orderBuilds, halfway, continued, restarted, full, zero, missing, restored,
-      inMotion, snapped, resumed};
+      inMotion, snapped, resumed, beforeStyle, afterStyle};
   });
-  assert.equal(changes.halfway.display.level, .375);
+  assert.equal(changes.halfway.display.bar.frame.heightFraction, .375);
   assert.equal(changes.halfway.elements[2].text, '40 W');
-  assert.equal(changes.continued.display.level, .46875);
-  assert.equal(changes.restarted.display.level, .46875);
-  assert.equal(changes.full.display.level, 1);
-  assert.equal(changes.zero.display.level, 0);
+  assert.equal(changes.continued.display.bar.frame.heightFraction, .46875);
+  assert.equal(changes.restarted.display.bar.frame.heightFraction, .46875);
+  assert.equal(changes.full.display.bar.frame.heightFraction, 1);
+  assert.equal(changes.zero.display.bar.frame.heightFraction, 0);
   assert.equal(changes.zero.elements[1].height, 0);
-  assert.equal(changes.missing.display.level, undefined);
+  assert.equal(changes.missing.display.bar.frame.heightFraction, 0);
   assert.equal(changes.missing.elements[2].text, '데이터 없음');
-  assert.equal(changes.restored.display.level, .8);
+  assert.equal(changes.restored.display.bar.frame.heightFraction, .8);
   assert.equal(changes.restored.elements[2].text, '정상');
   assert.ok(changes.inMotion > .2 && changes.inMotion < .8);
   assert.equal(changes.snapped, .2);
   assert.equal(changes.resumed, .5);
+  assert.ok(changes.afterStyle>changes.beforeStyle && changes.afterStyle<.8,'Style-only immediate patches must preserve the active height animation');
   assert.equal(changes.before, changes.after);
 
   await page.mouse.move(2, 2);
   await page.mouse.wheel(0, 2500);
   await page.evaluate(() => {
     frameTest.advance();
-    frameTest.viewer.objects.updateMany([{objectId: 'A', inputs: {title: 'latest'}}]);
+    frameTest.viewer.objects.updateMany([{objectId: 'A', elements:[{id:"label",text:'latest'}]}]);
     frameTest.advance();
   });
   assert.equal(await page.evaluate(() => frameTest.viewer.diagnostics.snapshot().objects[0].elements[2].visible), false);
@@ -301,13 +311,13 @@ async function verifyFramePublication(page) {
     frameTest.host.style.width = '100px';
     frameTest.viewer = frameTest.setup(frameTest.appearance);
     frameTest.viewer.objects.update('B', {visible: false});
-    frameTest.viewer.objects.updateMany([{objectId: 'A', inputs: {level: 0}}]);
+    frameTest.viewer.objects.updateMany([{objectId: 'A', elements:[{id:"bar",frame:{heightFraction:0}}]}]);
     await window.waitForCanvas(frameTest.viewer);
     frameTest.advance();
   });
   await page.waitForFunction(() => frameTest.viewer.diagnostics.snapshot().assets[0]?.ready, undefined, {polling: 50});
   const geometryUpdates = await page.evaluate(() => {
-    frameTest.viewer.objects.updateMany([{objectId: 'A', inputs: {level: 1}}]);
+    frameTest.viewer.objects.updateMany([{objectId: 'A', elements:[{id:"bar",frame:{heightFraction:1}}]}]);
     frameTest.advance();
     return frameTest.viewer.diagnostics.stats.elementRefreshes;
   });
@@ -464,7 +474,7 @@ async function verifyConvertedSample(page, url) {
     if (!documentResponse.ok) throw new Error('Converted sample unavailable');
     const data = await documentResponse.json();
     const initialResponse = await fetch(initialUrl);
-    if (!initialResponse.ok) throw new Error('Converted sample runtime inputs unavailable');
+    if (!initialResponse.ok) throw new Error('Converted sample runtime updates unavailable');
     const initial = await initialResponse.json();
     const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const host = document.createElement('div');
@@ -487,7 +497,7 @@ async function verifyConvertedSample(page, url) {
     viewer.diagnostics.setCamera({pan: {x, y}, zoom});
     viewer.objects.updateMany(initial);
     const [cell] = bounds;
-    viewer.objects.updateMany([{objectId: cell.id, inputs: {barVisible: true, level: .5}}]);
+    viewer.objects.updateMany([{objectId: cell.id, elements: [{id:'bar',visible:true,frame:{heightFraction:.5}}]}]);
     const device = bounds.at(-1);
     function focus(object, u, v) {
       const zoom = 2;
@@ -571,8 +581,8 @@ async function verifyValueQueue(page) {
       appearance: {
         definitions: {panel: {elements: [
           {id: 'base', kind: 'rect'},
-          {id: 'bar', kind: 'rect', frame: {heightFraction: {input: 'level'}}},
-          {id: 'text', kind: 'text', text: {input: 'label'}},
+          {id: 'bar', kind: 'rect', frame: {heightFraction: 0}},
+          {id: 'text', kind: 'text', text: ""},
         ]}},
         layoutView: {scene: ids.map(ref => ({ref, definition: 'panel'}))},
       },
@@ -586,18 +596,18 @@ async function verifyValueQueue(page) {
       }
     }
     try {
-      viewer.objects.updateMany(ids.map(objectId => ({objectId, inputs: {level: .1, label: 'old'}})));
+      viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:[{id:"bar",frame:{heightFraction:.1}},{id:"text",text:'old'}]})));
       await window.waitForCanvas(viewer);
       step();
       frames.length = 0;
       let budgetTime = performance.now();
       Object.defineProperty(performance, 'now', {value: () => budgetTime += 3, configurable: true});
       const start = viewer.diagnostics.stats.elementRefreshes;
-      viewer.objects.updateMany(ids.map(objectId => ({objectId, inputs: {level: .5, label: 'pending'}})));
+      viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:[{id:"bar",frame:{heightFraction:.5}},{id:"text",text:'pending'}]})));
       step();
       const first = viewer.diagnostics.snapshot().objects;
       const elementUpdates = viewer.diagnostics.stats.elementRefreshes - start;
-      viewer.objects.updateMany([{objectId: 'B', inputs: {level: .8}}, {objectId: 'A', inputs: {level: .7}}]);
+      viewer.objects.updateMany([{objectId: 'B', elements:[{id:"bar",frame:{heightFraction:.8}}]}, {objectId: 'A', elements:[{id:"bar",frame:{heightFraction:.7}}]}]);
       step();
       const second = viewer.diagnostics.snapshot().objects;
       step();
@@ -613,10 +623,10 @@ async function verifyValueQueue(page) {
     }
   });
   assert.deepEqual(result.frames, [['A'], ['B'], ['C'], ['A']]);
-  assert.deepEqual(result.first[0].display, {level: .5, label: 'pending'});
-  assert.deepEqual(result.first[1].display, {level: .1, label: 'old'});
-  assert.deepEqual(result.second[1].display, {level: .8, label: 'pending'});
-  assert.deepEqual(result.last.map(item => item.display.level), [.7, .8, .5]);
+  assert.deepEqual(result.first[0].display, {base:{id:'base',kind:'rect'},bar:{id:'bar',kind:'rect',frame:{heightFraction:.5}},text:{id:'text',kind:'text',text:'pending'}});
+  assert.deepEqual(result.first[1].display, {base:{id:'base',kind:'rect'},bar:{id:'bar',kind:'rect',frame:{heightFraction:.1}},text:{id:'text',kind:'text',text:'old'}});
+  assert.deepEqual(result.second[1].display, {base:{id:'base',kind:'rect'},bar:{id:'bar',kind:'rect',frame:{heightFraction:.8}},text:{id:'text',kind:'text',text:'pending'}});
+  assert.deepEqual(result.last.map(item => item.display.bar.frame.heightFraction), [.7, .8, .5]);
   assert.equal(result.elementUpdates, 2);
   assert.equal(result.pendingFrames, 0);
   return {order: result.frames.flat(), elementUpdates: result.elementUpdates};
@@ -742,9 +752,9 @@ try{
  assert.equal(await page.evaluate(()=>viewer.diagnostics.stats.backend),actual);
  const initial=await page.evaluate(()=>viewer.diagnostics.snapshot());assert.equal(initial.objects.length,4);assert.equal(initial.objects.find(o=>o.id==='G1.0.2').visible,false);
  await fs.mkdir(artifactDir,{recursive:true});await page.screenshot({path:path.join(artifactDir,'small-viewer.png')});
- await page.click('#update');await page.waitForTimeout(350);let state=await page.evaluate(()=>viewer.diagnostics.snapshot());assert.equal(state.objects.find(o=>o.id==='I1').display.level,.85);
+ await page.click('#update');await page.waitForTimeout(350);let state=await page.evaluate(()=>viewer.diagnostics.snapshot());assert.equal(state.objects.find(o=>o.id==='I1').display.fill.frame.heightFraction,.85);
  await page.click('#zero');await page.waitForTimeout(350);state=await page.evaluate(()=>viewer.diagnostics.snapshot());assert.equal(state.objects.find(o=>o.id==='I1').elements.find(e=>e.id==='fill').height,0);
- await page.click('#missing');await page.waitForTimeout(100);state=await page.evaluate(()=>viewer.diagnostics.snapshot());assert.equal(state.objects.find(o=>o.id==='I1').display.level,undefined);assert.equal(state.objects.find(o=>o.id==='I1').elements.find(e=>e.id==='value').text,'데이터 없음');
+ await page.click('#missing');await page.waitForTimeout(100);state=await page.evaluate(()=>viewer.diagnostics.snapshot());assert.equal(state.objects.find(o=>o.id==='I1').display.fill.frame.heightFraction,0);assert.equal(state.objects.find(o=>o.id==='I1').elements.find(e=>e.id==='value').text,'데이터 없음');
  await page.click('#show');await page.waitForTimeout(100);state=await page.evaluate(()=>viewer.diagnostics.snapshot());assert.equal(state.objects.find(o=>o.id==='G1.0.2').visible,true);
  const box=await page.locator('#map').boundingBox();
  const inverterPoint=await page.evaluate(()=>{const {camera}=viewer.diagnostics.snapshot(),o=viewer.structure.get('I1');return{x:camera.pan.x+(o.placement.x+o.bounds.width/2)*camera.zoom,y:camera.pan.y+(o.placement.y+o.bounds.height/2)*camera.zoom};});
@@ -756,6 +766,10 @@ try{
  assert.ok(Math.abs(colorPixel[0]-55)<=1&&Math.abs(colorPixel[1]-122)<=1&&Math.abs(colorPixel[2]-214)<=1,JSON.stringify(colorPixel));
  assert.equal(pixel.hit,'B');assert.ok(pixel.rgba[0]>70&&pixel.rgba[0]<200&&pixel.rgba[2]>70&&pixel.rgba[2]<200&&pixel.rgba[1]<20,JSON.stringify(pixel));
  const frames=state.stats.frames;await page.click('#dispose');await page.waitForTimeout(150);assert.equal(await page.locator('#map canvas').count(),0);assert.equal(await page.evaluate(()=>viewer.diagnostics.stats.disposed),true);const after=await page.evaluate(()=>viewer.diagnostics.stats.frames);await page.waitForTimeout(100);assert.equal(await page.evaluate(()=>viewer.diagnostics.stats.frames),after);assert.deepEqual(errors,[]);
+ await verifyDirectElements(page);
+ await verifyConvertedDefaults(page);
+ const convertedStructureObjects = await verifyConvertedStructureObjects(page);
+ const convertedVariants = await verifyConvertedVariants(page);
  const viewerInterface=await verifyViewerInterface(page);
  const publication=await verifyFramePublication(page);
  const lifecycle=await verifyLifecycle(page);
@@ -785,5 +799,5 @@ try{
  const kuchinashi=process.env.PATCHMAP_TEST_SCENE
    ? await verifyConvertedSample(page,new URL(process.env.PATCHMAP_TEST_SCENE,baseURL).href) : undefined;
  assert.deepEqual(errors,[]);
- const result={viewerInterface,publication,lifecycle,failures,queue,ownership,backendLifetime,reentry,offscreen,orderedImages,runtimeStyles,elementOpacity,orderedLabels,glyphLabels,glyphResources,textLayout,autoTextFrames,schemaGeometry,schemaHit,schemaImages,camera,selectionGestures,viewHighlight,kuchinashi,browser:browser.version(),initial,afterInteraction:state,pixel,colorPixel,disposed:true,pageErrors:errors,scope:'Small viewer correctness and optional actual-map sample', actual, mode};await fs.writeFile(path.join(artifactDir,'browser-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({pass:true,browser:result.browser,pixel,colorPixel,frames}));
+ const result={convertedVariants,convertedStructureObjects,viewerInterface,publication,lifecycle,failures,queue,ownership,backendLifetime,reentry,offscreen,orderedImages,runtimeStyles,elementOpacity,orderedLabels,glyphLabels,glyphResources,textLayout,autoTextFrames,schemaGeometry,schemaHit,schemaImages,camera,selectionGestures,viewHighlight,kuchinashi,browser:browser.version(),initial,afterInteraction:state,pixel,colorPixel,disposed:true,pageErrors:errors,scope:'Small viewer correctness and optional actual-map sample', actual, mode};await fs.writeFile(path.join(artifactDir,'browser-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({pass:true,browser:result.browser,pixel,colorPixel,frames}));
 }finally{await browser.close();}

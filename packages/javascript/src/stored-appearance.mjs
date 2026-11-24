@@ -1,8 +1,9 @@
-import {projectTree} from './tree-view.mjs';
+import {projectTree, visitTreeRefs} from './tree-view.mjs';
 import {isBuiltinImage} from './builtin-images.mjs';
-import {bindingFallback} from './element-geometry.mjs';
+import {isImageReference} from './image-source.mjs';
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const lineFields = ['color','width','cap','join','alpha'];
 function check(condition, message) { if (!condition) throw new Error(message); }
 function array(value, message) { check(Array.isArray(value), message); return value; }
 function id(value) { return typeof value === 'string' && value.length > 0; }
@@ -18,18 +19,50 @@ function mergeFields(base, patch) {
     if (key === 'inset' && Number.isFinite(old) && record(value)) {
       old = {top: old, right: old, bottom: old, left: old};
     }
-    // An input binding is a leaf, like the scalar it can replace.
-    const nested = record(old) && record(value) && !Object.hasOwn(old, 'input') && !Object.hasOwn(value, 'input');
+    const nested = record(old) && record(value);
     Object.defineProperty(result, key, {value: nested ? mergeFields(old, value) : value,
       writable: true, configurable: true, enumerable: true});
   }
   return result;
 }
 
+// Admission-only cache keys preserve field presence and never normalize invalid
+// JS values into a valid JSON patch. Unsupported values take the uncached path.
+function overrideKey(value, ancestors = new Set()) {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return JSON.stringify(value);
+  if (typeof value === 'number') return Number.isFinite(value) ? (Object.is(value, -0) ? '-0' : String(value)) : undefined;
+  if (!record(value) && !Array.isArray(value)) return undefined;
+  if (ancestors.has(value) || (!Array.isArray(value) && ![Object.prototype, null].includes(Object.getPrototypeOf(value)))) return undefined;
+  ancestors.add(value);
+  const keys = Array.isArray(value) ? Array.from({length:value.length}, (_, i) => String(i)) : Object.keys(value).toSorted();
+  const parts = [];
+  for (const key of keys) {
+    const child = Object.hasOwn(value, key) ? overrideKey(value[key], ancestors) : undefined;
+    if (child === undefined) { ancestors.delete(value); return undefined; }
+    parts.push(Array.isArray(value) ? child : JSON.stringify(key) + ':' + child);
+  }
+  ancestors.delete(value);
+  return Array.isArray(value) ? '[' + parts.join(',') + ']' : '{' + parts.join(',') + '}';
+}
+
+// Missing outer axes must be resolved without percentages or fitting to intrinsic text.
+export function validateElementContext(element, bounds) {
+  for (const axis of ['width','height']) {
+    if (bounds[axis] !== undefined) continue;
+    check(element.kind === 'text', 'ELEMENT_BOUNDS_REQUIRED');
+    const dimension = element.frame?.[axis];
+    check(typeof dimension !== 'string' || !dimension.endsWith('%'), 'FRAME_PERCENT_REQUIRES_BOUNDS');
+    if (dimension === undefined || dimension === 'auto') {
+      const size = element.font?.size;
+      check(size === undefined || typeof size === 'number', 'TEXT_FONT_FIT_REQUIRES_FRAME_SIZE');
+    }
+  }
+}
+
 function overrideDefinition(base, patch) {
   check(record(patch), 'INVALID_OVERRIDES');
   const {elements, ...fields} = patch;
-  check(!Object.hasOwn(fields, 'kind') || fields.kind === base.kind, 'OVERRIDE_KIND_CHANGE');
+  check(!Object.hasOwn(fields, 'kind'), 'OVERRIDE_KIND_CHANGE');
   const result = mergeFields(base, fields);
   if (elements === undefined) return result;
   check(Array.isArray(base.elements) && Array.isArray(elements), 'INVALID_ELEMENT_OVERRIDES');
@@ -42,7 +75,7 @@ function overrideDefinition(base, patch) {
     const change = changes.get(element.id);
     if (!change) return element;
     changes.delete(element.id);
-    check(!Object.hasOwn(change, 'kind') || change.kind === element.kind, 'OVERRIDE_KIND_CHANGE');
+    check(!Object.hasOwn(change, 'kind'), 'OVERRIDE_KIND_CHANGE');
     return mergeFields(element, change);
   });
   check(changes.size === 0, 'UNKNOWN_OVERRIDE_ELEMENT');
@@ -75,6 +108,8 @@ export function compileStoredAppearance(input, graph, selectedView) {
   }
   const palette = Object.create(null);
   const byValue = new Map();
+  const missingAssets = new Set();
+  const overridesByBase = new WeakMap();
   let generated = 0;
   function register(def, name) {
     check(record(def), 'INVALID_DEFINITION');
@@ -91,6 +126,11 @@ export function compileStoredAppearance(input, graph, selectedView) {
     if (name === undefined) {
       do { name = '@inline' + generated++; } while (Object.hasOwn(definitions, name));
     }
+    for (const element of def.elements) {
+      if (element?.kind !== 'image') continue;
+      if (element.asset === undefined) missingAssets.add(name);
+      else check(isImageReference(element.asset, assets), 'UNKNOWN_ASSET');
+    }
     palette[name] = def;
     byValue.set(def, name);
     return name;
@@ -102,16 +142,45 @@ export function compileStoredAppearance(input, graph, selectedView) {
   function definition(reference, patch, line) {
     let def = typeof reference === 'string' ? (Object.hasOwn(definitions, reference) && definitions[reference]) : reference;
     check(record(def), 'UNKNOWN_DEFINITION');
-    if (patch !== undefined) def = overrideDefinition(def, patch);
+    if (patch !== undefined) {
+      const key = overrideKey(patch);
+      let variants = overridesByBase.get(def);
+      if (key !== undefined && variants?.has(key)) def = variants.get(key);
+      else {
+        const base = def;
+        def = overrideDefinition(base, patch);
+        if (key !== undefined) {
+          if (!variants) overridesByBase.set(base, variants = new Map());
+          variants.set(key, def);
+        }
+      }
+    }
     check((def.kind === 'line') === line, 'INCOMPATIBLE_DEFINITION');
     register(def);
     return def;
   }
   function binding(entry, defaultReference) {
-    const def = definition(entry.definition ?? defaultReference, entry.overrides, false);
+    const inline = Object.hasOwn(entry, 'elements');
+    check(!Object.hasOwn(entry, 'definition') || id(entry.definition), 'INVALID_DEFINITION_REFERENCE');
+    check(!inline || (!Object.hasOwn(entry, 'definition') && !Object.hasOwn(entry, 'overrides')), 'MIXED_INLINE_APPEARANCE');
+    const reference = inline ? {elements: entry.elements} : entry.definition ?? defaultReference;
+    const def = definition(reference, entry.overrides, false);
     checkVisibility(entry);
-    return {definition: byValue.get(def), visible: entry.visible ?? def.visible ?? true,
+    const style = {definition: byValue.get(def), visible: entry.visible ?? def.visible ?? true,
       selectable: entry.selectable ?? def.selectable ?? true};
+    if (inline) requireAssets(style);
+    return style;
+  }
+  function requireAssets(style) { check(!missingAssets.has(style.definition), 'IMAGE_ASSET_REQUIRED'); }
+  function lineBinding(entry, polyline = false) {
+    const referenced = Object.hasOwn(entry, 'definition');
+    check(!referenced || id(entry.definition), 'INVALID_DEFINITION_REFERENCE');
+    check(!referenced || !lineFields.some(key => Object.hasOwn(entry, key)), 'MIXED_INLINE_APPEARANCE');
+    check(referenced || !Object.hasOwn(entry, 'overrides'), 'OVERRIDES_REQUIRE_BASE');
+    check(polyline || (referenced ? entry.kind === undefined : entry.kind === 'line'), 'INVALID_LINE_BINDING');
+    const inline = {kind: 'line'};
+    if (!referenced) for (const key of lineFields) if (Object.hasOwn(entry, key)) inline[key] = entry[key];
+    return definition(referenced ? entry.definition : inline, entry.overrides, true);
   }
   const exists = ref => graph.objects.has(ref) || graph.grids.has(ref) || graph.relations.has(ref);
   const structural = ref => exists(ref) || graph.hierarchies.has(ref);
@@ -123,7 +192,6 @@ export function compileStoredAppearance(input, graph, selectedView) {
     used.add(name);
     return name;
   }
-  const decorations = new Map();
   const layoutScene = [];
   function reserve(key) {
     check(id(key) && !used.has(key), 'DUPLICATE_OR_INVALID_SCENE_ID');
@@ -132,9 +200,16 @@ export function compileStoredAppearance(input, graph, selectedView) {
   function addObject(ref, style) {
     reserve(ref);
     // Unplaced equipment still participates in structure queries and connections.
-    if (graph.objects.get(ref).placement !== null) layoutScene.push({objectId: ref, ...style});
+    const object = graph.objects.get(ref);
+    if (object.placement !== null) {
+      requireAssets(style);
+      if (object.width === undefined || object.height === undefined)
+        for (const element of palette[style.definition].elements) validateElementContext(element, object);
+      layoutScene.push({objectId: ref, ...style,
+        ...(object.width === undefined || object.height === undefined ? {contentSized:true} : {})});
+    }
   }
-  const cellStyleFields = ['definition','overrides','visible','selectable'];
+  const cellStyleFields = ['definition','elements','overrides','visible','selectable'];
   function gridNode(entry, grid) {
     reserve(entry.ref);
     if (Object.hasOwn(entry, 'children')) {
@@ -166,66 +241,33 @@ export function compileStoredAppearance(input, graph, selectedView) {
     }
     for (const ref of grid.members) addObject(ref, exceptions.get(ref) ?? common);
   }
-  function decoration(entry) {
+  function polyline(entry) {
+    check(entry.kind === 'polyline', 'SCENE_OBJECT_REF_REQUIRED');
     check(id(entry.id) && !structural(entry.id), 'DECORATION_ID_CONFLICT');
     reserve(entry.id);
-    if (entry.kind === 'polyline') {
-      allowed(entry, ['id','kind','points','definition','overrides','width','color','cap','join','alpha','visible'], 'INVALID_POLYLINE');
-      check(array(entry.points, 'INVALID_POLYLINE').every(p=>Array.isArray(p) && p.length===2 && p.every(Number.isFinite)), 'INVALID_POLYLINE');
-      const line = {...definition(entry.definition ?? {kind:'line'}, entry.overrides, true)};
-      for (const key of ['width','color','cap','join','alpha']) if (Object.hasOwn(entry,key)) line[key]=entry[key];
-      validateLine(line);
-      checkVisibility(entry);
-      layoutScene.push({...line,id:entry.id,points:entry.points,visible:entry.visible ?? line.visible,kind:'polyline'});
-      return;
-    }
-    const {placement, bounds, id: name, visible, ...element} = entry;
-    allowed(placement, ['x','y','angle'], 'INVALID_DECORATION_GEOMETRY');
-    check(Number.isFinite(placement.x) && Number.isFinite(placement.y) &&
-      Number.isFinite(placement.angle ?? 0) && (bounds === undefined || record(bounds)), 'INVALID_DECORATION_GEOMETRY');
-    let style;
-    if (Object.hasOwn(entry, 'definition')) {
-      allowed(entry, ['id','placement','bounds','definition','overrides','visible'], 'INVALID_DECORATION_FIELDS');
-      style = binding(entry);
-    } else {
-      check(['rect','text','image'].includes(element.kind), 'INVALID_DECORATION_KIND');
-      style = binding({definition:{elements:[{...element,id:'content'}]},visible});
-    }
-    const {elements} = palette[style.definition];
-    for (const axis of ['width', 'height']) {
-      const size = bounds?.[axis];
-      if (size !== undefined) {
-        check(Number.isFinite(size) && size > 0, 'INVALID_DECORATION_GEOMETRY');
-        continue;
-      }
-      check(elements.length > 0 && elements.every(element => element?.kind === 'text'), 'INVALID_DECORATION_GEOMETRY');
-      for (const element of elements) {
-        const dimension = element.frame?.[axis];
-        check(typeof dimension !== 'string' || !dimension.endsWith('%'), 'FRAME_PERCENT_REQUIRES_BOUNDS');
-        if (dimension === undefined) {
-          const size = bindingFallback(element.font?.size);
-          check(size === undefined || typeof size === 'number', 'TEXT_FONT_FIT_REQUIRES_FRAME_SIZE');
-        }
-      }
-    }
-    decorations.set(name, {id:name, ...placement, angle:placement.angle ?? 0, ...bounds,
-      width:bounds?.width, height:bounds?.height});
-    layoutScene.push({objectId:name,...style,selectable:false,decoration:true});
+    allowed(entry, ['id','kind','points','definition','overrides','width','color','cap','join','alpha','visible'], 'INVALID_POLYLINE');
+    check(array(entry.points, 'INVALID_POLYLINE').every(p=>Array.isArray(p) && p.length===2 && p.every(Number.isFinite)), 'INVALID_POLYLINE');
+    const line = lineBinding(entry, true);
+    checkVisibility(entry);
+    layoutScene.push({...line,id:entry.id,points:entry.points,visible:entry.visible ?? line.visible,kind:'polyline'});
   }
   if (appearance.layoutView !== undefined) {
     allowed(appearance.layoutView, ['scene'], 'INVALID_LAYOUT_VIEW');
     for (const entry of array(appearance.layoutView.scene,'INVALID_LAYOUT_SCENE')) {
       check(record(entry), 'INVALID_SCENE_ENTRY');
-      if (!Object.hasOwn(entry, 'ref')) { decoration(entry); continue; }
+      if (!Object.hasOwn(entry, 'ref')) { polyline(entry); continue; }
       check(exists(entry.ref), 'UNKNOWN_SCENE_REF');
       if (graph.grids.has(entry.ref)) { gridNode(entry, graph.grids.get(entry.ref)); continue; }
-      allowed(entry, ['ref',...cellStyleFields], 'INVALID_SCENE_BINDING');
       if (graph.relations.has(entry.ref)) {
+        allowed(entry, ['ref','definition','overrides','kind','visible',...lineFields], 'INVALID_SCENE_BINDING');
         reserve(entry.ref);
-        const line = definition(entry.definition, entry.overrides, true);
+        const line = lineBinding(entry);
         checkVisibility(entry);
         layoutScene.push({...line, relationId:entry.ref, visible:entry.visible ?? line.visible});
-      } else addObject(entry.ref, binding(entry));
+      } else {
+        allowed(entry, ['ref',...cellStyleFields], 'INVALID_SCENE_BINDING');
+        addObject(entry.ref, binding(entry));
+      }
     }
   }
 
@@ -234,7 +276,7 @@ export function compileStoredAppearance(input, graph, selectedView) {
     const tree = appearance.treeView;
     allowed(tree, ['direction','roots','nodes','defaultNode'], 'INVALID_TREE_VIEW');
     check(['left-to-right','top-to-bottom'].includes(tree.direction ?? 'left-to-right'), 'INVALID_TREE_DIRECTION');
-    allowed(tree.defaultNode, ['definition','size','overrides','selectable','visible'], 'INVALID_DEFAULT_NODE');
+    allowed(tree.defaultNode, ['definition','elements','size','overrides','selectable','visible'], 'INVALID_DEFAULT_NODE');
     function nodeSize(size) {
       check(record(size) && ['width','height'].every(k=>Number.isFinite(size[k]) && size[k]>0), 'INVALID_TREE_SIZE');
       return size;
@@ -246,6 +288,7 @@ export function compileStoredAppearance(input, graph, selectedView) {
       roots.add(ref);
     }
     const styles = new Map();
+    let incomplete = missingAssets.has(base.binding.definition);
     for (const node of array(tree.nodes ?? [], 'INVALID_TREE_NODES')) {
       allowed(node, ['ref','size',...cellStyleFields], 'INVALID_TREE_NODE');
       check(exists(node.ref) && !styles.has(node.ref), 'INVALID_TREE_NODE_REF');
@@ -257,12 +300,18 @@ export function compileStoredAppearance(input, graph, selectedView) {
         style[key] = node[key] ?? specific ?? base.binding[key];
       }
       styles.set(node.ref,{binding:style,size:nodeSize({...base.size,...node.size})});
+      incomplete ||= missingAssets.has(style.definition);
     }
-    if (selectedView === 'treeView') projection = projectTree(graph, tree, ref=>styles.get(ref) ?? base, allocateId);
+    const nodeStyle = ref => {
+      const style = styles.get(ref) ?? base;
+      requireAssets(style.binding);
+      return style;
+    };
+    if (selectedView === 'treeView') projection = projectTree(graph, tree, nodeStyle, allocateId);
+    else if (incomplete) visitTreeRefs(graph, tree, nodeStyle);
   }
   if (!projection) {
-    const objects = decorations.size ? new Map([...graph.objects, ...decorations]) : graph.objects;
-    projection = {objects, scene:layoutScene};
+    projection = {objects:graph.objects, scene:layoutScene};
   }
   return {...projection, appearance:{assets,definitions:palette,scene:projection.scene}};
 }

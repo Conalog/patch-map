@@ -1,4 +1,4 @@
-import type {TextElement, Viewer} from '@conalog/patch-map';
+import type {ImageElement, TextElement, Viewer, StoredDocument} from '@conalog/patch-map';
 
 declare const viewer: Viewer;
 
@@ -13,3 +13,28 @@ viewer.on('ready', () => {});
 
 // @ts-expect-error Clicks may occur on empty space.
 viewer.on('click', ({objectId}) => objectId.toUpperCase());
+
+// @ts-expect-error Definitions are string references, never inline wrappers.
+const wrapped: StoredDocument = {schemaVersion:1,structure:[],appearance:{layoutView:{scene:[{ref:'p',definition:{elements:[]}}]}}};
+// @ts-expect-error Shared references and inline elements are mutually exclusive.
+const mixed: StoredDocument = {schemaVersion:1,structure:[],appearance:{layoutView:{scene:[{ref:'p',definition:'d',elements:[]}]}}};
+// @ts-expect-error Inline elements cannot carry another partial override.
+const redundant: StoredDocument = {schemaVersion:1,structure:[],appearance:{layoutView:{scene:[{ref:'p',elements:[],overrides:{elements:[]}}]}}};
+// @ts-expect-error A decoration always declares its local element IDs.
+const implicit: StoredDocument = {schemaVersion:1,structure:[],appearance:{layoutView:{scene:[{id:'title',placement:{x:0,y:0},kind:'text',text:'A'}]}}};
+
+// @ts-expect-error Images retain their source colors and do not support tint.
+const tintedImage: ImageElement = {id: 'icon', kind: 'image', asset: 'builtin:warning', tint: 'red'};
+
+// @ts-expect-error Standalone object placement belongs to structure, including text.
+const misplaced: StoredDocument = {schemaVersion:1,structure:[],appearance:{layoutView:{scene:[{id:'title',placement:{x:0,y:0},elements:[{id:'label',kind:'text'}]}]}}};
+
+// @ts-expect-error Structural labels are optional strings.
+const invalidLabel: StoredDocument = {schemaVersion:1,structure:[{id:'p',kind:'object',placement:null,label:42}],appearance:{layoutView:{scene:[]}}};
+
+// @ts-expect-error Overrides change values; definition kinds are immutable.
+const objectKind: StoredDocument = {schemaVersion:1,structure:[],appearance:{layoutView:{scene:[{ref:'p',definition:'d',overrides:{kind:'object'}}]}}};
+// @ts-expect-error Overrides cannot specify an element's kind, even the same kind.
+const elementKind: StoredDocument = {schemaVersion:1,structure:[],appearance:{layoutView:{scene:[{ref:'p',definition:'d',overrides:{elements:[{id:'body',kind:'rect'}]}}]}}};
+// @ts-expect-error Line kinds are also immutable in overrides.
+const lineKind: StoredDocument = {schemaVersion:1,structure:[],appearance:{layoutView:{scene:[{ref:'p',definition:'d',overrides:{kind:'line'}}]}}};

@@ -1,4 +1,14 @@
 import {frameAnchors} from './element-geometry.mjs';
+import {
+  addConversionDecimals, isConversionNumber, multiplyConversionDecimals,
+  roundConversionNumber, roundConversionPercentage,
+} from './conversion-precision.mjs';
+
+const sides = ['top', 'right', 'bottom', 'left'];
+
+export class BlueprintPercentage {
+  constructor(value) { this.value = value; }
+}
 
 export function blueprintRotation(attrs = {}) {
   return attrs.angle ?? (attrs.rotation ?? 0) * 180 / Math.PI;
@@ -6,6 +16,32 @@ export function blueprintRotation(attrs = {}) {
 
 export function hasBlueprintScale(attrs) {
   return (attrs?.scaleX ?? 1) !== 1 || (attrs?.scaleY ?? 1) !== 1;
+}
+
+function normalizeNumber(value) { return isConversionNumber(value) ? roundConversionNumber(value) : value; }
+
+export function normalizeBlueprintFrame(base, override) {
+  const frame = {...base, ...override};
+  const stored = {};
+  for (const key of ['x', 'y', 'anchor', 'width', 'height', 'inset', 'heightFraction']) {
+    const value = frame[key];
+    if (value === undefined) continue;
+    if ((key === 'width' || key === 'height') && value instanceof BlueprintPercentage) {
+      stored[key] = roundConversionPercentage(value.value);
+    } else if ((key === 'width' || key === 'height') && typeof value === 'string' && /^\d+(?:\.\d+)?%$/.test(value)) {
+      stored[key] = roundConversionPercentage(value.slice(0,-1));
+    } else if (key === 'inset' && value !== null && typeof value === 'object' && !Array.isArray(value)) {
+      stored[key] = Object.fromEntries(sides.filter(side => value[side] !== undefined)
+        .map(side => [side, normalizeNumber(value[side])]));
+    } else {
+      stored[key] = normalizeNumber(value);
+    }
+  }
+  return stored;
+}
+
+function centeredOffset(offset, start, end) {
+  return addConversionDecimals(offset, multiplyConversionDecimals(addConversionDecimals(end, -start), .5));
 }
 
 // Pixi sizes bars and icons in the padded box, then applies margin only to anchored
@@ -17,17 +53,14 @@ export function blueprintFrame(type, placement, padding, margin, attrs = {}, siz
   let x = attrs.x ?? 0, y = attrs.y ?? 0;
   if (type === 'background') return {x, y, ...size, inset: backgroundInset};
   if (type === 'text') {
-    const inset = {
-      top: padding.top + margin.top, right: padding.right + margin.right,
-      bottom: padding.bottom + margin.bottom, left: padding.left + margin.left,
-    };
-    if (ax === .5) x += (margin.right - margin.left) / 2;
-    if (ay === .5) y += (margin.bottom - margin.top) / 2;
+    const inset = Object.fromEntries(sides.map(side => [side, addConversionDecimals(padding[side], margin[side])]));
+    if (ax === .5) x = centeredOffset(x, margin.left, margin.right);
+    if (ay === .5) y = centeredOffset(y, margin.top, margin.bottom);
     return {x, y, anchor, ...size, inset};
   }
   if (anchor !== 'none') {
-    x += ax === 0 ? margin.left : ax === 1 ? -margin.right : 0;
-    y += ay === 0 ? margin.top : ay === 1 ? -margin.bottom : 0;
+    x = addConversionDecimals(x, ax === 0 ? margin.left : ax === 1 ? -margin.right : 0);
+    y = addConversionDecimals(y, ay === 0 ? margin.top : ay === 1 ? -margin.bottom : 0);
   }
   return {x, y, anchor, ...size, inset: padding};
 }

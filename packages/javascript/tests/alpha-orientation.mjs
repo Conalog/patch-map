@@ -24,7 +24,7 @@ for (const angle of [45,135]) {
       affine,localBounds:[rect.x,rect.y,rect.width,rect.height],visibleCenter:center,
     },1,0,0,1,1,anchor);
     const definition = {orientation:'readable', kind:kind==='bar'?'rect':kind};
-    if (kind==='bar') definition.frame={anchor:'bottom',heightFraction:{input:'output'}};
+    if (kind==='bar') definition.frame={anchor:'bottom',heightFraction:0};
     const actual = projectElement(object,definition,rect);
     const x = object.x+actual.x*Math.cos(radians)-actual.y*Math.sin(radians);
     const y = object.y+actual.x*Math.sin(radians)+actual.y*Math.cos(radians);
