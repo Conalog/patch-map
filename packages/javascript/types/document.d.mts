@@ -23,6 +23,13 @@ export interface InsetSides {
   left?: number;
 }
 
+export interface Inset extends InsetSides {
+  /** Left and right inset. An explicit side takes precedence. */
+  x?: number;
+  /** Top and bottom inset. An explicit side takes precedence. */
+  y?: number;
+}
+
 export type FrameSize = number | `${number}%`;
 
 export interface ElementFrame<Size extends FrameSize | 'auto' = FrameSize> {
@@ -31,7 +38,7 @@ export interface ElementFrame<Size extends FrameSize | 'auto' = FrameSize> {
   width?: Size;
   height?: Size;
   heightFraction?: number;
-  inset?: number | InsetSides;
+  inset?: number | Inset;
   anchor?: FrameAlignment | 'none';
 }
 
@@ -75,7 +82,7 @@ export interface TextElement extends ElementFields<FrameSize | 'auto'> {
 export interface ElementPatch {
   id: string;
   frame?: ({ [K in keyof Omit<ElementFrame<FrameSize | 'auto'>, 'inset'>]?: ElementFrame<FrameSize | 'auto'>[K] | null } & {
-    inset?: number | {[K in keyof InsetSides]?: number | null} | null;
+    inset?: number | {[K in keyof Inset]?: number | null} | null;
   }) | null;
   visible?: boolean | null;
   orientation?: 'follow' | 'readable' | null;

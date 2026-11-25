@@ -48,6 +48,27 @@ test('nested null restores authored values and omission retains accepted state',
   assert.deepEqual(bar.frame, {heightFraction: .4, inset: 4, anchor: 'bottom'});
 });
 
+test('axis inset patches merge and restore individual sides', () => {
+  const source = fixture();
+  source.appearance.definitions.panel.elements[1].frame.inset = {x: 2, y: 4, right: 7};
+  const core = createDocumentCore(source);
+  const id = 'roof.0.0';
+  const update = inset => core.objects.update(id, {elements: [{id: 'bar', frame: {inset}}]});
+  const inset = () => core.elementValues(id).bar.frame.inset;
+  try {
+    update({x: -3, right: 5, top: 8});
+    assert.deepEqual(inset(), {top: 8, right: 5, bottom: 4, left: -3});
+    update({x: null, y: 0, bottom: 6});
+    assert.deepEqual(inset(), {top: 0, right: 7, bottom: 6, left: 2});
+    update({y: null, top: 1});
+    assert.deepEqual(inset(), {top: 1, right: 7, bottom: 4, left: 2});
+    update(null);
+    assert.deepEqual(inset(), {top: 4, right: 7, bottom: 4, left: 2});
+    assert.deepEqual(core.elementValues('roof.0.1').bar.frame.inset, inset());
+    assert.deepEqual(source.appearance.definitions.panel.elements[1].frame.inset, {x: 2, y: 4, right: 7});
+  } finally {core.dispose();}
+});
+
 test('batch validation is atomic across objects, nested fields and geometry', () => {
   for (const invalid of [
     {id: 'missing', fill: '#000000'},
@@ -55,6 +76,9 @@ test('batch validation is atomic across objects, nested fields and geometry', ()
     {id: 'bar', frame: {width: Infinity}},
     {id: 'bar', alpha: 2},
     {id: 'bar', frame: {inset: {top: '8'}}},
+    {id: 'bar', frame: {inset: {x: NaN, left: 1, right: 2}}},
+    {id: 'bar', frame: {inset: {y: undefined}}},
+    {id: 'bar', frame: {inset: {x: 3, z: 4}}},
     {id: 'bar', fill: {input: 'color'}},
   ]) {
     const core = createDocumentCore(fixture()), before = core.objects.get('roof.0.0');

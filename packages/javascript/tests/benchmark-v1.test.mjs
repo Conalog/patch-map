@@ -146,7 +146,7 @@ test('alpha comparison exactly projects canonical inset at every bar level',()=>
   const different=structuredClone(canonical);
   different.document.appearance.assets.icon={source:'icon.svg'};
   different.document.appearance.definitions.G.elements.push({id:'icon',kind:'image',asset:'icon',
-    orientation:'readable',frame:{inset:{top:-2,right:5,bottom:8,left:-1},width:'50%',height:12,anchor:'top',x:3,y:7}});
+    orientation:'readable',frame:{inset:{x:-1,y:8,top:-2,right:5},width:'50%',height:12,anchor:'top',x:3,y:7}});
   const anchored=['top','center','bottom','left','right','left-top','left-bottom','right-top','right-bottom','none'].map(anchor=>{
     const fixture=structuredClone(different);
     fixture.document.appearance.definitions.G.elements[1].frame.anchor=anchor;
@@ -163,7 +163,9 @@ test('alpha comparison exactly projects canonical inset at every bar level',()=>
       const frame=elements.find(element=>element.id===component.id).frame;
       for(const level of component.type==='bar' ? [0,.4,1] : [1]) {
         const actual=alphaRectangle(item,component,component.type==='bar' ? heights.get('G.0.0')*level : undefined);
-        const expected=layout(component.type==='bar'?{...frame,heightFraction:level}:frame,item.size);
+        const resolvedFrame=component.type==='bar' ? {...frame,heightFraction:level}
+          : {...frame,inset:{top:-2,right:5,bottom:8,left:-1}};
+        const expected=layout(resolvedFrame,item.size);
         for(const key of ['x','y','width','height']) assert.ok(Math.abs(actual[key]-expected[key])<1e-10,`${component.id}.${key}: ${actual[key]} != ${expected[key]}`);
       }
     }

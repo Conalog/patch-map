@@ -13,7 +13,7 @@ export async function verifySchemaGeometry(page) {
     const definitions = {panel:{elements:[
       {id:'body',kind:'rect',fill:'#31557a'},
       {id:'bar',kind:'rect',fill:'#2ee584',orientation:'readable',
-        frame:{inset:8,anchor:'bottom',heightFraction:0}},
+        frame:{inset:{x:5,y:8},anchor:'bottom',heightFraction:0}},
       {id:'name',kind:'text',text:'123\nW',fill:'#ff003c',font:{size:'contain'},orientation:'readable',
         frame:{x:7,y:-8,width:56,height:24,heightFraction:1}},
     ]}};
@@ -65,7 +65,8 @@ export async function verifySchemaGeometry(page) {
       });
     }
     try {
-      actual.objects.updateMany(structure.map(o=>({objectId:o.id,elements:[{id:"bar",frame:{heightFraction:.5}}]})));
+      actual.objects.updateMany(structure.map(o=>({objectId:o.id,elements:[{id:"bar",
+        frame:{heightFraction:.5,inset:{x:8}}}]})));
       await Promise.all([actual.ready,expected.ready]);
       const canvas=document.createElement('canvas');canvas.width=880;canvas.height=360;
       const ctx=canvas.getContext('2d',{willReadFrequently:true});

@@ -11,7 +11,7 @@ const document = {
         ({kind: 'image' as const, id: name, asset: `builtin:${name}`})),
       {kind: 'image', id: 'dynamic', asset: 'builtin:device'},
       {kind: 'text', id: 'label', text: '', alpha: 1,
-        frame: {width: '75%', height: 'auto'}, wrap: 'word'},
+        frame: {width: '75%', height: 'auto', inset: {x: 1, y: 2}}, wrap: 'word'},
     ]}]},
   },
 } as const satisfies StoredDocument;
@@ -25,7 +25,10 @@ async function run() {
     let selected: readonly string[] = [];
     const stop = viewer.on('objectschange', event => { revision = event.revision; });
     viewer.on('selectionchange', event => { selected = event.selected; });
-    viewer.objects.update('panel', {elements: [{id:'label',text:'ON',alpha:.5},{id:'dynamic',asset:'builtin:wifi'}]});
+    viewer.objects.update('panel', {elements: [
+      {id:'label',text:'ON',alpha:.5,frame:{inset:{x:null, y:3, bottom:2}}},
+      {id:'dynamic',asset:'builtin:wifi'},
+    ]});
     viewer.objects.updateMany(['panel'], {elements:[{id:'label',alpha:0}]});
     viewer.objects.updateMany([{objectId:'panel',elements:[{id:'label',alpha:null}]}]);
     stop();

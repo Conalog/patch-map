@@ -130,6 +130,33 @@ test('inline grid inheritance preserves element IDs and resets to the authored c
   } finally {core.dispose();tree.dispose();}
 });
 
+test('stored axis insets expand before merging scene, cell and tree overrides', () => {
+  const d = fixture();
+  const {panel, node} = d.appearance.definitions;
+  const override = (id, inset) => ({elements: [{id, frame: {inset}}]});
+  panel.elements[1].frame.inset = {x: 2, top: 1};
+  grid(d).overrides = override('bar', {y: 4, bottom: 6});
+  grid(d).cellOverrides[0].overrides = override('bar', {x: 3, left: 0});
+  node.elements.find(element => element.id === 'name').frame = {inset: 4};
+  d.appearance.treeView.nodes.find(entry => entry.ref === 'meter').overrides = override('name', {x: 2});
+  const note = d.appearance.layoutView.scene.find(entry => entry.ref === 'note');
+  note.elements[0].frame = {inset: {y: 3, bottom: 0}};
+  const layout = createDocumentCore(d);
+  const tree = createDocumentCore(d, 'treeView');
+  try {
+    assert.deepEqual(layout.elementValues('roof.0.0').bar.frame.inset, {top: 4, right: 2, bottom: 6, left: 2});
+    assert.deepEqual(layout.elementValues('roof.0.2').bar.frame.inset, {top: 4, right: 3, bottom: 6, left: 0});
+    assert.deepEqual(layout.elementValues('note').content.frame.inset, {top: 3, bottom: 0});
+    assert.deepEqual(tree.elementValues('meter').name.frame.inset, {top: 4, right: 2, bottom: 4, left: 2});
+    assert.deepEqual(panel.elements[1].frame.inset, {x: 2, top: 1});
+  } finally {layout.dispose();tree.dispose();}
+
+  for (const invalid of [{x: '3', left: 2, right: 2}, {y: null}, {x: 3, z: 4}]) {
+    grid(d).overrides = override('bar', invalid);
+    assert.throws(() => createDocumentCore(d), /INVALID_ELEMENT_INSETS/);
+  }
+});
+
 test('document version and retired fields fail at the storage boundary', () => {
   for (const mutate of [
     d=>delete d.schemaVersion, d=>d.schemaVersion='1', d=>d.schemaVersion=2, d=>d.initial=[],

@@ -1,13 +1,13 @@
 import type {
-  ElementFrame, FrameAlignment, FrameSize, InsetSides, ObjectDefinition, LineDefinition,
+  ElementFrame, FrameAlignment, FrameSize, Inset, ObjectDefinition, LineDefinition,
   SceneEntry, StoredAppearance, StoredDocument, TextElement, TextOverflow, TextSize, TextWrap,
 } from './document.mjs';
-import type {Bounds, ConnectionLink, Point, StoredStructure} from './headless.mjs';
+import type {Bounds, ConnectionLink, StoredStructure} from './headless.mjs';
 
 type BlueprintColor = string | number;
 type BlueprintDimension = number | string | {unit: string; value: number};
 type BlueprintSize = BlueprintDimension | {width?: BlueprintDimension; height?: BlueprintDimension};
-type BlueprintSpacing = number | (InsetSides & Partial<Point>);
+type BlueprintSpacing = number | Inset;
 
 export interface BlueprintImageSource {
   src: string;

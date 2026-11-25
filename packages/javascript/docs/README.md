@@ -106,10 +106,14 @@ The importer combines inherited and authored Pixi `attrs.alpha` into element
 `alpha`. For text, it also multiplies the result by `style.alpha`. Connections
 combine the inherited alpha with the legacy line style's `opacity` or `alpha`.
 
-Use `frame.inset` for element spacing in v1. A number applies to all sides and an
-object supplies individual `top/right/bottom/left` values in local units. A negative
-side extends the available area. Per-element overrides can replace individual
-inset sides. The importer handles Pixi padding and margins
+Use `frame.inset` for element spacing in v1. A number applies to all four sides.
+`inset: {x: 3, y: 4}` applies 3 to the left and right and 4 to the top and bottom,
+in local units. An explicit `top`, `right`, `bottom`, or `left` takes precedence over its axis.
+Unspecified sides on a base element default to zero. A negative side extends the
+available area. Object-valued overrides and runtime patches retain unspecified sides.
+A runtime axis value of `null` restores each side on that axis to its own authored
+value. Object-valued insets are exposed as individual sides in viewer queries.
+The importer handles Pixi padding and margins
 by component: a background fills the owner, bars and icons retain their padded
 size and only anchored edges shift, and all four text margins affect fitting.
 Fitted text preserves the padded center on each unanchored axis. Use `fitAlign`

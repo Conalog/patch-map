@@ -1,5 +1,6 @@
 import {projectTree, visitTreeRefs} from './tree-view.mjs';
 import {isBuiltinImage} from './builtin-images.mjs';
+import {expandInset, normalizeFrameInset} from './frame-inset.mjs';
 import {isImageReference} from './image-source.mjs';
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -14,10 +15,12 @@ function allowed(value, fields, error) {
 
 function mergeFields(base, patch) {
   const result = {...base};
-  for (const [key, value] of Object.entries(patch)) {
+  for (const [key, input] of Object.entries(patch)) {
+    let value = input;
     let old = Object.hasOwn(base, key) ? base[key] : undefined;
-    if (key === 'inset' && Number.isFinite(old) && record(value)) {
-      old = {top: old, right: old, bottom: old, left: old};
+    if (key === 'inset' && record(value)) {
+      value = expandInset(value);
+      if (Number.isFinite(old)) old = expandInset(old);
     }
     const nested = record(old) && record(value);
     Object.defineProperty(result, key, {value: nested ? mergeFields(old, value) : value,
@@ -127,6 +130,8 @@ export function compileStoredAppearance(input, graph, selectedView) {
       do { name = '@inline' + generated++; } while (Object.hasOwn(definitions, name));
     }
     for (const element of def.elements) {
+      const frame = normalizeFrameInset(element?.frame);
+      if (frame !== element?.frame) element.frame = frame;
       if (element?.kind !== 'image') continue;
       if (element.asset === undefined) missingAssets.add(name);
       else check(isImageReference(element.asset, assets), 'UNKNOWN_ASSET');

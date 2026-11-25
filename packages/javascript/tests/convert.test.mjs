@@ -592,8 +592,8 @@ test('equal definitions share without coupling legacy bindings or per-object ele
 test('host frame and image variants emit v1 fields and bindings only', () => {
   const input = [{id: 'p', type: 'item', components: [{type: 'icon', source: '/icon.svg'}]}];
   const {document, resolveAsset, resolveImageSource, targets} = convertBlueprint(input, {componentStyle: () => ({
-    frame: {inset: {left: 2}},
-    imageVariants: [{source: '/warning.svg', frame: {inset: {left: 2, right: 3}}}],
+    frame: {inset: {x: 3, left: 2}},
+    imageVariants: [{source: '/warning.svg', frame: {inset: {y: 4, top: 7}}}],
   })});
   const elements = definitionOf(document, 'p').elements;
   assert.deepEqual(elements[0].asset, '/icon.svg');
@@ -609,7 +609,7 @@ test('host frame and image variants emit v1 fields and bindings only', () => {
   assert.equal(resolveAsset('/new.svg'), null);
   assert.equal(resolveImageSource({src:'/new.svg'}), '/new.svg');
   assert.deepEqual(elements.map(element => element.frame.inset), [
-    {left: 2}, {left: 2, right: 3},
+    {left: 2, right: 3}, {top: 7, bottom: 4},
   ]);
   for (const {frame} of elements) {
     assert.deepEqual(Object.keys(frame).sort(), ['height', 'inset', 'width']);

@@ -1,4 +1,5 @@
 import {frameAnchors, layout} from '../src/element-geometry.mjs';
+import {normalizeFrameInset} from '../src/frame-inset.mjs';
 
 async function loadAlphaPackage() {
   try {
@@ -21,7 +22,10 @@ export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}, animati
   const definition = entry => entry.definition ? appearance.definitions[entry.definition] : entry;
 
   function item(value, size, grid, placement) {
-    const elements = definition(value).elements;
+    const elements = definition(value).elements.map(element => {
+      const frame = normalizeFrameInset(element.frame);
+      return frame === element.frame ? element : {...element, frame};
+    });
     const components = [];
     // Alpha has one padding frame per item. Resolve each v1 element against
     // that frame, then express its exact size and offset in alpha's vocabulary.

@@ -1,3 +1,5 @@
+import {expandInset} from './frame-inset.mjs';
+
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const common = ['id', 'frame', 'visible', 'orientation', 'extendHitArea', 'alpha'];
 const fields = {
@@ -26,12 +28,13 @@ export function patchElement(current, patch, authored, shape = current.kind) {
     } else if (record(value)) {
       let previous = current[key];
       let original = authored[key];
+      let changes = value;
       if (key === 'inset') {
-        const sides = scalar => ({top: scalar, right: scalar, bottom: scalar, left: scalar});
-        if (typeof previous === 'number') previous = sides(previous);
-        if (typeof original === 'number') original = sides(original);
+        changes = expandInset(value, true);
+        if (typeof previous === 'number') previous = expandInset(previous);
+        if (typeof original === 'number') original = expandInset(original);
       }
-      next = patchElement(record(previous) ? previous : {}, value, record(original) ? original : {}, key);
+      next = patchElement(record(previous) ? previous : {}, changes, record(original) ? original : {}, key);
     }
     if (Object.is(current[key], next)) continue;
     if (result === current) result = {...current};

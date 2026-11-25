@@ -1,4 +1,5 @@
 import {frameAnchors} from './element-geometry.mjs';
+import {expandInset} from './frame-inset.mjs';
 import {
   addConversionDecimals, isConversionNumber, multiplyConversionDecimals,
   roundConversionNumber, roundConversionPercentage,
@@ -31,8 +32,9 @@ export function normalizeBlueprintFrame(base, override) {
     } else if ((key === 'width' || key === 'height') && typeof value === 'string' && /^\d+(?:\.\d+)?%$/.test(value)) {
       stored[key] = roundConversionPercentage(value.slice(0,-1));
     } else if (key === 'inset' && value !== null && typeof value === 'object' && !Array.isArray(value)) {
-      stored[key] = Object.fromEntries(sides.filter(side => value[side] !== undefined)
-        .map(side => [side, normalizeNumber(value[side])]));
+      const inset = expandInset(value);
+      stored[key] = Object.fromEntries(sides.filter(side => inset[side] !== undefined)
+        .map(side => [side, normalizeNumber(inset[side])]));
     } else {
       stored[key] = normalizeNumber(value);
     }
