@@ -1,5 +1,5 @@
 import {blueprintLabel} from '../src/blueprint-label.mjs';
-import {blueprintConnectionAttributes, isLegacySingletonString} from '../src/blueprint-connection.mjs';
+import {blueprintConnectionFields, isLegacySingletonString} from '../src/blueprint-connection.mjs';
 import {
   compareConversionDecimals, multiplyConversionDecimals, roundConversionNumber, roundConversionNumbers,
 } from '../src/conversion-precision.mjs';
@@ -214,9 +214,10 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
       sceneEntries.set(id,{ref:id,definition:id,visible:record.show !== false});
     }
   }
+  const connectionParents = [];
   for (const record of source.filter(record=>record.type === 'relations')) {
     const {id,style = {}} = record;
-    const attributes = blueprintConnectionAttributes(record.attrs);
+    const {attributes, parent} = blueprintConnectionFields(record.attrs);
     const authoredLinks = record.links ?? [];
     if (isLegacySingletonString(authoredLinks, attributes, ref => cellsById.has(ref))) {
       excludedConnections.add(id);
@@ -239,6 +240,7 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
     }
     document.structure.push({kind:'connection',id,...blueprintLabel(record),links,
       ...(Object.keys(attributes).length ? {attributes} : {})});
+    if (parent !== undefined) connectionParents.push([id,parent]);
     linksReport.push({id,total:authoredLinks.length,included:links.length,excluded:authoredLinks.length-links.length});
     const definition = {kind:'line',color:cssColor(style.color ?? '#808080',colors,id,'style.color'),
       width:number(style.width ?? 1,id,'style.width',Number.MIN_VALUE),
@@ -260,14 +262,13 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
   }
   const allIds = new Set([...inputIds,...occupied]);
   const childIds = new Set();
-  for (const connection of document.structure.filter(row=>row.kind === 'connection')) {
-    const parent = connection.attributes?.parent;
-    if (parent !== undefined && occupied.has(parent)) {
-      const id = allocateHierarchyId(connection.id, allIds);
-      childIds.add(connection.id);
-      document.structure.push({kind:'hierarchy',id,source:parent,target:connection.id});
-    } else if (parent !== undefined && !subset) {
-      loss(connection.id,'attrs.metadata.parent',`Parent ${parent} is absent; connection retained as a root`);
+  for (const [connectionId,parent] of connectionParents) {
+    if (occupied.has(parent)) {
+      const id = allocateHierarchyId(connectionId, allIds);
+      childIds.add(connectionId);
+      document.structure.push({kind:'hierarchy',id,source:parent,target:connectionId});
+    } else if (!subset) {
+      loss(connectionId,'attrs.metadata.parent',`Parent ${parent} is absent; connection retained as a root`);
     }
   }
   appearance.layoutView.scene = authoredOrder(source).flatMap(record=>sceneEntries.has(record.id) ? [sceneEntries.get(record.id)] : []);

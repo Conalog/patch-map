@@ -401,13 +401,18 @@ test('fixture writer places object and connection names at the structural root',
 test('fixture writer flattens connection metadata and omits empty attributes', () => {
   const source = fixture();
   delete source[2].label;
-  source[2].attrs = {x:5,metadata:{display:'string',label:'Circuit',parent:'I',x:10,alpha:.5,note:'retained'}};
-  const graph = createStructure(convertKuchinashiV1(source).document);
+  const color={dark:'#112233',light:'#aabbcc'};
+  source[2].attrs = {x:5,metadata:{display:'string',label:'Circuit',parent:'I',color,x:10,alpha:.5,note:'retained'}};
+  const {document} = convertKuchinashiV1(source);
+  const graph = createStructure(document);
   assert.equal(graph.get('S').label,'Circuit');
-  assert.deepEqual(graph.get('S').attributes,{display:'string',parent:'I',note:'retained'});
+  assert.deepEqual(graph.get('S').attributes,{display:'string',note:'retained'});
   assert.equal(graph.parentOf('S'),'I');
+  assert.equal(document.appearance.layoutView.scene.find(row=>row.ref==='S').color,source[2].style.color);
   source[2].attrs.parent = 'G.0.0';
   assert.equal(createStructure(convertKuchinashiV1(source).document).parentOf('S'),'G.0.0');
+  source[2].attrs = {metadata:{parent:'I',color}};
+  assert.deepEqual(createStructure(convertKuchinashiV1(source).document).get('S').attributes,{parent:'I',color});
   source[2].attrs = {metadata:{label:'Circuit',alpha:.5}};
   assert.equal(createStructure(convertKuchinashiV1(source).document).get('S').attributes,undefined);
 });

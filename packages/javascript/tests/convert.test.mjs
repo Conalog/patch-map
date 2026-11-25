@@ -1096,21 +1096,29 @@ test('legacy names become optional root labels with explicit precedence and no a
   ])assert.throws(()=>convertBlueprint([{id:'invalid',type:'item',...record}]),/label: expected a string/);
 });
 
-test('string connections retain normalized attributes while empty attribute records are omitted', () => {
+test('string connections store display and custom attributes while keeping color and parents in appearance and hierarchy', () => {
+  const color={dark:'#a822c4',light:'#d67de8'};
   const input=[
     {id:'a',type:'item',label:'A'},
     {id:'b',type:'item',attrs:{x:1,y:2,label:'B'}},
     {id:'g',type:'grid',cells:[[1]],item:{size:40}},
-    {id:'string',type:'relations',attrs:{display:'string',x:12,metadata:{parent:'a',circuitCode:'C1'}},links:[{source:'a',target:'b'}]},
+    {id:'string',type:'relations',attrs:{display:'string',x:12,metadata:{parent:'a',color,circuitCode:'C1'}},
+      links:[{source:'a',target:'b'}],style:{color:color.dark}},
     {id:'plain',type:'relations',attrs:{x:10,label:'Plain'},links:[{source:'b',target:'a'}]},
+    {id:'annotated',type:'relations',attrs:{metadata:{parent:'b',color}},links:[{source:'a',target:'b'}]},
   ];
-  const original=structuredClone(input),{document}=convertBlueprint(input);
+  const original=structuredClone(input),{document,targets}=convertBlueprint(input);
   const rows=new Map(document.structure.map(row=>[row.id,row]));
-  assert.deepEqual(rows.get('string').attributes,{parent:'a',circuitCode:'C1',display:'string'});
+  assert.deepEqual(rows.get('string').attributes,{circuitCode:'C1',display:'string'});
+  assert.deepEqual(rows.get('annotated').attributes,{parent:'b',color});
   for(const id of ['a','b','g','plain'])assert.equal(Object.hasOwn(rows.get(id),'attributes'),false,id);
   const core=createDocumentCore(document);
-  try{assert.deepEqual(core.objects.get('string').structure.attributes,rows.get('string').attributes);}
-  finally{core.dispose();}
+  try {
+    assert.deepEqual(core.objects.get('string').structure.attributes,rows.get('string').attributes);
+    assert.equal(core.structure.parentOf('string'),'a');
+    assert.equal(core.sequence().find(entry=>entry.id==='string').style.color,color.dark);
+  } finally {core.dispose();}
+  assert.deepEqual(targets.get('string').attrs.metadata,{parent:'a',color,circuitCode:'C1'});
   assert.deepEqual(input,original);
 });
 

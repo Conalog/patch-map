@@ -1,7 +1,7 @@
 import {shareVariantDefinitions, liftDefinitionAssets} from './conversion-definitions.mjs';
 import {conversionAssetHint, registerConversionAssets} from './conversion-assets.mjs';
 import {blueprintLabel} from './blueprint-label.mjs';
-import {blueprintConnectionAttributes, isLegacySingletonString} from './blueprint-connection.mjs';
+import {blueprintConnectionFields, isLegacySingletonString} from './blueprint-connection.mjs';
 import {blueprintRectangleOpacity} from './blueprint-color.mjs';
 import {
   addConversionDecimals, compareConversionDecimals, conversionDecimalText, maxConversionDecimal, multiplyConversionDecimals,
@@ -420,9 +420,9 @@ export function convertBlueprint(data, options = {}) {
         continue;
       }
       if (item.type === 'relations') {
-        const attributes = blueprintConnectionAttributes(item.attrs);
+        const {attributes, parent} = blueprintConnectionFields(item.attrs);
         target.display = attributes.display;
-        relationRecords.push({item, shown, alpha: ownerAlpha, attributes});
+        relationRecords.push({item, shown, alpha: ownerAlpha, attributes, parent});
         continue;
       }
       const grid = item.type === 'grid';
@@ -584,7 +584,7 @@ export function convertBlueprint(data, options = {}) {
     const cell = targets.get(id);
     return cell?.gridIndex !== undefined && targets.get(cell.parentId)?.type === 'grid';
   }
-  for (const {item, shown, alpha: ownerAlpha, attributes} of relationRecords) {
+  for (const {item, shown, alpha: ownerAlpha, attributes, parent} of relationRecords) {
     if (isLegacySingletonString(item.links, attributes, isCell)) {
       loss(item.id, 'links', 'legacy single-panel string omitted');
       continue;
@@ -599,7 +599,7 @@ export function convertBlueprint(data, options = {}) {
       loss(item.id, 'links', 'unresolved endpoints omitted');
     document.structure.push({kind:'connection', id:item.id, ...blueprintLabel(item), links,
       ...(Object.keys(attributes).length ? {attributes} : {})});
-    connections.set(item.id, attributes);
+    connections.set(item.id, {display: attributes.display, parent});
     const style = item.style ?? {};
     const lineAlpha = roundConversionNumber(multiplyConversionDecimals(ownerAlpha,Number(style.opacity ?? style.alpha ?? 1)));
     sceneById.set(item.id, {
