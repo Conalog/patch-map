@@ -366,6 +366,27 @@ test('Pixi group, owner, component and text style alpha combine into v1 alpha',(
   createDocumentCore(document).dispose();
 });
 
+test('converted grid alpha includes group, grid, template and component factors', () => {
+  const panel = alpha => ({
+    size:20, attrs:{alpha},
+    components:[{type:'background', attrs:{alpha:.75}, source:{fill:'red'}}],
+  });
+  const {document, losses} = convertBlueprint([
+    {id:'group',type:'group',attrs:{alpha:.8},children:[
+      {id:'grid',type:'grid',attrs:{alpha:.5},cells:[[1,1]],item:panel(.2)},
+      {id:'transparent',type:'grid',cells:[[1]],item:panel(0)},
+      {id:'object',type:'item',...panel(.5)},
+    ]},
+  ]);
+  assert.deepEqual(losses, []);
+  const core = createDocumentCore(document);
+  try {
+    for (const id of ['grid.0.0','grid.0.1']) assert.equal(core.objects.get(id).appearance.elements[0].alpha,.06);
+    assert.equal(core.objects.get('transparent.0.0').appearance.elements[0].alpha,0);
+    assert.equal(core.objects.get('object').appearance.elements[0].alpha,.3);
+  } finally {core.dispose();}
+});
+
 test('conversion rounds the composed authored alpha at the element and line boundary', () => {
   const tint = 'rgba(0, 0, 0, 0.35)';
   const {document} = convertBlueprint([

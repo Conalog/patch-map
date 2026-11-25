@@ -66,6 +66,8 @@ object and element IDs through the viewer’s object APIs. Inspect `losses` (ent
 `reason`) for approximations or omitted content. The importer supports groups,
 layers, grids, items, standalone images/text/rectangles and connections. Owner
 transforms accept `attrs.angle` in degrees and `attrs.rotation` in radians.
+Each grid cell's element alpha includes the authored group, grid, cell template
+and component alpha factors.
 The converter also accepts coordinate paths as `type: 'polyline'` with local
 `points` and optional `style`. It applies the owner transform to the points
 and emits a structural polyline and a line style reference in the scene.

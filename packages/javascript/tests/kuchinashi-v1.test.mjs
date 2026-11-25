@@ -149,6 +149,15 @@ test('fixture text tint and style alpha follow the shared Pixi component policy'
   assert.ok(!losses.some(row=>row.field.endsWith('.alpha') || row.field.endsWith('.opacity')));
 });
 
+test('fixture alpha combines both the grid and its item template', () => {
+  const source = fixture();
+  source[0].attrs.alpha = .5;
+  source[0].item.attrs = {alpha:.2};
+  source[0].item.components[0].attrs = {alpha:.5};
+  const {document} = convertKuchinashiV1(source);
+  assert.equal(document.appearance.definitions.G.elements[0].alpha,.05);
+});
+
 test('fixture alpha rounds once after composing authored component and line factors', () => {
   const source = fixture();
   const image = '/status.svg';

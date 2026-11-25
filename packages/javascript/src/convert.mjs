@@ -494,7 +494,10 @@ export function convertBlueprint(data, options = {}) {
             },
           ],
         };
-      const converted = components(template, id, bounds ?? {}, ownerAlpha);
+      const componentOwnerAlpha = grid
+        ? multiplyConversionDecimals(ownerAlpha, Number(template.attrs?.alpha ?? 1))
+        : ownerAlpha;
+      const converted = components(template, id, bounds ?? {}, componentOwnerAlpha);
       target.componentBindings = converted.bindings;
       const display = item.attrs?.display ?? item.attrs?.metadata?.display;
       const hint = display === 'panelGroup' ? 'panel' : display || (grid ? 'cell' : item.type === 'item' ? 'object' : item.type);

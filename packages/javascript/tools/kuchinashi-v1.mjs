@@ -120,6 +120,7 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
       for (let suffix = 2; authoredIds.has(displacedId); suffix++) displacedId = `bar-${suffix}`;
     }
     let hasBar = false;
+    const templateAlpha = record.type === 'grid' ? number(item.attrs?.alpha ?? 1,id,'item.attrs.alpha',0) : 1;
     const elements = components.map((component, index) => {
       const field = `components.${index}`;
       const bar = component.type === 'bar';
@@ -137,7 +138,8 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
       if (blueprintRotation(attrs) !== 0 || hasBlueprintScale(attrs)) {
         fail(id, `${field}.attrs`, 'component rotation and scale require explicit conversion');
       }
-      const authoredAlpha = multiplyConversionDecimals(number(record.attrs?.alpha ?? 1,id,'attrs.alpha',0),
+      const ownerAlpha = multiplyConversionDecimals(number(record.attrs?.alpha ?? 1,id,'attrs.alpha',0), templateAlpha);
+      const authoredAlpha = multiplyConversionDecimals(ownerAlpha,
         number(attrs.alpha ?? 1,id,`${field}.attrs.alpha`,0));
       if (compareConversionDecimals(authoredAlpha,1) > 0) fail(id,field,'alpha must be at most 1');
       const alpha = roundConversionNumber(authoredAlpha);
