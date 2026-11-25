@@ -47,8 +47,7 @@ const primary = converted.document.appearance.palette?.primary;
 if (!label || label.kind !== 'text' || label.id !== 'text' || label.alpha !== .5 || fontSize !== 9 || label.text !== 'PV' ||
     typeof primary !== 'object' || primary.default !== '#1565aa' ||
     converted.targets.get(cell.id)?.componentBindings[1].id !== 'name' ||
-    converted.resolveAsset('/unregistered.svg') !== null ||
-    converted.resolveImageSource('/unregistered.svg') !== '/unregistered.svg') {
+    Object.keys(converted).sort().join(',') !== 'document,losses,targets') {
   throw new Error('Unexpected text or binding from installed converter');
 }
 

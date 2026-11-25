@@ -142,11 +142,11 @@ Each `componentBindings[]` entry maps the original component ID to the
 `elementId` when conversion creates a primary element. A component can have
 only variants or no rendered elements. Each object or grid cell can update
 its own converted elements.
-`resolveColor(value)` and `resolveAsset(source)` on the result use the same color
-policy and asset references as the import. Use `resolveImageSource(source)` to
-resolve an image URL or a built-in reference for runtime use. Pixi aliases for
-the five built-in icons default to their `builtin:` references. A host resolver
-can supply a custom image source for an alias.
+The import result contains `document`, `losses`, and `targets`.
+Import options `resolveColor` and `resolveImage` handle legacy values.
+Pixi aliases for the five built-in icons default to their `builtin:`
+references. An import option can supply a custom source for an alias.
+Runtime element patches take final color strings and v1 image references.
 The importer writes a source used once directly into its inline element or
 element override. When multiple serialized fields reference the same source,
 it registers the source once under a readable role name such as `edge` or

@@ -159,7 +159,6 @@ export function convertBlueprint(data, options = {}) {
     objectIds = new Set(),
     relationRecords = [],
     sceneById = new Map();
-  const assetBySource = new Map();
   const imageReferences = new Map();
   const sharedDefinitions = new Map();
   const definitionHints = new Map();
@@ -774,7 +773,7 @@ export function convertBlueprint(data, options = {}) {
   for (const entry of appearance.layoutView.scene)
     if (typeof entry.definition === 'string' && renamed.has(entry.definition)) entry.definition = renamed.get(entry.definition);
   liftDefinitionAssets(appearance.definitions,appearance.layoutView.scene);
-  registerConversionAssets(appearance,imageReferences,assetBySource);
+  registerConversionAssets(appearance,imageReferences);
   imageReferences.clear();
   sharedDefinitions.clear();
   definitionHints.clear();
@@ -786,11 +785,5 @@ export function convertBlueprint(data, options = {}) {
       if (bounds && Object.values(bounds).some(value => value <= 0))
         fail(row.id, 'size', 'size rounds to zero at two decimal places');
   }
-  return { document: roundedDocument, losses,
-    targets: new Map(roundConversionNumbers([...targets])), resolveColor,
-    resolveAsset(source) {
-      const url = imageUrl(source);
-      return isBuiltinImage(url) ? url : assetBySource.get(url) ?? null;
-    },
-    resolveImageSource: imageUrl };
+  return { document: roundedDocument, losses, targets: new Map(roundConversionNumbers([...targets])) };
 }

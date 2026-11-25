@@ -28,12 +28,11 @@ test('conversion preserves palette keys independently of their default RGB value
     primary:{brand:'#112233',unused:'#000000'},
     status:{alert:{warning:'#112233',unused:'#334455'},unused:'#445566'},
   };
-  const {document, losses, resolveColor} = convertBlueprint(inputs,{palette,lineColor:brand});
+  const {document, losses} = convertBlueprint(inputs,{palette,lineColor:brand});
   assert.ok(losses.every(loss => loss.id === 'label'));
   assert.deepEqual(document.appearance.palette, {
     primary:{brand:'#112233'},status:{alert:{warning:'#112233'}},
   });
-  assert.equal(resolveColor(brand),'#112233');
   const scene = new Map(document.appearance.layoutView.scene.map(entry => [entry.ref,entry]));
   assert.deepEqual(scene.get('b').overrides.elements, [{id:'bar',fill:{token:warning}}]);
   assert.deepEqual(scene.get('c').overrides.elements, [{id:'bar',border:{color:{token:warning}}}]);
@@ -679,7 +678,7 @@ test('equal definitions share without coupling legacy bindings or per-object ele
       {id: textId, type: 'text', text, style: {fontSize}},
     ],
   });
-  const {document, targets, resolveAsset} = convertBlueprint([
+  const {document, targets} = convertBlueprint([
     device('a', 'PV'), device('b', 'PV', 12, 'other-icon', 'other-label'),
     device('c', 'ESS'), device('different', 'PV', 18),
     {id: 'empty', type: 'item', components: []},
@@ -692,9 +691,10 @@ test('equal definitions share without coupling legacy bindings or per-object ele
   assert.deepEqual(definitionOf(document, 'a').elements.map(({id}) => id), ['icon', 'text']);
   assert.deepEqual(targets.get('a').componentBindings.map(({id}) => id), ['status', 'status:asset:1']);
   assert.deepEqual(targets.get('b').componentBindings.map(({id}) => id), ['other-icon', 'other-label']);
+  const [asset] = Object.entries(document.appearance.assets).find(([,entry]) => entry.source === '/icon.svg');
   for (const [objectId, iconId] of [['a', 'status'], ['b', 'other-icon'], ['c', 'status']]) {
     const binding = targets.get(objectId).componentBindings.find(({id}) => id === iconId);
-    assert.equal(binding.variants['/icon.svg'].asset, resolveAsset('/icon.svg'));
+    assert.equal(binding.variants['/icon.svg'].asset, asset);
   }
   const core = createDocumentCore(document);
   try {
@@ -705,7 +705,7 @@ test('equal definitions share without coupling legacy bindings or per-object ele
 
 test('host frame and image variants emit v1 fields and bindings only', () => {
   const input = [{id: 'p', type: 'item', components: [{type: 'icon', source: '/icon.svg'}]}];
-  const {document, resolveAsset, resolveImageSource, targets} = convertBlueprint(input, {componentStyle: () => ({
+  const {document, targets} = convertBlueprint(input, {componentStyle: () => ({
     frame: {inset: {x: 3, left: 2}},
     imageVariants: [{source: '/warning.svg', frame: {inset: {y: 4, top: 7}}}],
   })});
@@ -713,15 +713,13 @@ test('host frame and image variants emit v1 fields and bindings only', () => {
   assert.deepEqual(elements[0].asset, '/icon.svg');
   assert.equal(elements[1].asset, '/warning.svg');
   assert.deepEqual(document.appearance.assets, {});
-  assert.equal(resolveAsset('/icon.svg'), '/icon.svg');
   assert.equal(Object.hasOwn(elements[1],'tint'),false);
   const [binding] = targets.get('p').componentBindings;
   assert.equal(binding.elementId, 'icon');
   assert.deepEqual(binding.elementIds, ['icon','icon-image2']);
+  assert.equal(binding.variants['/icon.svg'].asset, '/icon.svg');
   assert.equal(binding.variants['/warning.svg'].elementId, 'icon-image2');
   assert.equal(binding.variants['/warning.svg'].asset, '/warning.svg');
-  assert.equal(resolveAsset('/new.svg'), null);
-  assert.equal(resolveImageSource({src:'/new.svg'}), '/new.svg');
   assert.deepEqual(elements.map(element => element.frame.inset), [
     {left: 2, right: 3}, {top: 7, bottom: 4},
   ]);
@@ -815,10 +813,11 @@ test('conversion registers only shared image sources, including authored fallbac
     {id: 'inverter', type: 'item', components: [{type: 'background', source: 'secondary'}]},
   ];
   const sharedUrl = '/shared.svg';
-  const {document, resolveAsset, targets} = convertBlueprint(input, {
+  const {document, targets} = convertBlueprint(input, {
     resolveImage: key => ['primary', 'secondary'].includes(key) ? sharedUrl : undefined,
   });
-  const name=resolveAsset(sharedUrl),panelAsset=resolveAsset('/panel.png');
+  const assets = new Map(Object.entries(document.appearance.assets).map(([name,{source}]) => [source,name]));
+  const name = assets.get(sharedUrl), panelAsset = assets.get('/panel.png');
   assert.deepEqual(document.appearance.assets, {[name]:{source:sharedUrl},[panelAsset]:{source:'/panel.png'}});
   const elements = id => definitionOf(document,id).elements;
   assert.equal(elements('plan')[0].asset,'https://example.test/plan.png');
@@ -950,16 +949,18 @@ test('legacy built-in icon names resolve to canonical references without registe
   const core=createDocumentCore(result.document);
   for (const name of names) {
     const ref = `builtin:${name}`;
-    assert.equal(result.resolveAsset(name), ref);
-    assert.equal(result.resolveImageSource(name), ref);
+    assert.equal(result.targets.get(name).componentBindings[0].variants[name].asset, ref);
     assert.equal(core.objects.get(name).appearance.elements[0].asset, ref);
   }
   assert.equal(Object.keys(result.document.appearance.assets ?? {}).length, 0);
   core.dispose();
 
   const override = convertBlueprint(input, {resolveImage: name => `/custom/${name}.svg`});
-  assert.equal(override.resolveImageSource('device'), '/custom/device.svg');
-  assert.notEqual(definitionOf(override.document, 'device').elements[0].asset, 'builtin:device');
+  assert.equal(override.targets.get('device').componentBindings[0].variants.device.asset, '/custom/device.svg');
+  const custom = createDocumentCore(override.document);
+  try {
+    assert.equal(custom.objects.get('device').appearance.elements[0].asset, '/custom/device.svg');
+  } finally {custom.dispose();}
 });
 
 test('legacy images retain source colors and report non-white tint once without resolving it', () => {
@@ -1353,7 +1354,8 @@ test('asset/color variants share composition while effective values, bindings an
   assert.equal(Object.keys(document.appearance.definitions).length,1);
   const {elements}=scene.get('b').overrides;
   assert.deepEqual(elements.find(e=>e.id==='background'),{id:'background',fill:'#00ff00',border:{color:'#ffffff'}});
-  const alias=result.resolveAsset('/inverter.svg');assert.equal(document.appearance.assets[alias].source,'/inverter.svg');
+  const alias=elements.find(e=>e.id==='icon').asset;
+  assert.equal(document.appearance.assets[alias].source,'/inverter.svg');
   assert.equal(elements.find(e=>e.id==='icon').asset,alias);
   assert.equal(result.targets.get('b').componentBindings[1].variants['/inverter.svg'].asset,alias);
   const core=createDocumentCore(document);

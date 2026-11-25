@@ -19,7 +19,7 @@ export function conversionAssetHint(owner, component, source) {
 }
 
 // Definitions and overrides use the same catalog as the legacy component bindings.
-export function registerConversionAssets(appearance, references, assetBySource) {
+export function registerConversionAssets(appearance, references) {
   const stored = new Map();
   function collect(elements) {
     for (const element of elements ?? []) {
@@ -36,11 +36,11 @@ export function registerConversionAssets(appearance, references, assetBySource) 
   }
   const bases = new Map();
   for (const [source,elements] of stored) {
-    if (elements.length === 1) {assetBySource.set(source,source);continue;}
+    if (elements.length === 1) continue;
     const hints = new Set((references.get(source) ?? []).map(record=>record.hint));
     bases.set(source,hints.size === 1 ? [...hints][0] : 'shared');
   }
-  const reserved = new Set(bases.values()), used = new Set();
+  const reserved = new Set(bases.values()), used = new Set(), assetBySource = new Map();
   for (const [source,base] of bases) {
     let name = base, suffix = 2;
     while (used.has(name) || (name !== base && reserved.has(name))) name = `${base}${suffix++}`;
