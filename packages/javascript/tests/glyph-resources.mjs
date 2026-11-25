@@ -23,7 +23,7 @@ export async function verifyGlyphResources(page) {
     };
     const host = document.body.appendChild(document.createElement('div'));
     host.style.cssText = 'position:fixed;top:0;left:0;width:480px;height:150px';
-    const ids = Array.from({length: 70}, (_, i) => 'label-' + i);
+    const ids = Array.from({length: 100}, (_, i) => 'label-' + i);
     let viewer;
     let pending;
     const stats = () => {
@@ -62,7 +62,7 @@ export async function verifyGlyphResources(page) {
       const hidden = stats();
       await settle(() => camera(.4));
       const warm = stats();
-      // 31 drawn digits plus one newline. 66 complete labels fit in 2048 slots.
+      // 31 drawn digits plus one newline. 99 complete labels fit in 3072 slots.
       await settle(() => update('123456789012345\n1234567890123456', '#385396'));
       const atLimit = stats();
       await settle(() => update('1234567890123456\n1234567890123456', '#385396'));
@@ -88,17 +88,17 @@ export async function verifyGlyphResources(page) {
     }
   });
   assert.deepEqual(result.size, [512, 512]);
-  assert.equal(result.start.glyphLabels, 70);
-  assert.equal(result.start.glyphInstances, 770);
+  assert.equal(result.start.glyphLabels, 100);
+  assert.equal(result.start.glyphInstances, 1100);
   assert.deepEqual(result.newValue, result.start);
   assert.deepEqual(result.hidden, {...result.start, glyphLabels: 0, glyphInstances: 0});
   assert.deepEqual(result.warm, result.start);
-  assert.equal(result.atLimit.glyphLabels, 66);
-  assert.equal(result.atLimit.glyphInstances, 2046);
+  assert.equal(result.atLimit.glyphLabels, 99);
+  assert.equal(result.atLimit.glyphInstances, 3069);
   assert.equal(result.atLimit.textUploads, result.warm.textUploads + 1);
   assert.equal(result.tooLong.glyphLabels, 0);
   assert.equal(result.ordinary.glyphLabels, 0);
-  assert.equal(result.back.glyphLabels, 70);
+  assert.equal(result.back.glyphLabels, 100);
   assert.equal(new Set(result.meshCounts).size, 1, 'repeated glyph/Canvas transitions retained new meshes');
   assert.equal(result.disposed.glyphPages, 0);
   assert.equal(result.released, 1);

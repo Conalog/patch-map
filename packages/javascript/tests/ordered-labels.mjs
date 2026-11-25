@@ -131,7 +131,8 @@ export async function verifyOrderedLabels(page) {
       });
       viewer.on('click', event => picked.push(event.objectId));
       reference = createDiagnosticViewer(referenceHost, {
-        backend: window.patchmapBackend, capture: true, pixelRatio: 1, initialCamera: {pan: {x: 20, y: 20}, zoom: 1},
+        backend: window.patchmapBackend, capture: true, pixelRatio: 1, imageAtlas: false,
+        initialCamera: {pan: {x: 20, y: 20}, zoom: 1},
         document: {schemaVersion: 1, structure, appearance: {assets, definitions: {panel: {elements: [base,
           ...words.map(word => ({id: `title${word}`, kind: 'image', asset: word, frame,
             visible:false})), trailing]}}, layoutView: {scene}}},

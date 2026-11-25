@@ -73,10 +73,11 @@ function makeRun(plane, material) {
     values[color + 1] = fill.g * (label?.color.g ?? 1);
     values[color + 2] = fill.b * (label?.color.b ?? 1);
     values[color + 3] = label ? source.material.opacity * label.opacity : source.material.opacity;
-    values[outline] = uniforms?.borderColor.r ?? glyph?.u ?? 0;
-    values[outline + 1] = uniforms?.borderColor.g ?? glyph?.v ?? 0;
-    values[outline + 2] = uniforms?.borderColor.b ?? glyph?.du ?? 1;
-    values[outline + 3] = uniforms?.borderWidth ?? glyph?.dv ?? 1;
+    const region = glyph ?? entry.imageRegion;
+    values[outline] = uniforms?.borderColor.r ?? region?.u ?? 0;
+    values[outline + 1] = uniforms?.borderColor.g ?? region?.v ?? 0;
+    values[outline + 2] = uniforms?.borderColor.b ?? region?.du ?? 1;
+    values[outline + 3] = uniforms?.borderWidth ?? region?.dv ?? 1;
     values[timing] = visible && motion ? motion.height : values[bounds + 3];
     values[timing + 1] = motion?.shiftY ?? 0;
     values[timing + 2] = motion?.start ?? 0;
@@ -133,26 +134,31 @@ function makeRun(plane, material) {
   };
 }
 
-export function createOrderedBatches(plane) {
+export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
   const scene = new THREE.Scene();
   const rectangles = rectangleLayer();
+  const blockSize = imageAtlas ? 768 : 512;
   const blocks = [];
   const entries = new WeakMap();
   const pendingBlocks = new Set();
   const idleBlocks = new Set();
   const mixedLayers = new Map();
   const imageLayers = new Map();
+  const imageBlocks = new Map();
+  const zoomDependentBlocks = new Set();
+  const retiredImages = new Set();
   let retirementTimer;
   let atlasLayer;
+  let preparedZoom = 1;
   const frame = {};
 
   function track(source, kind, dimsWithBackground = false) {
     let block = blocks.at(-1);
-    if (!block || block.entries.length === 512) {
+    if (!block || block.entries.length === blockSize) {
       block = {entries: [], runs: [], activeRuns: 0, changed: new Set(), rebuild: true,
         maps: new Map(), visibleLabels: 0, checkMaps: false, separateLabels: false,
         labelSlots: false, mixed: null, reservedGlyphs: 0,
-        imageMaps: new Map(), imagePalette: [], imageLayers: new Map(), checkImages: false};
+        imageMaps: new Map(), visibleImages: new Map(), imagePalette: [], imageLayers: new Map(), checkImages: false};
       blocks.push(block);
       pendingBlocks.add(block);
     }
@@ -166,7 +172,7 @@ export function createOrderedBatches(plane) {
   function reserveGlyphs(source, needed) {
     const entry = entries.get(source);
     const total = entry.block.reservedGlyphs - entry.reserved + needed;
-    if (total > 2048) return false;
+    if (total > blockSize * 4) return false;
     entry.block.reservedGlyphs = total;
     entry.reserved = needed;
     return true;
@@ -196,24 +202,80 @@ export function createOrderedBatches(plane) {
         block.checkMaps = true;
       }
     } else if (entry.kind === 'image') {
-      // Count authored references, including hidden switch alternatives. Their
-      // visibility can change without reshuffling the two sampler slots.
       const map = source.material.map ?? null;
+      const visible = Boolean(map && isVisible(source));
+      if (imageAtlas) {
+        if (visible) imageAtlas.enqueue(map);
+        const previous = entry.visibleImage;
+        entry.visibleImage = visible ? map : null;
+        if (previous !== entry.visibleImage) {
+          entry.checkAtlas = true;
+          if (visible) block.checkImages = true;
+          if (previous) {
+            const count = block.visibleImages.get(previous) - 1;
+            if (count) block.visibleImages.set(previous, count);
+            else {
+              block.visibleImages.delete(previous);
+              block.checkImages = true;
+            }
+          }
+          if (visible) {
+            const count = block.visibleImages.get(map) ?? 0;
+            block.visibleImages.set(map, count + 1);
+            if (!count) block.checkImages = true;
+          }
+        }
+      }
       if (map !== entry.map) {
+        const previousPage = entry.imageRegion?.texture;
         if (entry.map) {
           const count = block.imageMaps.get(entry.map) - 1;
           if (count) block.imageMaps.set(entry.map, count);
-          else block.imageMaps.delete(entry.map);
+          else {
+            block.imageMaps.delete(entry.map);
+            if (imageAtlas) {
+              const owners = imageBlocks.get(entry.map);
+              owners.delete(block);
+              if (!owners.size) {
+                imageBlocks.delete(entry.map);
+                retiredImages.add(entry.map);
+              }
+            }
+          }
         }
-        if (map) block.imageMaps.set(map, (block.imageMaps.get(map) ?? 0) + 1);
+        if (map) {
+          const count = block.imageMaps.get(map) ?? 0;
+          block.imageMaps.set(map, count + 1);
+          if (imageAtlas && !count) {
+            let owners = imageBlocks.get(map);
+            if (!owners) imageBlocks.set(map, owners = new Set());
+            owners.add(block);
+            retiredImages.delete(map);
+          }
+        }
         entry.map = map;
-        block.checkImages = true;
-        block.rebuild = true;
-      } else if (block.imagePalette.length < 2 && readyImage(map) && !block.imagePalette.includes(map)) {
+        const region = imageAtlas?.get(map);
+        entry.imageRegion = region && atlasZoomLimit(entry, region) <= preparedZoom ? region : undefined;
+        if (!previousPage || entry.imageRegion?.texture !== previousPage || !entry.run) {
+          entry.imageRegion = undefined;
+          block.checkImages = true;
+          block.rebuild = true;
+        }
+      } else if (block.imagePalette.length < 2 && readyImage(map) &&
+          !imageAtlas?.get(map) && !block.imagePalette.includes(map)) {
         // TextureLoader keeps its map identity while the image becomes ready.
         block.checkImages = true;
       }
-      if (!entry.run && entry.active !== isVisible(source)) block.rebuild = true;
+      const region = visible && imageAtlas?.get(map);
+      const zoomLimit = region ? atlasZoomLimit(entry, region) : Infinity;
+      if (entry.atlasZoomLimit !== zoomLimit) {
+        entry.atlasZoomLimit = zoomLimit;
+        if (region || entry.imageRegion) {
+          entry.checkAtlas = true;
+          block.checkImages = true;
+        }
+      }
+      if (!entry.run && entry.active !== visible) block.rebuild = true;
     }
     block.changed.add(entry);
     pendingBlocks.add(block);
@@ -266,13 +328,54 @@ export function createOrderedBatches(plane) {
     block.imageLayers.clear();
   }
 
+  function atlasZoomLimit({source}, region) {
+    if (source.userData.heightMotion) return Infinity;
+    return Math.max(region.width / source.scale.x, region.height / Math.abs(source.scale.y)) /
+      (pixelRatio * region.mipScale);
+  }
+
   function updateImagePalette(block) {
     block.checkImages = false;
-    const repeated = map => block.imageMaps.get(map) >= 2 && readyImage(map);
-    const palette = block.imagePalette.filter(repeated);
-    for (const map of block.imageMaps.keys()) {
+    const pages = new Set();
+    const ordinary = new Set();
+    block.minZoom = 0;
+    if (imageAtlas && block.visibleImages.size) for (const entry of block.entries) {
+      if (!entry.visibleImage) continue;
+      const region = imageAtlas.get(entry.map);
+      const previous = entry.useAtlas;
+      if (!region) {
+        entry.useAtlas = false;
+        if (previous) block.rebuild = true;
+        ordinary.add(entry.map);
+        continue;
+      }
+      const limit = entry.atlasZoomLimit = atlasZoomLimit(entry, region);
+      // Zooming out can require the ordinary mip chain. Keep that binding during
+      // camera motion; reconsider atlas sampling at the next element change.
+      if (entry.checkAtlas || entry.atlasCandidate !== region) {
+        entry.useAtlas = limit <= preparedZoom;
+        entry.atlasCandidate = region;
+      } else if (limit > preparedZoom) entry.useAtlas = false;
+      entry.checkAtlas = false;
+      if (Boolean(previous) !== entry.useAtlas) block.rebuild = true;
+      if (entry.useAtlas) {
+        block.minZoom = Math.max(block.minZoom, limit);
+        pages.add(region.texture);
+      } else {
+        ordinary.add(entry.map);
+      }
+    }
+    if (block.minZoom > 0) zoomDependentBlocks.add(block);
+    else zoomDependentBlocks.delete(block);
+    const repeated = map => block.imageMaps.get(map) >= 2 && readyImage(map) &&
+      (ordinary.has(map) || !imageAtlas?.get(map));
+    const palette = [...pages];
+    const choices = imageAtlas
+      ? [...block.imagePalette.filter(map => ordinary.has(map)), ...ordinary]
+      : [...block.imagePalette, ...block.imageMaps.keys()];
+    for (const map of choices) {
       if (palette.length === 2) break;
-      if (!palette.includes(map) && repeated(map)) palette.push(map);
+      if (repeated(map) && !palette.includes(map)) palette.push(map);
     }
     if (palette.length === block.imagePalette.length && palette.every((map, i) => map === block.imagePalette[i])) return;
     releaseImageLayers(block);
@@ -403,8 +506,10 @@ export function createOrderedBatches(plane) {
     let runIndex = 0;
     for (const entry of block.entries) {
       const {source} = entry;
-      const imageSlot = entry.kind === 'image' ? block.imagePalette.indexOf(entry.map) : -1;
+      const region = entry.kind === 'image' && entry.useAtlas ? imageAtlas?.get(entry.map) : undefined;
+      const imageSlot = entry.kind === 'image' ? block.imagePalette.indexOf(region?.texture ?? entry.map) : -1;
       entry.imageSlot = imageSlot < 0 ? undefined : imageSlot;
+      entry.imageRegion = imageSlot < 0 ? undefined : region;
       const labelSlot = entry.kind === 'text' && block.labelSlots && (!entry.map || entry.map === block.mixed?.label.value);
       if (entry.kind === 'rect' || labelSlot || entry.glyphCount || imageSlot >= 0) {
         entry.active = false;
@@ -473,6 +578,20 @@ export function createOrderedBatches(plane) {
   function prepare(now, zoom) {
     rectangles.time.value = now;
     rectangles.zoom.value = zoom;
+    if (zoom !== preparedZoom) {
+      preparedZoom = zoom;
+      for (const block of zoomDependentBlocks) {
+        if (zoom >= block.minZoom) continue;
+        block.checkImages = block.rebuild = true;
+        pendingBlocks.add(block);
+      }
+    }
+    if (imageAtlas) for (const map of imageAtlas.prepare()) {
+      for (const block of imageBlocks.get(map) ?? []) {
+        block.checkImages = block.rebuild = true;
+        pendingBlocks.add(block);
+      }
+    }
     for (const block of pendingBlocks) {
       if (block.checkImages) updateImagePalette(block);
       if (block.checkMaps) updateLabelMaterial(block);
@@ -488,6 +607,9 @@ export function createOrderedBatches(plane) {
       block.changed.clear();
     }
     pendingBlocks.clear();
+    for (const map of retiredImages) imageAtlas.release(map);
+    retiredImages.clear();
+    imageAtlas?.releaseRetired();
   }
 
   return {
@@ -510,6 +632,9 @@ export function createOrderedBatches(plane) {
         atlasLayer = undefined;
       }
       rectangles.material.dispose();
+      imageBlocks.clear();
+      zoomDependentBlocks.clear();
+      retiredImages.clear();
       scene.clear();
       blocks.length = 0;
       pendingBlocks.clear();

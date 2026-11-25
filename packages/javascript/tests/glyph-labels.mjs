@@ -172,7 +172,7 @@ export async function verifyGlyphLabels(page) {
             {id: 'title', kind: 'text', text: "", fill: color, ...(fit ? {font: {size: 'contain'}} : {}),
               ...(fitAlign ? {fitAlign} : {}), frame}, tail]}}, layoutView: {scene}}}});
         viewer.on('click', event => picked.push(event.objectId));
-        reference = createDiagnosticViewer(hosts[1], {...options, document: {schemaVersion: 1, structure, appearance: {assets,
+        reference = createDiagnosticViewer(hosts[1], {...options, imageAtlas: false, document: {schemaVersion: 1, structure, appearance: {assets,
           definitions: {label: {elements: [base, ...words.map((_, i) => ({id: `image${i}`, kind: 'image',
             asset: String(i), frame, visible:false})), tail]}}, layoutView: {scene}}}});
         for (const unit of [viewer, reference]) unit.objects.update('B', {visible: false});

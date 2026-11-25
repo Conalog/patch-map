@@ -2,6 +2,6 @@ import {mountViewer} from './three-viewer.mjs';
 
 // Benchmarks opt into frame instrumentation, canvas readback and core inspection.
 export function createDiagnosticViewer(host, options = {}) {
-  const {capture, onFrame, initialCamera, ...viewerOptions} = options;
-  return mountViewer(host, viewerOptions, {capture, onFrame, initialCamera});
+  const {capture, onFrame, initialCamera, imageAtlas, ...viewerOptions} = options;
+  return mountViewer(host, viewerOptions, {capture, onFrame, initialCamera, imageAtlas});
 }

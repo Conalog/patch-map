@@ -171,6 +171,11 @@ The installed package includes `builtin:object`, `builtin:device`,
 accept names in `appearance.assets`, HTTP(S) URLs, root-relative paths,
 image data URLs and blob URLs. A replacement appears once loaded.
 Images preserve their source pixel colors; image definitions and patches reject `tint`.
+
+The viewer can batch small built-in and user images through shared texture
+pages. It keeps draw order and the same asset references. While a page is
+being prepared or when an image cannot use the page safely, the viewer draws
+the original texture. Pages and pending uploads are bounded per viewer.
 Legacy non-white image tint is omitted with a conversion loss.
 An element patch with `asset: null` restores its authored image.
 
@@ -543,8 +548,8 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
 - Each painter-order block uses instanced rectangles. When at least two visible
   labels share a texture and they form a majority of the block's visible labels,
   their quads occupy their original positions in the rectangle runs. A block can
-  also draw up to two ready image textures used by multiple elements in that
-  block. Each instance keeps its original paint position, source colors, alpha and highlight.
+  also bind up to two ready textures for image pages or ordinary images in use
+  by multiple elements. Each instance keeps its original paint position, source colors, alpha and highlight.
   Toggling a repeated icon updates its instance slot. Other visible images
   and labels with separate textures interrupt the run at their paint position.
   Blocks using the same label texture share one mixed material. Each run stores
@@ -555,8 +560,8 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
   uses the existing 600-weight system sans-serif. The renderer measures whole
   lines, preserves their authored order and writes each glyph into its label's
   position in the existing instance runs. It admits numeric labels of up to 32
-  characters including line breaks, with at most 2,048 active glyphs per
-  512-element block. Other scripts, unsupported CSS fills, clipped text, highly magnified or
+  characters including line breaks, with at most 3,072 active glyphs per
+  768-element block. Other scripts, unsupported CSS fills, clipped text, highly magnified or
   very small glyphs, and labels exceeding the slot budget use the whole-string
   Canvas path. Hiding a label drops its layout reference. The page is created
   on demand, reused across zoom changes, and released with the viewer.

@@ -122,3 +122,47 @@ test('spare runs are reused before expiring and release only their own resources
     imageMaterial.dispose(); paint.dispose(); texture.dispose(); plane.dispose();
   }
 });
+
+test('hidden or excessively minified atlas entries give their slots back to ordinary images', () => {
+  const plane = new THREE.PlaneGeometry(1, 1);
+  const group = new THREE.Group();
+  const pages = [new THREE.Texture({width: 1024, height: 1024}), new THREE.Texture({width: 1024, height: 1024})];
+  const icons = [new THREE.Texture({width: 32, height: 32}), new THREE.Texture({width: 32, height: 32})];
+  const large = new THREE.Texture({width: 512, height: 512});
+  const regions = new Map(icons.map((source, index) => [source, {
+    texture: pages[index], u: 0, v: 0, du: 1 / 32, dv: 1 / 32, width: 32, height: 32, mipScale: 16,
+  }]));
+  const batches = createOrderedBatches(plane, {
+    get: source => regions.get(source), enqueue() {}, prepare: () => [], releaseRetired() {},
+  });
+  const materials = [...icons, large].map(map => new THREE.MeshBasicMaterial({map}));
+  function add(material) {
+    const mesh = new THREE.Mesh(plane, material);
+    mesh.scale.set(16, -16, 1);
+    mesh.renderOrder = group.children.length;
+    group.add(mesh);
+    batches.track(mesh, 'image');
+    batches.invalidate(mesh);
+    return mesh;
+  }
+  const draws = () => batches.scene.children.filter(mesh => mesh.visible).length;
+  try {
+    for (let i = 0; i < 6; i++) add(materials[2]);
+    const visibleIcons = materials.slice(0, 2).map(add);
+    batches.prepare(0, 1);
+    assert.equal(draws(), 7);
+    batches.prepare(1, .05);
+    assert.equal(draws(), 3);
+    batches.prepare(2, 1);
+    assert.equal(draws(), 3);
+    for (const mesh of visibleIcons) {
+      mesh.visible = false;
+      batches.invalidate(mesh);
+    }
+    batches.prepare(3, 1);
+    assert.equal(draws(), 1);
+  } finally {
+    batches.dispose();
+    for (const resource of [...materials, ...icons, ...pages, large, plane]) resource.dispose();
+  }
+});

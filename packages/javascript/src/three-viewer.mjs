@@ -8,11 +8,12 @@ import {transformPoint} from './structure.mjs';
 import {frameAnchors, layout, projectElement, usesOwnerPivot} from './element-geometry.mjs';
 import {createOrderedBatches, meshBounds} from './rect-batch.mjs';
 import {createGlyphAtlas} from './glyph-atlas.mjs';
+import {createImageAtlas} from './image-atlas.mjs';
 import {defaultTextFont, loadDefaultFont} from './default-font.mjs';
 import {layoutTextFrame, resolveTextPolicy, textLayout, usesAutoTextFrame} from './text-layout.mjs';
 import {isImageReference} from './image-source.mjs';
 import {builtinImageSource} from './builtin-image-source.mjs';
-import {drawBackend, openBackend} from './three-backend.mjs';
+import {drawBackend, openBackend, uploadAtlasTexture} from './three-backend.mjs';
 import {createSelectionModel} from './selection-model.mjs';
 import {createSelectionPicker} from './selection-picking.mjs';
 import {createSelectionPointer, selectionInteraction} from './selection-pointer.mjs';
@@ -99,7 +100,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     ariaLabel, animationMs = 0, selectionOutlineColor = '#ef6c00',
     pixelRatio = Math.min(devicePixelRatio, 2), backend = 'auto',
   } = options;
-  const {capture = false, onFrame, initialCamera} = diagnostics ?? {};
+  const {capture = false, onFrame, initialCamera, imageAtlas: useImageAtlas = true} = diagnostics ?? {};
   if ((ariaLabel !== undefined && typeof ariaLabel !== 'string') || !container?.appendChild || !Number.isFinite(animationMs) || animationMs < 0 ||
       !Number.isFinite(pixelRatio) || pixelRatio <= 0 || !['auto', 'webgpu', 'webgl2'].includes(backend)) {
     throw new Error('INVALID_VIEWER_OPTIONS');
@@ -130,7 +131,8 @@ export function mountViewer(container, options = {}, diagnostics) {
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera(0, 1, 0, 1, -100, 100);
   const plane = new THREE.PlaneGeometry(1, 1);
-  const batches = createOrderedBatches(plane);
+  const imageAtlas = useImageAtlas ? createImageAtlas(texture => uploadAtlasTexture(renderer, texture), request) : undefined;
+  const batches = createOrderedBatches(plane, imageAtlas, pixelRatio);
   const assets = core.assets();
   const images = new Map();
   const unusedImages = new Set();
@@ -246,6 +248,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     labelTextures.clear();
     labels.length = 0;
     batches.dispose();
+    imageAtlas?.dispose();
     glyphAtlas.dispose();
     glyphLayouts.clear();
     if (textMeasureContext) textMeasureContext.canvas.width = textMeasureContext.canvas.height = 0;
@@ -925,7 +928,7 @@ export function mountViewer(container, options = {}, diagnostics) {
       if (cameraChanged || viewport.animating) viewport.published(published);
       stats.frames++;
       if (stats.frames === 1) resolveReady();
-      if (animations.size || targetDirty.size || viewport.animating) request();
+      if (animations.size || targetDirty.size || viewport.animating || imageAtlas?.pending) request();
       if (onFrame) {
         const submitted = performance.now();
         const logical = Array.from(logicalChanges);
@@ -1106,6 +1109,7 @@ export function mountViewer(container, options = {}, diagnostics) {
   Object.freeze(publicStats);
   const inspection = Object.freeze({
     core, stats: publicStats, setCamera: viewport.setCamera,
+    imageAtlas: () => imageAtlas?.stats(),
     get canvas() { return renderer?.domElement ?? null; },
     get frameCanvas() { return captured ?? renderer?.domElement ?? null; },
     snapshot() {

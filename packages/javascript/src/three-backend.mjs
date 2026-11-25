@@ -113,6 +113,26 @@ export function drawBackend(renderer, scene, camera) {
   }
 }
 
+export function uploadAtlasTexture(renderer, texture) {
+  const {device} = renderer.backend;
+  if (!device) {
+    const gl = renderer.backend.getContext();
+    renderer.initTexture(texture);
+    return !gl.isContextLost() && gl.getError() === gl.NO_ERROR;
+  }
+  device.pushErrorScope('internal');
+  device.pushErrorScope('out-of-memory');
+  device.pushErrorScope('validation');
+  let submitted = true;
+  try {
+    renderer.initTexture(texture);
+  } catch {
+    submitted = false;
+  }
+  return Promise.all([device.popErrorScope(), device.popErrorScope(), device.popErrorScope()])
+    .then(errors => submitted && errors.every(error => error === null));
+}
+
 export function rectangleLayer(labelMap = null, {time = uniform(0), zoom = uniform(1), dimMultiplier = uniform(1)} = {}, imageMaps = []) {
   const material = new MeshBasicNodeMaterial(orderedLayer);
   const bounds = attribute('rectBounds', 'vec4');
@@ -160,7 +180,20 @@ export function rectangleLayer(labelMap = null, {time = uniform(0), zoom = unifo
     : rectangle;
   const images = imageMaps.map((map, index) => {
     const image = texture(map, labelUV);
-    const color = vec4(sRGBTransferOETF(image.rgb), image.a.mul(alpha));
+    let sample = image;
+    if (map.userData.imageAtlas) {
+      const size = map.image.width;
+      const footprint = max(length(dFdx(labelUV)), length(dFdy(labelUV))).mul(size);
+      const level = max(footprint, 1).log2().min(4).toVar();
+      const lower = level.floor();
+      const atLevel = mip => {
+        const inset = vec2(float(2).pow(mip).mul(.5 / size)).min(border.zw.mul(.5));
+        const inside = labelUV.clamp(border.xy.add(inset), border.xy.add(border.zw).sub(inset));
+        return texture(map, inside).level(mip);
+      };
+      sample = mix(atLevel(lower), atLevel(lower.add(1).min(4)), level.fract());
+    }
+    const color = vec4(sRGBTransferOETF(sample.rgb), sample.a.mul(alpha));
     // Arithmetic selection keeps implicit texture derivatives out of divergent
     // control flow. Only ready maps enter this palette; the plain shader above
     // has no image sampling when this block has no repeated image assets.
