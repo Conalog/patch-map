@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { dependencyClosure, dependencyGraphChanged } from './closure.mjs';
-import { createDependencyLicenseInventory } from '../../packages/javascript/verification/package/supply-chain.mjs';
 
 const js = 'packages/javascript';
 function lock() {
@@ -17,8 +16,8 @@ function lock() {
 test('one closure includes build dependencies, handles cycles and excludes private tools', () => {
   const value = lock();
   assert.deepEqual([...dependencyClosure(value, js).packages.keys()], ['node_modules/a', 'node_modules/b', 'node_modules/build']);
-  assert.equal(createDependencyLicenseInventory(value, js).packageCount, 3);
-  assert.deepEqual(createDependencyLicenseInventory(value, js).packages.filter((entry) => entry.direct).map((entry) => entry.name), ['a', 'build']);
+  assert.equal(dependencyClosure(value, js).packages.size, 3);
+  assert.deepEqual([...dependencyClosure(value, js).directPaths], ['node_modules/a', 'node_modules/build']);
 });
 test('transitive bytes and build changes belong to JS; private tools and its version do not', () => {
   const before = lock(), after = structuredClone(before);

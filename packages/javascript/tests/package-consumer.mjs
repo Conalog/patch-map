@@ -55,7 +55,9 @@ test('installed tarball resolves declarations and runs in Node and Chromium', as
       format: 'esm', target: 'es2022', bundle: true, write: false,
     });
     const browser = await chromium.launch({channel: 'chrome', headless: true,
-      args: ['--use-gl=angle', '--use-angle=metal']});
+      args: ['--use-gl=angle', ...(process.platform === 'darwin'
+        ? ['--use-angle=metal']
+        : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'])]});
     try {
       const page = await browser.newPage();
       await page.addInitScript(() => {

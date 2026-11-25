@@ -20,8 +20,8 @@ export function releaseReadiness(scope = 'all', directory = process.cwd()) {
   const dartPath = 'packages/flutter';
   const jsPath = 'packages/javascript';
 
-  if (workspace.private !== true || workspace.workspaces?.length !== 2 ||
-    !workspace.workspaces.includes(jsPath) || !workspace.workspaces.includes('verification') ||
+  if (workspace.private !== true || workspace.workspaces?.length !== 1 ||
+    !workspace.workspaces.includes('verification') ||
     verification.private !== true || verification.name !== '@patch-map/verification') {
     throw new Error('unexpected workspace or npm package identity');
   }
@@ -43,16 +43,11 @@ export function releaseReadiness(scope = 'all', directory = process.cwd()) {
   const requiredScripts = [
     'flutter:analyze',
     'flutter:test',
-    'js:typecheck',
-    'js:lint',
-    'js:unit',
-    'js:build',
+    'flutter:verify',
+    'verify:tooling',
     'verify:typecheck',
     'verify:lint',
     'verify:docs',
-    'js:performance:smoke',
-    'js:verify:package',
-    'js:verify:memory',
   ];
   const missingScripts = requiredScripts.filter(
     (name) => typeof workspace.scripts?.[name] !== 'string',
@@ -66,11 +61,16 @@ export function releaseReadiness(scope = 'all', directory = process.cwd()) {
     const release = json('.release-please-manifest.json');
     if (scope === 'js' || scope === 'all') {
       const manifest = json(`${jsPath}/package.json`);
-      const npm = lock.packages?.[jsPath];
+      const npmLock = json(`${jsPath}/package-lock.json`);
+      const npm = npmLock.packages?.[''];
       if (manifest.name !== '@conalog/patch-map') {
         throw new Error('unexpected workspace or npm package identity');
       }
-      if (npm?.name !== manifest.name || npm?.version !== manifest.version ||
+      if (manifest.private === true) {
+        throw new Error('private JavaScript rebuild is not release ready');
+      }
+      if (npmLock.name !== manifest.name || npmLock.version !== manifest.version ||
+        npm?.name !== manifest.name || npm?.version !== manifest.version ||
         release[jsPath] !== manifest.version) {
         throw new Error('workspace, package, lockfile and release versions must match');
       }

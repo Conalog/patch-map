@@ -28,11 +28,22 @@ Shared or Flutter tooling changes retain their applicable focused checks.
 - Store current-run evidence under ignored artifact paths, together with source,
   input and environment identity. Historical results do not qualify changed code.
 
-## Preserved shared and Flutter release checks
+## Pull-request CI and release isolation
 
-The following routing describes retained tooling and historical npm qualification.
-It does not establish build, declarations, package or release readiness for the
-private JavaScript rebuild. See [release operations](releases.md).
+The required `CI` status aggregates change classification, the standalone
+JavaScript package gate, shared tooling, selected Flutter checks and native host
+builds. In `packages/javascript/`, CI installs its own lockfile with scripts disabled,
+audits dependencies, runs `npm test`, then `npm run test:package`. The installed tarball is checked with
+strict NodeNext and Bundler consumers, Node execution and Chrome WebGL2. Linux
+uses SwiftShader; this smoke check does not qualify hardware WebGPU, long-running
+memory or benchmark budgets. Those checks follow the rebuild implementation plan.
+
+Repository readiness checks the private verifier workspace and retained Dart
+commands. Dart release readiness remains independent of JavaScript metadata.
+The private JavaScript rebuild fails npm release readiness; passing PR CI does
+not authorize registry publication. The removed alpha API inventory and root
+`js:*` commands are not PR gates. Retained release tooling tests still run against
+their historical inputs. See [release operations](releases.md).
 
 ## Documentation and package boundaries
 
@@ -47,23 +58,15 @@ private JavaScript rebuild. See [release operations](releases.md).
   ownership: native TTF/provenance select Flutter; SVG/WOFF2/license select both.
   Asset verifier changes and unknown inputs retain both gates. Actual shared
   contracts also retain both gates. Mixed changes use the union of affected gates.
-- Immutable lock comparisons include each workspace's dependency declarations and
-  resolved transitive records. JavaScript closure changes select npm and contract
-  checks; verifier closure changes select both packages. Understood version-only
-  metadata retains independent routing. Invalid identity, unresolved dependencies,
-  unreadable inputs and unclassified lock changes fail closed to broad checks.
-- Classification and the shared planner check repository release configuration;
-  npm and Dart gates/publishers check their own consumer readiness. Dart artifact
-  jobs install only the verifier workspace with scripts disabled and defer pair
-  compatibility to required native/shared publication qualification. Shared CI
-  tooling and TypeScript API inventory retain the full npm install. Workspace
-  selection limits installed packages, but npm still validates the shared lock
-  and manifests; it does not isolate malformed global npm metadata.
-- npm artifact audit covers its workspace build/runtime closure; shared contract
-  CI separately audits the full repository lock, including private release tools.
-- Repository tooling (typecheck, lint and tests) runs once in the shared contract
-  job when selected, otherwise in the JavaScript core job. JavaScript static
-  checks remain in the core job regardless of shared contract routing.
+- The standalone JavaScript lock selects package and shared tooling checks.
+  Root/verifier lock changes and unknown repository inputs retain both package
+  gates; mixed changes use the union. Invalid identity or unreadable release
+  metadata fails closed. Dart artifact jobs install only the verifier workspace
+  with scripts disabled and keep native/shared publication qualification.
+- Shared tooling runs typecheck, lint, tests, documentation verification and a
+  repository lock audit. It runs once in the shared job when selected, otherwise
+  tooling and documentation run in the JavaScript job. JavaScript dependencies
+  are installed independently from the root verifier lock.
 - Planner unit fixtures own their package versions, changelogs and release
   history; they must not inherit mutable publication artifacts from the current
   checkout. `node --test verification/release-inputs.test.mjs` runs the release

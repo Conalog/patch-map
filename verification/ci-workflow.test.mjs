@@ -46,13 +46,18 @@ test('repository tooling has exactly one owner for every selected package gate',
   }
 });
 
-test('JavaScript static checks remain selected when shared tooling owns repository checks', () => {
-  const context = { matrix: { gate: 'core' }, needs: { classify: { outputs: { contract_validation: 'true' } } } };
-  for (const command of ['npm run js:typecheck', 'npm run js:lint']) {
-    const step = workflow.jobs.gate.steps.find((candidate) => candidate.run === command);
-    assert.ok(step, command);
-    assert.equal(selected(step.if, context), true, command);
-    assert.equal(selected(step.if, { ...context, matrix: { gate: 'package' } }), false, command);
+test('standalone JavaScript tests and package consumers remain selected with shared tooling', () => {
+  const gate = workflow.jobs.gate;
+  assert.equal(gate.defaults.run['working-directory'], 'packages/javascript');
+  assert.equal(gate.steps.find(step => step.name === 'Setup Node').with['cache-dependency-path'],
+    'packages/javascript/package-lock.json');
+  for (const flag of ['true', 'false']) {
+    const context = { needs: { classify: { outputs: { contract_validation: flag } } } };
+    for (const command of ['npm test', 'npm run test:package']) {
+      const step = gate.steps.find(candidate => candidate.run === command);
+      assert.ok(step, command);
+      assert.equal(selected(step.if, context), true, command);
+    }
   }
 });
 
@@ -73,13 +78,9 @@ test('Flutter verification and native hosts can run independently while the aggr
 const readWorkflow = (name) => parse(readFileSync(new URL(`../.github/workflows/${name}.yaml`, import.meta.url), 'utf8'));
 const commands = (job) => (job.steps ?? []).flatMap((step) => (step.run ?? '').trim().split('\n'));
 
-test('PR and npm release Chromium checks run on the Playwright-compatible Ubuntu image', () => {
-  const gate = workflow.jobs.gate;
-  const runner = gate['runs-on'].slice(3, -2).trim();
-  for (const name of ['package', 'lifecycle']) {
-    const matrix = gate.strategy.matrix.include.find(({ gate }) => gate === name);
-    assert.equal(runInNewContext(runner, { matrix }, { timeout: 100 }), 'ubuntu-24.04');
-  }
+test('PR and npm release browser checks use Ubuntu 24.04', () => {
+  assert.equal(workflow.jobs.gate['runs-on'], 'ubuntu-24.04');
+  assert.ok(commands(workflow.jobs.gate).includes('npx --no-install playwright-core install --with-deps chrome'));
   assert.equal(readWorkflow('publish').jobs['packed-consumer']['runs-on'], 'ubuntu-24.04');
 });
 
@@ -138,7 +139,7 @@ test('required CI demands an uploaded qualification only for generated Dart rele
 
 test('readiness gates validate repository policy and only the selected consumer metadata', () => {
   assert.ok(commands(workflow.jobs.classify).includes('test "$(node .github/scripts/release-ready.mjs --scope repository)" = true'));
-  assert.ok(commands(workflow.jobs.gate).includes('test "$(node .github/scripts/release-ready.mjs --scope js)" = true'));
+  assert.ok(!commands(workflow.jobs.gate).some(command => command.includes('release-ready.mjs')));
   assert.ok(commands(workflow.jobs.flutter).includes('test "$(node .github/scripts/release-ready.mjs --scope dart)" = true'));
   assert.ok(commands(readWorkflow('release-please').jobs.release).includes('node .github/scripts/release-ready.mjs --scope repository'));
   assert.ok(commands(readWorkflow('publish').jobs.metadata).includes('test "$(node .github/scripts/release-ready.mjs --scope js)" = true'));
@@ -203,18 +204,24 @@ test('Dart artifact jobs install only verifier dependencies and preserve publica
     }
   }
   assert.ok(commands(workflow.jobs.contracts).includes('npm ci'));
-  assert.ok(commands(workflow.jobs.contracts).includes('node verification/conformance/inventory.mjs'));
+  assert.ok(commands(workflow.jobs.contracts).includes('npm run verify:tooling'));
+  assert.ok(commands(workflow.jobs.contracts).includes('npm run verify:docs'));
+  assert.ok(!commands(workflow.jobs.contracts).includes('node verification/conformance/inventory.mjs'));
 });
 
 
-test('every readiness invocation in the workflows is accepted by the actual CLI', () => {
+test('readiness CLI accepts repository and Dart checks while blocking private npm publication', () => {
   for (const owner of [workflow, readWorkflow('publish'), readWorkflow('qualify-dart'), readWorkflow('release-please')]) {
     for (const job of Object.values(owner.jobs)) {
       for (const command of commands(job)) {
         const match = command.match(/node (\.github\/scripts\/release-ready\.mjs)([^)"\n]*)/u);
         if (!match) continue;
         const argv = [match[1], ...match[2].trim().split(/\s+/u).filter(Boolean)];
-        assert.equal(execFileSync(process.execPath, argv, { cwd: fileURLToPath(new URL('../', import.meta.url)), encoding: 'utf8' }), 'true');
+        const run = () => execFileSync(process.execPath, argv, {
+          cwd: fileURLToPath(new URL('../', import.meta.url)), encoding: 'utf8', stdio: 'pipe',
+        });
+        if (argv.at(-1) === 'js') assert.throws(run, /private JavaScript rebuild/u);
+        else assert.equal(run(), 'true');
       }
     }
   }

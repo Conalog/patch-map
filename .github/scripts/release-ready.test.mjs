@@ -14,11 +14,18 @@ const runner = resolve(root, '.github/scripts/release-ready.mjs');
 async function withInputs(check) {
   const directory = await mkdtemp(resolve(tmpdir(), 'patch-map-workspace-'));
   const paths = ['package.json', 'packages/javascript/package.json', 'verification/package.json',
-    'package-lock.json', '.release-please-manifest.json', 'release-please-config.json', 'conformance/manifest.json'];
+    'package-lock.json', 'packages/javascript/package-lock.json', '.release-please-manifest.json', 'release-please-config.json', 'conformance/manifest.json'];
   try {
     const inputs = Object.fromEntries(await Promise.all(paths.map(async (path) => [
       path, JSON.parse(await readFile(resolve(root, path), 'utf8')),
     ])));
+    // Release witnesses own a publishable candidate. The checkout's private
+    // rebuild must stay blocked and its version can move independently.
+    const version = inputs['.release-please-manifest.json']['packages/javascript'];
+    inputs['packages/javascript/package.json'] = { ...inputs['packages/javascript/package.json'], private: false, version };
+    const npmLock = inputs['packages/javascript/package-lock.json'];
+    npmLock.version = version;
+    npmLock.packages[''].version = version;
     const write = async (path, value) => {
       await mkdir(dirname(resolve(directory, path)), { recursive: true });
       await writeFile(resolve(directory, path), JSON.stringify(value));
@@ -70,6 +77,7 @@ test('JS readiness ignores Dart package, version and foundation metadata', async
 test('Dart readiness ignores malformed JS package and invalid JS release/lock versions', async () => {
   await withInputs(async ({ directory, inputs, write, run }) => {
     await writeFile(resolve(directory, 'packages/javascript/package.json'), '{malformed');
+    await writeFile(resolve(directory, 'packages/javascript/package-lock.json'), '{malformed');
     const lock = structuredClone(inputs['package-lock.json']);
     lock.packages['packages/javascript'] = { name: 'wrong', version: 'invalid' };
     await write('package-lock.json', lock);
@@ -84,7 +92,7 @@ test('Dart readiness ignores malformed JS package and invalid JS release/lock ve
 
 test('repository readiness ignores both runtime manifests and release versions', async () => {
   await withInputs(async ({ directory, write, run }) => {
-    for (const path of ['packages/javascript/package.json', 'packages/flutter/pubspec.yaml',
+    for (const path of ['packages/javascript/package.json', 'packages/javascript/package-lock.json', 'packages/flutter/pubspec.yaml',
       'conformance/manifest.json', '.release-please-manifest.json']) {
       await writeFile(resolve(directory, path), '{malformed');
     }
@@ -126,9 +134,10 @@ test('readiness rejects unsupported scopes and CLI arguments', async () => {
 test('Dart renderer registry readiness is independent of full parity and rejects custom destinations', async () => {
   await withInputs(async ({ directory, inputs, write, pubspec, run }) => {
     const invalid = '1.0.0+build';
-    const lock = structuredClone(inputs['package-lock.json']);
-    lock.packages['packages/javascript'].version = invalid;
-    await write('package-lock.json', lock);
+    const lock = structuredClone(inputs['packages/javascript/package-lock.json']);
+    lock.version = invalid;
+    lock.packages[''].version = invalid;
+    await write('packages/javascript/package-lock.json', lock);
     await write('packages/javascript/package.json', { ...inputs['packages/javascript/package.json'], version: invalid });
     await write('.release-please-manifest.json', { ...inputs['.release-please-manifest.json'], 'packages/javascript': invalid });
     assert.throws(() => run('js'), /unsupported release version/u);
@@ -142,5 +151,28 @@ test('Dart renderer registry readiness is independent of full parity and rejects
     assert.equal(run('dart'), 'true');
     await writeFile(resolve(directory, 'packages/flutter/pubspec.yaml'), `${pubspec.replace(/^publish_to:.*\n/mu, '')}\npublish_to: private\n`);
     assert.throws(() => run('dart'), /default pub.dev registry/u);
+  });
+});
+
+
+test('the private rebuild keeps repository and Dart gates available while blocking npm publication', () => {
+  assert.equal(releaseReadiness('repository', root), true);
+  assert.equal(releaseReadiness('dart', root), true);
+  assert.throws(() => releaseReadiness('js', root), /private JavaScript rebuild/u);
+});
+
+test('JavaScript release readiness verifies its standalone lock identity and version', async () => {
+  await withInputs(async ({ inputs, write, run }) => {
+    const path = 'packages/javascript/package-lock.json';
+    for (const mutate of [
+      lock => { lock.name = 'wrong'; },
+      lock => { lock.version = '0.0.0'; },
+      lock => { lock.packages[''].version = '0.0.0'; },
+    ]) {
+      const lock = structuredClone(inputs[path]);
+      mutate(lock);
+      await write(path, lock);
+      assert.throws(() => run('js'), /must match/u);
+    }
   });
 });
