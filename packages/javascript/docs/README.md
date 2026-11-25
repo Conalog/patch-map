@@ -113,6 +113,8 @@ Unspecified sides on a base element default to zero. A negative side extends the
 available area. Object-valued overrides and runtime patches retain unspecified sides.
 A runtime axis value of `null` restores each side on that axis to its own authored
 value. Object-valued insets are exposed as individual sides in viewer queries.
+The importer writes a single number for four equal sides and uses `x` or `y`
+for an equal pair of opposite sides.
 The importer handles Pixi padding and margins
 by component: a background fills the owner, bars and icons retain their padded
 size and only anchored edges shift, and all four text margins affect fitting.

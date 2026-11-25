@@ -3,6 +3,7 @@ import {readFile} from 'node:fs/promises';
 import test from 'node:test';
 import {createStructure} from '@conalog/patch-map/headless';
 import {convertBlueprint} from '../src/convert.mjs';
+import {createDocumentCore} from '../src/core.mjs';
 import {convertKuchinashiV1} from '../tools/kuchinashi-v1.mjs';
 import {layout} from '../src/element-geometry.mjs';
 
@@ -87,18 +88,21 @@ test('alpha spacing preserves padding-based component sizes, anchor margins and 
   const original = structuredClone(source);
   const {document} = convertKuchinashiV1(source,{images:{[image]:'icon.svg'}});
   assert.deepEqual(source,original);
-  for (const [anchor, barY, iconY, textY] of [['top',13,13,13],['center',23,34,17],['bottom',25,47,13]]) {
-    const elements = document.appearance.definitions[anchor].elements;
-    const rectangles = elements.map(element => layout(element.frame, {width:100,height:80}));
-    assert.deepEqual(rectangles,[
-      {x:0,y:0,width:100,height:80},
-      {x:37,y:barY,width:38,height:32},
-      {x:46,y:iconY,width:20,height:10},
-      {x:24,y:textY,width:64,height:44},
-    ]);
-    assert.ok(elements.every(element => !Object.hasOwn(element.frame,'margin')));
-    assert.equal(elements[3].fitAlign,anchor === 'center' ? undefined : anchor);
-  }
+  const core = createDocumentCore(document);
+  try {
+    for (const [anchor, barY, iconY, textY] of [['top',13,13,13],['center',23,34,17],['bottom',25,47,13]]) {
+      const elements = core.objects.get(anchor).appearance.elements;
+      const rectangles = elements.map(element => layout(element.frame, {width:100,height:80}));
+      assert.deepEqual(rectangles,[
+        {x:0,y:0,width:100,height:80},
+        {x:37,y:barY,width:38,height:32},
+        {x:46,y:iconY,width:20,height:10},
+        {x:24,y:textY,width:64,height:44},
+      ]);
+      assert.ok(elements.every(element => !Object.hasOwn(element.frame,'margin')));
+      assert.equal(elements[3].fitAlign,anchor === 'center' ? undefined : anchor);
+    }
+  } finally {core.dispose();}
 });
 
 test('legacy text corner and unanchored placement retains fitted glyph alignment',()=>{
@@ -168,8 +172,12 @@ test('legacy numeric and axis spacing, including signed sides, normalize into th
   ]}];
   const {document} = convertKuchinashiV1(source);
   const [text,bar] = document.appearance.definitions.item.elements;
-  assert.deepEqual(text.frame.inset,{top:7,right:3,bottom:7,left:6});
-  assert.deepEqual(layout(text.frame,{width:100,height:80}),{x:4.5,y:7,width:91,height:66});
+  assert.deepEqual(text.frame.inset,{right:3,left:6,y:7});
+  assert.equal(bar.frame.inset,4);
+  const core=createDocumentCore(document);
+  try {
+    assert.deepEqual(layout(core.elementValues('item').text.frame,{width:100,height:80}),{x:4.5,y:7,width:91,height:66});
+  } finally {core.dispose();}
   assert.deepEqual(layout(bar.frame, {width:100,height:80}),{x:4,y:7,width:92,height:72});
   assert.equal(bar.frame.anchor,'bottom');
   source[0].padding = {left:-2,right:-4,top:-1,bottom:-3};

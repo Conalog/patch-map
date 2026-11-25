@@ -21,6 +21,30 @@ export function hasBlueprintScale(attrs) {
 
 function normalizeNumber(value) { return isConversionNumber(value) ? roundConversionNumber(value) : value; }
 
+function compactInset(input) {
+  const inset = expandInset(input);
+  const stored = {};
+  for (const side of sides) {
+    if (inset[side] !== undefined) stored[side] = normalizeNumber(inset[side]);
+  }
+
+  const {top, right, bottom, left} = stored;
+  const symmetricX = Number.isFinite(left) && left === right;
+  const symmetricY = Number.isFinite(top) && top === bottom;
+  if (symmetricX && symmetricY && left === top) return left;
+  if (symmetricX) {
+    delete stored.left;
+    delete stored.right;
+    stored.x = left;
+  }
+  if (symmetricY) {
+    delete stored.top;
+    delete stored.bottom;
+    stored.y = top;
+  }
+  return stored;
+}
+
 export function normalizeBlueprintFrame(base, override) {
   const frame = {...base, ...override};
   const stored = {};
@@ -32,9 +56,7 @@ export function normalizeBlueprintFrame(base, override) {
     } else if ((key === 'width' || key === 'height') && typeof value === 'string' && /^\d+(?:\.\d+)?%$/.test(value)) {
       stored[key] = roundConversionPercentage(value.slice(0,-1));
     } else if (key === 'inset' && value !== null && typeof value === 'object' && !Array.isArray(value)) {
-      const inset = expandInset(value);
-      stored[key] = Object.fromEntries(sides.filter(side => inset[side] !== undefined)
-        .map(side => [side, normalizeNumber(inset[side])]));
+      stored[key] = compactInset(value);
     } else {
       stored[key] = normalizeNumber(value);
     }

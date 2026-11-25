@@ -734,6 +734,32 @@ test('background fills the owner unless the host explicitly supplies an inset', 
   }
 });
 
+test('converted bar insets use the shortest symmetric form and retain their geometry', () => {
+  const size = {width: 40, height: 80};
+  const cases = [
+    {padding: 0, inset: undefined, box: {x: 0, y: 0, width: 40, height: 80}},
+    {padding: 3, inset: 3, box: {x: 3, y: 3, width: 34, height: 74}},
+    {padding: {x: 3, y: 4}, inset: {x: 3, y: 4}, box: {x: 3, y: 4, width: 34, height: 72}},
+    {padding: {x: 3, y: 4, top: 8}, inset: {x: 3, top: 8, bottom: 4},
+      box: {x: 3, y: 8, width: 34, height: 68}},
+    {padding: {top: 2, right: 6, bottom: 8, left: 3}, inset: {top: 2, right: 6, bottom: 8, left: 3},
+      box: {x: 3, y: 2, width: 31, height: 70}},
+    {padding: {top: 3.001, right: 3.002, bottom: 3.003, left: 3.004},
+      inset: 3, box: {x: 3, y: 3, width: 34, height: 74}},
+  ];
+  const input = cases.map(({padding}, index) => ({id: `p${index}`, type: 'item', size, padding,
+    components: [{type: 'bar', source: {fill: 'white'}}]}));
+  const {document} = convertBlueprint(input);
+  const core = createDocumentCore(document);
+  try {
+    for (const [index, {inset, box}] of cases.entries()) {
+      const {id} = input[index];
+      assert.deepEqual(definitionOf(document, id).elements[0].frame.inset, inset);
+      assert.deepEqual(layout(core.elementValues(id).bar.frame, size), box);
+    }
+  } finally {core.dispose();}
+});
+
 test('Pixi bar and icon placement uses only anchored margins, also after resize', () => {
   const size = {width: 40, height: 80};
   const placements = ['center', 'top', 'bottom', 'left', 'right', 'left-top', 'left-bottom', 'right-top', 'right-bottom', 'none'];
@@ -770,13 +796,16 @@ test('text fits the margin-reduced box and keeps the Pixi center on unanchored a
     {id: 'title', type: 'text', text: 'INV', placement: 'top', margin: {top: -18}},
   ];
   const {document} = convertBlueprint([{id: 'p', type: 'item', size, padding: 3, components: elements}]);
-  const boxes = definitionOf(document, 'p').elements.map(e => layout(e.frame, size));
-  assert.deepEqual(boxes, [
-    {x: 0, y: 0, width: 40, height: 80},
-    {x: 7, y: 7, width: 26, height: 66},
-    {x: 7, y: 4, width: 26, height: 72},
-    {x: 3, y: -15, width: 34, height: 92},
-  ]);
+  const core = createDocumentCore(document);
+  try {
+    const boxes = core.objects.get('p').appearance.elements.map(element => layout(element.frame, size));
+    assert.deepEqual(boxes, [
+      {x: 0, y: 0, width: 40, height: 80},
+      {x: 7, y: 7, width: 26, height: 66},
+      {x: 7, y: 4, width: 26, height: 72},
+      {x: 3, y: -15, width: 34, height: 92},
+    ]);
+  } finally {core.dispose();}
 });
 
 test('conversion omits owner and group scale once per source record while preserving rotation and translation', () => {

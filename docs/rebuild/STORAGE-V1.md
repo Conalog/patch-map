@@ -78,7 +78,7 @@ const definitions = {panel, wire:{kind:'line', color:'#276fa1', width:3, cap:'ro
 
 객체 참조의 `visible`과 `selectable`은 scene 항목 → 선택한 정의 → `true` 순서로 결정한다. 기본적으로 표시하고 선택 가능하므로 `true`를 일일이 저장할 필요는 없다. 변환기는 기본값을 생략하고 숨김·선택 제외에 필요한 `false`만 기록한다. 독립 이미지·사각형·텍스트도 `structure`의 `kind:'object'`로 정의한다. `appearance.layoutView.scene`에는 그 ID를 `ref`로 참조하고 `elements` 또는 공유 `definition`만 지정한다. 위치·크기·속성은 구조에만 저장한다. 장식 역할과 저장 위치는 별개이며, 변환된 독립 도형은 `selectable:false`를 유지한다. 계층과 트리 포함 여부도 구조 ID를 기준으로 정한다. 객체형 장식을 appearance에만 두는 형식은 거절한다.
 
-변환기는 완성된 요소에서 기본 동작과 같은 `visible:true`, `alpha:1`, 0 오프셋·여백, 중심 anchor, `radius:0`, 기본 wrap/overflow/fitAlign을 생략한다. 0도 placement 각도와 불투명 선의 `alpha:1`도 생략한다. 색·문구·글자 크기·명시된 크기(100% 포함)와 막대의 `heightFraction`은 도면 데이터로 유지한다. `overrides`의 명시값은 기본값과 같아도 상속값을 바꾸는 의미가 있으므로 생략하지 않는다.
+변환기는 완성된 요소에서 기본 동작과 같은 `visible:true`, `alpha:1`, 0 오프셋·여백, 중심 anchor, `radius:0`, 기본 wrap/overflow/fitAlign을 생략한다. 네 변의 여백이 같으면 숫자 하나로 저장하고, 같은 값을 가진 반대편 두 변은 `x` 또는 `y`를 사용한다. 0도 placement 각도와 불투명 선의 `alpha:1`도 생략한다. 색·문구·글자 크기·명시된 크기(100% 포함)와 막대의 `heightFraction`은 도면 데이터로 유지한다. `overrides`의 명시값은 기본값과 같아도 상속값을 바꾸는 의미가 있으므로 생략하지 않는다.
 
 공유하지 않는 객체는 scene의 `elements`에 직접 저장한다. `definition`과 `elements`는 함께 지정할 수 없고 인라인 표현에는 `overrides`를 붙일 수 없다. 격자 셀과 트리 노드는 상위 기본 표현을 상속해 `definition` 없이 `overrides`만 지정할 수 있다. 변환기는 한 번 쓰는 정의를 인라인으로 옮기고 여러 객체나 셀에 쓰는 정의만 `definitions`에 남긴다. 이때 객체·요소 ID는 유지한다.
 
