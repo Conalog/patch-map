@@ -20,6 +20,8 @@ at runtime. Use `BlueprintInput` when authoring legacy fixtures in TypeScript.
 
 ## Open a stored document
 
+See [the structure and appearance boundary](../../../docs/rebuild/STORAGE-V1.md#structure와-appearance의-경계) for the rules and a complete JSON example.
+
 ```js
 import {createViewer} from '@conalog/patch-map';
 
@@ -261,7 +263,7 @@ const orderedPanelIds = structure.serialMembersOf(stringId);
 
 Each result is detached. The standalone structure keeps the data it was created from. Use `viewer.structure` to query the state of an open view after `viewer.objects.update()`.
 
-Each structural object, grid, connection and hierarchy record accepts an optional string `label`. Empty and duplicate names are valid; IDs remain the identity. Read it through `structure.get(id)?.label` or `objects.get(id)?.structure?.label`. Labels do not populate appearance text, and grid names are not inherited by generated cells. The blueprint importer promotes legacy names to this root field, preferring `label`, then `attrs.label`, then `attrs.metadata.label`, and removes the duplicate attribute field.
+Every stored structure kind accepts an optional string `label`. Empty and duplicate names are valid. Read the label through `structure.get(id)?.label` or `objects.get(id)?.structure.label`. Write display text separately on a text element. The blueprint importer promotes legacy names to this root field, preferring `label`, then `attrs.label`, then `attrs.metadata.label`, and removes the duplicate attribute field. Grid names belong to the grid record.
 
 ## Reading objects and connections
 

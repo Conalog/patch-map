@@ -2,6 +2,39 @@
 
 2026-11-19 D36에서 확정한 1차 저장 계약이다. 저장할 때 하나의 JSON 문서에 정수 `schemaVersion: 1`, `structure` 배열, `appearance` 객체를 넣는다. 호환되지 않는 해석 변경이 생길 때만 정수 버전을 올린다. npm 버전과 서비스의 데이터 revision은 별도로 관리한다. 지원하지 않는 버전은 로딩 단계에서 거절한다. 운영 blueprint는 서비스 또는 명시적 변환기를 거쳐 읽는다. [실행 가능한 전체 예제](../../packages/javascript/examples/storage-v1.json) · [배치도 선택 예제](../../packages/javascript/examples/storage-v1.html)
 
+## structure와 appearance의 경계
+
+| 영역 | 저장하는 내용 |
+| --- | --- |
+| `structure` | 도면 항목의 ID, 도면상의 위치와 크기, 격자와 셀의 구성, 결선 끝점과 부모·자식 관계를 저장한다. `polyline`의 꼭짓점도 도면 좌표로 저장한다. |
+| `appearance` | 각 뷰에 표시할 항목과 순서를 정하고, 요소의 모양·텍스트·이미지, 선 스타일, 가시성과 객체의 선택 가능 여부를 저장한다. |
+
+도면에 독립적으로 배치하는 항목은 자체 구조 ID를 갖는다. 구역명 텍스트, 배경 이미지, 독립 사각형은 구조의 `object`에 위치와 크기를 두고 해당 표현을 연결한다. 경계선은 구조의 `polyline`에 `points`를 둔다. 패널의 몸체, 출력값 텍스트, 상태 아이콘처럼 객체에 속한 표현은 그 객체의 `elements`에 두고, 요소 위치와 크기를 객체 기준의 `frame`으로 지정한다.
+
+배치도의 `scene[].ref`는 구조 ID 또는 격자의 생성 셀 ID를 가리킨다. 배치도와 결선 트리는 같은 구조를 사용하며, 각각의 표현은 뷰별로 정한다. `createStructure(document)`는 [구조 조회 API](../../packages/javascript/docs/README.md#headless-structure-queries)로 구조만 읽는다.
+
+```json
+{
+  "schemaVersion": 1,
+  "structure": [
+    { "id": "zone-a", "kind": "object", "placement": { "x": 20, "y": 16 } },
+    {
+      "id": "boundary",
+      "kind": "polyline",
+      "points": [[10, 48], [160, 48], [160, 140]]
+    }
+  ],
+  "appearance": {
+    "layoutView": {
+      "scene": [
+        { "ref": "boundary", "kind": "line", "width": 2, "color": "#94a3b8" },
+        { "ref": "zone-a", "elements": [{ "id": "caption", "kind": "text", "text": "A 구역" }] }
+      ]
+    }
+  }
+}
+```
+
 ## 구조를 저장하는 방법
 
 | `kind` | 필드 | 의미 |
@@ -77,7 +110,7 @@ const definitions = {panel, wire:{kind:'line', color:'#276fa1', width:3, cap:'ro
 
 `scene`과 `elements`는 뒤 항목이 앞 항목 위에 그려진다. `overrides`는 필요한 객체 필드만 병합하며, `elements`는 기존 element ID로 찾아 순서와 나머지 필드를 보존한다. 정의와 요소의 `kind`는 overrides에 지정하지 않는다. 같은 종류를 다시 쓰는 것도 거절한다. 요소 추가·삭제·재정렬·종류 교체는 새 정의로 표현한다. 격자에서 순서나 표시 대상을 직접 정하려면 공통 정의 대신 `{ref:'roof', children:[{ref:'roof.0.2',definition:'panel'}]}`를 쓴다.
 
-객체 참조의 `visible`과 `selectable`은 scene 항목 → 선택한 정의 → `true` 순서로 결정한다. 기본적으로 표시하고 선택 가능하므로 `true`를 일일이 저장할 필요는 없다. 변환기는 기본값을 생략하고 숨김·선택 제외에 필요한 `false`만 기록한다. 독립 이미지·사각형·텍스트도 `structure`의 `kind:'object'`로 정의한다. `appearance.layoutView.scene`에는 그 ID를 `ref`로 참조하고 `elements` 또는 공유 `definition`만 지정한다. 위치·크기·속성은 구조에만 저장한다. 장식 역할과 저장 위치는 별개이며, 변환된 독립 도형은 `selectable:false`를 유지한다. 계층과 트리 포함 여부도 구조 ID를 기준으로 정한다. 객체형 장식을 appearance에만 두는 형식은 거절한다.
+객체 참조의 `visible`과 `selectable`은 scene 항목 → 선택한 정의 → `true` 순서로 결정한다. 변환기는 기본값인 `true`를 생략하고 숨김·선택 제외에 필요한 `false`를 기록한다. 변환된 독립 도형에는 `selectable:false`를 지정한다.
 
 변환기는 완성된 요소에서 기본 동작과 같은 `visible:true`, `alpha:1`, 0 오프셋·여백, 중심 anchor, `radius:0`, 기본 wrap/overflow/fitAlign을 생략한다. 네 변의 여백이 같으면 숫자 하나로 저장하고, 같은 값을 가진 반대편 두 변은 `x` 또는 `y`를 사용한다. 0도 placement 각도와 불투명 선의 `alpha:1`도 생략한다. 색·문구·글자 크기·명시된 크기(100% 포함)와 막대의 `heightFraction`은 도면 데이터로 유지한다. `overrides`의 명시값은 기본값과 같아도 상속값을 바꾸는 의미가 있으므로 생략하지 않는다.
 
@@ -85,9 +118,9 @@ const definitions = {panel, wire:{kind:'line', color:'#276fa1', width:3, cap:'ro
 
 변환된 결선은 `width`, `cap`, `join`, `alpha`가 같으면 공통 line 정의를 참조하고 색상 차이는 `overrides.color`로 쓴다. 같은 그룹의 색이 전부 같으면 그 색도 정의에 한 번 저장한다. 공유하지 않는 결선은 `kind:'line'`과 스타일을 직접 작성한다.
 
-텍스트 객체의 `bounds`에서 생략한 축은 표시할 때 내용 크기로 계산하며 카메라 맞춤에도 반영한다. 구조 조회는 작성된 축만 반환하고 계산된 글자 영역을 구조에 덮어쓰지 않는다. 크기가 없는 객체를 결선에서 참조하면 생략한 축의 연결 중심은 객체 원점이다. 비텍스트 요소의 바깥 크기는 두 축 모두 필요하다. 예를 들어 구조에 `{kind:'object',id:'zone-a',placement:{x:20,y:16}}`, scene에 `{ref:'zone-a',elements:[{id:'label',kind:'text',text:'A 구역'}]}`을 쓴다.
+텍스트 객체의 `bounds`에서 생략한 축은 표시할 때 내용 크기로 계산하며 카메라 맞춤에도 반영한다. 구조 조회는 작성된 축만 반환하고 계산된 글자 영역을 구조에 덮어쓰지 않는다. 크기가 없는 객체를 결선에서 참조하면 생략한 축의 연결 중심은 객체 원점이다. 비텍스트 요소의 바깥 크기는 두 축 모두 필요하다.
 
-도면에서 독립적으로 배치하는 항목은 `structure`가 ID와 기하를 소유한다. 객체에 속한 몸체, 아이콘, 텍스트와 같은 요소는 해당 객체의 `appearance`에 둔다. 좌표 선은 구조에 `{id:'boundary', kind:'polyline', points:[[12,24],[170,24],[170,168]]}`로 저장한다. 배치도 scene에는 `{ref:'boundary', definition:'wire'}` 또는 `{ref:'boundary', kind:'line', color:'#94a3b8', width:2}`를 쓴다. 이전에 scene에 직접 저장한 좌표 선은 이 형식으로 옮긴다. 결선은 구조의 `connection`을 참조하며 배치된 끝점만 그린다. 숨긴 객체의 구조·계층·다른 뷰 표현은 유지된다.
+좌표 선과 결선은 배치도에서 인라인 선 스타일을 쓰거나 `{ref:'boundary', definition:'wire'}`처럼 공유 선 정의를 참조한다. 이전에 scene에 직접 저장한 좌표 선은 [구조와 표현을 연결하는 형식](#structure와-appearance의-경계)으로 옮긴다. 결선은 구조의 `connection`을 참조하며 배치된 끝점만 그린다. 숨긴 객체의 구조·계층·다른 뷰 표현은 유지된다.
 
 변환기의 `type:'polyline'` 입력은 로컬 `points`에 항목과 부모의 이동·회전을 적용해 도면 좌표를 만든다. 순서와 표시 여부를 보존하며 결선과 같은 방법으로 인라인 선 스타일을 쓰거나 공통 정의를 참조한다.
 
