@@ -241,7 +241,9 @@ export function compileStoredAppearance(input, graph, selectedView) {
       check(ref != null && !exceptions.has(ref), 'INVALID_CELL_OVERRIDE_TARGET');
       const style = binding(exception, palette[common.definition]);
       if (exception.selectable === undefined && entry.selectable !== undefined) style.selectable = entry.selectable;
-      if (entry.visible === false) style.visible = false;
+      const replacementVisibility = exception.definition === undefined ? undefined : palette[style.definition].visible;
+      style.visible = entry.visible !== false &&
+        (exception.visible ?? exception.overrides?.visible ?? replacementVisibility ?? common.visible);
       exceptions.set(ref, style);
     }
     for (const ref of grid.members) addObject(ref, exceptions.get(ref) ?? common);

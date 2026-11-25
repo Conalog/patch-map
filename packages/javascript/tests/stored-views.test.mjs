@@ -3,6 +3,39 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createDocumentCore} from '../src/core.mjs';
 import {createStructure} from '../src/structure.mjs';
+
+test('cell overrides inherit grid scene visibility unless they specify visibility', () => {
+  const document = {
+    schemaVersion: 1,
+    structure: [{kind:'grid',id:'grid',placement:{x:0,y:0},rows:1,columns:6,cellBounds:{width:10,height:10}}],
+    appearance: {
+      definitions: {
+        hidden: {visible:false,elements:[{id:'body',kind:'rect',fill:'#fff'}]},
+        plain: {elements:[{id:'body',kind:'rect',fill:'#aaa'}]},
+      },
+      layoutView: {scene: [{
+        ref:'grid',definition:'hidden',visible:true,
+        cellOverrides: [
+          {cell:[0,1],overrides:{elements:[{id:'body',fill:'#000'}]}},
+          {cell:[0,2],definition:'plain'},
+          {cell:[0,3],definition:'hidden'},
+          {cell:[0,4],overrides:{visible:false}},
+          {cell:[0,5],visible:true,overrides:{visible:false}},
+        ],
+      }]},
+    },
+  };
+  const visibility = () => {
+    const core = createDocumentCore(document);
+    try {return core.structure.cellsOf('grid').map(id => core.objects.get(id).appearance.visible);}
+    finally {core.dispose();}
+  };
+  assert.deepEqual(visibility(), [true,true,true,false,false,true]);
+  delete document.appearance.layoutView.scene[0].visible;
+  assert.deepEqual(visibility(), [false,false,false,false,false,true]);
+  document.appearance.layoutView.scene[0].visible = false;
+  assert.deepEqual(visibility(), [false,false,false,false,false,false]);
+});
 const fixture = () => JSON.parse(readFileSync(new URL('../examples/storage-v1.json', import.meta.url)));
 const grid = d => d.appearance.layoutView.scene[0];
 const ids = core => core.sequence().filter(e=>e.type==='object').map(e=>e.id);

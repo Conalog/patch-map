@@ -112,6 +112,8 @@ const definitions = {panel, wire:{kind:'line', color:'#276fa1', width:3, cap:'ro
 
 객체 참조의 `visible`과 `selectable`은 scene 항목 → 선택한 정의 → `true` 순서로 결정한다. 변환기는 기본값인 `true`를 생략하고 숨김·선택 제외에 필요한 `false`를 기록한다. 변환된 독립 도형에는 `selectable:false`를 지정한다.
 
+격자의 `cellOverrides`에서 가시성을 생략하면 셀은 격자 공통 표현에 적용된 `visible`을 상속한다. 셀의 `visible`, `overrides.visible`, 셀에서 지정한 공유 정의의 `visible` 순서로 가시성을 지정할 수 있다. 격자 scene의 `visible:false`는 모든 셀을 숨긴다.
+
 변환기는 완성된 요소에서 기본 동작과 같은 `visible:true`, `alpha:1`, 0 오프셋·여백, 중심 anchor, `radius:0`, 기본 wrap/overflow/fitAlign을 생략한다. 네 변의 여백이 같으면 숫자 하나로 저장하고, 같은 값을 가진 반대편 두 변은 `x` 또는 `y`를 사용한다. 0도 placement 각도와 불투명 선의 `alpha:1`도 생략한다. 색·문구·글자 크기·명시된 크기(100% 포함)와 막대의 `heightFraction`은 도면 데이터로 유지한다. `overrides`의 명시값은 기본값과 같아도 상속값을 바꾸는 의미가 있으므로 생략하지 않는다.
 
 공유하지 않는 객체는 scene의 `elements`에 직접 저장한다. `definition`과 `elements`는 함께 지정할 수 없고 인라인 표현에는 `overrides`를 붙일 수 없다. 격자 셀과 트리 노드는 상위 기본 표현을 상속해 `definition` 없이 `overrides`만 지정할 수 있다. 변환기는 한 번 쓰는 정의를 인라인으로 옮기고 여러 객체나 셀에 쓰는 정의만 `definitions`에 남긴다. 이때 객체·요소 ID는 유지한다.
