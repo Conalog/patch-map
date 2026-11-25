@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createDocumentCore} from '../src/core.mjs';
+import {createStructure} from '../src/structure.mjs';
 const fixture = () => JSON.parse(readFileSync(new URL('../examples/storage-v1.json', import.meta.url)));
 const grid = d => d.appearance.layoutView.scene[0];
 const ids = core => core.sequence().filter(e=>e.type==='object').map(e=>e.id);
@@ -181,7 +182,8 @@ test('shared definitions, stable element order, nested partial overrides and ind
   scene.push({ref:'tile', selectable:false, elements:[{id:'content', kind:'rect', fill:'#888888'}]});
   scene.push({ref:'image', selectable:false, elements:[{id:'content', kind:'image', asset:'icon'}]});
   d.appearance.assets.icon={source:'./warning.svg'};
-  scene.push({id:'guide',kind:'polyline',definition:'wire',points:[[20,20],[20,30],[45,30]]});
+  d.structure.push({id:'guide',kind:'polyline',points:[[20,20],[20,30],[45,30]]});
+  scene.push({ref:'guide',definition:'wire'});
   d.appearance.layoutView.scene[1].visible=false;
   const c=createDocumentCore(d);
   const plan=c.paintPlan(), a=plan.bindings.get('roof.0.0'), b=plan.bindings.get('roof.1.0'), varied=plan.bindings.get('roof.0.2');
@@ -396,10 +398,42 @@ test('sparse grid view binds just its occupied cells and exceptions', () => {
   core.dispose();
 });
 
-test('polyline validates overrides applied to a named line', () => {
-  const d=fixture();
-  d.appearance.layoutView.scene.push({id:'guide',kind:'polyline',points:[[0,0],[10,10]],definition:'wire',overrides:{width:'bad'}});
-  assert.throws(()=>createDocumentCore(d),/INVALID_LINE_DEFINITION/);
+test('polyline geometry is structural and its scene reference supplies the line style', () => {
+  const d = fixture();
+  const guide = {id:'guide', kind:'polyline', label:'Guide', points:[[0,0],[10,10],[15,10]]};
+  d.structure.push(guide);
+  const entry = {ref:'guide', definition:'wire', overrides:{width:4}};
+  const scene = d.appearance.layoutView.scene;
+  scene.push(entry);
+  const headless = createStructure(d);
+  const layout = createDocumentCore(d);
+  const tree = createDocumentCore(d, 'treeView');
+  try {
+    assert.deepEqual(headless.get('guide'), guide);
+    const detail = layout.objects.get('guide');
+    assert.deepEqual(detail.structure, guide);
+    assert.deepEqual(detail.appearance, {kind:'polyline', visible:true, style:{...layout.objects.get('string').appearance.style, width:4}});
+    assert.deepEqual(tree.objects.get('guide'), {structure:guide, appearance:undefined});
+    detail.structure.points[0][0] = -1;
+    assert.deepEqual(layout.structure.get('guide'), guide);
+  } finally {
+    layout.dispose();
+    tree.dispose();
+  }
+
+  entry.overrides.width = 'bad';
+  assert.throws(() => createDocumentCore(d), /INVALID_LINE_DEFINITION/);
+  scene[scene.length - 1] = {ref:'guide', kind:'line', points:guide.points};
+  assert.throws(() => createDocumentCore(d), /INVALID_SCENE_BINDING/);
+  scene[scene.length - 1] = {id:'guide', kind:'polyline', points:guide.points};
+  assert.throws(() => createDocumentCore(d), /SCENE_OBJECT_REF_REQUIRED/);
+  d.structure.push({...guide, id:'roof.0.0'});
+  assert.throws(() => createStructure(d), /DUPLICATE_OR_INVALID_ID/);
+  d.structure.pop();
+  for (const points of [undefined, [[0,0]], [[0,0],[10,Infinity]], [[0,0],[10]], [[0,0],, [10,10]]]) {
+    guide.points = points;
+    assert.throws(() => createStructure(d), /INVALID_POLYLINE_POINTS/);
+  }
 });
 
 test("object details separate structural placement, current appearance and accepted element values in both views", () => {

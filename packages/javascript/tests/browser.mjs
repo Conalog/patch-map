@@ -59,6 +59,7 @@ async function verifyFramePublication(page) {
       {kind: 'object', id: 'B', placement: {x: 0, y: 0}, bounds: {width: 40, height: 40}},
       {kind: 'object', id: 'end', placement: {x: 62, y: 46}, bounds: {width: 12, height: 12}},
       {kind: 'connection', id: 'R', links: [{source: 'end', target: 'B'}]},
+      {kind: 'polyline', id: 'divider', points: [[0, 35], [40, 35]]},
     ];
     const image = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 10 10"><path fill="#00ff00" d="M0 0h10v10H0z"/></svg>');
     const appearance = {
@@ -78,7 +79,7 @@ async function verifyFramePublication(page) {
       layoutView: {scene: [
         {ref: 'A', definition: 'a'},
         {ref: 'B', definition: 'b'},
-        {id: 'divider', kind: 'polyline', points: [[0, 35], [40, 35]], color: '#ff00ff', width: 4},
+        {ref: 'divider', kind: 'line', color: '#ff00ff', width: 4},
         {ref: 'R', kind: 'line', color: '#00ff00', width: 4},
       ]},
     };

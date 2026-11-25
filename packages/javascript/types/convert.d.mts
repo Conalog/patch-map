@@ -2,7 +2,7 @@ import type {
   ElementFrame, FrameAlignment, FrameSize, Inset, ObjectDefinition, LineDefinition,
   SceneEntry, StoredAppearance, StoredDocument, TextElement, TextOverflow, TextSize, TextWrap,
 } from './document.mjs';
-import type {Bounds, ConnectionLink, StoredStructure} from './headless.mjs';
+import type {Bounds, ConnectionLink, Coordinate, StoredStructure} from './headless.mjs';
 
 type BlueprintColor = string | number;
 type BlueprintDimension = number | string | {unit: string; value: number};
@@ -56,6 +56,8 @@ interface BlueprintItem {
   item?: BlueprintItem;
   cells?: readonly (readonly unknown[])[];
   links?: readonly ConnectionLink[];
+  /** Local coordinate path when type is 'polyline'. */
+  points?: readonly Coordinate[];
   [key: string]: unknown;
 }
 

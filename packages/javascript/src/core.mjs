@@ -168,21 +168,19 @@ function runtimeCore(admitted, projection, view, measureText) {
   function getObject(id) {
     alive();
     if (aliases?.has(id)) return undefined;
-    const ref = id;
-    const structure = queries.get(ref);
-    const binding = bindings.get(ref);
-    const line = lines.get(ref);
-    if (!structure && !binding && !line) return undefined;
+    const structure = queries.get(id);
+    if (!structure) return undefined;
+    const binding = bindings.get(id);
+    const line = lines.get(id);
     let appearance;
     if (binding) {
-      appearance = {kind: 'elements', visible: isVisible(ref, binding), elements: structuredClone(binding.elements)};
+      appearance = {kind: 'elements', visible: isVisible(id, binding), elements: structuredClone(binding.elements)};
     } else if (line) {
       const style = {};
       for (const key of ['width', 'color', 'cap', 'join', 'alpha']) {
         if (Object.hasOwn(line, key)) style[key] = line[key];
       }
       appearance = {kind: line.kind === 'polyline' ? 'polyline' : 'line', visible: line.visible !== false, style};
-      if (line.kind === 'polyline') appearance.points = structuredClone(line.points);
     }
     return {structure, appearance};
   }
@@ -561,6 +559,7 @@ function runtimeCore(admitted, projection, view, measureText) {
       admitted.parents.clear();
       admitted.children.clear();
       admitted.hierarchies.clear();
+      admitted.polylines.clear();
       aliases?.clear();
       duplicates?.clear();
       grids.clear();

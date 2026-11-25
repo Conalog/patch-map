@@ -63,7 +63,12 @@ export interface StoredHierarchy extends ConnectionLink, StructureIdentity {
   kind: 'hierarchy';
 }
 
-export type StoredStructure = StoredObject | StoredGrid | StoredConnection | StoredHierarchy;
+export interface StoredPolyline extends StructureIdentity {
+  kind: 'polyline';
+  points: readonly Coordinate[];
+}
+
+export type StoredStructure = StoredObject | StoredGrid | StoredConnection | StoredHierarchy | StoredPolyline;
 
 export interface StructureDocument {
   schemaVersion: 1;
@@ -99,7 +104,7 @@ export interface ConnectionStructure extends StoredConnection {
   links: ConnectionLink[];
 }
 
-export type Structure = ObjectStructure | CellStructure | GridStructure | ConnectionStructure | StoredHierarchy;
+export type Structure = ObjectStructure | CellStructure | GridStructure | ConnectionStructure | StoredHierarchy | StoredPolyline;
 
 export interface StructureQueries {
   get(id: string): Structure | undefined;

@@ -29,6 +29,9 @@ const tintedImage: ImageElement = {id: 'icon', kind: 'image', asset: 'builtin:wa
 // @ts-expect-error Standalone object placement belongs to structure, including text.
 const misplaced: StoredDocument = {schemaVersion:1,structure:[],appearance:{layoutView:{scene:[{id:'title',placement:{x:0,y:0},elements:[{id:'label',kind:'text'}]}]}}};
 
+// @ts-expect-error Independent line geometry belongs to structure.
+const misplacedPolyline: StoredDocument = {schemaVersion:1,structure:[],appearance:{layoutView:{scene:[{id:'guide',kind:'polyline',points:[[0,0],[10,10]]}]}}};
+
 // @ts-expect-error Structural labels are optional strings.
 const invalidLabel: StoredDocument = {schemaVersion:1,structure:[{id:'p',kind:'object',placement:null,label:42}],appearance:{layoutView:{scene:[]}}};
 

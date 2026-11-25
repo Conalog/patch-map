@@ -119,8 +119,9 @@ test('filters classify image backgrounds and independent definition/line decorat
     {ref: 'a', definition: 'body'},
     {ref: 'background', selectable:false, elements:[{id:'content', kind: 'image', asset: 'map'}]},
     {ref: 'title', selectable:false, definition: 'body'},
-    {id: 'guide', kind: 'polyline', points: [[-400, -500], [800, 900]], visible: false},
+    {ref: 'guide', kind: 'line', visible: false},
   ]);
+  source.structure.push({id: 'guide', kind: 'polyline', points: [[-400, -500], [800, 900]]});
   source.appearance.assets = {map: {source: './map.svg'}};
   const core = createDocumentCore(source), candidates = [];
   assert.deepEqual(core.viewBounds(), {left: -400, top: -500, right: 800, bottom: 900});

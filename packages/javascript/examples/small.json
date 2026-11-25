@@ -69,6 +69,14 @@
           "target": "E1"
         }
       ]
+    },
+    {
+      "id": "divider",
+      "kind": "polyline",
+      "points": [
+        [0, 120],
+        [340, 120]
+      ]
     }
   ],
   "appearance": {
@@ -259,18 +267,8 @@
           "ref": "E1"
         },
         {
-          "id": "divider",
-          "kind": "polyline",
-          "points": [
-            [
-              0,
-              120
-            ],
-            [
-              340,
-              120
-            ]
-          ],
+          "ref": "divider",
+          "kind": "line",
           "width": 1,
           "color": "#aaaaaa"
         }

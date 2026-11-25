@@ -24,10 +24,13 @@ export async function verifyElementOpacity(page) {
     const elements = entries.map((entry, index) => ({...entry, alpha: 1,
       frame: {width: 50, height: 56, x: index * 55 + 2, anchor: 'none'}}));
     const documentInput = {schemaVersion: 1,
-      structure: [{id: 'owner', kind: 'object', placement: {x: 0, y: 0}, bounds: {width, height: 56}}],
+      structure: [
+        {id: 'owner', kind: 'object', placement: {x: 0, y: 0}, bounds: {width, height: 56}},
+        {id: 'line', kind: 'polyline', points: [[4, 65], [496, 65]]},
+      ],
       appearance: {assets: colors, layoutView: {scene: [
         {ref: 'owner', elements},
-        {id: 'line', kind: 'polyline', points: [[4, 65], [496, 65]], width: 6, color: '#000', alpha: .5},
+        {ref: 'line', kind: 'line', width: 6, color: '#000', alpha: .5},
       ]}}};
     const viewer = createDiagnosticViewer(host, {document: documentInput, backend: window.patchmapBackend,
       capture: true, pixelRatio: 1, initialCamera: {pan: {x: 0, y: 0}, zoom: 1}});

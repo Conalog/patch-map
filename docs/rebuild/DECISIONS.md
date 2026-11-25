@@ -56,6 +56,7 @@
 |D50|변환기는 스트링 결선의 attributes.display를 보존하고 빈 attributes를 생략한다. 독립 image/rect의 요소 ID를 image/rect로 쓰며 공유 객체 정의는 원본 분류에 따른 의미 있는 이름을 사용한다. 표현 공유와 객체 ID는 유지한다.|2026-11-24 사용자 구현 요청. [저장 계약](STORAGE-V1.md)|
 |D51|요소 구성·배치가 같고 asset/fill/border.color만 다른 객체 표현은 공통 definition과 기존 overrides.elements로 묶는다. 각 객체의 ID와 작성값·null 복원 의미를 유지하며, 결합한 장비 표현은 equipment로 부른다.|2026-11-24 사용자 구현 요청. [저장 계약](STORAGE-V1.md)|
 |D52|공유 이미지 정의는 배치만 가지며 자산은 모든 사용처의 overrides에 둔다. 적용한 이미지의 자산은 필수다. 반복 자산 별칭은 asset-1 대신 edge/inverter 같은 역할 이름을 사용한다.|2026-11-24 사용자 추가 요청. [저장 계약](STORAGE-V1.md)|
+|D53|독립 배치 항목의 ID와 기하는 structure에 둔다. 좌표 선은 `kind:'polyline'`과 도면 좌표 `points`를 저장하고, 배치도 scene의 `ref`로 선 스타일을 연결한다. 객체 내부 요소는 appearance에 둔다.|2026-11-25 사용자 구현 요청. D48의 배치 경계를 좌표 선에도 적용한다. [저장 계약](STORAGE-V1.md)|
 
 ## 중복/문맥 손실 정정
 

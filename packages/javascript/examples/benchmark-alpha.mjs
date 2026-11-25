@@ -108,7 +108,7 @@ export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}, animati
 
   const records = appearance.layoutView.scene.map(entry => {
     const row = rows.get(entry.ref);
-    if (!row || entry.overrides) throw new Error('alpha comparison does not support decorations or appearance overrides');
+    if (!row || row.kind === 'polyline' || entry.overrides) throw new Error('alpha comparison does not support polylines or appearance overrides');
     if (row.kind === 'grid') {
       if ((!entry.definition && !entry.elements) || entry.children || entry.cellOverrides) {
         throw new Error(`alpha comparison requires a common grid definition: ${row.id}`);

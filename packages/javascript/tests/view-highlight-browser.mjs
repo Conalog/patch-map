@@ -85,7 +85,8 @@ export async function verifyViewHighlight(page) {
         {id: 'icon', kind: 'image', asset: 'icon', frame: {y: 46, width: 16, height: 16, anchor: 'top'}},
       ];
       const structure = [...ids.map((id, i) => ({kind: 'object', id, placement: {x: 10 + i * 90, y: 20}, bounds: {width: 60, height: 80}})),
-        {kind: 'connection', id: 'wire', links: [{source: 'A', target: 'B'}]}];
+        {kind: 'connection', id: 'wire', links: [{source: 'A', target: 'B'}]},
+        {kind: 'polyline', id: 'decoration', points: [[10, 130], [250, 130]]}];
       const appearance = factors => ({assets: Object.fromEntries(ids.map(id => ['icon' + id, {source: image(.5 * (factors[id] ?? 1))}])),
         definitions: Object.fromEntries(ids.map(id => [id, {elements: elements.map(element => {
           const copy = structuredClone(element), factor = factors[id] ?? 1;
@@ -98,7 +99,7 @@ export async function verifyViewHighlight(page) {
         })}])),
         layoutView: {scene: [...ids.map(ref => ({ref, definition: ref, selectable: ref !== 'D'})),
           {ref: 'wire', kind: 'line', color: '#0000ff', width: 3},
-          {id: 'decoration', kind: 'polyline', points: [[10, 130], [250, 130]], color: '#ff00ff', width: 4}]}});
+          {ref: 'decoration', kind: 'line', color: '#ff00ff', width: 4}]}});
       const changes = ids.map(objectId => ({objectId, elements:[{id:"bar",frame:{heightFraction:1},fill:'#ff0000'},{id:"number",text:'12.5'},{id:"korean",text:'발전량'}]}));
       const selections = [], hovers = [];
       const viewer = mount({document: {schemaVersion: 1, structure, appearance: appearance({})}});

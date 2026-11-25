@@ -177,18 +177,18 @@ export function compileStoredAppearance(input, graph, selectedView) {
     return style;
   }
   function requireAssets(style) { check(!missingAssets.has(style.definition), 'IMAGE_ASSET_REQUIRED'); }
-  function lineBinding(entry, polyline = false) {
+  function lineBinding(entry) {
     const referenced = Object.hasOwn(entry, 'definition');
     check(!referenced || id(entry.definition), 'INVALID_DEFINITION_REFERENCE');
     check(!referenced || !lineFields.some(key => Object.hasOwn(entry, key)), 'MIXED_INLINE_APPEARANCE');
     check(referenced || !Object.hasOwn(entry, 'overrides'), 'OVERRIDES_REQUIRE_BASE');
-    check(polyline || (referenced ? entry.kind === undefined : entry.kind === 'line'), 'INVALID_LINE_BINDING');
+    check(referenced ? entry.kind === undefined : entry.kind === 'line', 'INVALID_LINE_BINDING');
     const inline = {kind: 'line'};
     if (!referenced) for (const key of lineFields) if (Object.hasOwn(entry, key)) inline[key] = entry[key];
     return definition(referenced ? entry.definition : inline, entry.overrides, true);
   }
   const exists = ref => graph.objects.has(ref) || graph.grids.has(ref) || graph.relations.has(ref);
-  const structural = ref => exists(ref) || graph.hierarchies.has(ref);
+  const structural = ref => exists(ref) || graph.polylines.has(ref) || graph.hierarchies.has(ref);
   let nextId = 0;
   const used = new Set();
   function allocateId() {
@@ -246,32 +246,25 @@ export function compileStoredAppearance(input, graph, selectedView) {
     }
     for (const ref of grid.members) addObject(ref, exceptions.get(ref) ?? common);
   }
-  function polyline(entry) {
-    check(entry.kind === 'polyline', 'SCENE_OBJECT_REF_REQUIRED');
-    check(id(entry.id) && !structural(entry.id), 'DECORATION_ID_CONFLICT');
-    reserve(entry.id);
-    allowed(entry, ['id','kind','points','definition','overrides','width','color','cap','join','alpha','visible'], 'INVALID_POLYLINE');
-    check(array(entry.points, 'INVALID_POLYLINE').every(p=>Array.isArray(p) && p.length===2 && p.every(Number.isFinite)), 'INVALID_POLYLINE');
-    const line = lineBinding(entry, true);
-    checkVisibility(entry);
-    layoutScene.push({...line,id:entry.id,points:entry.points,visible:entry.visible ?? line.visible,kind:'polyline'});
-  }
   if (appearance.layoutView !== undefined) {
     allowed(appearance.layoutView, ['scene'], 'INVALID_LAYOUT_VIEW');
     for (const entry of array(appearance.layoutView.scene,'INVALID_LAYOUT_SCENE')) {
       check(record(entry), 'INVALID_SCENE_ENTRY');
-      if (!Object.hasOwn(entry, 'ref')) { polyline(entry); continue; }
-      check(exists(entry.ref), 'UNKNOWN_SCENE_REF');
-      if (graph.grids.has(entry.ref)) { gridNode(entry, graph.grids.get(entry.ref)); continue; }
-      if (graph.relations.has(entry.ref)) {
+      const {ref} = entry;
+      check(id(ref), 'SCENE_OBJECT_REF_REQUIRED');
+      if (graph.grids.has(ref)) { gridNode(entry, graph.grids.get(ref)); continue; }
+      const polyline = graph.polylines.get(ref);
+      if (polyline || graph.relations.has(ref)) {
         allowed(entry, ['ref','definition','overrides','kind','visible',...lineFields], 'INVALID_SCENE_BINDING');
-        reserve(entry.ref);
+        reserve(ref);
         const line = lineBinding(entry);
         checkVisibility(entry);
-        layoutScene.push({...line, relationId:entry.ref, visible:entry.visible ?? line.visible});
+        const geometry = polyline ? {kind:'polyline', id:ref, points:polyline.points} : {relationId:ref};
+        layoutScene.push({...line, ...geometry, visible:entry.visible ?? line.visible});
       } else {
+        check(graph.objects.has(ref), 'UNKNOWN_SCENE_REF');
         allowed(entry, ['ref',...cellStyleFields], 'INVALID_SCENE_BINDING');
-        addObject(entry.ref, binding(entry));
+        addObject(ref, binding(entry));
       }
     }
   }

@@ -9,11 +9,12 @@
 | `object` | `id, label?, placement, bounds?, attributes?` | 명시한 크기 축은 양수다. 텍스트 표현의 내용 맞춤에는 한 축 또는 두 축을 생략할 수 있다. 좌표 없는 설비는 `placement: null`로 저장하고 구조 분석이나 트리에서 참조한다. |
 | `grid` | `id, label?, placement, rows, columns, cellBounds, gap, attributes?` | 양의 정수 행·열 수와 셀 크기를 저장한다. `emptyCells` 또는 `filledCells` 중 하나를 쓸 수 있다. 둘 다 생략하면 전체를 채운다. |
 | `connection` | `id, label?, links: [{source, target}, …], attributes?` | 실제 객체·셀 끝점을 잇는 하나의 연결 성분이다. 분기와 일반 결선의 순환을 표현할 수 있다. |
+| `polyline` | `id, label?, points: [[x, y], …]` | 배치도에 독립적으로 놓이는 꺾은선이다. 도면 좌표로 된 유한수 쌍을 두 개 이상 순서대로 저장한다. |
 | `hierarchy` | `id, label?, source, target` | 부모에서 자식으로 향한다. 한 자식에 부모 하나, 여러 루트 허용, 순환 금지. 결선 ID 자체도 노드가 될 수 있다. |
 
 각 구조 레코드의 선택적 `label`은 사람이 읽는 이름인 문자열이다. 생략하면 이름이 없고 빈 문자열과 이름 중복은 허용한다. ID·계층·결선 참조는 label과 무관하다. 격자의 label은 생성 셀에 복사하지 않는다. 이름은 구조 조회와 `objects.get(id).structure.label`에서 읽으며 appearance 텍스트 요소와 자동 연결하지 않는다. 변환기는 기존 `label` → `attrs.label` → `attrs.metadata.label` 순서로 이름을 골라 최상위에 저장하고 `attributes.label` 중복은 제거한다.
 
-모든 구조 ID와 생성 셀 ID는 같은 이름 공간에서 유일하다. 계층 행의 ID는 불투명 식별자이며, 부모와 자식은 `source`와 `target`으로 읽는다. 참조는 구조 배열에 뒤이어 나오는 행을 가리킬 수 있다. 좌표는 로컬 단위이며 x는 오른쪽, y는 아래쪽이다. 객체·격자·장식의 `placement` 필드는 `x`, `y`, 선택적 `angle`이다. 회전 기준은 좌상단이고 양의 각도는 시계방향 도다. 객체 크기는 `bounds`, 격자 셀 크기는 `cellBounds`에 저장한다. 자동 트리의 박스 크기는 별도로 정한다.
+모든 구조 ID와 생성 셀 ID는 같은 이름 공간에서 유일하다. 계층 행의 ID는 불투명 식별자이며, 부모와 자식은 `source`와 `target`으로 읽는다. 참조는 구조 배열에 뒤이어 나오는 행을 가리킬 수 있다. 좌표는 로컬 단위이며 x는 오른쪽, y는 아래쪽이다. 객체와 격자의 `placement` 필드는 `x`, `y`, 선택적 `angle`이다. 회전 기준은 좌상단이고 양의 각도는 시계방향 도다. 객체 크기는 `bounds`, 격자 셀 크기는 `cellBounds`에 저장한다. 자동 트리의 박스 크기는 별도로 정한다.
 
 예를 들어 `{kind:'grid', id:'roof', rows:2, columns:3, emptyCells:[[0,1]], …}`에서 첫 행의 패널은 `roof.0.0`과 `roof.0.2`다. 셀을 구조에 별도로 나열할 필요가 없다. 좌표는 0부터 시작하며 빈칸을 참조하면 오류다. `filledCells`는 명시한 좌표만 생성한다. `attributes`는 객체·격자·결선 소유의 불투명 서비스 데이터다. 격자의 `tiltDeg` 등을 셀에 복사하거나 렌더 입력으로 사용하지 않는다. 패널 모델은 서비스 레지스트리가 소유한다.
 
@@ -86,7 +87,9 @@ const definitions = {panel, wire:{kind:'line', color:'#276fa1', width:3, cap:'ro
 
 텍스트 객체의 `bounds`에서 생략한 축은 표시할 때 내용 크기로 계산하며 카메라 맞춤에도 반영한다. 구조 조회는 작성된 축만 반환하고 계산된 글자 영역을 구조에 덮어쓰지 않는다. 크기가 없는 객체를 결선에서 참조하면 생략한 축의 연결 중심은 객체 원점이다. 비텍스트 요소의 바깥 크기는 두 축 모두 필요하다. 예를 들어 구조에 `{kind:'object',id:'zone-a',placement:{x:20,y:16}}`, scene에 `{ref:'zone-a',elements:[{id:'label',kind:'text',text:'A 구역'}]}`을 쓴다.
 
-좌표 선은 기존 `kind:'polyline'`과 `points`로 저장한다. 결선은 구조의 `connection`을 참조하며 배치된 끝점만 그린다. 숨긴 객체의 구조·계층·다른 뷰 표현은 유지된다.
+도면에서 독립적으로 배치하는 항목은 `structure`가 ID와 기하를 소유한다. 객체에 속한 몸체, 아이콘, 텍스트와 같은 요소는 해당 객체의 `appearance`에 둔다. 좌표 선은 구조에 `{id:'boundary', kind:'polyline', points:[[12,24],[170,24],[170,168]]}`로 저장한다. 배치도 scene에는 `{ref:'boundary', definition:'wire'}` 또는 `{ref:'boundary', kind:'line', color:'#94a3b8', width:2}`를 쓴다. 이전에 scene에 직접 저장한 좌표 선은 이 형식으로 옮긴다. 결선은 구조의 `connection`을 참조하며 배치된 끝점만 그린다. 숨긴 객체의 구조·계층·다른 뷰 표현은 유지된다.
+
+변환기의 `type:'polyline'` 입력은 로컬 `points`에 항목과 부모의 이동·회전을 적용해 도면 좌표를 만든다. 순서와 표시 여부를 보존하며 결선과 같은 방법으로 인라인 선 스타일을 쓰거나 공통 정의를 참조한다.
 
 변환된 스트링 결선은 `attributes.display:'string'`을 유지하고 `attributes.color`와 `attributes.parent`를 생략한다. 선 색은 appearance에 저장하며 원본 부모 참조는 hierarchy를 생성할 때 사용한다. 결선의 일반 속성도 구조 조회에서 읽으며, 변환기는 위치·각도·alpha·label을 속성에서 제거하고 나머지 metadata를 풀어 보존한다. 독립 사각형과 텍스트의 `attributes.display`는 각각 `rect`, `text`로 저장한다. 값이 없는 `attributes`는 저장하지 않는다. 독립 이미지의 요소 ID는 `image`, 독립 사각형의 요소 ID는 `rect`이며 객체 내부의 `icon`, `background` 역할은 유지한다. 서비스는 반환된 componentBindings의 요소 ID를 사용한다.
 

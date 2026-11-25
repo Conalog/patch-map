@@ -64,6 +64,9 @@ object and element IDs through the viewer’s object APIs. Inspect `losses` (ent
 `reason`) for approximations or omitted content. The importer supports groups,
 layers, grids, items, standalone images/text/rectangles and connections. Owner
 transforms accept `attrs.angle` in degrees and `attrs.rotation` in radians.
+The converter also accepts coordinate paths as `type: 'polyline'` with local
+`points` and optional `style`. It applies the owner transform to the points
+and emits a structural polyline and a line style reference in the scene.
 Stored placement contains `x`, `y` and an optional nonzero `angle`. Legacy `attrs.scaleX` and
 `attrs.scaleY` are omitted during import. Values other than `1` are reported in
 `losses`. Set dimensions through object `bounds` or grid `cellBounds`.
@@ -271,8 +274,8 @@ const circuits = viewer.structure.connectionsOf('roof.0.2');
 const links = viewer.structure.get(circuits[0]).links;
 ```
 
-- `objects.get(id)` reads detached copies of the latest accepted structure, effective appearance and element values. Optional element defaults can remain omitted in these records; for example, read visibility as `element.visible ?? true`. A hidden binding has `visible: false`. A structure with no representation in this view has `appearance: undefined`. Connections in a layout use `{kind: 'line', visible, style}`; coordinate decorations use `{kind: 'polyline', visible, points, style}`.
-- Standalone rectangles, images and text have structural object IDs too. Only coordinate polylines have `structure: undefined`. An unknown ID or an empty grid cell returns `undefined` for the whole lookup. A repeated tree node identifies the original logical object.
+- `objects.get(id)` reads detached copies of the latest accepted structure, effective appearance and element values. Optional element defaults can remain omitted in these records; for example, read visibility as `element.visible ?? true`. A hidden binding has `visible: false`. A structure with no representation in this view has `appearance: undefined`. Connections use `{kind: 'line', visible, style}` and polylines use `{kind: 'polyline', visible, style}` in layout appearance. Polyline points are available in `structure.points` and through `structure.get(id)`.
+- Standalone rectangles, images, text and polylines have structural IDs. An unknown ID or an empty grid cell returns `undefined` for the whole lookup. A repeated tree node identifies the original logical object.
 - `structure.get(id)` reads just the kind-tagged structure. Enumerate occupied cell IDs with `cellsOf(gridId)`, explicit hierarchy edges with `parentOf(id)` and `childrenOf(id)`, and incident connection IDs with `connectionsOf(id)`. `serialMembersOf(id)` returns the directed path in endpoint order, `null` for a nonlinear connection and `undefined` for any other ID. Empty list queries return `[]`. Headless `createStructure(doc)` supports the same six methods.
 
 ## Camera and viewport
@@ -318,10 +321,12 @@ initial value after those overrides have been applied.
 
 An inline connection writes `{ref: 'wire', kind: 'line', width: 4, color: '#112233'}`.
 Shared line styles use `{ref: 'wire', definition: 'line1', overrides: {color: '#112233'}}`.
-Polylines use their existing `kind: 'polyline'` and `points`, with either direct
-style fields or a shared definition reference. Reference and inline style fields
-are mutually exclusive. Definitions resolve when opening a view; changing the
-source document does not modify an already open viewer.
+A standalone polyline has a structure row
+`{id: 'boundary', kind: 'polyline', points: [[0, 0], [120, 0], [120, 40]]}`.
+Its scene entry uses the same inline or shared line style as a connection,
+for example `{ref: 'boundary', definition: 'line1'}`. Reference and inline
+style fields are mutually exclusive. Definitions resolve when opening a view;
+changing the source document does not modify an already open viewer.
 
 ## Updating objects
 

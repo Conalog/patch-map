@@ -8,12 +8,20 @@ export function duplicateScene(input) {
   requireFixture(input);
   const result = structuredClone(input);
   const duplicate = structuredClone(input.document);
-  const placed = duplicate.structure.filter(row => ['object','grid'].includes(row.kind) && row.placement !== null);
-  const extents = placed.map(row => {
+  const extents = duplicate.structure.flatMap(row => {
+    if (row.kind === 'polyline') {
+      let left = Infinity, right = -Infinity;
+      for (const [x] of row.points) {
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+      }
+      return [[left, right]];
+    }
+    if (!row.placement) return [];
     const width = row.kind === 'grid'
       ? row.columns * row.cellBounds.width + Math.max(0, row.columns - 1) * (row.gap?.x ?? 0)
-      : row.bounds.width;
-    return [row.placement.x, row.placement.x + width];
+      : row.bounds?.width ?? 0;
+    return [[row.placement.x, row.placement.x + width]];
   });
   if (!extents.length) throw new Error('Cannot duplicate an empty benchmark scene');
   const shift = Math.ceil(Math.max(...extents.map(([, right]) => right)) - Math.min(...extents.map(([left]) => left))) + 400;
@@ -21,6 +29,7 @@ export function duplicateScene(input) {
   for (const row of duplicate.structure) {
     row.id = prefix(row.id);
     if (row.placement) row.placement.x += shift;
+    if (row.kind === 'polyline') row.points = row.points.map(([x,y]) => [x + shift,y]);
     if (row.kind === 'connection') for (const link of row.links) {
       link.source = prefix(link.source);
       link.target = prefix(link.target);
@@ -31,12 +40,7 @@ export function duplicateScene(input) {
     }
   }
   function rewrite(entry) {
-    if (entry.ref) entry.ref = prefix(entry.ref);
-    else {
-      entry.id = prefix(entry.id);
-      if (entry.placement) entry.placement.x += shift;
-      if (entry.points) entry.points = entry.points.map(([x,y]) => [x + shift,y]);
-    }
+    entry.ref = prefix(entry.ref);
     entry.children?.forEach(rewrite);
   }
   duplicate.appearance.layoutView.scene.forEach(rewrite);

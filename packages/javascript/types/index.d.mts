@@ -3,7 +3,7 @@ import type {ElementDefinition, LineStyle, ObjectPatch, ObjectUpdate, StoredDocu
 
 export type * from './document.mjs';
 export type {
-  Bounds, CellCoordinate, Coordinate, Placement, Point, StoredStructure,
+  Bounds, CellCoordinate, Coordinate, Placement, Point, StoredPolyline, StoredStructure,
   Structure, StructureDocument, StructureQueries,
 } from './headless.mjs';
 
@@ -39,10 +39,10 @@ export interface Viewer {
 export type ObjectAppearance =
   | {kind: 'elements'; visible: boolean; elements: ElementDefinition[]}
   | {kind: 'line'; visible: boolean; style: LineStyle}
-  | {kind: 'polyline'; visible: boolean; style: LineStyle; points: [number, number][]};
+  | {kind: 'polyline'; visible: boolean; style: LineStyle};
 
 export interface ViewerObject {
-  structure: Structure | undefined;
+  structure: Structure;
   appearance: ObjectAppearance | undefined;
 }
 

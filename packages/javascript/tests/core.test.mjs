@@ -30,7 +30,7 @@ test('rectangle, text and image alpha accept fixed numeric alpha', () => {
 test('connection and polyline styles round-trip numeric alpha', () => {
   const document = fixture();
   const connection = document.appearance.layoutView.scene.find(row => row.ref === 'R1');
-  const polyline = document.appearance.layoutView.scene.find(row => row.id === 'divider');
+  const polyline = document.appearance.layoutView.scene.find(row => row.ref === 'divider');
   const {ref, visible, ...style} = connection;
   document.appearance.definitions.connection = style;
   for (const key of Object.keys(connection)) delete connection[key];
@@ -47,7 +47,7 @@ test('connection and polyline styles round-trip numeric alpha', () => {
   assert.throws(() => createDocumentCore(document), /INVALID_LINE_DEFINITION/);
   delete polyline.alpha;
   polyline.opacity = .5;
-  assert.throws(() => createDocumentCore(document), /INVALID_POLYLINE/);
+  assert.throws(() => createDocumentCore(document), /INVALID_SCENE_BINDING/);
   delete polyline.opacity;
   connection.overrides = {opacity: .5};
   assert.throws(() => createDocumentCore(document), /INVALID_LINE_DEFINITION/);
@@ -111,11 +111,11 @@ test('appearance rejects duplicate scene identities and missing override targets
     appearance => appearance.layoutView.scene.push(appearance.layoutView.scene[0]),
     appearance => appearance.layoutView.scene.push(appearance.layoutView.scene[1]),
     appearance => { appearance.layoutView.scene[2].overrides = {elements: [{id: 'missing', fill: '#000000'}]}; },
-    appearance => { appearance.layoutView.scene.at(-1).id = 'I1'; },
+    appearance => appearance.layoutView.scene.push(appearance.layoutView.scene.at(-1)),
   ]) {
     const f = fixture();
     change(f.appearance);
-    assert.throws(() => createDocumentCore(f), /DUPLICATE_OR_INVALID_SCENE_ID|UNKNOWN_OVERRIDE_ELEMENT|DECORATION_ID_CONFLICT/);
+    assert.throws(() => createDocumentCore(f), /DUPLICATE_OR_INVALID_SCENE_ID|UNKNOWN_OVERRIDE_ELEMENT/);
   }
 });
 

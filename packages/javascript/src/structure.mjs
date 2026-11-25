@@ -35,7 +35,7 @@ export function readBounds(value = {}) {
   return {width: positive(value.width, 'width'), height: positive(value.height, 'height')};
 }
 
-export function structureQueries({objects, grids, relations, reverseRelations, hierarchies, parents, children}, assertActive) {
+export function structureQueries({objects, grids, relations, reverseRelations, polylines, hierarchies, parents, children}, assertActive) {
   function get(id) {
     assertActive?.();
     const object = objects.get(id);
@@ -63,6 +63,8 @@ export function structureQueries({objects, grids, relations, reverseRelations, h
     if (connection) return structuredClone({kind: 'connection', id, links: connection.links,
       ...(connection.label === undefined ? {} : {label:connection.label}),
       ...(Object.hasOwn(connection,'attributes') ? {attributes:connection.attributes} : {})});
+    const polyline = polylines.get(id);
+    if (polyline) return structuredClone(polyline);
     const hierarchy = hierarchies.get(id);
     return hierarchy && {kind: 'hierarchy', ...hierarchy};
   }
@@ -106,8 +108,19 @@ const storedFields = {
   object: new Set(['kind', 'id', 'label', 'placement', 'bounds', 'attributes']),
   grid: new Set(['kind', 'id', 'label', 'placement', 'rows', 'columns', 'cellBounds', 'gap', 'emptyCells', 'filledCells', 'attributes']),
   connection: new Set(['kind', 'id', 'label', 'links', 'attributes']),
+  polyline: new Set(['kind', 'id', 'label', 'points']),
   hierarchy: new Set(['kind', 'id', 'label', 'source', 'target']),
 };
+
+export function readPolylinePoints(points) {
+  if (!Array.isArray(points) || points.length < 2) throw new Error('INVALID_POLYLINE_POINTS');
+  return Array.from(points, point => {
+    if (!Array.isArray(point) || point.length !== 2 || !Number.isFinite(point[0]) || !Number.isFinite(point[1])) {
+      throw new Error('INVALID_POLYLINE_POINTS');
+    }
+    return [point[0], point[1]];
+  });
+}
 
 function storedPlacement(value) {
   if (!record(value)) throw new Error('PLACEMENT_REQUIRED');
@@ -215,11 +228,17 @@ export function admitStoredStructure(rows) {
   const grids = new Map();
   const relations = new Map();
   const reverseRelations = new Map();
+  const polylines = new Map();
   const hierarchies = new Map();
   const parents = new Map();
   const children = new Map();
 
   for (const input of rows) {
+    if (input.kind === 'polyline') {
+      polylines.set(input.id, {kind: 'polyline', id: input.id, points: readPolylinePoints(input.points),
+        ...(input.label === undefined ? {} : {label: input.label})});
+      continue;
+    }
     if (input.kind === 'object') {
       const unplaced = input.placement === null;
       const origin = unplaced ? {placement: null} : storedPlacement(input.placement);
@@ -298,5 +317,5 @@ export function admitStoredStructure(rows) {
     }
     for (const member of path) complete.add(member);
   }
-  return {objects, grids, relations, reverseRelations, hierarchies, parents, children};
+  return {objects, grids, relations, reverseRelations, polylines, hierarchies, parents, children};
 }

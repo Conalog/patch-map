@@ -10,6 +10,34 @@ function definitionOf(document, id) {
   return typeof entry.definition === 'string' ? definitions[entry.definition] : entry;
 }
 
+test('conversion keeps a coordinate path in structure and shares its line style with a connection', () => {
+  const input = [
+    {id:'owner', type:'group', attrs:{x:25, y:20, angle:90, alpha:.5}, children:[
+      {id:'a', type:'item'},
+      {id:'boundary', type:'polyline', label:'Boundary', attrs:{x:3, y:4}, show:false,
+        points:[[0,0],[10.123,0],[10.123,2]],
+        style:{color:'#123456', width:3, alpha:.5}},
+      {id:'b', type:'item', attrs:{x:10}},
+      {id:'wire', type:'relations', links:[{source:'a',target:'b'}],
+        style:{color:'#654321', width:3, alpha:.5}},
+    ]},
+  ];
+  const {document, losses} = convertBlueprint(input);
+  assert.deepEqual(losses, []);
+  assert.deepEqual(document.structure.find(row => row.id === 'boundary'), {
+    id:'boundary', kind:'polyline', label:'Boundary', points:[[21,23],[21,33.12],[19,33.12]],
+  });
+  const {scene} = document.appearance.layoutView;
+  assert.deepEqual(scene.map(row => row.ref), ['a','boundary','b','wire']);
+  assert.deepEqual(scene[1], {ref:'boundary', definition:scene[3].definition, visible:false, overrides:{color:'#123456'}});
+  const core = createDocumentCore(document);
+  try {
+    assert.deepEqual(core.objects.get('boundary').appearance, {
+      kind:'polyline', visible:false, style:{color:'#123456', width:3, cap:'butt', join:'miter', alpha:.25},
+    });
+  } finally {core.dispose();}
+});
+
 test('scene omits true defaults while preserving hidden content and selection exclusions', () => {
   const item = id => ({id, type:'item', size:{width:40,height:60}, components:[]});
   const grid = id => ({id, type:'grid', cells:[[1]], item:{size:{width:40,height:60},components:[]}});

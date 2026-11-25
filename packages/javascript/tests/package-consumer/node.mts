@@ -9,6 +9,7 @@ const blueprint = {data: {children: [
     {type: 'text', id: 'name', text: 'PV', attrs: {alpha: .5}},
   ]}},
   {id: 'wire', type: 'relations', attrs:{display:'string'}, links: [{source: 'roof.0.0', target: 'roof.0.2'}], style: {opacity: .5}},
+  {id: 'guide', type: 'polyline', points: [[0,30],[60,30]], style: {width: 2}},
 ]}} as const satisfies BlueprintInput;
 
 const incoming: unknown = JSON.parse(JSON.stringify(blueprint));
@@ -25,15 +26,21 @@ const document: StructureDocument = converted.document;
 const structure = createStructure(document);
 const cell = structure.get('roof.0.2');
 const wire = structure.get('wire');
+const guide = structure.get('guide');
 if (cell?.kind !== 'cell' || cell.bounds.width !== 20 || cell.placement.angle !== 0
     || structure.get('roof')?.label !== 'Array'
     || wire?.kind !== 'connection' || wire.attributes?.display !== 'string'
+    || guide?.kind !== 'polyline' || guide.points[1]?.[0] !== 60
     || structure.get('roof.0.1') !== undefined
     || structure.cellsOf('roof').join(',') !== 'roof.0.0,roof.0.2'
     || structure.serialMembersOf('wire')?.join(',') !== 'roof.0.0,roof.0.2') {
   throw new Error('Unexpected grid or connectivity from installed headless and converter exports');
 }
 const roof = converted.document.appearance.layoutView.scene.find(entry => 'ref' in entry && entry.ref === 'roof');
+const guideAppearance = converted.document.appearance.layoutView.scene.find(entry => entry.ref === 'guide');
+if (!guideAppearance || !('kind' in guideAppearance) || guideAppearance.kind !== 'line' || guideAppearance.width !== 2) {
+  throw new Error('Unexpected line presentation from installed converter');
+}
 const presentation = roof && 'definition' in roof && roof.definition
   ? converted.document.appearance.definitions[roof.definition] : roof;
 const label = presentation && 'elements' in presentation

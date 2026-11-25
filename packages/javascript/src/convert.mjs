@@ -15,6 +15,7 @@ import {blueprintText, blueprintTextColor} from './blueprint-text.mjs';
 import {inverterWiringNodes} from './blueprint-wiring.mjs';
 import {allocateHierarchyId} from './hierarchy-id.mjs';
 import {isImageSource} from './image-source.mjs';
+import {readPolylinePoints} from './structure.mjs';
 const SIDES = ['top', 'right', 'bottom', 'left'];
 const plain = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const sourceKey = (source) => (typeof source === 'string' ? source : source?.src);
@@ -171,6 +172,22 @@ export function convertBlueprint(data, options = {}) {
   function reserve(id) {
     if (typeof id !== 'string' || !id || ids.has(id)) fail(id, 'id', 'duplicate or invalid ID');
     ids.add(id);
+  }
+  function lineAppearance(item, shown, ownerAlpha) {
+    const style = item.style ?? {};
+    const lineAlpha = roundConversionNumber(multiplyConversionDecimals(ownerAlpha, Number(style.opacity ?? style.alpha ?? 1)));
+    return {
+      ref: item.id,
+      ...(shown ? {} : {visible: false}),
+      definition: {
+        kind: 'line',
+        color: resolveColor(style.color ?? options.lineColor ?? '#9EB3C3'),
+        width: style.width ?? 1,
+        cap: style.cap ?? 'butt',
+        join: style.join ?? 'miter',
+        ...(lineAlpha !== 1 ? {alpha: lineAlpha} : {}),
+      },
+    };
   }
   function storeDefinition(elements, hint) {
     for (const element of elements) {
@@ -425,6 +442,17 @@ export function convertBlueprint(data, options = {}) {
         relationRecords.push({item, shown, alpha: ownerAlpha, attributes, parent});
         continue;
       }
+      if (item.type === 'polyline') {
+        const [cosine, sine] = rotationAxes(normalizedConversionAngle(transform.angle));
+        const points = readPolylinePoints(item.points).map(([x, y]) => {
+          const worldX = roundConversionNumber(addConversionDecimals(transform.x, x * cosine - y * sine));
+          const worldY = roundConversionNumber(addConversionDecimals(transform.y, x * sine + y * cosine));
+          return [finite(worldX, id, 'points'), finite(worldY, id, 'points')];
+        });
+        document.structure.push({kind:'polyline', id, ...blueprintLabel(item), points});
+        sceneById.set(id, lineAppearance(item, shown, ownerAlpha));
+        continue;
+      }
       const grid = item.type === 'grid';
       if (!grid && !['item', 'rect', 'text', 'image'].includes(item.type)) {
         loss(id, 'type', 'unsupported authored shape');
@@ -600,20 +628,7 @@ export function convertBlueprint(data, options = {}) {
     document.structure.push({kind:'connection', id:item.id, ...blueprintLabel(item), links,
       ...(Object.keys(attributes).length ? {attributes} : {})});
     connections.set(item.id, {display: attributes.display, parent});
-    const style = item.style ?? {};
-    const lineAlpha = roundConversionNumber(multiplyConversionDecimals(ownerAlpha,Number(style.opacity ?? style.alpha ?? 1)));
-    sceneById.set(item.id, {
-      ref: item.id,
-      ...(shown ? {} : {visible: false}),
-      definition: {
-        kind: 'line',
-        color: resolveColor(style.color ?? options.lineColor ?? '#9EB3C3'),
-        width: style.width ?? 1,
-        cap: style.cap ?? 'butt',
-        join: style.join ?? 'miter',
-        ...(lineAlpha !== 1 ? {alpha: lineAlpha} : {}),
-      },
-    });
+    sceneById.set(item.id, lineAppearance(item, shown, ownerAlpha));
   }
   const logicalParents = new Map();
   const logicalIdsByPath = new Map();

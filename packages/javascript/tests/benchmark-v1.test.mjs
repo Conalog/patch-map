@@ -60,6 +60,8 @@ test('monitor workload finds the canonical bar without changing paint order',()=
 
 test('stored benchmark retains sparse row order, runtime updates, text definition sharing and original document',()=>{
   const fixture=storedFixture();
+  fixture.document.structure.push({id:'guide', kind:'polyline', points:[[-500,0],[500,8]]});
+  fixture.document.appearance.layoutView.scene.push({ref:'guide', kind:'line', width:1});
   const original=structuredClone(fixture);
   const doubled=duplicateScene(fixture);
   assert.deepEqual(fixture,original);
@@ -76,6 +78,8 @@ test('stored benchmark retains sparse row order, runtime updates, text definitio
   assert.ok(core.object('copy2/G.1.2').x>core.object('G.1.2').x);
   assert.deepEqual(core.structure.get('copy2/S').links,[{source:'copy2/G.0.0',target:'copy2/G.1.2'}]);
   assert.deepEqual(core.structure.get('copy2/H'),{kind:'hierarchy',id:'copy2/H',source:'copy2/I',target:'copy2/S'});
+  assert.deepEqual(core.structure.get('copy2/guide').points, [[900,0],[1900,8]]);
+  assert.equal(core.objects.get('copy2/guide').appearance.style.width,1);
   assert.deepEqual(doubled.document.appearance.treeView.roots,['I','copy2/I']);
   assert.equal(doubled.document.appearance.treeView.nodes[1].ref,'copy2/S');
   core.objects.updateMany(data.initial);

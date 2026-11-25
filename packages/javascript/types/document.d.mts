@@ -1,4 +1,4 @@
-import type {Bounds, CellCoordinate, Coordinate, Placement, StructureDocument} from './headless.mjs';
+import type {Bounds, CellCoordinate, Placement, StructureDocument} from './headless.mjs';
 
 export interface ObjectPatch {
   elements?: readonly ElementPatch[];
@@ -164,20 +164,13 @@ type LineReference = {
   color?: never; width?: never; cap?: never; join?: never; alpha?: never;
 };
 
-type ConnectionEntry = {ref: string; visible?: boolean} & (
+/** Line presentation for a structural connection or polyline. */
+type LineSceneEntry = {ref: string; visible?: boolean} & (
   | LineReference & {kind?: never}
   | LineDefinition & {definition?: never; overrides?: never}
 );
 
-export type PolylineEntry = {
-  id: string;
-  kind: 'polyline';
-  points: readonly Coordinate[];
-  visible?: boolean;
-} & (LineReference | LineStyle & {definition?: never; overrides?: never});
-
-/** Object presentations reference structure; only coordinate polylines are standalone. */
-export type SceneEntry = ObjectSceneEntry | GridChildrenEntry | ConnectionEntry | PolylineEntry;
+export type SceneEntry = ObjectSceneEntry | GridChildrenEntry | LineSceneEntry;
 
 export interface LayoutView {
   scene: readonly SceneEntry[];
