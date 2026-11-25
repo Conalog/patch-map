@@ -133,7 +133,9 @@ export function uploadAtlasTexture(renderer, texture) {
     .then(errors => submitted && errors.every(error => error === null));
 }
 
-export function rectangleLayer(labelMap = null, {time = uniform(0), zoom = uniform(1), dimMultiplier = uniform(1)} = {}, imageMaps = []) {
+export function rectangleLayer(labelMap = null, {
+  time = uniform(0), zoom = uniform(1), dimMultiplier = uniform(1), strokeQuads = false,
+} = {}, imageMaps = []) {
   const material = new MeshBasicNodeMaterial(orderedLayer);
   const bounds = attribute('rectBounds', 'vec4');
   const shape = attribute('rectShape', 'vec4');
@@ -143,10 +145,18 @@ export function rectangleLayer(labelMap = null, {time = uniform(0), zoom = unifo
   const height = mix(bounds.w, timing.x, progress);
   const x = positionGeometry.x.mul(bounds.z);
   const y = positionGeometry.y.mul(height).negate().add(timing.y.mul(progress));
-  material.positionNode = vec3(bounds.xy.add(vec2(
+  const rectanglePosition = bounds.xy.add(vec2(
     x.mul(shape.y).sub(y.mul(shape.x)),
     x.mul(shape.x).add(y.mul(shape.y)),
-  )), 0);
+  ));
+  let position = rectanglePosition;
+  if (strokeQuads) {
+    const u = positionGeometry.x.add(.5);
+    const v = positionGeometry.y.add(.5);
+    const strokePosition = mix(mix(timing.xy, shape.xy, u), mix(bounds.xy, bounds.zw, u), v);
+    position = shape.z.lessThan(0).select(strokePosition, rectanglePosition);
+  }
+  material.positionNode = vec3(position, 0);
 
   // Positive widths mark selection outlines. Measure their edge distance in CSS pixels.
   // Filled rectangles (0), labels (-1), and image slots (-2/-3) retain their tags.
@@ -165,7 +175,8 @@ export function rectangleLayer(labelMap = null, {time = uniform(0), zoom = unifo
   const stroke = mix(float(1), smoothstep(shapeStyle.y.negate().sub(aa), aa.sub(shapeStyle.y), distance),
     step(.0001, shapeStyle.y));
   const outline = smoothstep(border.a.negate().sub(aa), aa.sub(border.a), distance).mul(step(.0001, border.a));
-  const rectangle = vec4(sRGBTransferOETF(mix(fill.rgb, border.rgb, outline)), alpha.mul(coverage).mul(stroke));
+  const fillCoverage = strokeQuads ? shapeStyle.x.lessThan(0).select(1, coverage) : coverage;
+  const rectangle = vec4(sRGBTransferOETF(mix(fill.rgb, border.rgb, outline)), alpha.mul(fillCoverage).mul(stroke));
   const labelUV = uv().mul(border.zw).add(border.xy);
   let label = labelMap ? texture(labelMap, labelUV) : null;
   if (labelMap?.userData.glyphAtlas) {
@@ -200,7 +211,7 @@ export function rectangleLayer(labelMap = null, {time = uniform(0), zoom = unifo
     material.colorNode = mix(material.colorNode, color, float(shapeStyle.y.equal(-2 - index)));
     return image;
   });
-  return {material, time, zoom, dimMultiplier, label, images};
+  return {material, time, zoom, dimMultiplier, label, images, strokeQuads};
 }
 
 export function textureLayer(source, dimMultiplier) {

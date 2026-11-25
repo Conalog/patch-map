@@ -18,6 +18,7 @@ import {createSelectionModel} from './selection-model.mjs';
 import {createSelectionPicker} from './selection-picking.mjs';
 import {createSelectionPointer, selectionInteraction} from './selection-pointer.mjs';
 import {createViewHighlight} from './view-highlight.mjs';
+import {appendLineStroke, connectionStrokePaths} from './line-stroke.mjs';
 import {canInterpolateHeightOnGpu, gpuHeightProgress, heightProgress} from './height-motion.mjs';
 
 const layer = {side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false};
@@ -386,12 +387,21 @@ export function mountViewer(container, options = {}, diagnostics) {
           if (element.definition.kind === 'text') labels.push({node, element, index});
         }
       } else {
-        const lines = entry.type === 'relation'
-          ? core.structure.get(entry.id).links
-          : entry.style.points.slice(1).map((point, i) => ({a: entry.style.points[i], b: point}));
-        const radius = entry.style.cap === 'round' ? (entry.style.width ?? 1) / 2 : 0;
-        const meshes = lines.map(() => meshFor(rectMaterial(entry.style.color, radius, entry.style.alpha ?? 1), group));
-        nodes.set(entry.id, {...entry, group, lines, meshes});
+        const links = entry.type === 'relation' ? core.structure.get(entry.id).links : null;
+        const points = entry.style.points;
+        if (links ? links.length > 1 : points.length > 2) {
+          const material = new THREE.MeshBasicMaterial({...layer, color: entry.style.color ?? '#ffffff',
+            opacity: entry.style.alpha ?? 1});
+          const stroke = meshFor(material, group, 'stroke');
+          stroke.userData.strokeQuads = [];
+          const paths = links ? connectionStrokePaths(links) : null;
+          nodes.set(entry.id, {...entry, group, stroke, paths});
+        } else {
+          const line = links ? links[0] : {a: points[0], b: points[1]};
+          const radius = entry.style.cap === 'round' ? (entry.style.width ?? 1) / 2 : 0;
+          const mesh = meshFor(rectMaterial(entry.style.color, radius, entry.style.alpha ?? 1), group);
+          nodes.set(entry.id, {...entry, group, line, mesh});
+        }
       }
       dirty.add(entry.id);
     }
@@ -779,15 +789,30 @@ export function mountViewer(container, options = {}, diagnostics) {
 
   function refreshLines(node) {
     node.group.visible = node.style.visible !== false;
-    for (const [index, line] of node.lines.entries()) {
-      const a = line.source ? center(line.source) : {x: line.a[0], y: line.a[1]};
-      const b = line.target ? center(line.target) : {x: line.b[0], y: line.b[1]};
-      const mesh = node.meshes[index];
-      mesh.visible = Boolean(a && b);
-      if (!mesh.visible) {
-        batches.invalidate(mesh);
-        continue;
+    if (node.stroke) {
+      const quads = node.stroke.userData.strokeQuads;
+      quads.length = 0;
+      if (node.group.visible) {
+        if (node.paths) {
+          for (const {ids, closed} of node.paths) {
+            const points = ids.map(id => {
+              const point = center(id);
+              return point ? [point.x, point.y] : null;
+            });
+            appendLineStroke(quads, points, node.style, closed);
+          }
+        } else {
+          appendLineStroke(quads, node.style.points, node.style);
+        }
       }
+      batches.invalidate(node.stroke);
+      return;
+    }
+    const {line, mesh} = node;
+    const a = line.source ? center(line.source) : {x: line.a[0], y: line.a[1]};
+    const b = line.target ? center(line.target) : {x: line.b[0], y: line.b[1]};
+    mesh.visible = Boolean(a && b);
+    if (mesh.visible) {
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const length = Math.hypot(dx, dy);
@@ -796,8 +821,8 @@ export function mountViewer(container, options = {}, diagnostics) {
       mesh.position.set((a.x + b.x) / 2, (a.y + b.y) / 2, 0);
       mesh.rotation.z = Math.atan2(dy, dx);
       mesh.scale.set(renderedLength, -width, 1);
-      batches.invalidate(mesh);
     }
+    batches.invalidate(mesh);
   }
 
   function applyCamera() {

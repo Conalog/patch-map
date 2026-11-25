@@ -5,6 +5,7 @@ import {
 } from '../src/conversion-precision.mjs';
 import chroma from 'chroma-js';
 import {createDocumentCore} from '../src/core.mjs';
+import {connectionStrokePaths} from '../src/line-stroke.mjs';
 import {BlueprintPercentage, blueprintFrame, blueprintRotation, hasBlueprintScale, normalizeBlueprintFrame} from '../src/blueprint-frame.mjs';
 import {frameAnchors} from '../src/element-geometry.mjs';
 import {blueprintText, blueprintTextColor} from '../src/blueprint-text.mjs';
@@ -253,11 +254,9 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
     if (ownerAlpha > 1 || (styleOpacity ?? 1) > 1) fail(id,'style.opacity','expected opacity at most 1');
     const alpha = roundConversionNumber(authoredAlpha);
     if (alpha !== 1 || styleOpacity !== undefined) definition.alpha = alpha;
-    if (definition.join !== 'round') loss(id,'style.join',`Stored ${definition.join} join; current renderer draws independent segments without that join geometry`);
-    if (definition.join === 'round' && definition.cap !== 'round' && links.length > 1) {
-      loss(id,'style.join','Stored round joins with non-round caps can differ because the current renderer draws separate capped segments');
+    if (alpha < 1 && links.length > 1 && connectionStrokePaths(links).length > 1) {
+      loss(id,'style.opacity','Separate translucent branches can composite darker where they overlap');
     }
-    if (compareConversionDecimals(authoredAlpha,1) < 0) loss(id,'style.opacity','Translucent segments overlap at joints and can composite darker than a single legacy joined path');
     sceneEntries.set(id,{ref:id,...definition,visible:record.show !== false});
   }
   const allIds = new Set([...inputIds,...occupied]);

@@ -87,6 +87,47 @@ function makeRun(plane, material) {
     lastChange = Math.max(lastChange, index);
   }
 
+  function reserve(additional) {
+    const index = count;
+    count += additional;
+    if (count <= capacity) return index;
+    capacity = Math.max(16, capacity);
+    while (capacity < count) capacity *= 2;
+    const geometry = new THREE.InstancedBufferGeometry().copy(plane);
+    const values = new Float32Array(capacity * stride);
+    if (buffer) values.set(buffer.array);
+    buffer = new THREE.InstancedInterleavedBuffer(values, stride).setUsage(THREE.DynamicDrawUsage);
+    for (const [index, name] of names.entries()) {
+      geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(buffer, 4, index * 4));
+    }
+    geometry.setAttribute('dimBackground', new THREE.InterleavedBufferAttribute(buffer, 1, dimOffset));
+    mesh.geometry.dispose();
+    mesh.geometry = geometry;
+    return index;
+  }
+
+  function writeStroke(index, {material, userData: {strokeQuads}}) {
+    const values = buffer.array;
+    const {color, opacity} = material;
+    let offset = index * stride;
+    for (let point = 0; point < strokeQuads.length; point += 8, offset += stride) {
+      // A negative radius marks four explicit corners encoded in the existing
+      // bounds, shape and timing attributes.
+      for (let i = 0; i < 6; i++) values[offset + i] = strokeQuads[point + i];
+      values[offset + 6] = -1;
+      values[offset + 7] = 0;
+      values[offset + 8] = color.r;
+      values[offset + 9] = color.g;
+      values[offset + 10] = color.b;
+      values[offset + 11] = opacity;
+      values.fill(0, offset + 12, offset + stride);
+      values[offset + 16] = strokeQuads[point + 6];
+      values[offset + 17] = strokeQuads[point + 7];
+    }
+    firstChange = Math.min(firstChange, index);
+    lastChange = Math.max(lastChange, offset / stride - 1);
+  }
+
   return {
     mesh,
     begin(order) {
@@ -95,23 +136,16 @@ function makeRun(plane, material) {
       mesh.visible = true;
     },
     push(frame, entry, glyph) {
-      if (count === capacity) {
-        capacity = Math.max(16, capacity * 2);
-        const geometry = new THREE.InstancedBufferGeometry().copy(plane);
-        const values = new Float32Array(capacity * stride);
-        if (buffer) values.set(buffer.array);
-        buffer = new THREE.InstancedInterleavedBuffer(values, stride).setUsage(THREE.DynamicDrawUsage);
-        for (const [index, name] of names.entries()) {
-          geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(buffer, 4, index * 4));
-        }
-        geometry.setAttribute('dimBackground', new THREE.InterleavedBufferAttribute(buffer, 1, dimOffset));
-        mesh.geometry.dispose();
-        mesh.geometry = geometry;
-      }
-      const index = count++;
+      const index = reserve(1);
       write(index, frame, entry, glyph);
       return index;
     },
+    pushStroke(source, count) {
+      const index = reserve(count);
+      writeStroke(index, source);
+      return index;
+    },
+    writeStroke,
     write,
     setSelectionOutlineSize(index, width, height) {
       const offset = index * stride;
@@ -147,8 +181,9 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
   const imageBlocks = new Map();
   const zoomDependentBlocks = new Set();
   const retiredImages = new Set();
+  const atlasLayers = [];
   let retirementTimer;
-  let atlasLayer;
+  let strokeRectangles;
   let preparedZoom = 1;
   const frame = {};
 
@@ -162,6 +197,7 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
       blocks.push(block);
       pendingBlocks.add(block);
     }
+    if (kind === 'stroke') block.hasStroke = true;
     const entry = {source, kind, block, dimsWithBackground, map: null, reserved: 0, glyphCount: 0, active: false, alias: null, run: null};
     block.entries.push(entry);
     entries.set(source, entry);
@@ -181,7 +217,13 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
   function invalidate(source) {
     const entry = entries.get(source);
     const block = entry.block;
-    if (entry.kind === 'text') {
+    if (entry.kind === 'stroke') {
+      const count = source.userData.strokeQuads.length / 8;
+      if (count !== entry.strokeCount) {
+        entry.strokeCount = count;
+        block.rebuild = true;
+      }
+    } else if (entry.kind === 'text') {
       if (entry.glyphCount !== entry.reserved) {
         entry.glyphCount = entry.reserved;
         block.rebuild = true;
@@ -383,15 +425,26 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
     block.rebuild = true;
   }
 
+  function rectangleMaterial(block) {
+    if (!block.hasStroke) return rectangles;
+    strokeRectangles ??= rectangleLayer(null, {...rectangles, strokeQuads: true});
+    return strokeRectangles;
+  }
+
+  function atlasMaterial(block, map) {
+    const index = block.hasStroke ? 1 : 0;
+    return atlasLayers[index] ??= rectangleLayer(map, rectangleMaterial(block));
+  }
+
   function imageMaterial(block, base) {
     if (!block.imagePalette.length) return base.material;
     let layer = block.imageLayers.get(base);
     if (!layer) {
       const map = base.label?.value ?? null;
-      const key = `${map?.id ?? -1}:${block.imagePalette.map(image => image.id).join(':')}`;
+      const key = `${base.strokeQuads}:${map?.id ?? -1}:${block.imagePalette.map(image => image.id).join(':')}`;
       layer = imageLayers.get(key);
       if (!layer) {
-        layer = rectangleLayer(map, rectangles, block.imagePalette);
+        layer = rectangleLayer(map, base, block.imagePalette);
         layer.key = key;
         layer.blocks = 0;
         imageLayers.set(key, layer);
@@ -436,29 +489,35 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
     // ordinary label layer releases its last reference to that texture.
     releaseImageLayers(block);
     if (block.imagePalette.length) block.rebuild = true;
-    if (block.mixed && block.mixed !== atlasLayer && --block.mixed.blocks === 0) {
-      mixedLayers.delete(previous);
+    if (block.mixed && !previous.userData.glyphAtlas && --block.mixed.blocks === 0) {
+      mixedLayers.delete(block.mixed.key);
       block.mixed.label.value = null;
       block.mixed.material.dispose();
     }
     block.mixed = null;
     if (map?.userData.glyphAtlas) {
-      atlasLayer ??= rectangleLayer(map, rectangles);
-      block.mixed = atlasLayer;
+      block.mixed = atlasMaterial(block, map);
     } else if (map) {
-      block.mixed = mixedLayers.get(map);
+      const key = `${!!block.hasStroke}:${map.id}`;
+      block.mixed = mixedLayers.get(key);
       if (!block.mixed) {
-        block.mixed = rectangleLayer(map, rectangles);
+        block.mixed = rectangleLayer(map, rectangleMaterial(block));
+        block.mixed.key = key;
         block.mixed.blocks = 0;
-        mixedLayers.set(map, block.mixed);
+        mixedLayers.set(key, block.mixed);
       }
       block.mixed.blocks++;
     }
-    for (const run of block.runs) run.mesh.material = block.mixed?.material ?? rectangles.material;
+    for (const run of block.runs) run.mesh.material = (block.mixed ?? rectangleMaterial(block)).material;
   }
 
   function writeEntry(entry, append) {
     const {run, source} = entry;
+    if (entry.kind === 'stroke') {
+      if (append) entry.index = run.pushStroke(source, entry.strokeCount);
+      else run.writeStroke(entry.index, source);
+      return;
+    }
     place(source, frame, entry.map?.userData.labelRegion);
     const glyphs = source.userData.glyphLabel?.glyphs;
     if (!glyphs) {
@@ -504,24 +563,25 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
   function rebuild(block) {
     let activeRun = null;
     let runIndex = 0;
+    const baseRectangles = rectangleMaterial(block);
     for (const entry of block.entries) {
       const {source} = entry;
+      if (entry.kind === 'stroke' && !entry.strokeCount) {
+        entry.run = null;
+        continue;
+      }
       const region = entry.kind === 'image' && entry.useAtlas ? imageAtlas?.get(entry.map) : undefined;
       const imageSlot = entry.kind === 'image' ? block.imagePalette.indexOf(region?.texture ?? entry.map) : -1;
       entry.imageSlot = imageSlot < 0 ? undefined : imageSlot;
       entry.imageRegion = imageSlot < 0 ? undefined : region;
       const labelSlot = entry.kind === 'text' && block.labelSlots && (!entry.map || entry.map === block.mixed?.label.value);
-      if (entry.kind === 'rect' || labelSlot || entry.glyphCount || imageSlot >= 0) {
+      if (entry.kind === 'rect' || entry.kind === 'stroke' || labelSlot || entry.glyphCount || imageSlot >= 0) {
         entry.active = false;
         if (entry.alias?.visible) {
           entry.alias.visible = false;
           entry.texture.sync(null);
         }
-        let base = block.mixed ?? rectangles;
-        if (entry.glyphCount) {
-          atlasLayer ??= rectangleLayer(entry.map, rectangles);
-          base = atlasLayer;
-        }
+        const base = entry.glyphCount ? atlasMaterial(block, entry.map) : block.mixed ?? baseRectangles;
         const material = imageMaterial(block, base);
         if (!activeRun || activeRun.mesh.material !== material) {
           activeRun = block.runs[runIndex];
@@ -626,11 +686,13 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
       }
       for (const layer of mixedLayers.values()) layer.material.dispose();
       mixedLayers.clear();
-      if (atlasLayer) {
-        atlasLayer.label.value = null;
-        atlasLayer.material.dispose();
-        atlasLayer = undefined;
+      for (const layer of atlasLayers) if (layer) {
+        layer.label.value = null;
+        layer.material.dispose();
       }
+      atlasLayers.length = 0;
+      strokeRectangles?.material.dispose();
+      strokeRectangles = undefined;
       rectangles.material.dispose();
       imageBlocks.clear();
       zoomDependentBlocks.clear();

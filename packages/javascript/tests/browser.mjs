@@ -11,6 +11,7 @@ import {verifyOffscreenRetention} from './offscreen.mjs';
 import {verifyOrderedImages} from './ordered-images.mjs';
 import {verifyRuntimeStyles} from './runtime-styles-browser.mjs';
 import {verifyElementOpacity} from './element-opacity-browser.mjs';
+import {verifyLineStrokes} from './line-stroke-browser.mjs';
 import {verifyOrderedLabels} from './ordered-labels.mjs';
 import {verifyGlyphLabels} from './glyph-labels.mjs';
 import {verifyGlyphResources} from './glyph-resources.mjs';
@@ -783,6 +784,8 @@ try{
  const orderedImages = await verifyOrderedImages(page);
  const runtimeStyles = await verifyRuntimeStyles(page);
  const elementOpacity = await verifyElementOpacity(page);
+ const {image: lineStrokeImage, ...lineStrokes} = await verifyLineStrokes(page);
+ await fs.writeFile(path.join(artifactDir,'line-joins.png'), Buffer.from(lineStrokeImage.split(',')[1], 'base64'));
  const orderedLabels = await verifyOrderedLabels(page);
  const glyphResources = await verifyGlyphResources(page);
  const glyphLabels = await verifyGlyphLabels(page);
@@ -800,5 +803,5 @@ try{
  const kuchinashi=process.env.PATCHMAP_TEST_SCENE
    ? await verifyConvertedSample(page,new URL(process.env.PATCHMAP_TEST_SCENE,baseURL).href) : undefined;
  assert.deepEqual(errors,[]);
- const result={convertedVariants,convertedStructureObjects,viewerInterface,publication,lifecycle,failures,queue,ownership,backendLifetime,reentry,offscreen,orderedImages,runtimeStyles,elementOpacity,orderedLabels,glyphLabels,glyphResources,textLayout,autoTextFrames,schemaGeometry,schemaHit,schemaImages,camera,selectionGestures,viewHighlight,kuchinashi,browser:browser.version(),initial,afterInteraction:state,pixel,colorPixel,disposed:true,pageErrors:errors,scope:'Small viewer correctness and optional actual-map sample', actual, mode};await fs.writeFile(path.join(artifactDir,'browser-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({pass:true,browser:result.browser,pixel,colorPixel,frames}));
+ const result={convertedVariants,convertedStructureObjects,viewerInterface,publication,lifecycle,failures,queue,ownership,backendLifetime,reentry,offscreen,orderedImages,runtimeStyles,elementOpacity,lineStrokes,orderedLabels,glyphLabels,glyphResources,textLayout,autoTextFrames,schemaGeometry,schemaHit,schemaImages,camera,selectionGestures,viewHighlight,kuchinashi,browser:browser.version(),initial,afterInteraction:state,pixel,colorPixel,disposed:true,pageErrors:errors,scope:'Small viewer correctness and optional actual-map sample', actual, mode};await fs.writeFile(path.join(artifactDir,'browser-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({pass:true,browser:result.browser,pixel,colorPixel,frames}));
 }finally{await browser.close();}

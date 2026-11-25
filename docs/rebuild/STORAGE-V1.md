@@ -122,6 +122,8 @@ const definitions = {panel, wire:{kind:'line', color:'#276fa1', width:3, cap:'ro
 
 좌표 선과 결선은 배치도에서 인라인 선 스타일을 쓰거나 `{ref:'boundary', definition:'wire'}`처럼 공유 선 정의를 참조한다. 이전에 scene에 직접 저장한 좌표 선은 [구조와 표현을 연결하는 형식](#structure와-appearance의-경계)으로 옮긴다. 결선은 구조의 `connection`을 참조하며 배치된 끝점만 그린다. 숨긴 객체의 구조·계층·다른 뷰 표현은 유지된다.
 
+선 스타일의 `join`은 두 구간이 이어지는 꼭짓점 모양이다. `round`는 둥글게, `bevel`은 직선으로 잘라, `miter`는 바깥 윤곽의 교점까지 뾰족하게 그린다. 기본값은 `miter`다. 꼭짓점에서 뾰족한 팁까지의 거리가 선폭 절반의 네 배를 넘으면 `bevel`을 적용한다. 결선은 같은 끝점 ID에 연결된 링크가 둘일 때 이어서 그린다. 분기점과 미배치 끝점에서는 경로를 나누고 열린 경로 끝에 `cap`을 적용한다. 닫힌 경로는 시작점에서도 `join`을 적용한다. 하나로 이어진 경로의 교차 영역에는 `alpha`를 한 번 적용한다.
+
 변환기의 `type:'polyline'` 입력은 로컬 `points`에 항목과 부모의 이동·회전을 적용해 도면 좌표를 만든다. 순서와 표시 여부를 보존하며 결선과 같은 방법으로 인라인 선 스타일을 쓰거나 공통 정의를 참조한다.
 
 변환된 스트링 결선은 `attributes.display:'string'`을 유지하고 `attributes.color`와 `attributes.parent`를 생략한다. 선 색은 appearance에 저장하며 원본 부모 참조는 hierarchy를 생성할 때 사용한다. 결선의 일반 속성도 구조 조회에서 읽으며, 변환기는 위치·각도·alpha·label을 속성에서 제거하고 나머지 metadata를 풀어 보존한다. 독립 사각형과 텍스트의 `attributes.display`는 각각 `rect`, `text`로 저장한다. 값이 없는 `attributes`는 저장하지 않는다. 독립 이미지의 요소 ID는 `image`, 독립 사각형의 요소 ID는 `rect`이며 객체 내부의 `icon`, `background` 역할은 유지한다. 서비스는 반환된 componentBindings의 요소 ID를 사용한다.

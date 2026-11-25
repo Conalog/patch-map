@@ -282,12 +282,12 @@ test('inactive hide retains generated cells and uses sparse visibility exception
   assert.deepEqual(convertKuchinashiV1(source).document.structure[0].emptyCells,[[0,0]]);
 });
 
-test('migration reports joined translucent path limitations and rejects unsupported geometry explicitly',()=>{
+test('migration retains translucent line style and rejects unsupported item geometry explicitly',()=>{
   const source=fixture();
   source[2].style.join='bevel';
   source[2].style.opacity=.5;
   const result=convertKuchinashiV1(source);
-  assert.deepEqual(result.losses.map(row=>row.field),['style.join','style.opacity']);
+  assert.deepEqual(result.losses.map(row=>row.field),[]);
   assert.equal(result.document.appearance.layoutView.scene[2].alpha,.5);
   source[0].item.components[0].attrs={angle:30};
   assert.throws(()=>convertKuchinashiV1(source),/G.components.0.attrs.*rotation/);
@@ -341,13 +341,15 @@ test('arbitrary IDs and authored icon order preserve safe dictionaries and URL-t
   assert.ok(!result.losses.some(row=>row.field.endsWith('.opacity')));
 });
 
-test('round join with butt caps is reported when separate segments share endpoints',()=>{
+test('migration retains round joins with butt caps along a continuous connection',()=>{
   const source=fixture();
   source[0].cells=[[1,1,1]];
   source[2].links=[{source:'G.0.0',target:'G.0.1'},{source:'G.0.1',target:'G.0.2'}];
   source[2].style.cap='butt';
   const result=convertKuchinashiV1(source);
-  assert.ok(result.losses.some(row=>row.field==='style.join'&&row.reason.includes('non-round caps')));
+  assert.equal(result.document.appearance.layoutView.scene[2].join,'round');
+  assert.equal(result.document.appearance.layoutView.scene[2].cap,'butt');
+  assert.ok(!result.losses.some(row=>row.field==='style.join'));
 });
 
 if (process.env.PATCHMAP_KUCHINASHI_SOURCE) {

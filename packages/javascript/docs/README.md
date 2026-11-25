@@ -330,6 +330,11 @@ for example `{ref: 'boundary', definition: 'line1'}`. Reference and inline
 style fields are mutually exclusive. Definitions resolve when opening a view;
 changing the source document does not modify an already open viewer.
 
+`join` shapes each continuous turn in polylines and connections. Use `round`
+for a rounded corner, `bevel` for a clipped corner, or `miter` for a pointed
+corner. See the [v1 line style contract](../../../docs/rebuild/STORAGE-V1.md#두-뷰의-표현)
+for defaults, sharp turns and connection branches.
+
 ## Updating objects
 
 Use `viewer.objects.update(objectId, patch)` for one logical ID,
@@ -619,7 +624,7 @@ Live backend switching, full alpha round-trip conversion, editing/Undo and grid 
 are out of the local scope, along with
 shape-general geometry, overflow/image-alpha precise hit, relation selection,
 public editor transactions, shared-definition replacement, SVG editor,
-custom font registration, general miter/bevel joins, asset retry policy or long-run leak
+custom font registration, asset retry policy or long-run leak
 qualification. The local tarball passes strict TypeScript checks in a fresh
 NodeNext project and a Bundler project. The same consumer runs structure and
 conversion in Node and renders in Chrome WebGL2. Registry release qualification
