@@ -74,13 +74,9 @@ export type BlueprintInput =
   | BlueprintChildren
   | {data: readonly BlueprintEntry[] | BlueprintChildren};
 
-export interface ConversionLoss {
-  id: string;
-  field: string;
-  reason: string;
-}
-
 export interface ComponentStyle extends Pick<TextElement, 'fitAlign'> {
+  /** Explicit ID of the element authored by this component. */
+  elementId?: string;
   font?: {size: TextSize};
   wrap?: TextWrap;
   overflow?: TextOverflow;
@@ -90,8 +86,8 @@ export interface ComponentStyle extends Pick<TextElement, 'fitAlign'> {
   imageVariants?: readonly {
     source: string | BlueprintImageSource;
     frame?: ElementFrame;
+    elementId?: string;
   }[];
-  losses?: readonly Omit<ConversionLoss, 'id'>[];
 }
 
 export interface ConvertOptions {
@@ -100,28 +96,7 @@ export interface ConvertOptions {
   resolveColor?: (value: unknown) => BlueprintColor;
   resolveImage?: (key: string) => string | null | undefined;
   lineColor?: BlueprintColor;
-  componentStyle?: (item: BlueprintItem, component: BlueprintComponent) => ComponentStyle | null | undefined;
-}
-
-export interface ComponentBinding extends BlueprintComponent {
-  id: string;
-  /** Primary element ID when conversion emitted a primary element. */
-  elementId?: string;
-  elementIds: string[];
-  frameWidth: number;
-  frameHeight: number;
-  contentWidth: number;
-  contentHeight: number;
-  variants: Record<string, {elementId: string; asset: string}>;
-  imageElementId?: string;
-  textWrap?: TextWrap;
-}
-
-export interface BlueprintTarget extends BlueprintRecord {
-  parentId: string | null;
-  gridIndex?: {row: number; col: number};
-  display: unknown;
-  componentBindings: ComponentBinding[];
+  componentStyle?: (item: BlueprintItem, component: BlueprintComponent, index: number) => ComponentStyle | null | undefined;
 }
 
 export interface ConvertedDocument extends StoredDocument {
@@ -133,11 +108,5 @@ export interface ConvertedDocument extends StoredDocument {
   };
 }
 
-export interface ConversionResult {
-  document: ConvertedDocument;
-  losses: ConversionLoss[];
-  targets: Map<string, BlueprintTarget>;
-}
-
 /** Validates legacy data at the import boundary. Use BlueprintInput to check authored examples. */
-export function convertBlueprint(data: unknown, options?: ConvertOptions): ConversionResult;
+export function convertBlueprint(data: unknown, options?: ConvertOptions): ConvertedDocument;

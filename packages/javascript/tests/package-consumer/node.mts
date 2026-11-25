@@ -1,5 +1,5 @@
 import {convertBlueprint} from '@conalog/patch-map/convert';
-import type {BlueprintInput, ConversionResult} from '@conalog/patch-map/convert';
+import type {BlueprintInput, ConvertedDocument} from '@conalog/patch-map/convert';
 import {createStructure} from '@conalog/patch-map/headless';
 import type {StructureDocument} from '@conalog/patch-map/headless';
 
@@ -13,13 +13,13 @@ const blueprint = {data: {children: [
 ]}} as const satisfies BlueprintInput;
 
 const incoming: unknown = JSON.parse(JSON.stringify(blueprint));
-const converted: ConversionResult = convertBlueprint(incoming, {
+const converted: ConvertedDocument = convertBlueprint(incoming, {
   palette: {primary: {default: '#1565aa'}},
   componentStyle: (item, component) => item.size === 20 && component.type === 'text'
     ? {font: {size: 9}, fitAlign: 'left-top'}
     : undefined,
 });
-const document: StructureDocument = converted.document;
+const document: StructureDocument = converted;
 const structure = createStructure(document);
 const cell = structure.get('roof.0.2');
 const wire = structure.get('wire');
@@ -33,22 +33,21 @@ if (cell?.kind !== 'cell' || cell.bounds.width !== 20 || cell.placement.angle !=
     || structure.serialMembersOf('wire')?.join(',') !== 'roof.0.0,roof.0.2') {
   throw new Error('Unexpected grid or connectivity from installed headless and converter exports');
 }
-const roof = converted.document.appearance.layoutView.scene.find(entry => 'ref' in entry && entry.ref === 'roof');
-const guideAppearance = converted.document.appearance.layoutView.scene.find(entry => entry.ref === 'guide');
+const roof = converted.appearance.layoutView.scene.find(entry => 'ref' in entry && entry.ref === 'roof');
+const guideAppearance = converted.appearance.layoutView.scene.find(entry => entry.ref === 'guide');
 if (!guideAppearance || !('kind' in guideAppearance) || guideAppearance.kind !== 'line' || guideAppearance.width !== 2) {
   throw new Error('Unexpected line presentation from installed converter');
 }
 const presentation = roof && 'definition' in roof && roof.definition
-  ? converted.document.appearance.definitions[roof.definition] : roof;
+  ? converted.appearance.definitions[roof.definition] : roof;
 const label = presentation && 'elements' in presentation
   ? presentation.elements?.find(element => element.kind === 'text') : undefined;
 const fontSize = label?.kind === 'text' ? label.font?.size : undefined;
-const primary = converted.document.appearance.palette?.primary;
+const primary = converted.appearance.palette?.primary;
 if (!label || label.kind !== 'text' || label.id !== 'text' || label.alpha !== .5 || fontSize !== 9 || label.text !== 'PV' ||
     typeof primary !== 'object' || primary.default !== '#1565aa' ||
-    converted.targets.get(cell.id)?.componentBindings[1].id !== 'name' ||
-    Object.keys(converted).sort().join(',') !== 'document,losses,targets') {
-  throw new Error('Unexpected text or binding from installed converter');
+    Object.keys(converted).sort().join(',') !== 'appearance,schemaVersion,structure') {
+  throw new Error('Unexpected text or document from installed converter');
 }
 
 const namedKinds: StructureDocument = {schemaVersion:1,structure:[
@@ -59,7 +58,7 @@ const namedKinds: StructureDocument = {schemaVersion:1,structure:[
 ]};
 if(createStructure(namedKinds).get('hierarchy')?.label!=='Membership')throw Error('Installed structural label missing');
 
-const imageTemplate: ConversionResult['document'] = {
+const imageTemplate: ConvertedDocument = {
   schemaVersion:1,structure:[{id:'device',kind:'object',placement:{x:0,y:0},bounds:{width:40,height:40}}],
   appearance:{assets:{},definitions:{equipment:{elements:[{id:'icon',kind:'image'}]}},layoutView:{scene:[
     {ref:'device',definition:'equipment',overrides:{elements:[{id:'icon',asset:'builtin:device'}]}},

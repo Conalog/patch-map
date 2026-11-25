@@ -218,16 +218,15 @@ test('both converters normalize Pixi reference endpoints before matching or clas
   source.push({id:'single-ref',type:'relations',attrs:{display:'string'},
     links:[{source:{id:'G.0.0'},target:'G.0.0'}]});
   const original = structuredClone(source);
-  for (const convert of [convertBlueprint,convertKuchinashiV1]) {
+  for (const convert of [convertBlueprint, source => convertKuchinashiV1(source).document]) {
     const result = convert(source);
-    const graph = createStructure(result.document);
+    const graph = createStructure(result);
     assert.deepEqual(graph.get('S').links, [
       {source:'G.0.0',target:'G.0.2'},
       {source:'G.0.2',target:'I'},
     ]);
     assert.deepEqual(graph.serialMembersOf('S'), ['G.0.0','G.0.2','I']);
     assert.equal(graph.get('single-ref'),undefined);
-    assert.ok(result.losses.some(row => row.id === 'single-ref' && /single-panel/.test(row.reason)));
     assert.deepEqual(source, original);
   }
 });
@@ -244,8 +243,8 @@ test('both converters preserve general self loops and classify singleton strings
     source.push({id,type:'relations',attrs:{metadata:{display}},links,
       style:{color:'#fff',cap:'round',join:'round'}});
   }
-  for (const convert of [convertBlueprint,convertKuchinashiV1]) {
-    const graph = createStructure(convert(source).document);
+  for (const convert of [convertBlueprint, source => convertKuchinashiV1(source).document]) {
+    const graph = createStructure(convert(source));
     assert.equal(graph.get('single'),undefined);
     assert.deepEqual(graph.get('grid-loop').links,[gridLoop]);
     assert.deepEqual(graph.get('item-loop').links,[itemLoop]);
@@ -256,7 +255,7 @@ test('both converters preserve general self loops and classify singleton strings
   const only = ['G','single','grid-loop','mixed'];
   const subset = convertKuchinashiV1(source,{}, {only});
   const fromGeneric = convertBlueprint(source.filter(row => only.includes(row.id)));
-  for (const {document} of [subset,fromGeneric]) {
+  for (const document of [subset.document,fromGeneric]) {
     const graph = createStructure(document);
     assert.equal(graph.get('single'),undefined);
     assert.deepEqual(graph.get('mixed').links,[gridLoop]);

@@ -18,8 +18,7 @@ export function conversionAssetHint(owner, component, source) {
   return suffix && !base.endsWith(suffix) ? base+suffix : base;
 }
 
-// Definitions and overrides use the same catalog as the legacy component bindings.
-export function registerConversionAssets(appearance, references) {
+export function registerConversionAssets(appearance, hintsBySource) {
   const stored = new Map();
   function collect(elements) {
     for (const element of elements ?? []) {
@@ -37,16 +36,14 @@ export function registerConversionAssets(appearance, references) {
   const bases = new Map();
   for (const [source,elements] of stored) {
     if (elements.length === 1) continue;
-    const hints = new Set((references.get(source) ?? []).map(record=>record.hint));
-    bases.set(source,hints.size === 1 ? [...hints][0] : 'shared');
+    const hints = hintsBySource.get(source);
+    bases.set(source,hints?.size === 1 ? [...hints][0] : 'shared');
   }
-  const reserved = new Set(bases.values()), used = new Set(), assetBySource = new Map();
+  const reserved = new Set(bases.values()), used = new Set();
   for (const [source,base] of bases) {
     let name = base, suffix = 2;
     while (used.has(name) || (name !== base && reserved.has(name))) name = `${base}${suffix++}`;
-    used.add(name);appearance.assets[name] = {source};assetBySource.set(source,name);
+    used.add(name);appearance.assets[name] = {source};
     for (const element of stored.get(source)) element.asset = name;
   }
-  for (const [source,records] of references)
-    for (const {binding} of records) binding.asset = assetBySource.get(source) ?? source;
 }

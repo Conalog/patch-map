@@ -28,8 +28,7 @@ test('conversion preserves palette keys independently of their default RGB value
     primary:{brand:'#112233',unused:'#000000'},
     status:{alert:{warning:'#112233',unused:'#334455'},unused:'#445566'},
   };
-  const {document, losses} = convertBlueprint(inputs,{palette,lineColor:brand});
-  assert.ok(losses.every(loss => loss.id === 'label'));
+  const document = convertBlueprint(inputs,{palette,lineColor:brand});
   assert.deepEqual(document.appearance.palette, {
     primary:{brand:'#112233'},status:{alert:{warning:'#112233'}},
   });
@@ -49,14 +48,14 @@ test('conversion preserves palette keys independently of their default RGB value
     assert.equal(core.objects.get('e').appearance.style.color,'#228833');
     assert.equal(core.objects.get('f').appearance.style.color,'#112233');
   } finally {core.dispose();}
-  const equalLines = convertBlueprint(inputs.slice(4,6),{palette,lineColor:brand}).document;
+  const equalLines = convertBlueprint(inputs.slice(4,6),{palette,lineColor:brand});
   assert.deepEqual(definitionOf(equalLines,'d').color,{token:brand});
   assert.ok(equalLines.appearance.layoutView.scene.every(entry => entry.overrides === undefined));
   assert.throws(() => convertBlueprint([],{palette:{[brand]:'#112233'}}), /INVALID_PALETTE_KEY:options.palette.primary.brand/);
 });
 
-test('conversion bakes non-identity Pixi color combinations and reports the loss of the token', () => {
-  const {document, losses} = convertBlueprint([
+test('conversion bakes non-identity Pixi color combinations', () => {
+  const document = convertBlueprint([
     {id:'mix',type:'item',components:[
       {id:'shade',type:'bar',source:{fill:'#808080'},tint:'brand'},
       {id:'both',type:'bar',source:{fill:'white'},tint:'brand'},
@@ -69,9 +68,6 @@ test('conversion bakes non-identity Pixi color combinations and reports the loss
   assert.equal(alpha.fill,'#228833');
   assert.equal(alpha.alpha,0.5);
   assert.equal(document.appearance.palette,undefined);
-  assert.deepEqual(losses.map(loss => loss.field),[
-    'components.shade.source.fill','components.both.source.fill','components.alpha.source.fill',
-  ]);
 });
 
 test('conversion keeps a coordinate path in structure and shares its line style with a connection', () => {
@@ -86,8 +82,7 @@ test('conversion keeps a coordinate path in structure and shares its line style 
         style:{color:'#654321', width:3, alpha:.5}},
     ]},
   ];
-  const {document, losses} = convertBlueprint(input);
-  assert.deepEqual(losses, []);
+  const document = convertBlueprint(input);
   assert.deepEqual(document.structure.find(row => row.id === 'boundary'), {
     id:'boundary', kind:'polyline', label:'Boundary', points:[[21,23],[21,33.12],[19,33.12]],
   });
@@ -112,7 +107,7 @@ test('scene omits true defaults while preserving hidden content and selection ex
     {id:'hidden',type:'group',show:false,children:[item('hidden-item'),grid('hidden-grid'),text('hidden-title'),relation('hidden-wire')]},
   ];
   const original = structuredClone(source);
-  const {document} = convertBlueprint(source);
+  const document = convertBlueprint(source);
   const entries = new Map(document.appearance.layoutView.scene.map(row=>[row.ref??row.id,row]));
   for (const id of ['a','b','g','title','wire','background']) assert.equal(Object.hasOwn(entries.get(id),'visible'),false,id);
   for (const id of ['a','b','g','hidden-item','hidden-grid']) assert.equal(Object.hasOwn(entries.get(id),'selectable'),false,id);
@@ -142,7 +137,7 @@ test('conversion omits display defaults but retains authored content, geometry a
     {id:'hidden-status',type:'icon',source:'warning',show:false,tint:'#ff0000',attrs:{alpha:.5}},
   ]}];
   const original=structuredClone(input);
-  const {document}=convertBlueprint(input,{componentStyle:()=>({fitAlign:'center'})});
+  const document=convertBlueprint(input,{componentStyle:()=>({fitAlign:'center'})});
   assert.deepEqual(input,original);
   assert.deepEqual(document.structure[0].placement,{x:0,y:0});
   const elements=Object.fromEntries(definitionOf(document,'p').elements.map(e=>[e.id,e]));
@@ -178,7 +173,7 @@ test('conversion omits display defaults but retains authored content, geometry a
 
 test('one-use definitions inline without changing element IDs while repeated objects and cells share', () => {
   const panel = (fill,radius=0) => ({size:{width:40,height:60}, components:[{type:'background',source:{type:'rect',fill,radius}}]});
-  const {document,targets} = convertBlueprint([
+  const document = convertBlueprint([
     {id:'title',type:'text',text:'Area',style:{fontSize:12}},
     {id:'image',type:'image',source:'/one-use.png',size:{width:100,height:60}},
     {id:'a',type:'item',...panel('#112233')},
@@ -197,7 +192,7 @@ test('one-use definitions inline without changing element IDs while repeated obj
   const core = createDocumentCore(document);
   try {
     for (const [id,field,value] of [['title','text','Changed'],['image','asset','/updated.png']]) {
-      const {elementId} = targets.get(id).componentBindings[0];
+      const {id: elementId} = core.binding(id).elements[0];
       const authored = core.elementValues(id)[elementId][field];
       core.objects.update(id,{elements:[{id:elementId,[field]:value}]});
       assert.equal(core.elementValues(id)[elementId][field],value);
@@ -214,7 +209,7 @@ test('lines share non-color styles and preserve color overrides, hidden state an
   const round = {width:4,cap:'round',join:'round'};
   const line = (id,color,style=round,extra={}) => ({id,type:'relations',style:{...style,color},
     links:[{source:'a',target:'b'}],...extra});
-  const {document} = convertBlueprint([
+  const document = convertBlueprint([
     {id:'a',type:'item'}, {id:'b',type:'item'},
     line('red','#ff0000'), line('green','#00ff00'), line('hidden','#ff0000',round,{show:false}),
     line('wide','#0000ff',{...round,width:8}),
@@ -265,7 +260,7 @@ test('standalone images, labels and rectangles own their placement exactly once'
     ]},
   ];
   const before = structuredClone(children);
-  const {document, losses} = convertBlueprint({data: {children}});
+  const document = convertBlueprint({data: {children}});
   const core = createDocumentCore(document);
   try {
     for (const id of ['roof', 'label', 'box']) {
@@ -286,11 +281,8 @@ test('standalone images, labels and rectangles own their placement exactly once'
     assert.equal(label.appearance.elements[0].wrap,'word');
     assert.equal(label.appearance.elements[0].fill, '#334455');
     assert.equal(label.appearance.elements[0].text, 'Roof');
-    assert.ok(losses.some(entry => entry.id === 'label' && entry.field.endsWith('.fontFamily')));
     const icon = core.objects.get('item').appearance.elements[0];
     assert.deepEqual([icon.frame.x, icon.frame.y], [3, -7]);
-    assert.deepEqual(losses.filter(entry => entry.reason === 'placement scale omitted'),
-      ['roof', 'label', 'box', 'item'].map(id => ({id, field: 'attrs', reason: 'placement scale omitted'})));
     assert.deepEqual(children, before);
   } finally { core.dispose(); }
 });
@@ -303,7 +295,7 @@ test('conversion emits canonical text policies and explicit host overrides witho
     {id:'omitted',type:'text',fontSize:99,text:'Default'},
   ]}];
   const before=structuredClone(source);
-  const {document}=convertBlueprint(source,{componentStyle:(_item,component)=>component.id==='name' ? {
+  const document=convertBlueprint(source,{componentStyle:(_item,component)=>component.id==='name' ? {
     font:{size:10},wrap:'none',overflow:'ellipsis',fitAlign:'left-top',frame:{height:14},fontSize:72,
   } : {}});
   const [name,value,omitted]=definitionOf(document, 'inverter').elements;
@@ -319,20 +311,19 @@ test('conversion emits canonical text policies and explicit host overrides witho
   createDocumentCore(document).dispose();
 });
 
-test('standalone overflow remains distinct from component style overflow and omitted fixed splits are reported',()=>{
-  const {document,losses}=convertBlueprint([
+test('standalone overflow remains distinct from component style overflow and fixed splits are omitted',()=>{
+  const document=convertBlueprint([
     {id:'title',type:'text',text:'A long title',size:{width:40,height:20},overflow:'ellipsis',style:{fontSize:9}},
     {id:'item',type:'item',size:40,components:[{id:'label',type:'text',text:'ABCD',split:2,
       style:{fontSize:10,overflow:'hidden'}}]},
   ]);
   assert.equal(definitionOf(document, 'title').elements[0].overflow,'ellipsis');
   assert.equal(definitionOf(document, 'item').elements[0].overflow ?? 'clip','clip');
-  assert.ok(losses.some(row=>row.id==='item'&&row.field==='components.label.split'));
   createDocumentCore(document).dispose();
 });
 
 test('Pixi text components use tint, default to white, and preserve numeric black',()=>{
-  const {document}=convertBlueprint([{id:'item',type:'item',size:40,components:[
+  const document=convertBlueprint([{id:'item',type:'item',size:40,components:[
     {id:'tint',type:'text',text:'A',tint:'#00ff00',style:{fill:'#ff0000'}},
     {id:'black',type:'text',text:'B',tint:0,style:{fill:'#ff0000'}},
     {id:'fill',type:'text',text:'C',style:{fill:'#ff0000'}},
@@ -347,25 +338,24 @@ test('Pixi text components use tint, default to white, and preserve numeric blac
 
 test('unsupported standalone style overflow is not imported over the top-level setting',()=>{
   const cases=[
-    ['omitted',undefined,'ellipsis','clip',true],
-    ['visible','visible','hidden','clip',true],
-    ['hidden','hidden','ellipsis','clip',false],
-    ['ellipsis','ellipsis','hidden','ellipsis',false],
+    ['omitted',undefined,'ellipsis','clip'],
+    ['visible','visible','hidden','clip'],
+    ['hidden','hidden','ellipsis','clip'],
+    ['ellipsis','ellipsis','hidden','ellipsis'],
   ];
   const source=cases.map(([id,overflow,styleOverflow])=>({id,type:'text',text:'A long title',size:{width:40,height:20},
     ...(overflow===undefined ? {} : {overflow}),style:{fontSize:9,overflow:styleOverflow}}));
   const before=structuredClone(source);
-  const {document,losses}=convertBlueprint(source);
-  for(const [id,,,overflow,loss] of cases) {
+  const document=convertBlueprint(source);
+  for(const [id,,,overflow] of cases) {
     assert.equal(definitionOf(document, id).elements[0].overflow ?? 'clip',overflow);
-    assert.equal(losses.some(row=>row.id===id&&row.field==='components.content.style.overflow'),loss);
   }
   assert.deepEqual(source,before);
   createDocumentCore(document).dispose();
 });
 
 test('standalone text keeps structure identity with bounded or natural content frames',()=>{
-  const {document,losses,targets}=convertBlueprint([
+  const document=convertBlueprint([
     {id:'natural',type:'text',attrs:{x:20,y:16},text:'A title wider than the default frame',
       style:{fontSize:16,autoFont:{min:12,max:24}}},
     {id:'bounded',type:'text',text:'A title',size:{width:160,height:20},style:{fontSize:16}},
@@ -375,8 +365,6 @@ test('standalone text keeps structure identity with bounded or natural content f
   assert.deepEqual(document.appearance.layoutView.scene[0],
     {ref:'natural',selectable:false,elements:definitionOf(document,'natural').elements});
   assert.equal(Object.hasOwn(document.appearance.layoutView.scene[0],'definition'),false);
-  assert.equal(losses.some(row=>row.field==='size'),false);
-  assert.equal(targets.get('natural').size, undefined);
   const core = createDocumentCore(document);
   try {
     const {appearance} = core.objects.get('natural');
@@ -390,8 +378,8 @@ test('standalone text keeps structure identity with bounded or natural content f
   } finally { core.dispose(); }
 });
 
-test('Pixi standalone and parent rotations accept radians while child-local rotations report a loss', () => {
-  const {document, losses} = convertBlueprint([
+test('Pixi standalone and parent rotations accept radians while child-local rotations are omitted', () => {
+  const document = convertBlueprint([
     {id:'group', type:'group', attrs:{rotation:Math.PI/2}, children:[
       {id:'title',type:'text',size:{width:120,height:40},attrs:{x:15,y:0,rotation:Math.PI/2},text:'A'},
       {id:'unit',type:'item',size:20,components:[{id:'label',type:'text',text:'PV',attrs:{rotation:Math.PI/2}}]},
@@ -403,13 +391,11 @@ test('Pixi standalone and parent rotations accept radians while child-local rota
   assert.equal(title.placement.y, 15);
   assert.equal(unit.placement.angle, 90);
   assert.deepEqual(title.attributes,{display:'text'});
-  assert.deepEqual(losses.filter(row=>row.field.endsWith('.attrs')).map(row=>[row.id,row.field]),
-    [['unit','components.label.attrs']]);
   createDocumentCore(document).dispose();
 });
 
 test('Pixi group, owner, component and text style alpha combine into v1 alpha',()=>{
-  const {document,losses}=convertBlueprint([
+  const document=convertBlueprint([
     {id:'title',type:'text',text:'Title',size:{width:40,height:20},style:{fontSize:9,alpha:0}},
     {id:'group',type:'group',attrs:{alpha:.5},children:[
       {id:'item',type:'item',attrs:{alpha:.5},size:40,components:[
@@ -426,7 +412,6 @@ test('Pixi group, owner, component and text style alpha combine into v1 alpha',(
   assert.equal(definitionOf(document, 'opaque').elements[0].alpha,undefined);
   assert.equal(definitionOf(document,'link').alpha,.13);
   assert.equal(definitionOf(document,'legacy-link').alpha,.25);
-  assert.ok(!losses.some(row=>row.field.endsWith('.alpha') || row.field.endsWith('.opacity')));
   createDocumentCore(document).dispose();
 });
 
@@ -435,14 +420,13 @@ test('converted grid alpha includes group, grid, template and component factors'
     size:20, attrs:{alpha},
     components:[{type:'background', attrs:{alpha:.75}, source:{fill:'red'}}],
   });
-  const {document, losses} = convertBlueprint([
+  const document = convertBlueprint([
     {id:'group',type:'group',attrs:{alpha:.8},children:[
       {id:'grid',type:'grid',attrs:{alpha:.5},cells:[[1,1]],item:panel(.2)},
       {id:'transparent',type:'grid',cells:[[1]],item:panel(0)},
       {id:'object',type:'item',...panel(.5)},
     ]},
   ]);
-  assert.deepEqual(losses, []);
   const core = createDocumentCore(document);
   try {
     for (const id of ['grid.0.0','grid.0.1']) assert.equal(core.objects.get(id).appearance.elements[0].alpha,.06);
@@ -453,7 +437,7 @@ test('converted grid alpha includes group, grid, template and component factors'
 
 test('conversion rounds the composed authored alpha at the element and line boundary', () => {
   const tint = 'rgba(0, 0, 0, 0.35)';
-  const {document} = convertBlueprint([
+  const document = convertBlueprint([
     {id:'group',type:'group',attrs:{alpha:.1},children:[
       {id:'a',type:'item',components:[
         {id:'status',type:'icon',source:'/icon.svg',attrs:{alpha:.35}},
@@ -494,7 +478,7 @@ test('converted grid shares input definitions and preserves connections and loca
     ]},
     {id: 'wire', type: 'relations', links: [{source: 'grid.0.0', target: 'grid.0.2', zIndex: 3}]},
   ];
-  const {document, targets} = convertBlueprint(source, {
+  const document = convertBlueprint(source, {
     resolveColor: token => token === 'brand' ? '#ff0000' : token,
   });
   const core = createDocumentCore(document);
@@ -502,12 +486,9 @@ test('converted grid shares input definitions and preserves connections and loca
     assert.deepEqual(core.structure.cellsOf('grid'), ['grid.0.0', 'grid.0.2']);
     assert.deepEqual(core.structure.serialMembersOf('wire'), ['grid.0.0', 'grid.0.2']);
     assert.equal(core.structure.get('grid.0.2').placement.x, 84);
-    const bindings = targets.get('grid.0.0').componentBindings;
-    assert.equal(bindings, targets.get('grid.0.2').componentBindings);
-    assert.deepEqual(bindings.map(({id, elementId}) => [id, elementId]), [
-      ['panel-shell', 'background'], ['power-bar', 'bar'],
-      ['reference-bar', 'bar2'], ['panel-label', 'text'],
-    ]);
+    for (const id of ['grid.0.0', 'grid.0.2']) {
+      assert.deepEqual(core.binding(id).elements.map(({id}) => id), ['background', 'bar', 'bar2', 'text']);
+    }
     core.objects.update('grid.0.0', {elements:[{id:'bar',visible:false,fill:'#0000ff',frame:{heightFraction:.6}}]});
     const first = core.elementValues('grid.0.0');
     assert.deepEqual([first.bar.visible, first.bar.fill, first.bar.frame.heightFraction], [false, '#0000ff', .6]);
@@ -534,7 +515,7 @@ test('conversion flattens metadata and filters panel-group metadata only', () =>
     {id: 'empty', type: 'item', attrs: {display: 'edge', metadata: {}}},
   ];
   const original = structuredClone(blueprint);
-  const {document, targets} = convertBlueprint(blueprint);
+  const document = convertBlueprint(blueprint);
   const byId = new Map(document.structure.map(row => [row.id, row]));
   assert.deepEqual(byId.get('roof').attributes, {
     display: 'panelGroup', parent: 'inverter', spec: {width: 40, height: 80},
@@ -548,7 +529,6 @@ test('conversion flattens metadata and filters panel-group metadata only', () =>
   assert.deepEqual(byId.get('edge').attributes, {display: 'edge', parent: 'inverter'});
   assert.deepEqual(byId.get('empty').attributes, {display: 'edge'});
   assert.deepEqual(blueprint, original);
-  assert.equal(targets.get('roof').attrs.metadata.spec.model, 'panel-model');
   const core = createDocumentCore(document);
   try {
     assert.equal(core.structure.parentOf('edge'), 'inverter');
@@ -564,18 +544,14 @@ test('conversion resolves scoped string parents and gives colliding wiring nodes
     links: [{source: 'roof.0.0', target: 'roof.0.1'}]});
   const second = inverter('i2');
   second.attrs.metadata.wiring.dcSwitches[0].mppts.push({id: 'mppt~2'});
-  const {document, targets, losses} = convertBlueprint([
+  const document = convertBlueprint([
     {id: 'roof', type: 'grid', cells: [[1, 1]], item: {size: 20}},
     {id: 'dc', type: 'item'},
     inverter('i1'), second,
     string('s1', 'i1:dc:mppt'), string('s2', 'i2:dc:mppt'), string('direct', 'i1'), string('bare', 'mppt'),
   ]);
-  assert.equal(losses.filter(({reason}) => reason.includes('colliding wiring node ID remapped')).length, 3);
-  assert.ok(losses.some(({id, field}) => id === 'bare' && field === 'attrs.metadata.parent'));
   assert.deepEqual(document.structure.find(({id}) => id === 'i1').attributes,
     {display: 'inverter', inverterType: 'string'});
-  assert.deepEqual(targets.get('i1').attrs.metadata.strings, ['cached-only']);
-  assert.equal(targets.get('i1').attrs.metadata.spec.model, 'legacy-model');
   assert.ok(document.appearance.layoutView.scene.every(({ref}) => !ref.includes(':')));
   const core = createDocumentCore(document);
   try {
@@ -610,15 +586,14 @@ test('hierarchy Nano IDs are stable across reconversion and moving a DC switch a
   }
   const original = convertBlueprint(makeBlueprint(false));
   const reparented = convertBlueprint(makeBlueprint(true));
-  assert.deepEqual(convertBlueprint(makeBlueprint(false)).document, original.document);
-  const hierarchies = original.document.structure.filter(row => row.kind === 'hierarchy');
+  assert.deepEqual(convertBlueprint(makeBlueprint(false)), original);
+  const hierarchies = original.structure.filter(row => row.kind === 'hierarchy');
   assert.equal(hierarchies.length, 4);
   for (const {id, target} of hierarchies) {
     assert.match(id, /^[0-9A-Za-z]{15}$/);
-    assert.equal(reparented.document.structure.find(row => row.kind === 'hierarchy' && row.target === target)?.id, id);
+    assert.equal(reparented.structure.find(row => row.kind === 'hierarchy' && row.target === target)?.id, id);
   }
-  for (const [{document, losses}, moved] of [[original, false], [reparented, true]]) {
-    assert.deepEqual(losses, []);
+  for (const [document, moved] of [[original, false], [reparented, true]]) {
     const core = createDocumentCore(document);
     try {
       assert.equal(core.structure.get('dc1').attributes.display, 'dcSwitch');
@@ -635,15 +610,14 @@ test('conversion reserves authored IDs when allocating hierarchy IDs', () => {
     {id: 'parent', type: 'item'},
     {id: 'child', type: 'item', attrs: {metadata: {parent: 'parent'}}},
   ];
-  const baseline = convertBlueprint(source).document.structure.find(row => row.kind === 'hierarchy');
+  const baseline = convertBlueprint(source).structure.find(row => row.kind === 'hierarchy');
   // Preserve generated IDs across dependency upgrades as well as repeated imports.
   assert.equal(baseline.id, '1p4dbnzpSvqXKID');
   const blocked = [...source, {id: baseline.id, type: 'item'}];
-  const {document, losses} = convertBlueprint(blocked);
+  const document = convertBlueprint(blocked);
   const edge = document.structure.find(row => row.kind === 'hierarchy');
   assert.notEqual(edge.id, baseline.id);
-  assert.deepEqual(losses, []);
-  assert.deepEqual(convertBlueprint(blocked).document, document);
+  assert.deepEqual(convertBlueprint(blocked), document);
   const core = createDocumentCore(document);
   try {
     assert.equal(core.structure.get(baseline.id).kind, 'object');
@@ -651,8 +625,8 @@ test('conversion reserves authored IDs when allocating hierarchy IDs', () => {
   } finally { core.dispose(); }
 });
 
-test('duplicate MPPT IDs leave the string connection available and report unresolved hierarchy', () => {
-  const {document, losses} = convertBlueprint([
+test('duplicate MPPT IDs leave the string connection available when hierarchy is unresolved', () => {
+  const document = convertBlueprint([
     {id: 'roof', type: 'grid', cells: [[1, 1]], item: {size: 20}},
     {id: 'inv', type: 'item', attrs: {display: 'inverter', metadata: {
       inverterType: 'string',
@@ -661,9 +635,6 @@ test('duplicate MPPT IDs leave the string connection available and report unreso
     {id: 'str', type: 'relations', attrs: {display: 'string', metadata: {parent: 'inv:dc:mppt'}},
       links: [{source: 'roof.0.0', target: 'roof.0.1'}]},
   ]);
-  assert.deepEqual(losses.map(({id, field}) => [id, field]), [
-    ['inv', 'attrs.metadata.wiring'], ['str', 'attrs.metadata.parent'],
-  ]);
   const core = createDocumentCore(document);
   try {
     assert.equal(core.structure.parentOf('str'), undefined);
@@ -671,14 +642,14 @@ test('duplicate MPPT IDs leave the string connection available and report unreso
   } finally { core.dispose(); }
 });
 
-test('equal definitions share without coupling legacy bindings or per-object element values', () => {
+test('equal definitions share while keeping per-object element values independent', () => {
   const device = (id, text, fontSize = 12, iconId = 'status', textId = 'status:asset:1') => ({
     id, type: 'item', size: 40, components: [
       {id: iconId, type: 'icon', source: '/icon.svg'},
       {id: textId, type: 'text', text, style: {fontSize}},
     ],
   });
-  const {document, targets} = convertBlueprint([
+  const document = convertBlueprint([
     device('a', 'PV'), device('b', 'PV', 12, 'other-icon', 'other-label'),
     device('c', 'ESS'), device('different', 'PV', 18),
     {id: 'empty', type: 'item', components: []},
@@ -689,23 +660,20 @@ test('equal definitions share without coupling legacy bindings or per-object ele
   assert.notEqual(definitionOf(document, 'a'), definitionOf(document, 'c'));
   assert.notEqual(definitionOf(document, 'a'), definitionOf(document, 'different'));
   assert.deepEqual(definitionOf(document, 'a').elements.map(({id}) => id), ['icon', 'text']);
-  assert.deepEqual(targets.get('a').componentBindings.map(({id}) => id), ['status', 'status:asset:1']);
-  assert.deepEqual(targets.get('b').componentBindings.map(({id}) => id), ['other-icon', 'other-label']);
   const [asset] = Object.entries(document.appearance.assets).find(([,entry]) => entry.source === '/icon.svg');
-  for (const [objectId, iconId] of [['a', 'status'], ['b', 'other-icon'], ['c', 'status']]) {
-    const binding = targets.get(objectId).componentBindings.find(({id}) => id === iconId);
-    assert.equal(binding.variants['/icon.svg'].asset, asset);
-  }
   const core = createDocumentCore(document);
   try {
+    for (const id of ['a', 'b', 'c']) {
+      assert.equal(core.elementValues(id).icon.asset, asset);
+    }
     core.objects.update('a', {elements: [{id:'text',text:'New'}]});
     assert.deepEqual(['a', 'b', 'c', 'different'].map(id => core.objects.get(id).appearance.elements.find(element => element.id === 'text').text), ['New', 'PV', 'ESS', 'PV']);
   } finally { core.dispose(); }
 });
 
-test('host frame and image variants emit v1 fields and bindings only', () => {
+test('host frame and image variants emit v1 fields', () => {
   const input = [{id: 'p', type: 'item', components: [{type: 'icon', source: '/icon.svg'}]}];
-  const {document, targets} = convertBlueprint(input, {componentStyle: () => ({
+  const document = convertBlueprint(input, {componentStyle: () => ({
     frame: {inset: {x: 3, left: 2}},
     imageVariants: [{source: '/warning.svg', frame: {inset: {y: 4, top: 7}}}],
   })});
@@ -714,12 +682,7 @@ test('host frame and image variants emit v1 fields and bindings only', () => {
   assert.equal(elements[1].asset, '/warning.svg');
   assert.deepEqual(document.appearance.assets, {});
   assert.equal(Object.hasOwn(elements[1],'tint'),false);
-  const [binding] = targets.get('p').componentBindings;
-  assert.equal(binding.elementId, 'icon');
-  assert.deepEqual(binding.elementIds, ['icon','icon-image2']);
-  assert.equal(binding.variants['/icon.svg'].asset, '/icon.svg');
-  assert.equal(binding.variants['/warning.svg'].elementId, 'icon-image2');
-  assert.equal(binding.variants['/warning.svg'].asset, '/warning.svg');
+  assert.deepEqual(elements.map(({id}) => id), ['icon', 'icon-image2']);
   assert.deepEqual(elements.map(element => element.frame.inset), [
     {left: 2, right: 3}, {top: 7, bottom: 4},
   ]);
@@ -729,7 +692,46 @@ test('host frame and image variants emit v1 fields and bindings only', () => {
   createDocumentCore(document).dispose();
 });
 
-test('component bindings list emitted elements and keep reserved-looking variant keys', () => {
+test('host element IDs address independent image variants with the same source', () => {
+  const input = [{id:'device', type:'item', size:40, components:[{type:'icon', source:'/normal.svg'}]}];
+  const componentStyle = () => ({
+    elementId:'status',
+    imageVariants:[
+      {elementId:'warning', source:'/shared.svg', frame:{width:'75%'}},
+      {elementId:'loading', source:'/shared.svg', frame:{width:'50%'}},
+    ],
+  });
+  const document = convertBlueprint(input, {componentStyle});
+  assert.deepEqual(Object.keys(document).sort(), ['appearance','schemaVersion','structure']);
+  const core = createDocumentCore(document);
+  try {
+    const authored = core.elementValues('device');
+    assert.deepEqual(Object.keys(authored), ['status','warning','loading']);
+    assert.equal(authored.warning.asset, authored.loading.asset);
+    assert.notEqual(authored.warning.frame.width, authored.loading.frame.width);
+    core.objects.update('device', {elements:[{id:'loading',visible:true}]});
+    assert.equal(core.elementValues('device').warning.visible, false);
+    assert.equal(core.elementValues('device').loading.visible, true);
+  } finally { core.dispose(); }
+  assert.throws(() => convertBlueprint(input, {componentStyle: () => ({
+    elementId:'status',
+    imageVariants:[{elementId:'status',source:'/shared.svg'}],
+  })}), /duplicate explicit element ID/);
+});
+
+test('explicit element IDs take precedence over generated IDs in either paint order', () => {
+  const text = {type:'text', text:'Label'};
+  const icon = {type:'icon', source:'/status.svg'};
+  const options = {componentStyle: (_owner, component) => component.type === 'icon' ? {elementId:'text'} : undefined};
+  for (const components of [[text,icon],[icon,text]]) {
+    const document = convertBlueprint([{id:'device', type:'item', size:40, components}], options);
+    const elements = definitionOf(document,'device').elements;
+    assert.equal(elements.find(({kind}) => kind === 'image').id,'text');
+    assert.equal(elements.find(({kind}) => kind === 'text').id,'text-2');
+  }
+});
+
+test('conversion emits only resolvable images and accepts reserved-looking source keys', () => {
   const input = [{id:'a',type:'item',components:[
     {id:'missing',type:'background',source:'unresolved'},
     {id:'variant-only',type:'background',source:'unresolved'},
@@ -740,58 +742,40 @@ test('component bindings list emitted elements and keep reserved-looking variant
     componentStyle: (_item, component) => component.id === 'variant-only'
       ? {imageVariants:[{source:'constructor'}]} : undefined,
   });
-  const [missing, variant, primary] = result.targets.get('a').componentBindings;
-  assert.equal(missing.elementId,undefined);
-  assert.deepEqual(missing.elementIds,[]);
-  assert.equal(variant.elementId,undefined);
-  assert.deepEqual(variant.elementIds,['background2-image1']);
-  assert.equal(primary.elementId,'icon');
-  assert.deepEqual(primary.elementIds,['icon']);
-  assert.deepEqual(variant.variants.constructor,{elementId:variant.elementIds[0],asset:'/variant.svg'});
-  assert.equal(Object.hasOwn(primary.variants,'__proto__'),true);
-  assert.deepEqual(primary.variants.__proto__,{elementId:'icon',asset:'/primary.svg'});
-  const core = createDocumentCore(result.document);
+  const core = createDocumentCore(result);
   try {
-    assert.deepEqual(core.binding('a').elements.map(element => element.id),[...variant.elementIds,...primary.elementIds]);
-    core.objects.update('a',{elements:[{id:variant.elementIds[0],visible:true}]});
+    assert.deepEqual(core.binding('a').elements.map(({id,asset}) => [id,asset]),[
+      ['background2-image1','/variant.svg'], ['icon','/primary.svg'],
+    ]);
+    core.objects.update('a',{elements:[{id:'background2-image1',visible:true}]});
+    assert.equal(core.elementValues('a')['background2-image1'].visible,true);
   } finally { core.dispose(); }
 });
 
-test('emitted image variants get unique IDs and indexed source diagnostics', () => {
+test('emitted image variants get unique IDs even with unresolved sources', () => {
   const input = [{id:'a',type:'item',components:[
     {id:'base',type:'background',source:{fill:'white'}},
     {id:'host',type:'background2'},
     {id:'fallback',type:'background',source:'unresolved-primary'},
   ]}];
-  const {document,targets,losses} = convertBlueprint(input, {
+  const document = convertBlueprint(input, {
     componentStyle: (_item, component) => {
       if (component.id === 'host') return {imageVariants:[{source:'/host.svg'}]};
       if (component.id === 'fallback') return {imageVariants:[{source:'unresolved-variant'},{source:'/fallback.svg'}]};
     },
   });
-  const [base,host,fallback] = targets.get('a').componentBindings;
-  assert.equal(base.elementId,'background');
-  assert.equal(host.elementId,undefined);
-  assert.equal(fallback.elementId,undefined);
-  assert.deepEqual(host.elementIds,['background2-image1']);
-  assert.deepEqual(fallback.elementIds,['background2-image1-2']);
-  assert.equal(host.variants['/host.svg'].elementId,host.elementIds[0]);
-  assert.equal(fallback.variants['/fallback.svg'].elementId,fallback.elementIds[0]);
-  assert.deepEqual(losses.filter(loss => loss.reason === 'unresolved image asset').map(loss => loss.field),[
-    'components.fallback.source','components.fallback.imageVariants.0.source',
-  ]);
   const core = createDocumentCore(document);
   try {
-    assert.deepEqual(core.binding('a').elements.map(element => element.id),[
-      base.elementId,...host.elementIds,...fallback.elementIds,
+    assert.deepEqual(core.binding('a').elements.map(({id,asset})=>[id,asset]),[
+      ['background',undefined],['background2-image1','/host.svg'],['background2-image1-2','/fallback.svg'],
     ]);
-    core.objects.update('a',{elements:[{id:fallback.elementIds[0],visible:true}]});
-    assert.equal(core.elementValues('a')[host.elementIds[0]].visible,false);
+    core.objects.update('a',{elements:[{id:'background2-image1-2',visible:true}]});
+    assert.equal(core.elementValues('a')['background2-image1'].visible,false);
   } finally { core.dispose(); }
 });
 
 test('equivalent rectangle alpha shares a definition regardless of its source', () => {
-  const {document} = convertBlueprint([
+  const document = convertBlueprint([
     {id: 'fill', type: 'rect', fill: 'rgba(255, 255, 255, 0.5)'},
     {id: 'attrs', type: 'rect', fill: 'white', attrs: {alpha: 0.5}},
   ]);
@@ -813,7 +797,7 @@ test('conversion registers only shared image sources, including authored fallbac
     {id: 'inverter', type: 'item', components: [{type: 'background', source: 'secondary'}]},
   ];
   const sharedUrl = '/shared.svg';
-  const {document, targets} = convertBlueprint(input, {
+  const document = convertBlueprint(input, {
     resolveImage: key => ['primary', 'secondary'].includes(key) ? sharedUrl : undefined,
   });
   const assets = new Map(Object.entries(document.appearance.assets).map(([name,{source}]) => [source,name]));
@@ -830,8 +814,6 @@ test('conversion registers only shared image sources, including authored fallbac
     assert.equal(core.elementValues('panel.0.0').icon.asset,name);
     assert.equal(core.elementValues('inverter').background.asset,name);
   }finally{core.dispose();}
-  assert.equal(targets.get('panel.0.0').componentBindings[1].variants.primary.asset,name);
-  assert.equal(targets.get('second-panel.0.0').componentBindings[0].variants['/panel.png'].asset,panelAsset);
 
 });
 
@@ -841,7 +823,7 @@ test('background fills the owner unless the host explicitly supplies an inset', 
     components: [{type: 'background', source: {fill: 'white'}, margin: 5}]}];
   for (const [style, expected] of [[{}, {x: 0, y: 0, width: 60, height: 70}],
     [{inset: {left: 4, bottom: 2}}, {x: 4, y: 0, width: 56, height: 68}]]) {
-    const {document} = convertBlueprint(input, {componentStyle: () => style});
+    const document = convertBlueprint(input, {componentStyle: () => style});
     const [background] = definitionOf(document, 'inv').elements;
     assert.deepEqual(layout(background.frame, bounds), expected);
   }
@@ -862,7 +844,7 @@ test('converted bar insets use the shortest symmetric form and retain their geom
   ];
   const input = cases.map(({padding}, index) => ({id: `p${index}`, type: 'item', size, padding,
     components: [{type: 'bar', source: {fill: 'white'}}]}));
-  const {document} = convertBlueprint(input);
+  const document = convertBlueprint(input);
   const core = createDocumentCore(document);
   try {
     for (const [index, {inset, box}] of cases.entries()) {
@@ -881,7 +863,7 @@ test('Pixi bar and icon placement uses only anchored margins, also after resize'
       id: placement, type, placement, size: {width: '50%', height: '25%'}, attrs: {x: 1, y: -2},
       margin: {left: 8, right: -2, top: -4, bottom: 5}, source: type === 'bar' ? {fill: 'white'} : '/icon.png',
     }))}];
-    const {document} = convertBlueprint(raw);
+    const document = convertBlueprint(raw);
     const core = createDocumentCore(document);
     try {
       for (const bounds of [size, {width: 60, height: 70}]) {
@@ -908,7 +890,7 @@ test('text fits the margin-reduced box and keeps the Pixi center on unanchored a
     {id: 'asymmetric', type: 'text', text: 'A', margin: {left: 8, top: 2}},
     {id: 'title', type: 'text', text: 'INV', placement: 'top', margin: {top: -18}},
   ];
-  const {document} = convertBlueprint([{id: 'p', type: 'item', size, padding: 3, components: elements}]);
+  const document = convertBlueprint([{id: 'p', type: 'item', size, padding: 3, components: elements}]);
   const core = createDocumentCore(document);
   try {
     const boxes = core.objects.get('p').appearance.elements.map(element => layout(element.frame, size));
@@ -921,23 +903,18 @@ test('text fits the margin-reduced box and keeps the Pixi center on unanchored a
   } finally {core.dispose();}
 });
 
-test('conversion omits owner and group scale once per source record while preserving rotation and translation', () => {
+test('conversion omits owner and group scale while preserving rotation and translation', () => {
   const source = [{id:'group',type:'group',attrs:{x:10,y:20,angle:90,scaleX:2,scaleY:-1},children:[
     {id:'scaled',type:'item',attrs:{x:5,y:0,angle:45,scaleX:-1,scaleY:3},size:20,
       components:[{id:'label',type:'text',text:'A',attrs:{scaleX:2}}]},
     {id:'unit',type:'item',attrs:{scaleX:1,scaleY:1},size:20,components:[]},
     {id:'omitted',type:'item',size:20,components:[]},
   ]}];
-  const {document,losses}=convertBlueprint(source);
+  const document=convertBlueprint(source);
   const scaled=document.structure.find(row=>row.id==='scaled');
   assert.ok(Math.abs(scaled.placement.x-10)<1e-10);
   assert.equal(scaled.placement.y,25);
   assert.equal(scaled.placement.angle,135);
-  assert.deepEqual(losses.filter(row=>row.reason==='placement scale omitted'),[
-    {id:'group',field:'attrs',reason:'placement scale omitted'},
-    {id:'scaled',field:'attrs',reason:'placement scale omitted'},
-  ]);
-  assert.ok(losses.some(row=>row.id==='scaled'&&row.field==='components.label.attrs'));
   createDocumentCore(document).dispose();
 });
 
@@ -946,26 +923,24 @@ test('legacy built-in icon names resolve to canonical references without registe
   const input = names.map(name => ({id: name, type: 'item', size: 40,
     components: [{id: 'icon', type: 'icon', source: name}]}));
   const result = convertBlueprint(input);
-  const core=createDocumentCore(result.document);
+  const core=createDocumentCore(result);
   for (const name of names) {
     const ref = `builtin:${name}`;
-    assert.equal(result.targets.get(name).componentBindings[0].variants[name].asset, ref);
     assert.equal(core.objects.get(name).appearance.elements[0].asset, ref);
   }
-  assert.equal(Object.keys(result.document.appearance.assets ?? {}).length, 0);
+  assert.equal(Object.keys(result.appearance.assets ?? {}).length, 0);
   core.dispose();
 
   const override = convertBlueprint(input, {resolveImage: name => `/custom/${name}.svg`});
-  assert.equal(override.targets.get('device').componentBindings[0].variants.device.asset, '/custom/device.svg');
-  const custom = createDocumentCore(override.document);
+  const custom = createDocumentCore(override);
   try {
     assert.equal(custom.objects.get('device').appearance.elements[0].asset, '/custom/device.svg');
   } finally {custom.dispose();}
 });
 
-test('legacy images retain source colors and report non-white tint once without resolving it', () => {
+test('legacy images retain source colors without resolving legacy tint', () => {
   const seen=[];
-  const {document,losses} = convertBlueprint([{id:'p',type:'item',components:[
+  const document = convertBlueprint([{id:'p',type:'item',components:[
     {id:'status',type:'icon',source:'builtin:warning',tint:'removed.theme.color'},
     {id:'white',type:'icon',source:'builtin:wifi',tint:0xffffff},
     {id:'background',type:'background',source:'/background.svg',tint:0},
@@ -976,24 +951,18 @@ test('legacy images retain source colors and report non-white tint once without 
   assert.ok(images.length>3);
   assert.ok(images.every(e=>!Object.hasOwn(e,'tint')));
   assert.equal(seen.includes('removed.theme.color'),false);
-  assert.deepEqual(losses.filter(l=>l.field.endsWith('.tint')).map(l=>l.field),
-    ['components.status.tint','components.background.tint']);
   assert.equal(definitionOf(document,'p').elements.find(e=>e.id==='bar').fill,'#123456');
   createDocumentCore(document).dispose();
 });
 
-test('legacy image variant tint is omitted and reported', () => {
-  const {document,losses} = convertBlueprint([{id:'p',type:'item',components:[
+test('legacy image variant tint is omitted', () => {
+  const document = convertBlueprint([{id:'p',type:'item',components:[
     {id:'status',type:'icon',source:'/status.svg'},
   ]}], {componentStyle: () => ({imageVariants:[
     {source:'/warning.svg',tint:0xff0000},
     {source:'/ready.svg',tint:0xffffff},
   ]})});
   assert.ok(definitionOf(document,'p').elements.every(element => !Object.hasOwn(element,'tint')));
-  assert.deepEqual(losses,[{
-    id:'p',field:'components.status.imageVariants.0.tint',
-    reason:'Image tint is not supported; source image colors are preserved',
-  }]);
 });
 
 test('all standalone primitives retain structure identity, attributes, hierarchy and connection endpoints', () => {
@@ -1004,7 +973,7 @@ test('all standalone primitives retain structure identity, attributes, hierarchy
     {id:'box',type:'rect',fill:'white',size:20},
     {id:'wire',type:'relations',links:[{source:'title',target:'box'}]},
   ];
-  const {document,losses}=convertBlueprint(input);
+  const document=convertBlueprint(input);
   const core=createDocumentCore(document);
   try {
     for(const id of ['title','backdrop','box']) {
@@ -1018,20 +987,19 @@ test('all standalone primitives retain structure identity, attributes, hierarchy
     assert.equal(document.structure.find(row=>row.id==='backdrop').attributes,undefined);
     assert.equal(core.structure.parentOf('title'),'device');
     assert.deepEqual(core.structure.connectionsOf('title'),['wire']);
-    assert.equal(losses.some(e=>e.field.endsWith('.parent')||e.field==='links'),false);
     core.objects.update('title',{bounds:{width:80,height:24}});
     assert.deepEqual(core.structure.get('title').bounds,{width:80,height:24});
   }finally{core.dispose();}
 });
 
-test('conversion rounds numeric data to two decimal places without changing source, strings or shared bindings', () => {
+test('conversion rounds numeric data to two decimal places without changing source, strings or shared definitions', () => {
   const input=[{id:'p1.2345',type:'item',attrs:{x:1.005,y:-1.235,metadata:{amount:1.2345}},
     size:{width:100.555,height:60.444},components:[
       {type:'text',text:'1.2345',style:{fontSize:12.345}},
       {type:'icon',source:'/1.2345.svg'},
     ]}];
   const original=structuredClone(input);
-  const {document,targets}=convertBlueprint(input);
+  const document=convertBlueprint(input);
   const row=document.structure[0];
   assert.deepEqual(row.placement,{x:1.01,y:-1.24});
   assert.deepEqual(row.bounds,{width:100.56,height:60.44});
@@ -1040,7 +1008,6 @@ test('conversion rounds numeric data to two decimal places without changing sour
   const es=definitionOf(document,row.id).elements;
   assert.equal(es[0].font.size,12.35);assert.equal(es[0].text,'1.2345');
   assert.equal(es[1].asset,'/1.2345.svg');
-  assert.equal(targets.get(row.id).componentBindings[0].frameWidth,100.56);
   assert.deepEqual(input,original);
   assert.throws(()=>convertBlueprint([{id:'tiny',type:'rect',size:.001}]),/rounds to zero/);
   assert.throws(()=>convertBlueprint([{id:'tiny-font',type:'text',text:'A',style:{fontSize:.001}}]),/rounds to zero/);
@@ -1056,14 +1023,14 @@ test('conversion rounds decimal ties symmetrically across magnitudes and exponen
     [.025000000000000005,.03],[-.025000000000000005,-.03],
     [9.995,10],[-9.995,-10],[5e-3,.01],[-5e-3,-.01],[5e-7,0],
     [1e20,1e20],[-0,0]]) {
-    const {document}=convertBlueprint([{id:'p',type:'rect',size:40,attrs:{x:input,y:0},fill:'white'}]);
+    const document=convertBlueprint([{id:'p',type:'rect',size:40,attrs:{x:input,y:0},fill:'white'}]);
     assert.equal(document.structure[0].placement.x,expected,String(input));
   }
 });
 
 test('conversion preserves signed rotation ties through composition and turn normalization', () => {
   const item = (id, angle) => ({id,type:'item',attrs:{angle}});
-  const {document} = convertBlueprint([
+  const document = convertBlueprint([
     item('positive',.005),item('negative',-.015),item('wrapped',359.995),
     item('below',.024999999999999998),item('above',.025000000000000005),
     {id:'group',type:'group',attrs:{angle:.03},children:[item('nested',.005)]},
@@ -1075,7 +1042,7 @@ test('cardinal parent rotations keep decimal translation ties exact', () => {
   const cases = [[0,{x:.01,y:1}],[-360,{x:.01,y:1}],[90,{x:-1,y:.01,angle:90}],
     [-90,{x:1,y:-.01,angle:-90}],[180,{x:-.01,y:-1,angle:180}]];
   for (const [angle,expected] of cases) {
-    const {document} = convertBlueprint([{id:'group',type:'group',attrs:{angle},children:[
+    const document = convertBlueprint([{id:'group',type:'group',attrs:{angle},children:[
       {id:'child',type:'item',attrs:{x:.005,y:1}},
     ]}]);
     assert.deepEqual(document.structure[0].placement,expected);
@@ -1092,7 +1059,7 @@ test('nested cardinal translations distinguish exact ties from their decimal nei
   ];
   for (const {angle,axis,direction} of cases) for (const sign of [-1,1]) {
     for (const [offset,expected] of [[.021999999999999995,.02],[.022,.03],[.022000000000000002,.03]]) {
-      const {document} = convertBlueprint([{id:'outer',type:'group',attrs:{x:.003*sign,angle},children:[
+      const document = convertBlueprint([{id:'outer',type:'group',attrs:{x:.003*sign,angle},children:[
         {id:'inner',type:'group',children:[
           {id:'child',type:'item',attrs:{[axis]:offset*direction*sign}},
         ]},
@@ -1100,7 +1067,7 @@ test('nested cardinal translations distinguish exact ties from their decimal nei
       assert.equal(document.structure[0].placement.x,expected*sign,`${angle}/${offset}/${sign}`);
       assert.equal(document.structure[0].placement.y,0);
     }
-    const {document} = convertBlueprint([{id:'outer',type:'group',attrs:{x:.003*sign,angle},children:[
+    const document = convertBlueprint([{id:'outer',type:'group',attrs:{x:.003*sign,angle},children:[
       {id:'inner',type:'group',attrs:{[axis]:.004*direction*sign},children:[
         {id:'child',type:'item',attrs:{[axis]:.018*direction*sign}},
       ]},
@@ -1110,7 +1077,7 @@ test('nested cardinal translations distinguish exact ties from their decimal nei
 });
 
 test('conversion rounds percent dimensions without passing authored decimal text through a float', () => {
-  const {document} = convertBlueprint([{id:'a',type:'item',components:[{
+  const document = convertBlueprint([{id:'a',type:'item',components:[{
     type:'icon',source:'/icon.svg',size:{width:'0.024999999999999999%',height:{unit:'%',value:5e-9}},
   }]}]);
   const frame = definitionOf(document,'a').elements[0].frame;
@@ -1119,19 +1086,16 @@ test('conversion rounds percent dimensions without passing authored decimal text
   createDocumentCore(document).dispose();
 });
 
-test('percentage bar fractions and binding dimensions use unrounded authored units', () => {
+test('percentage bar fractions use unrounded authored units', () => {
   for (const [height,expected] of [
     ['0.499%',0],[{unit:'%',value:.499},0],['1.499%',.01],[{unit:'%',value:1.499},.01],
     ['100.004%',1],[{unit:'%',value:100.004},1],
   ]) {
-    const {document,targets} = convertBlueprint([{id:'panel',type:'item',size:{width:10000,height:100},components:[{
+    const document = convertBlueprint([{id:'panel',type:'item',size:{width:10000,height:100},components:[{
       type:'bar',size:{width:'1.499%',height},
     }]}]);
     const bar = definitionOf(document,'panel').elements[0];
     assert.deepEqual(bar.frame,{anchor:'bottom',width:'1.5%',height:'100%',heightFraction:expected});
-    const binding = targets.get('panel').componentBindings[0];
-    assert.equal(binding.frameWidth,149.9);
-    assert.equal(binding.frameHeight,100);
     createDocumentCore(document).dispose();
   }
   for (const invalid of [-1,Infinity,NaN]) {
@@ -1142,7 +1106,7 @@ test('percentage bar fractions and binding dimensions use unrounded authored uni
 });
 
 test('authored frame sizes, overrides, offsets and insets share decimal normalization', () => {
-  const {document,targets} = convertBlueprint([{id:'a',type:'item',size:1,padding:{top:.1},components:[
+  const document = convertBlueprint([{id:'a',type:'item',size:1,padding:{top:.1},components:[
     {id:'title',type:'text',text:'PV',attrs:{x:.003},margin:{top:.235,left:.1,right:.144}},
     {id:'icon',type:'icon',source:'/icon.svg',size:{width:'1.004999999999999999px',height:1},
       attrs:{x:-.003},margin:{right:.022},placement:'right'},
@@ -1160,7 +1124,6 @@ test('authored frame sizes, overrides, offsets and insets share decimal normaliz
   assert.equal(icon.frame.x,-.03);
   assert.equal(variant.frame.height,'20.08%');
   assert.equal(bar.frame.heightFraction,.02);
-  assert.equal(targets.get('a').componentBindings[1].frameWidth,1);
   createDocumentCore(document).dispose();
 });
 
@@ -1168,14 +1131,13 @@ test('conversion rounds sparse attribute entries and preserves opaque dates', ()
   const commissionedAt = new Date('2024-01-01');
   const channels = new Array(3);
   channels[0] = 1.23456;
-  const {document,targets} = convertBlueprint([{id:'a',type:'item',attrs:{metadata:{commissionedAt,channels}}}]);
-  for (const fields of [document.structure[0].attributes,targets.get('a').attrs.metadata]) {
-    assert.deepEqual(fields.commissionedAt,commissionedAt);
-    assert.notEqual(fields.commissionedAt,commissionedAt);
-    assert.equal(fields.channels.length,3);
-    assert.equal(Object.hasOwn(fields.channels,1),false);
-    assert.deepEqual(JSON.parse(JSON.stringify(fields)),{commissionedAt:'2024-01-01T00:00:00.000Z',channels:[1.23,null,null]});
-  }
+  const document = convertBlueprint([{id:'a',type:'item',attrs:{metadata:{commissionedAt,channels}}}]);
+  const fields = document.structure[0].attributes;
+  assert.deepEqual(fields.commissionedAt,commissionedAt);
+  assert.notEqual(fields.commissionedAt,commissionedAt);
+  assert.equal(fields.channels.length,3);
+  assert.equal(Object.hasOwn(fields.channels,1),false);
+  assert.deepEqual(JSON.parse(JSON.stringify(fields)),{commissionedAt:'2024-01-01T00:00:00.000Z',channels:[1.23,null,null]});
 });
 
 test('conversion rounds enumerable class state and detaches opaque attribute data', () => {
@@ -1185,19 +1147,18 @@ test('conversion rounds enumerable class state and detaches opaque attribute dat
   }
   const input = new Reading();
   const mapping = new Map([['state',{active:true}]]);
-  const {document,targets} = convertBlueprint([{id:'a',type:'item',attrs:{metadata:{input,mapping}}}]);
-  for (const fields of [document.structure[0].attributes,targets.get('a').attrs.metadata]) {
-    assert.deepEqual(fields.input,{voltage:10.08,range:{max:25}});
-    assert.notEqual(fields.input.range,input.range);
-    assert.notEqual(fields.mapping,mapping);
-    assert.notEqual(fields.mapping.get('state'),mapping.get('state'));
-  }
+  const document = convertBlueprint([{id:'a',type:'item',attrs:{metadata:{input,mapping}}}]);
+  const fields = document.structure[0].attributes;
+  assert.deepEqual(fields.input,{voltage:10.08,range:{max:25}});
+  assert.notEqual(fields.input.range,input.range);
+  assert.notEqual(fields.mapping,mapping);
+  assert.notEqual(fields.mapping.get('state'),mapping.get('state'));
   assert.equal(input.voltage,10.075);
 });
 
 
 test('rounding retains default omission and shares definitions after rounding', () => {
-  const {document}=convertBlueprint([
+  const document=convertBlueprint([
     {id:'a',type:'item',attrs:{angle:.00001},components:[{type:'background',attrs:{alpha:.999},source:{type:'rect',fill:'white',radius:.001}}]},
     {id:'b',type:'item',components:[{type:'background',source:{type:'rect',fill:'white'}}]},
     {id:'wire1',type:'relations',style:{width:1.234,alpha:.999},links:[{source:'a',target:'b'}]},
@@ -1221,7 +1182,7 @@ test('legacy names become optional root labels with explicit precedence and no a
     {id:'grid',type:'grid',label:'Array',cells:[[1]],item:{size:40}},
     {id:'connection',type:'relations',label:'Circuit',links:[{source:'root',target:'attrs'}]},
   ];
-  const original=structuredClone(input),{document}=convertBlueprint(input);
+  const original=structuredClone(input),document=convertBlueprint(input);
   const core=createDocumentCore(document);
   try {
     for(const [id,label] of [['root','Root'],['attrs','Attribute'],['metadata','Metadata'],['empty',''],['grid','Array'],['connection','Circuit']]) {
@@ -1251,7 +1212,7 @@ test('string connections store display and custom attributes while keeping color
     {id:'plain',type:'relations',attrs:{x:10,label:'Plain'},links:[{source:'b',target:'a'}]},
     {id:'annotated',type:'relations',attrs:{metadata:{parent:'b',color}},links:[{source:'a',target:'b'}]},
   ];
-  const original=structuredClone(input),{document,targets}=convertBlueprint(input);
+  const original=structuredClone(input),document=convertBlueprint(input);
   const rows=new Map(document.structure.map(row=>[row.id,row]));
   assert.deepEqual(rows.get('string').attributes,{circuitCode:'C1',display:'string'});
   assert.deepEqual(rows.get('annotated').attributes,{parent:'b',color});
@@ -1262,13 +1223,12 @@ test('string connections store display and custom attributes while keeping color
     assert.equal(core.structure.parentOf('string'),'a');
     assert.equal(core.sequence().find(entry=>entry.id==='string').style.color,color.dark);
   } finally {core.dispose();}
-  assert.deepEqual(targets.get('string').attrs.metadata,{parent:'a',color,circuitCode:'C1'});
   assert.deepEqual(input,original);
 });
 
 test('connection attributes drive scoped string parents and singleton removal', () => {
   const links = [{source:'roof.0.0',target:'roof.0.1'}];
-  const {document,targets,losses} = convertBlueprint([
+  const document = convertBlueprint([
     {id:'roof',type:'grid',cells:[[1,1]],item:{size:20}},
     {id:'inv',type:'item',attrs:{display:'inverter',metadata:{inverterType:'string',wiring:{
       dcSwitches:[{id:'dc',mppts:[{id:'mppt'}]}],
@@ -1282,7 +1242,6 @@ test('connection attributes drive scoped string parents and singleton removal', 
     {id:'singleton',type:'relations',attrs:{metadata:{display:'string',parent:'inv:dc:mppt'}},
       links:[{source:'roof.0.0',target:'roof.0.0'}]},
   ]);
-  assert.equal(targets.get('wrong-parent').display,'string');
   const core = createDocumentCore(document);
   try {
     assert.equal(core.structure.parentOf('wrong-parent'),undefined);
@@ -1294,13 +1253,10 @@ test('connection attributes drive scoped string parents and singleton removal', 
     assert.equal(core.structure.get('singleton'),undefined);
     assert.ok(core.structure.get('roof.0.0'));
   } finally { core.dispose(); }
-  assert.deepEqual(losses.filter(loss => loss.field === 'attrs.metadata.parent').map(loss => loss.id),
-    ['wrong-parent','missing-colon','bare-mppt']);
-  assert.ok(losses.some(loss => loss.id === 'singleton' && loss.reason === 'legacy single-panel string omitted'));
 });
 
 test('standalone image and rectangle element IDs match their primitive kinds and remain directly mutable', () => {
-  const {document,targets}=convertBlueprint([
+  const document=convertBlueprint([
     {id:'photo',type:'image',source:'/photo.png',size:40},
     {id:'box',type:'rect',fill:'white',size:40},
     {id:'device',type:'item',size:40,components:[{type:'icon',source:'/device.svg'},{type:'background',source:{fill:'white'}}]},
@@ -1308,8 +1264,6 @@ test('standalone image and rectangle element IDs match their primitive kinds and
   assert.equal(definitionOf(document,'photo').elements[0].id,'image');
   assert.equal(definitionOf(document,'box').elements[0].id,'rect');
   assert.deepEqual(definitionOf(document,'device').elements.map(e=>e.id),['icon','background']);
-  assert.equal(targets.get('photo').componentBindings[0].imageElementId,'image');
-  assert.equal(targets.get('box').componentBindings[0].elementId,'rect');
   const core=createDocumentCore(document);
   try{
     core.objects.update('photo',{elements:[{id:'image',asset:'/updated.png'}]});
@@ -1326,7 +1280,7 @@ test('shared definitions use deterministic semantic names without breaking shari
     item('unsafe1','__proto__','#0000ff',5),item('unsafe2','__proto__','#0000ff',5),
     {id:'ga',type:'grid',attrs:{display:'panelGroup'},cells:[[1,1]],item:{components:[{type:'text',text:'PV'}]}},
   ];
-  const a=convertBlueprint(input).document,b=convertBlueprint(input).document;
+  const a=convertBlueprint(input),b=convertBlueprint(input);
   assert.deepEqual(a.appearance,b.appearance);
   const entries=new Map(a.appearance.layoutView.scene.map(e=>[e.ref,e]));
   assert.equal(entries.get('a').definition,'edge');assert.equal(entries.get('b').definition,'edge');
@@ -1335,12 +1289,12 @@ test('shared definitions use deterministic semantic names without breaking shari
   assert.equal(entries.get('ga').definition,'panel');
   assert.equal(Object.hasOwn(a.appearance.definitions,'__proto__'),false);
   createDocumentCore(a).dispose();
-  const shared=convertBlueprint([item('x','edge'),item('y','combiner')]).document;
+  const shared=convertBlueprint([item('x','edge'),item('y','combiner')]);
   const [x,y]=shared.appearance.layoutView.scene;
   assert.equal(x.definition,y.definition);assert.equal(x.definition,'equipment');
 });
 
-test('asset/color variants share composition while effective values, bindings and authored resets stay independent', () => {
+test('asset/color variants share composition while effective values, and authored resets stay independent', () => {
   const item=(id,display,asset,fill,color)=>({id,type:'item',attrs:{display},size:40,components:[
     {id:'body',type:'background',source:{type:'rect',fill,borderWidth:2,borderColor:color}},
     {id:'status',type:'icon',source:asset,size:20},
@@ -1348,7 +1302,7 @@ test('asset/color variants share composition while effective values, bindings an
   ]});
   const input=[item('a','edge','/edge.svg','#ff0000','#000000'),
     item('b','inverter','/inverter.svg','#00ff00','#ffffff'),item('c','inverter','/inverter.svg','#00ff00','#ffffff')];
-  const original=structuredClone(input),result=convertBlueprint(input),{document}=result;
+  const original=structuredClone(input),document=convertBlueprint(input);
   const scene=new Map(document.appearance.layoutView.scene.map(row=>[row.ref,row]));
   assert.equal(scene.get('a').definition,'equipment');assert.equal(scene.get('b').definition,'equipment');
   assert.equal(Object.keys(document.appearance.definitions).length,1);
@@ -1357,7 +1311,6 @@ test('asset/color variants share composition while effective values, bindings an
   const alias=elements.find(e=>e.id==='icon').asset;
   assert.equal(document.appearance.assets[alias].source,'/inverter.svg');
   assert.equal(elements.find(e=>e.id==='icon').asset,alias);
-  assert.equal(result.targets.get('b').componentBindings[1].variants['/inverter.svg'].asset,alias);
   const core=createDocumentCore(document);
   try {
     const authored=structuredClone(core.elementValues('b'));
@@ -1374,7 +1327,7 @@ test('asset/color variants share composition while effective values, bindings an
 });
 
 test('variant sharing retains differences in element IDs, order, geometry, text, alpha and font', () => {
-  const {document:ids}=convertBlueprint([
+  const ids=convertBlueprint([
     {id:'image',type:'image',source:'/same.svg',size:40},
     {id:'icon',type:'item',size:40,contentOrientation:'follow-item',components:[{type:'icon',source:'/same.svg',size:40}]},
   ]);
@@ -1389,23 +1342,22 @@ test('variant sharing retains differences in element IDs, order, geometry, text,
     {attrs:{alpha:.5}},
     {components:[{type:'background',source:{fill:'white'}},{type:'text',text:'A',style:{fontSize:14}}]},
   ];
-  for(const change of variants){const {document}=convertBlueprint([base,{...structuredClone(base),...change,id:'b'}]);
+  for(const change of variants){const document=convertBlueprint([base,{...structuredClone(base),...change,id:'b'}]);
     assert.equal(Object.keys(document.appearance.definitions).length,0);
     assert.ok(document.appearance.layoutView.scene.every(e=>e.elements&&!e.overrides));
   }
 });
 
-test('shared image templates omit every asset and use readable collision-safe names in every binding', () => {
+test('shared image templates omit every asset and use readable collision-safe names', () => {
   const input=['/one.svg','/one.svg','/two.svg','/two.svg'].map((source,i)=>({
     id:String(i),type:'item',attrs:{display:'edge'},size:40,components:[{type:'icon',source,size:20}],
   }));
-  const {document,targets}=convertBlueprint(input);
+  const document=convertBlueprint(input);
   assert.deepEqual(document.appearance.assets,{edge:{source:'/one.svg'},edge2:{source:'/two.svg'}});
   assert.equal(Object.hasOwn(document.appearance.definitions.edge.elements[0],'asset'),false);
   for(const [i,entry]of document.appearance.layoutView.scene.entries()){
     const expected=i<2?'edge':'edge2';
     assert.deepEqual(entry.overrides,{elements:[{id:'icon',asset:expected}]});
-    assert.equal(targets.get(String(i)).componentBindings[0].variants[input[i].components[0].source].asset,expected);
   }
   createDocumentCore(document).dispose();
 });

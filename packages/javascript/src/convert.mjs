@@ -11,7 +11,7 @@ import {
 } from './conversion-precision.mjs';
 import chroma from 'chroma-js';
 import {builtinImageAlias, isBuiltinImage} from './builtin-images.mjs';
-import {BlueprintPercentage, blueprintFrame, blueprintRotation, hasBlueprintScale, normalizeBlueprintFrame} from './blueprint-frame.mjs';
+import {BlueprintPercentage, blueprintFrame, blueprintRotation, normalizeBlueprintFrame} from './blueprint-frame.mjs';
 import {blueprintText, blueprintTextColor} from './blueprint-text.mjs';
 import {inverterWiringNodes} from './blueprint-wiring.mjs';
 import {allocateHierarchyId} from './hierarchy-id.mjs';
@@ -154,7 +154,7 @@ export function convertBlueprint(data, options = {}) {
   const { appearance } = document;
   const colors = readColorPalette(options.palette, 'options.palette');
   const usedColors = new Map();
-  const targets = new Map(), losses = [];
+  const authoredOrder = [], authoredParents = new Map(), cellIds = new Set();
   const ids = new Set(),
     objectIds = new Set(),
     relationRecords = [],
@@ -172,7 +172,6 @@ export function convertBlueprint(data, options = {}) {
     usedColors.set(value, colors.get(value));
     return {token:value};
   }
-  const loss = (id, field, reason) => losses.push({ id, field, reason });
   function imageUrl(source) {
     const key = sourceKey(source);
     if (typeof key !== 'string') return null;
@@ -221,11 +220,11 @@ export function convertBlueprint(data, options = {}) {
     appearance.definitions[name] = { elements };
     return name;
   }
-  function components(item, id, bounds, alpha) {
-    const bindings = [],
-      elements = [],
+  function components(item, id, bounds, alpha, owner) {
+    const elements = [],
       seen = new Set();
     const emittedIds = new Set();
+    let explicitElements;
     const authored = item.components ?? [];
     const roleCounts = new Map();
     const padding = spacing(item.padding);
@@ -240,19 +239,16 @@ export function convertBlueprint(data, options = {}) {
       const count = (roleCounts.get(component.type) ?? 0) + 1;
       roleCounts.set(component.type, count);
       const role = count === 1 ? component.type : `${component.type}${count}`;
-      const elementId = item.type === 'image' ? 'image' : item.type === 'rect' ? 'rect' : role;
       const margin = spacing(component.margin);
-      const style = options.componentStyle?.(item, component) ?? {};
+      const style = options.componentStyle?.(item, component, index) ?? {};
+      const elementId = style.elementId ?? (item.type === 'image' ? 'image' : item.type === 'rect' ? 'rect' : role);
       const componentBounds = style.bounds ?? bounds;
       const inset = spacing(style.inset ?? (component.type === 'background' ? 0 : padding));
-      const contentWidth = contentSpan(componentBounds.width,inset.left,inset.right);
       const contentHeight = contentSpan(componentBounds.height,inset.top,inset.bottom);
       const sized = component.type === 'bar' || component.type === 'icon';
       const requested = size(sized ? component.size : undefined, '100%');
       const width = dimension(requested.width, id);
       const height = dimension(requested.height, id);
-      const frameWidth = pixels(width, contentWidth);
-      const authoredHeight = pixels(height, contentHeight);
       const bar = component.type === 'bar';
       // Runtime bar inputs are fractions of this maximum. Keep a fixed authored bar
       // fixed on resize, and let a percentage-based maximum track the owner's height.
@@ -260,35 +256,19 @@ export function convertBlueprint(data, options = {}) {
       if (bar) maxHeight = height instanceof BlueprintPercentage
         ? new BlueprintPercentage(maxConversionDecimal(100,height.value))
         : maxConversionDecimal(contentHeight,height);
-      const frameHeight = pixels(maxHeight, contentHeight);
       const frame = normalizeBlueprintFrame(blueprintFrame(
         component.type, component.placement, inset, margin, component.attrs,
         naturalSize ? undefined : {width, height: maxHeight}, style.inset === undefined ? 0 : inset,
       ), style.frame);
-      const binding = {
-        ...component,
-        id: componentId,
-        type: component.type,
-        elementIds: [],
-        frameWidth: roundConversionNumber(frameWidth),
-        frameHeight: roundConversionNumber(frameHeight),
-        contentWidth: roundConversionNumber(contentWidth),
-        contentHeight: roundConversionNumber(contentHeight),
-        variants: Object.create(null),
-      };
-      delete binding.elementId;
-      delete binding.imageElementId;
-      bindings.push(binding);
-      function addElement(element, primary = true) {
-        const requestedId = element.id;
-        let issuedId = requestedId;
-        for (let suffix = 2; emittedIds.has(issuedId); suffix++) issuedId = `${requestedId}-${suffix}`;
-        emittedIds.add(issuedId);
-        element.id = issuedId;
+      const imageSources = new Set();
+      function addElement(element, explicitId) {
+        if (explicitId !== undefined) {
+          if (typeof explicitId !== 'string' || !explicitId || emittedIds.has(explicitId))
+            fail(id, 'components', 'invalid or duplicate explicit element ID');
+          emittedIds.add(explicitId);
+          (explicitElements ??= new Set()).add(element);
+        }
         elements.push(element);
-        binding.elementIds.push(issuedId);
-        if (primary) binding.elementId = issuedId;
-        return issuedId;
       }
       const base = {
         frame,
@@ -299,44 +279,29 @@ export function convertBlueprint(data, options = {}) {
       const componentAlpha = multiplyConversionDecimals(alpha,Number(component.attrs?.alpha ?? 1));
       if (!(compareConversionDecimals(componentAlpha,0) >= 0)) fail(id, 'alpha', 'invalid number');
       if (compareConversionDecimals(componentAlpha,1) > 0) fail(id, 'alpha', 'expected alpha at most 1');
-      if (blueprintRotation(component.attrs) !== 0 || hasBlueprintScale(component.attrs))
-        loss(
-          id,
-          `components.${componentId}.attrs`,
-          'component rotation or scale omitted',
-        );
       let imageIndex = 0;
-      function diagnoseImageTint(tint, field) {
-        if (tint != null && (!chroma.valid(tint) || chroma(tint).hex() !== '#ffffff'))
-          loss(id, field, 'Image tint is not supported; source image colors are preserved');
-      }
-      const componentPath = `components.${componentId}`;
-      const addImage = (source, variant, path = componentPath) => {
+      const addImage = (source, variant) => {
         const asset = imageUrl(source);
         const dynamic = component.type === 'icon' && !variant;
-        if (!asset && (!dynamic || sourceKey(source) != null)) {
-          loss(id, `${path}.source`, 'unresolved image asset');
-          if (!dynamic) return;
-        }
-        const key = sourceKey(source);
+        if (!asset && !dynamic) return;
+        if (asset) imageSources.add(sourceKey(source));
         imageIndex++;
         const visible = Boolean(asset) && !variant && component.show !== false;
         const imageAlpha = roundConversionNumber(componentAlpha);
-        const imageId = addElement({
-          id: variant ? `${elementId}-image${imageIndex}` : elementId,
+        const explicitId = variant ? variant.elementId : style.elementId;
+        addElement({
+          id: explicitId ?? (variant ? `${elementId}-image${imageIndex}` : elementId),
           ...base,
           kind: 'image',
           asset: asset ?? 'builtin:object',
           ...(imageAlpha !== 1 ? {alpha: imageAlpha} : {}),
           frame: variant?.frame ? normalizeBlueprintFrame(frame, variant.frame) : frame,
           visible,
-        }, !variant);
-        const variantBinding = asset ? { elementId: imageId, asset } : null;
-        if (variantBinding) binding.variants[key] = variantBinding;
-        if (dynamic) binding.imageElementId = imageId;
-        if (variantBinding && !isBuiltinImage(asset)) {
-          if (!imageReferences.has(asset)) imageReferences.set(asset, []);
-          imageReferences.get(asset).push({binding:variantBinding,hint:conversionAssetHint(targets.get(id) ?? item,component,source)});
+        }, explicitId);
+        if (asset && !isBuiltinImage(asset)) {
+          const hint = conversionAssetHint(owner,component,source);
+          if (!imageReferences.has(asset)) imageReferences.set(asset, new Set());
+          imageReferences.get(asset).add(hint);
         }
       };
       const source = component.source ?? {};
@@ -344,16 +309,14 @@ export function convertBlueprint(data, options = {}) {
         component.type === 'icon' ||
         (component.type === 'background' && (typeof source === 'string' || source.src))
       ) {
-        diagnoseImageTint(component.tint, `components.${componentId}.tint`);
         addImage(source);
       } else if (component.type === 'text') {
         const textStyle = component.style ?? {};
-        const text = blueprintText(textStyle, style, naturalSize);
+        const text = blueprintText(textStyle, style, naturalSize, false);
         const textAlpha = roundConversionNumber(multiplyConversionDecimals(componentAlpha,text.alpha));
         const fitAlign = style.fitAlign ?? (standaloneText ? 'left-top' :
           frame.anchor === 'none' ? 'left-top' : frame.anchor);
         const policy = text.policy;
-        if (!standaloneText) binding.textWrap = policy.wrap;
         addElement({
           id: elementId,
           ...base,
@@ -369,9 +332,7 @@ export function convertBlueprint(data, options = {}) {
             overflow: policy.overflow,
           } : {}),
           ...(style.fitAlign !== undefined || (fitAlign && fitAlign !== 'center') ? {fitAlign} : {}),
-        });
-        for (const entry of text.losses) loss(id,`components.${componentId}.style.${entry.field}`,entry.reason);
-        if (component.split) loss(id,`components.${componentId}.split`,'Alpha fixed-character split is not represented by the v1 wrap policy');
+        }, style.elementId);
       } else if (['bar', 'background'].includes(component.type)) {
         const rawFill = source.fill ?? (component.type === 'bar' ? 'white' : 'transparent');
         const rawTint = component.tint ?? 0xffffff;
@@ -385,8 +346,6 @@ export function convertBlueprint(data, options = {}) {
           if (!translucent && themedFill !== themedTint &&
               chroma(fixedColor).rgb(false).every(channel => channel === 255)) {
             color = storedColor(themedFill ? rawFill : rawTint);
-          } else {
-            loss(id, `${componentPath}.source.fill`, 'palette color composition resolved during import');
           }
         }
         const element = {
@@ -398,18 +357,6 @@ export function convertBlueprint(data, options = {}) {
           fill: color ?? compositeColor(fill, tint),
           radius: typeof source.radius === 'number' ? source.radius : 0,
         };
-        if (plain(source.radius))
-          loss(
-            id,
-            `components.${componentId}.source.radius`,
-            'per-corner radii are not represented by v1',
-          );
-        if (translucent && source.borderWidth > 0)
-          loss(
-            id,
-            `components.${componentId}.source.fill`,
-            'transparent fill also fades the v1 border',
-          );
         if (source.borderWidth > 0)
           element.border = {
             width: source.borderWidth,
@@ -419,27 +366,29 @@ export function convertBlueprint(data, options = {}) {
           // Percentage fractions remain defined even when the owner starts with an empty content box.
           element.frame.heightFraction = height instanceof BlueprintPercentage
             ? roundConversionRatio(height.value,maxHeight.value)
-            : roundConversionRatio(authoredHeight,frameHeight);
+            : roundConversionRatio(pixels(height,contentHeight),pixels(maxHeight,contentHeight));
         }
-        addElement(element);
-      } else {
-        loss(id, `components.${componentId}.type`, 'unsupported component');
+        addElement(element, style.elementId);
       }
-      for (const [index, variant] of (style.imageVariants ?? []).entries()) {
-        const path = `${componentPath}.imageVariants.${index}`;
-        diagnoseImageTint(variant.tint, `${path}.tint`);
-        if (!Object.hasOwn(binding.variants, sourceKey(variant.source))) addImage(variant.source, variant, path);
+      for (const variant of style.imageVariants ?? []) {
+        if (variant.elementId !== undefined || !imageSources.has(sourceKey(variant.source))) addImage(variant.source, variant);
       }
-      for (const entry of style.losses ?? [])
-        loss(id, `components.${componentId}.${entry.field}`, entry.reason);
-
     }
-    return { elements, bindings };
+    for (const element of elements) {
+      if (explicitElements?.has(element)) continue;
+      const base = element.id;
+      for (let suffix = 2; emittedIds.has(element.id); suffix++) element.id = `${base}-${suffix}`;
+      emittedIds.add(element.id);
+    }
+    return elements;
+  }
+  function recordParent(id, attrs) {
+    const parent = attrs?.metadata?.parent;
+    if (typeof parent === 'string' && parent) authoredParents.set(id, {parent, display:attrs.display});
   }
   function visit(
     items,
     parentPlacement = {x: 0, y: 0, angle: 0},
-    parentId = null,
     visible = true,
     alpha = 1,
   ) {
@@ -447,19 +396,16 @@ export function convertBlueprint(data, options = {}) {
       const item = original.props ? { ...original, ...original.props } : original;
       const id = item.id;
       reserve(id);
-      if (hasBlueprintScale(item.attrs)) loss(id, 'attrs', 'placement scale omitted');
+      authoredOrder.push(id);
       const transform = composePlacement(parentPlacement, item.attrs);
       const shown = visible && item.show !== false;
       const ownerAlpha = multiplyConversionDecimals(alpha,Number(item.attrs?.alpha ?? 1));
-      const target = { ...item, display: item.attrs?.display, parentId, componentBindings: [] };
-      targets.set(id, target);
       if (['group', 'layer', 'canvas'].includes(item.type)) {
-        visit(item.children ?? [], transform, id, shown, ownerAlpha);
+        visit(item.children ?? [], transform, shown, ownerAlpha);
         continue;
       }
       if (item.type === 'relations') {
         const {attributes, parent} = blueprintConnectionFields(item.attrs);
-        target.display = attributes.display;
         relationRecords.push({item, shown, alpha: ownerAlpha, attributes, parent});
         continue;
       }
@@ -475,12 +421,9 @@ export function convertBlueprint(data, options = {}) {
         continue;
       }
       const grid = item.type === 'grid';
-      if (!grid && !['item', 'rect', 'text', 'image'].includes(item.type)) {
-        loss(id, 'type', 'unsupported authored shape');
-        continue;
-      }
+      if (!grid && !['item', 'rect', 'text', 'image'].includes(item.type)) continue;
+      recordParent(id, item.attrs);
       let template = grid ? (item.item ?? {}) : item;
-      if (grid && hasBlueprintScale(template.attrs)) loss(id, 'item.attrs', 'placement scale omitted');
       const naturalText = item.type === 'text' && item.size === undefined;
       const requestedBounds = size(template.size);
       const bounds = naturalText ? undefined : {
@@ -518,11 +461,10 @@ export function convertBlueprint(data, options = {}) {
       const componentOwnerAlpha = grid
         ? multiplyConversionDecimals(ownerAlpha, Number(template.attrs?.alpha ?? 1))
         : ownerAlpha;
-      const converted = components(template, id, bounds ?? {}, componentOwnerAlpha);
-      target.componentBindings = converted.bindings;
+      const elements = components(template, id, bounds ?? {}, componentOwnerAlpha, item);
       const display = item.attrs?.display ?? item.attrs?.metadata?.display;
       const hint = display === 'panelGroup' ? 'panel' : display || (grid ? 'cell' : item.type === 'item' ? 'object' : item.type);
-      const definition = storeDefinition(converted.elements, String(hint));
+      const definition = storeDefinition(elements, String(hint));
       const { metadata, ...attrs } = item.attrs ?? {};
       for (const key of ['x', 'y', 'angle', 'rotation', 'scaleX', 'scaleY', 'zIndex', 'alpha'])
         delete attrs[key];
@@ -580,20 +522,10 @@ export function convertBlueprint(data, options = {}) {
             const cellId = `${id}.${r}.${c}`;
             reserve(cellId);
             objectIds.add(cellId);
+            cellIds.add(cellId);
             filledCells.push([r, c]);
             if (!value) hidden.push({ cell: [r, c], visible: false });
-            const cell = {
-              ...template,
-              id: cellId,
-              type: 'item',
-              label: String(value),
-              parentId: id,
-              gridIndex: { row: r, col: c },
-              display: template.attrs?.display,
-              attrs: { ...template.attrs, gridIndex: { row: r, col: c } },
-              componentBindings: converted.bindings,
-            };
-            targets.set(cellId, cell);
+            recordParent(cellId, template.attrs);
           }
         const gap =
           typeof item.gap === 'number'
@@ -627,28 +559,15 @@ export function convertBlueprint(data, options = {}) {
           ...(item.type === 'item' ? {} : {selectable: false}),
         });
       }
-      target.size = bounds;
     }
   }
   visit(root);
   const connections = new Map();
-  function isCell(id) {
-    const cell = targets.get(id);
-    return cell?.gridIndex !== undefined && targets.get(cell.parentId)?.type === 'grid';
-  }
   for (const {item, shown, alpha: ownerAlpha, attributes, parent} of relationRecords) {
     const authoredLinks = blueprintLinks(item.links ?? []);
-    if (isLegacySingletonString(authoredLinks, attributes, isCell)) {
-      loss(item.id, 'links', 'legacy single-panel string omitted');
-      continue;
-    }
+    if (isLegacySingletonString(authoredLinks, attributes, id => cellIds.has(id))) continue;
     const links = authoredLinks.filter(link => objectIds.has(link.source) && objectIds.has(link.target));
-    if (!links.length) {
-      loss(item.id, 'links', 'empty or unresolved relation omitted');
-      continue;
-    }
-    if (links.length !== authoredLinks.length)
-      loss(item.id, 'links', 'unresolved endpoints omitted');
+    if (!links.length) continue;
     document.structure.push({kind:'connection', id:item.id, ...blueprintLabel(item), links,
       ...(Object.keys(attributes).length ? {attributes} : {})});
     connections.set(item.id, {display: attributes.display, parent});
@@ -660,8 +579,7 @@ export function convertBlueprint(data, options = {}) {
   const wiringNodes = [];
   for (const [inverterId, {type, wiring}] of inverterWiring) {
     if (!objectIds.has(inverterId)) continue;
-    const report = reason => loss(inverterId, 'attrs.metadata.wiring', reason);
-    for (const node of inverterWiringNodes(inverterId, type, wiring, report))
+    for (const node of inverterWiringNodes(inverterId, type, wiring))
       wiringNodes.push({ ...node, inverterId });
   }
   const originalWiringIds = new Set(wiringNodes.map(({id}) => id));
@@ -672,7 +590,6 @@ export function convertBlueprint(data, options = {}) {
       let suffix = nextSuffix.get(originalId) ?? 2;
       do { id = `${originalId}~${suffix++}`; } while (ids.has(id) || originalWiringIds.has(id));
       nextSuffix.set(originalId, suffix);
-      loss(inverterId, 'attrs.metadata.wiring', `colliding wiring node ID remapped: ${originalId} → ${id}`);
     }
     reserve(id);
     objectIds.add(id);
@@ -682,24 +599,20 @@ export function convertBlueprint(data, options = {}) {
     document.structure.push({kind: 'object', id, label, placement: null, attributes});
   }
   for (const id of [...objectIds, ...connections.keys()]) {
-    const target = targets.get(id);
-    const connection = connections.get(id);
+    const owner = connections.get(id) ?? authoredParents.get(id);
     const storedParent = logicalParents.get(id);
-    const parentRef = storedParent ?? (connection ? connection.parent : target?.attrs?.metadata?.parent);
+    const parentRef = storedParent ?? owner?.parent;
     if (typeof parentRef !== 'string' || !parentRef) continue;
-    const display = connection ? connection.display : target?.display;
+    const display = owner?.display;
     const parentFromPath = (display === 'string' ? mpptIdsByPath : logicalIdsByPath).get(parentRef);
     const physicalParent = connections.has(parentRef) || (objectIds.has(parentRef) && !logicalParents.has(parentRef));
     const parent = storedParent ?? parentFromPath ?? (physicalParent ? parentRef : undefined);
-    if (parent === undefined) {
-      loss(id, 'attrs.metadata.parent', 'unresolved hierarchy parent omitted');
-      continue;
-    }
+    if (parent === undefined) continue;
     const hierarchyId = allocateHierarchyId(id, ids);
     document.structure.push({ kind: 'hierarchy', id: hierarchyId, source: parent, target: id });
   }
   // Map insertion preserves the recursively authored layer order, including relations.
-  appearance.layoutView.scene = [...targets.keys()].flatMap((id) =>
+  appearance.layoutView.scene = authoredOrder.flatMap((id) =>
     sceneById.has(id) ? [sceneById.get(id)] : [],
   );
   shareVariantDefinitions(appearance.definitions,appearance.layoutView.scene,definitionHints);
@@ -785,5 +698,5 @@ export function convertBlueprint(data, options = {}) {
       if (bounds && Object.values(bounds).some(value => value <= 0))
         fail(row.id, 'size', 'size rounds to zero at two decimal places');
   }
-  return { document: roundedDocument, losses, targets: new Map(roundConversionNumbers([...targets])) };
+  return roundedDocument;
 }

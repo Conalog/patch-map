@@ -443,7 +443,7 @@ export async function verifyDirectElements(page) {
 }
 
 export async function verifyConvertedDefaults(page) {
-  const {document:doc}=convertBlueprint([{id:'converted',type:'item',size:{width:40,height:60},components:[
+  const doc=convertBlueprint([{id:'converted',type:'item',size:{width:40,height:60},components:[
     {type:'background',source:{type:'rect',fill:'#ff0000'}},
     {type:'bar',source:{type:'rect',fill:'#00ff00'}},
   ]}]);
@@ -481,12 +481,12 @@ export async function verifyConvertedDefaults(page) {
 
 export async function verifyConvertedStructureObjects(page) {
   const source='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="#0000ff"/></svg>');
-  const {document:doc,targets}=convertBlueprint([
+  const doc=convertBlueprint([
     {id:'box',type:'rect',attrs:{x:10.12345,y:10},size:{width:40,height:40},fill:'#ff0000'},
     {id:'image',type:'image',attrs:{x:80,y:10},size:20,source},
     {id:'title',type:'text',attrs:{x:10,y:70},text:'AA',style:{fontSize:16,fill:'#000000'}},
   ]);
-  const elementIds=Object.fromEntries([...targets].map(([id,target])=>[id,target.componentBindings[0].elementId]));
+  const elementIds={box:'rect',image:'image',title:'text'};
   return page.evaluate(async ({doc,elementIds})=>{
     const {createDiagnosticViewer}=await import('/src/diagnostics.mjs');
     const host=document.body.appendChild(document.createElement('div'));
@@ -521,7 +521,7 @@ export async function verifyConvertedStructureObjects(page) {
 export async function verifyConvertedVariants(page) {
   const svg=color=>'data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="${color}"/></svg>`);
   const source=id=>svg(id==='edge'?'#ff0000':'#00ff00');
-  const {document:doc}=convertBlueprint(['edge','inverter','inverter'].map((display,i)=>({id:String(i),type:'item',attrs:{display,x:10+i*60,y:10},size:40,components:[
+  const doc=convertBlueprint(['edge','inverter','inverter'].map((display,i)=>({id:String(i),type:'item',attrs:{display,x:10+i*60,y:10},size:40,components:[
     {type:'background',source:{type:'rect',fill:i===0?'#ff0000':'#00ff00'}},
     {type:'icon',source:source(display),size:20},
   ]})));

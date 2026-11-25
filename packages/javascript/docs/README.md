@@ -13,7 +13,7 @@ The tarball declares its exact Three.js dependency.
 
 The root entry exports types such as `StoredDocument`, `ViewerOptions` and
 `Viewer`. Import `StructureDocument` and `StructureQueries` from `/headless`
-or `ConvertOptions` and `ConversionResult` from `/convert`. Both subpaths can
+or `ConvertOptions` and `ConvertedDocument` from `/convert`. Both subpaths can
 be used in a Node project without DOM types. The converter validates legacy data
 at runtime. Use `BlueprintInput` when authoring legacy fixtures in TypeScript.
 `/diagnostics` remains an untyped entry for local instrumentation.
@@ -50,7 +50,7 @@ go directly into `createViewer`.
 import {convertBlueprint} from '@conalog/patch-map/convert';
 import {createViewer} from '@conalog/patch-map';
 
-const {document, losses} = convertBlueprint(blueprint, {
+const document = convertBlueprint(blueprint, {
   palette: {primary: {default: '#1875bb'}},
   resolveImage: key => key === 'equipment' ? '/icons/equipment.svg' : key,
 });
@@ -62,8 +62,7 @@ await viewer.ready;
 are shared. A definition used once is emitted as scene `elements` without a definition wrapper; grid templates
 used by multiple cells remain shared. Element IDs are preserved when inlining,
 and structural IDs are preserved. Elements store their initial values directly. Later changes use
-object and element IDs through the viewer’s object APIs. Inspect `losses` (entries with `id`, `field` and
-`reason`) for approximations or omitted content. The importer supports groups,
+object and element IDs through the viewer’s object APIs. The importer supports groups,
 layers, grids, items, standalone images/text/rectangles and connections. Owner
 transforms accept `attrs.angle` in degrees and `attrs.rotation` in radians.
 Each grid cell's element alpha includes the authored group, grid, cell template
@@ -72,8 +71,7 @@ The converter also accepts coordinate paths as `type: 'polyline'` with local
 `points` and optional `style`. It applies the owner transform to the points
 and emits a structural polyline and a line style reference in the scene.
 Stored placement contains `x`, `y` and an optional nonzero `angle`. Legacy `attrs.scaleX` and
-`attrs.scaleY` are omitted during import. Values other than `1` are reported in
-`losses`. Set dimensions through object `bounds` or grid `cellBounds`.
+`attrs.scaleY` are omitted during import. Set dimensions through object `bounds` or grid `cellBounds`.
 Metadata fields are written directly to the converted object or grid
 `attributes`. An existing attribute takes precedence for a duplicate key.
 For `display: 'panelGroup'`, imported metadata omits `size` and `spec.model`.
@@ -81,7 +79,7 @@ For `display: 'inverter'`, the importer omits the model and cached string list.
 DC switches and MPPTs become unplaced objects in `structure` with their original
 IDs. The legacy scoped parent path resolves to a hierarchy edge from the MPPT to
 the original connection. Distinct nodes whose IDs collide in the v1 namespace
-get numeric suffixes and conversion diagnostics.
+get numeric suffixes.
 Other inverter specification fields are preserved.
 For scene object references, `visible` and `selectable` fall back to the chosen
 definition and then to `true`. The converter omits redundant `true` flags and
@@ -97,16 +95,15 @@ whole group is stored once in the definition. A line style used once stays inlin
 Imported hierarchy rows have generated 15-character alphanumeric Nano IDs.
 The importer uses the child ID and checks for collisions with existing IDs.
 Changing only the parent keeps the hierarchy ID stable.
-Child components retain their local offsets, and unsupported child rotations are
-reported in `losses`. Standalone text starts at its authored origin and uses
+Child components retain their local offsets. Child-local rotations are omitted. Standalone text starts at its authored origin and uses
 `style.fill` with a black default. Pixi item and grid text use `tint` with a white
 default. The importer maps both source color fields to v1 text `fill`.
 A valid legacy `autoFont: {min, max}` becomes a size range,
 and a positive numeric `style.fontSize` becomes a fixed size. An omitted font size
 uses Pixi's default of 16. `wordWrap: true` enables word wrapping,
 or character wrapping with `breakWords: true`. Legacy ellipsis maps to v1
-ellipsis. Inspect `losses` for differences such as a visible overflow, an
-independent wrap width, custom fonts and line metrics. Standalone Pixi text with
+ellipsis. Text wraps within its v1 frame and uses the v1 font and line metrics.
+Legacy visible overflow is clipped. Standalone Pixi text with
 no authored size becomes a content-sized structural object and a legacy auto-font
 range uses its minimum size, as it does in Pixi without a content frame.
 The importer combines inherited and authored Pixi `attrs.alpha` into element
@@ -129,20 +126,15 @@ Fitted text preserves the padded center on each unanchored axis. Use `fitAlign`
 to position its lines within the frame (see [Text elements](#text-elements)).
 
 Hosts may supply `lineColor` for unstyled connections and
-`componentStyle(item, component)` to return optional sizing `bounds`, `inset`,
+`componentStyle(item, component, index)` to return optional sizing `bounds`, `inset`,
 partial `frame`, text options `font`, `wrap`, `overflow`, `fitAlign`, or
-`imageVariants` (each with `source` and an optional partial `frame`). Host-specific approximations can append
-`losses: [{field, reason}]`. Import also returns a `targets` Map keyed by the
-original IDs with component bindings for applying later source-format updates.
-These bindings retain the original component IDs used by the host adapter.
-Converted element IDs use component role names such as `background`, `bar`,
-`text` and `icon`. Repeated roles are numbered within the definition.
-Each `componentBindings[]` entry maps the original component ID to the
-`elementIds` actually created and any image `variants`. It includes
-`elementId` when conversion creates a primary element. A component can have
-only variants or no rendered elements. Each object or grid cell can update
-its own converted elements.
-The import result contains `document`, `losses`, and `targets`.
+`imageVariants`. The converter returns a v1 document directly. Converted element
+IDs normally use role names such as `background`, `bar`, `text` and `icon`, with
+numbered suffixes for repeated roles. Hosts can specify `elementId` on a component
+style and on each image variant. Variants accept `source` and a partial `frame`.
+The index is the component’s zero-based position in paint order. Explicit IDs
+take precedence over generated IDs and allow separate variants that share a source.
+Each object or grid cell can update its own elements using the stored IDs.
 Import options `resolveColor` and `resolveImage` handle legacy values.
 Pixi aliases for the five built-in icons default to their `builtin:`
 references. An import option can supply a custom source for an alias.
@@ -150,8 +142,7 @@ Runtime element patches take final color strings and v1 image references.
 The importer writes a source used once directly into its inline element or
 element override. When multiple serialized fields reference the same source,
 it registers the source once under a readable role name such as `edge` or
-`inverter` in `appearance.assets`. Name collisions use numbered suffixes. Runtime bindings use the
-same asset references, and `asset: null` restores each object's effective authored source.
+`inverter` in `appearance.assets`. Name collisions use numbered suffixes. An `asset: null` patch restores each object's effective authored source.
 
 Standalone images, rectangles and text are structural objects. The importer sets `attributes.display` to `'rect'` for standalone rectangles and `'text'` for standalone text. Their scene entries use `ref` to link to the structural object's placement and bounds. Natural-size text can omit either structural bounds axis. It remains addressable by the same object and element APIs, including bounds updates. The converter keeps standalone shapes non-selectable with `selectable: false`.
 
