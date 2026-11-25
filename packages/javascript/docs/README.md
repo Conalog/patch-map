@@ -140,7 +140,7 @@ it registers the source once under a readable role name such as `edge` or
 `inverter` in `appearance.assets`. Name collisions use numbered suffixes. Runtime bindings use the
 same asset references, and `asset: null` restores each object's effective authored source.
 
-Standalone images, rectangles and text are structural objects. Their scene entries use `ref`; object placement and bounds are never stored in element scene entries. Natural-size text can omit either structural bounds axis. It remains addressable by the same object and element APIs, including bounds updates. The converter keeps standalone shapes non-selectable with `selectable: false`.
+Standalone images, rectangles and text are structural objects. The importer sets `attributes.display` to `'rect'` for standalone rectangles and `'text'` for standalone text. Their scene entries use `ref` to link to the structural object's placement and bounds. Natural-size text can omit either structural bounds axis. It remains addressable by the same object and element APIs, including bounds updates. The converter keeps standalone shapes non-selectable with `selectable: false`.
 
 Conversion rounds numeric document and target fields to two decimal places, including opaque attribute values; decimal ties round away from zero (`10.075 → 10.08`, `-10.075 → -10.08`). It preserves strings and runtime update precision. Positive bounds or font sizes that round to zero are rejected. Only actual numeric values are rounded; text, IDs and URLs are unchanged.
 

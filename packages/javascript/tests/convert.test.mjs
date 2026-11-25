@@ -310,7 +310,7 @@ test('Pixi standalone and parent rotations accept radians while child-local rota
   assert.ok(Math.abs(title.placement.x) < 1e-10);
   assert.equal(title.placement.y, 15);
   assert.equal(unit.placement.angle, 90);
-  assert.equal(Object.hasOwn(title,'attributes'),false);
+  assert.deepEqual(title.attributes,{display:'text'});
   assert.deepEqual(losses.filter(row=>row.field.endsWith('.attrs')).map(row=>[row.id,row.field]),
     [['unit','components.label.attrs']]);
   createDocumentCore(document).dispose();
@@ -855,7 +855,7 @@ test('legacy image variant tint is omitted and reported', () => {
 test('all standalone primitives retain structure identity, attributes, hierarchy and connection endpoints', () => {
   const input=[
     {id:'device',type:'item',size:40},
-    {id:'title',type:'text',text:'Area',attrs:{x:10,y:20,metadata:{parent:'device',note:'keep'}}},
+    {id:'title',type:'text',text:'Area',attrs:{x:10,y:20,metadata:{parent:'device',display:'caption',note:'keep'}}},
     {id:'backdrop',type:'image',source:'/map.png',size:{width:100,height:60}},
     {id:'box',type:'rect',fill:'white',size:20},
     {id:'wire',type:'relations',links:[{source:'title',target:'box'}]},
@@ -869,7 +869,9 @@ test('all standalone primitives retain structure identity, attributes, hierarchy
       assert.equal(core.objects.get(id).appearance.elements[0].id, {title:'text',backdrop:'image',box:'rect'}[id]);
       assert.equal(document.appearance.layoutView.scene.some(e=>e.id===id),false);
     }
-    assert.equal(core.structure.get('title').attributes.note,'keep');
+    assert.deepEqual(core.structure.get('title').attributes,{parent:'device',display:'text',note:'keep'});
+    assert.deepEqual(core.structure.get('box').attributes,{display:'rect'});
+    assert.equal(document.structure.find(row=>row.id==='backdrop').attributes,undefined);
     assert.equal(core.structure.parentOf('title'),'device');
     assert.deepEqual(core.structure.connectionsOf('title'),['wire']);
     assert.equal(losses.some(e=>e.field.endsWith('.parent')||e.field==='links'),false);

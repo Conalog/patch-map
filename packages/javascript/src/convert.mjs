@@ -485,6 +485,7 @@ export function convertBlueprint(data, options = {}) {
       }
       const attributes = { ...metadataAttrs, ...attrs };
       delete attributes.label;
+      if (item.type === 'rect' || item.type === 'text') attributes.display = item.type;
       if (attributes.display === 'inverter') {
         inverterWiring.set(id, {type: attributes.inverterType, wiring: attributes.wiring});
         delete attributes.strings;

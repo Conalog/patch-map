@@ -88,7 +88,7 @@ const definitions = {panel, wire:{kind:'line', color:'#276fa1', width:3, cap:'ro
 
 좌표 선은 기존 `kind:'polyline'`과 `points`로 저장한다. 결선은 구조의 `connection`을 참조하며 배치된 끝점만 그린다. 숨긴 객체의 구조·계층·다른 뷰 표현은 유지된다.
 
-변환된 스트링 결선은 `attributes.display:'string'`을 유지한다. 결선의 일반 속성도 구조 조회에서 읽으며, 변환기는 위치·각도·alpha·label을 속성에서 제거하고 metadata를 풀어 보존한다. 값이 없는 `attributes`는 저장하지 않는다. 독립 이미지의 요소 ID는 `image`, 독립 사각형의 요소 ID는 `rect`이며 객체 내부의 `icon`, `background` 역할은 유지한다. 서비스는 반환된 componentBindings의 요소 ID를 사용한다.
+변환된 스트링 결선은 `attributes.display:'string'`을 유지한다. 결선의 일반 속성도 구조 조회에서 읽으며, 변환기는 위치·각도·alpha·label을 속성에서 제거하고 metadata를 풀어 보존한다. 독립 사각형과 텍스트의 `attributes.display`는 각각 `rect`, `text`로 저장한다. 값이 없는 `attributes`는 저장하지 않는다. 독립 이미지의 요소 ID는 `image`, 독립 사각형의 요소 ID는 `rect`이며 객체 내부의 `icon`, `background` 역할은 유지한다. 서비스는 반환된 componentBindings의 요소 ID를 사용한다.
 
 공유 객체 정의 이름은 `edge`, `combiner`, `inverter`, `panel`처럼 원본 분류를 우선하고 분류가 없으면 도형 종류를 쓴다. 같은 이름의 서로 다른 표현은 숫자 접미사로 구분한다. 서로 다른 분류가 같은 표현을 공유하면 공통 `equipment` 또는 `object` 이름을 쓰며 공유 자체는 유지한다. 정의 이름은 객체 ID가 아니다.
 
