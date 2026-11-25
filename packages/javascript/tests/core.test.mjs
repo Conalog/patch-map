@@ -187,7 +187,7 @@ test('a replaced subscription only receives changes committed after it subscribe
 });
 
 test('malformed override bounds and geometry fail admission instead of first render', () => {
-  for (const frame of [null, {width: 'invalid'}, {height: 'Infinity%'}, {inset: {bottom: NaN}}, {inset: {x: 2}}, {margin: 2}, {inset: 3, margin: {top: 2}}]) {
+  for (const frame of [null, {width: 'invalid'}, {height: 'Infinity%'}, {inset: {bottom: NaN}}, {inset: {x: '2'}}, {margin: 2}, {inset: 3, margin: {top: 2}}]) {
     const f = fixture();
     const entry = f.appearance.layoutView.scene[2];
     const id = f.appearance.definitions[entry.definition].elements[0].id;
