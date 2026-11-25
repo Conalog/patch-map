@@ -11,6 +11,14 @@ export function blueprintConnectionFields(input) {
   return {attributes, parent};
 }
 
+export function blueprintLinks(links = []) {
+  function endpointId(endpoint) {
+    const id = typeof endpoint === 'string' ? endpoint : endpoint?.id;
+    return typeof id === 'string' ? id : undefined;
+  }
+  return links.map(link => ({source: endpointId(link?.source), target: endpointId(link?.target)}));
+}
+
 export function isLegacySingletonString(links, attributes, isCell) {
   if (attributes.display !== 'string' || links?.length !== 1) return false;
   const link = links[0];

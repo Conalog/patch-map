@@ -209,6 +209,29 @@ test('single-panel string migration removes only that self connection and its pa
   assert.equal(convertKuchinashiV1(source).inventory.connections,2);
 });
 
+test('both converters normalize Pixi reference endpoints before matching or classifying links', () => {
+  const source = fixture();
+  source[2].links = [
+    {source:{id:'G.0.0'},target:'G.0.2'},
+    {source:'G.0.2',target:{id:'I'}},
+  ];
+  source.push({id:'single-ref',type:'relations',attrs:{display:'string'},
+    links:[{source:{id:'G.0.0'},target:'G.0.0'}]});
+  const original = structuredClone(source);
+  for (const convert of [convertBlueprint,convertKuchinashiV1]) {
+    const result = convert(source);
+    const graph = createStructure(result.document);
+    assert.deepEqual(graph.get('S').links, [
+      {source:'G.0.0',target:'G.0.2'},
+      {source:'G.0.2',target:'I'},
+    ]);
+    assert.deepEqual(graph.serialMembersOf('S'), ['G.0.0','G.0.2','I']);
+    assert.equal(graph.get('single-ref'),undefined);
+    assert.ok(result.losses.some(row => row.id === 'single-ref' && /single-panel/.test(row.reason)));
+    assert.deepEqual(source, original);
+  }
+});
+
 test('both converters preserve general self loops and classify singleton strings before filtering', () => {
   const source = fixture();
   const gridLoop = {source:'G.0.0',target:'G.0.0'};

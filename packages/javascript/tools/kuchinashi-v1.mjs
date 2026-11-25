@@ -1,5 +1,5 @@
 import {blueprintLabel} from '../src/blueprint-label.mjs';
-import {blueprintConnectionFields, isLegacySingletonString} from '../src/blueprint-connection.mjs';
+import {blueprintConnectionFields, blueprintLinks, isLegacySingletonString} from '../src/blueprint-connection.mjs';
 import {
   compareConversionDecimals, multiplyConversionDecimals, roundConversionNumber, roundConversionNumbers,
 } from '../src/conversion-precision.mjs';
@@ -221,7 +221,7 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
   for (const record of source.filter(record=>record.type === 'relations')) {
     const {id,style = {}} = record;
     const {attributes, parent} = blueprintConnectionFields(record.attrs);
-    const authoredLinks = record.links ?? [];
+    const authoredLinks = blueprintLinks(record.links ?? []);
     if (isLegacySingletonString(authoredLinks, attributes, ref => cellsById.has(ref))) {
       excludedConnections.add(id);
       loss(id,'links','Removed the legacy single-panel self-connected string and its hierarchy reference; panel retained');
@@ -233,7 +233,7 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
         if (subset) continue;
         fail(id,`links.${index}`,'unknown endpoint');
       }
-      links.push({source:link.source,target:link.target});
+      links.push(link);
     }
     if (links.length === 0) {
       if (!subset) fail(id,'links','empty connection requires explicit service mapping');

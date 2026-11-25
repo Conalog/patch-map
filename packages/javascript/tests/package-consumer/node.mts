@@ -8,7 +8,7 @@ const blueprint = {data: {children: [
     {type: 'background', source: {fill: 'brand'}},
     {type: 'text', id: 'name', text: 'PV', attrs: {alpha: .5}},
   ]}},
-  {id: 'wire', type: 'relations', attrs:{display:'string'}, links: [{source: 'roof.0.0', target: 'roof.0.2'}], style: {opacity: .5}},
+  {id: 'wire', type: 'relations', attrs:{display:'string'}, links: [{source: 'roof.0.0', target: {id: 'roof.0.2'}}], style: {opacity: .5}},
   {id: 'guide', type: 'polyline', points: [[0,30],[60,30]], style: {width: 2}},
 ]}} as const satisfies BlueprintInput;
 

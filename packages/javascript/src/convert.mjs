@@ -1,7 +1,7 @@
 import {shareVariantDefinitions, liftDefinitionAssets} from './conversion-definitions.mjs';
 import {conversionAssetHint, registerConversionAssets} from './conversion-assets.mjs';
 import {blueprintLabel} from './blueprint-label.mjs';
-import {blueprintConnectionFields, isLegacySingletonString} from './blueprint-connection.mjs';
+import {blueprintConnectionFields, blueprintLinks, isLegacySingletonString} from './blueprint-connection.mjs';
 import {blueprintRectangleOpacity} from './blueprint-color.mjs';
 import {
   addConversionDecimals, compareConversionDecimals, conversionDecimalText, maxConversionDecimal, multiplyConversionDecimals,
@@ -616,17 +616,17 @@ export function convertBlueprint(data, options = {}) {
     return cell?.gridIndex !== undefined && targets.get(cell.parentId)?.type === 'grid';
   }
   for (const {item, shown, alpha: ownerAlpha, attributes, parent} of relationRecords) {
-    if (isLegacySingletonString(item.links, attributes, isCell)) {
+    const authoredLinks = blueprintLinks(item.links ?? []);
+    if (isLegacySingletonString(authoredLinks, attributes, isCell)) {
       loss(item.id, 'links', 'legacy single-panel string omitted');
       continue;
     }
-    const links = (item.links ?? []).filter(link => objectIds.has(link.source) && objectIds.has(link.target))
-      .map(({source, target}) => ({source, target}));
+    const links = authoredLinks.filter(link => objectIds.has(link.source) && objectIds.has(link.target));
     if (!links.length) {
       loss(item.id, 'links', 'empty or unresolved relation omitted');
       continue;
     }
-    if (links.length !== item.links.length)
+    if (links.length !== authoredLinks.length)
       loss(item.id, 'links', 'unresolved endpoints omitted');
     document.structure.push({kind:'connection', id:item.id, ...blueprintLabel(item), links,
       ...(Object.keys(attributes).length ? {attributes} : {})});
