@@ -31,6 +31,9 @@ export interface Inset extends InsetSides {
 }
 
 export type FrameSize = number | `${number}%`;
+export type StoredColor = string | {token: string};
+/** Named opaque colors in #RRGGBB form. */
+export type ColorPalette = Readonly<Record<string, string>>;
 
 export interface ElementFrame<Size extends FrameSize | 'auto' = FrameSize> {
   x?: number;
@@ -51,10 +54,10 @@ interface ElementFields<Size extends FrameSize | 'auto' = FrameSize> {
   alpha?: number;
 }
 
-export interface RectangleElement extends ElementFields {
+export interface RectangleElement<Color extends StoredColor = StoredColor> extends ElementFields {
   kind: 'rect';
-  fill?: string;
-  border?: {width?: number; color?: string};
+  fill?: Color;
+  border?: {width?: number; color?: Color};
   radius?: number;
   tint?: string | number;
 }
@@ -69,10 +72,10 @@ export type TextSize = number | {min: number; max: number} | 'contain';
 export type TextWrap = 'none' | 'word' | 'char';
 export type TextOverflow = 'clip' | 'ellipsis';
 
-export interface TextElement extends ElementFields<FrameSize | 'auto'> {
+export interface TextElement<Color extends StoredColor = StoredColor> extends ElementFields<FrameSize | 'auto'> {
   kind: 'text';
   text?: string;
-  fill?: string;
+  fill?: Color;
   font?: {size?: TextSize};
   wrap?: TextWrap;
   overflow?: TextOverflow;
@@ -101,7 +104,8 @@ export interface ElementPatch {
   fitAlign?: FrameAlignment | null;
 }
 
-export type ElementDefinition = RectangleElement | TextElement | ImageElement;
+export type ElementDefinition<Color extends StoredColor = StoredColor> =
+  RectangleElement<Color> | TextElement<Color> | ImageElement;
 
 type DefinitionElement = RectangleElement | TextElement | (Omit<ImageElement, 'asset'> & {asset?: string});
 
@@ -113,8 +117,8 @@ export interface ObjectDefinition {
   selectable?: boolean;
 }
 
-export interface LineStyle {
-  color?: string;
+export interface LineStyle<Color extends StoredColor = StoredColor> {
+  color?: Color;
   width?: number;
   cap?: 'butt' | 'round' | 'square';
   join?: 'round' | 'miter' | 'bevel';
@@ -184,6 +188,7 @@ export interface TreeView {
 }
 
 export interface StoredAppearance {
+  palette?: ColorPalette;
   assets?: Record<string, {source: string}>;
   definitions?: Record<string, ObjectDefinition | LineDefinition>;
   layoutView?: LayoutView;

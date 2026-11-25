@@ -8,18 +8,21 @@ export async function verifyRuntimeStyles(page) {
     const fallback = svg(24, '#ff0000'), replacement = svg(12, '#00ff00'), single = svg(24, '#0000ff');
     const host = document.body.appendChild(document.createElement('div'));
     host.style.cssText = 'position:fixed;left:0;top:0;width:200px;height:90px';
-    const structure = [['a', 10], ['b', 60], ['label', 110]].map(([id, x]) => ({
+    const structure = [['a', 10], ['b', 60], ['label', 110], ['swatch', 160]].map(([id, x]) => ({
       kind: 'object', id, bounds: {width: 40, height: 60}, placement: {x, y: 10},
     }));
     const icon = {id: 'icon', kind: 'image', asset: fallback,
       frame: {width: 40, height: 40}};
     const text = {id: 'text', kind: 'text', text: '88', fill: '#fff',
       font: {size: 10}};
-    const definitions = {icon: {elements: [icon]}, label: {elements: [text]}};
-    const scene = structure.map(({id}) => ({ref: id, definition: id === 'label' ? 'label' : 'icon'}));
+    const definitions = {icon: {elements: [icon]}, label: {elements: [text]}, swatch: {elements: [
+      {id:'body',kind:'rect',fill:{token:'brand'}},
+    ]}};
+    const scene = structure.map(({id}) => ({ref: id, definition: id === 'a' || id === 'b' ? 'icon' : id}));
     const viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, capture: true, pixelRatio: 1,
+      palette: {brand:'#4488cc'},
       initialCamera: {pan: {x: 0, y: 0}, zoom: 1},
-      document: {schemaVersion: 1, structure, appearance: {definitions, layoutView: {scene}}}});
+      document: {schemaVersion: 1, structure, appearance: {palette:{brand:'#112233'},definitions,layoutView:{scene}}}});
     const ctx = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
     ctx.canvas.width = 200;
     ctx.canvas.height = 90;
@@ -30,7 +33,7 @@ export async function verifyRuntimeStyles(page) {
       const label = ctx.getImageData(110, 10, 40, 60).data;
       let ink = 0;
       for (let i = 0; i < label.length; i += 4) if (label[i] > 245 && label[i + 3] > 245) ink++;
-      return {left: pixel(18, 40), right: pixel(42, 40), neighbor: pixel(68, 40), ink};
+      return {left: pixel(18, 40), right: pixel(42, 40), neighbor: pixel(68, 40), swatch:pixel(180,40), ink};
     }
     async function waitFor(check) {
       const deadline = performance.now() + 5000;
@@ -48,10 +51,11 @@ export async function verifyRuntimeStyles(page) {
       const ids = ['a', 'b'];
       viewer.objects.updateMany(ids, {elements:[{id:"icon",asset:replacement}]});
       viewer.objects.update('label', {elements:[{id:"text",font:{size:30}}]});
+      viewer.objects.update('swatch', {elements:[{id:'body',fill:'#ff6600'}]});
       await waitFor(() => {
         const current = sample();
         return current.left[0] === 0 && current.right[0] > 200 && current.neighbor[0] === 0 &&
-          current.ink > initial.ink;
+          current.ink > initial.ink && current.swatch[0] === 255;
       });
       const replaced = sample();
       viewer.objects.update('a', {visible: false});
@@ -62,7 +66,12 @@ export async function verifyRuntimeStyles(page) {
       const unbatched = sample().neighbor;
       viewer.objects.update('b', {elements:[{id:"icon",asset:null}]});
       viewer.objects.update('label', {elements:[{id:"text",font:{size:null}}]});
-      await waitFor(() => assets().every(asset => asset.id !== replacement) && sample().ink === initial.ink);
+      viewer.objects.update('swatch', {elements:[{id:'body',fill:null}]});
+      await waitFor(() => {
+        const current = sample();
+        return assets().every(asset => asset.id !== replacement) &&
+          current.ink === initial.ink && current.swatch[0] === initial.swatch[0];
+      });
       const reset = sample();
       viewer.objects.update('b', {visible: false});
       await waitFor(() => viewer.diagnostics.snapshot().objects.find(object => object.id === 'b').visible === false);
@@ -76,14 +85,17 @@ export async function verifyRuntimeStyles(page) {
     }
   });
   assert.deepEqual(result.initial.left, [255, 0, 0]);
+  assert.deepEqual(result.initial.swatch, [68, 136, 204]);
   assert.deepEqual(result.replaced.left, [0, 255, 0], JSON.stringify(result));
   assert.notDeepEqual(result.replaced.right, [0, 255, 0]);
   assert.deepEqual(result.replaced.neighbor, [0, 255, 0]);
+  assert.deepEqual(result.replaced.swatch, [255, 102, 0]);
   assert.ok(result.replaced.ink >= 3 * result.initial.ink && result.initial.ink > 0);
   assert.equal(result.sharedWhileHidden, 1);
   assert.equal(result.fallbackWhileHidden, true);
   assert.deepEqual(result.unbatched, [0, 0, 255]);
   assert.deepEqual(result.reset.neighbor, result.initial.neighbor);
   assert.equal(result.reset.ink, result.initial.ink);
+  assert.deepEqual(result.reset.swatch, result.initial.swatch);
   return result;
 }

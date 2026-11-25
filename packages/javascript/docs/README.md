@@ -51,10 +51,10 @@ import {convertBlueprint} from '@conalog/patch-map/convert';
 import {createViewer} from '@conalog/patch-map';
 
 const {document, losses} = convertBlueprint(blueprint, {
-  resolveColor: value => value === 'brand' ? '#1875bb' : value,
+  palette: {brand: '#1875bb'},
   resolveImage: key => key === 'equipment' ? '/icons/equipment.svg' : key,
 });
-const viewer = createViewer(host, {document, view: 'layoutView'});
+const viewer = createViewer(host, {document, view: 'layoutView', palette: {brand: '#228833'}});
 await viewer.ready;
 ```
 
@@ -211,7 +211,7 @@ const zoneName = {ref:'zone-a',elements:[{id:'label',kind:'text',text:'A 구역'
 | Option | Values and behavior |
 | --- | --- |
 | `text` | A string, including empty. Omission produces empty text. |
-| `fill` | The final text color as a CSS color string. Defaults to `'#10243b'`. |
+| `fill` | A CSS color string or a [stored color token](#color-palette). Defaults to `'#10243b'`. |
 | `alpha` | A number from 0 to 1. The same field applies to rectangles and images. See [Element alpha](#element-alpha). |
 | `frame.width`, `frame.height` | Set each axis independently. Omit it to use the inset-adjusted outer size, or the content size if the outer size is absent. Use `'auto'` to size to content even inside an owner. A number sets a size in diagram units. A percentage requires an outer size on that axis. |
 | `font.size` | A positive number fixes the size in diagram units. `{min, max}` selects the largest size that fits both frame dimensions, bounded by the positive limits. `'contain'` fits the block without a size limit. Both fit modes require two frame dimensions that can be resolved before measuring the text. Update `font.size` through an element patch. |
@@ -337,6 +337,28 @@ for a rounded corner, `bevel` for a clipped corner, or `miter` for a pointed
 corner. See the [v1 line style contract](../../../docs/rebuild/STORAGE-V1.md#두-뷰의-표현)
 for defaults, sharp turns and connection branches.
 
+### Color palette
+
+Store default colors in `appearance.palette`, for example
+`{brand: '#1875bb'}`. A rectangle or text `fill`, a rectangle
+`border.color`, and a connection or polyline `color` can use a direct
+color string or a reference such as `{token: 'brand'}`.
+
+Pass `palette: {brand: '#228833'}` to `createViewer` to override
+declared tokens for that view. Palette values are opaque `#RRGGBB` strings.
+The viewer falls back to the document's color for each omitted key and
+ignores host-only keys. Unknown token references and invalid declared
+colors fail when opening the view.
+
+Object queries and runtime patches use resolved color strings. A runtime
+color reset via `null` restores the color after applying the stored
+overrides and the viewer's palette.
+
+The Pixi importer accepts a `palette` option to register legacy names
+and their document defaults. It saves the tokens used by the document.
+An unrepresentable color combination is imported as a resolved color
+and reported in `losses`.
+
 ## Updating objects
 
 Use `viewer.objects.update(objectId, patch)` for one logical ID,
@@ -377,8 +399,7 @@ The viewer's `animationMs` uses quadratic ease-out for rectangle and image
 `frame.heightFraction` changes. Its default is 0. Text changes apply immediately.
 For readable rectangles, the effective authored frame selects the rotation
 pivot for all runtime height patches, including resets.
-Definitions store literal values. Input binding expressions and `inputs`
-updates are rejected.
+Input binding expressions and `inputs` updates are rejected.
 
 Subscribe with `viewer.on('objectschange', ({revision, ids}) => …)` to refresh an open inspector. Each event gives the accepted revision and distinct logical IDs. Reentrant changes are delivered in revision order. A query inside a listener reads the latest accepted state. All `viewer.on` calls return an unsubscribe function. Post-mount rendering failures raise `error` with the error object and close the view. Startup failures reject `ready`.
 

@@ -125,14 +125,14 @@ function bindAppearance({assets, definitions, scene}, indexLines) {
   return {assets, bindings, lines, sequence};
 }
 
-export function createDocumentCore(document, view = 'layoutView', measureText) {
+export function createDocumentCore(document, view = 'layoutView', measureText, palette) {
   if (document?.schemaVersion !== 1) throw new Error('UNSUPPORTED_SCHEMA_VERSION');
   if (!record(document) || Object.keys(document).some(key => !['schemaVersion','structure','appearance','metadata'].includes(key))) {
     throw new Error('INVALID_STORED_DOCUMENT_FIELDS');
   }
   if (document.metadata !== undefined && !record(document.metadata)) throw new Error('INVALID_DOCUMENT_METADATA');
   const admitted = admitStoredStructure(document.structure);
-  const projection = compileStoredAppearance(document.appearance, admitted, view);
+  const projection = compileStoredAppearance(document.appearance, admitted, view, palette);
   return runtimeCore(admitted, projection, view, measureText);
 }
 

@@ -1,5 +1,5 @@
 import type {Coordinate, Point, Structure, StructureQueries} from './headless.mjs';
-import type {ElementDefinition, LineStyle, ObjectPatch, ObjectUpdate, StoredDocument} from './document.mjs';
+import type {ColorPalette, ElementDefinition, LineStyle, ObjectPatch, ObjectUpdate, StoredDocument} from './document.mjs';
 
 export type * from './document.mjs';
 export type {
@@ -12,6 +12,8 @@ export type View = 'layoutView' | 'treeView';
 
 export interface ViewerOptions {
   document: StoredDocument;
+  /** Overrides the defaults of declared tokens for this viewer. */
+  palette?: ColorPalette;
   view?: View;
   camera?: CameraOptions & {initial?: CameraPose};
   interaction?: InteractionOptions;
@@ -37,9 +39,9 @@ export interface Viewer {
 }
 
 export type ObjectAppearance =
-  | {kind: 'elements'; visible: boolean; elements: ElementDefinition[]}
-  | {kind: 'line'; visible: boolean; style: LineStyle}
-  | {kind: 'polyline'; visible: boolean; style: LineStyle};
+  | {kind: 'elements'; visible: boolean; elements: ElementDefinition<string>[]}
+  | {kind: 'line'; visible: boolean; style: LineStyle<string>}
+  | {kind: 'polyline'; visible: boolean; style: LineStyle<string>};
 
 export interface ViewerObject {
   structure: Structure;

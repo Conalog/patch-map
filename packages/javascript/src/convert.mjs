@@ -3,6 +3,7 @@ import {conversionAssetHint, registerConversionAssets} from './conversion-assets
 import {blueprintLabel} from './blueprint-label.mjs';
 import {blueprintConnectionFields, blueprintLinks, isLegacySingletonString} from './blueprint-connection.mjs';
 import {blueprintRectangleOpacity} from './blueprint-color.mjs';
+import {readColorPalette} from './color-palette.mjs';
 import {
   addConversionDecimals, compareConversionDecimals, conversionDecimalText, maxConversionDecimal, multiplyConversionDecimals,
   normalizedConversionAngle, roundConversionAngle, roundConversionNumber, roundConversionNumbers,
@@ -151,6 +152,8 @@ export function convertBlueprint(data, options = {}) {
     appearance: { assets: {}, definitions: {}, layoutView: { scene: [] } },
   };
   const { appearance } = document;
+  const colors = readColorPalette(options.palette, 'options.palette');
+  const usedColors = new Map();
   const targets = new Map(), losses = [];
   const ids = new Set(),
     objectIds = new Set(),
@@ -161,7 +164,15 @@ export function convertBlueprint(data, options = {}) {
   const sharedDefinitions = new Map();
   const definitionHints = new Map();
   const inverterWiring = new Map();
-  const resolveColor = (value) => cssColor(options.resolveColor ? options.resolveColor(value) : value);
+  function resolveColor(value) {
+    const color = options.resolveColor ? options.resolveColor(value) : value;
+    return cssColor(color === value ? colors.get(value) ?? value : color);
+  }
+  function storedColor(value) {
+    if (!colors.has(value)) return resolveColor(value);
+    usedColors.set(value, colors.get(value));
+    return {token:value};
+  }
   const loss = (id, field, reason) => losses.push({ id, field, reason });
   function imageUrl(source) {
     const key = sourceKey(source);
@@ -181,7 +192,7 @@ export function convertBlueprint(data, options = {}) {
       ...(shown ? {} : {visible: false}),
       definition: {
         kind: 'line',
-        color: resolveColor(style.color ?? options.lineColor ?? '#9EB3C3'),
+        color: storedColor(style.color ?? options.lineColor ?? '#9EB3C3'),
         width: style.width ?? 1,
         cap: style.cap ?? 'butt',
         join: style.join ?? 'miter',
@@ -350,7 +361,7 @@ export function convertBlueprint(data, options = {}) {
           kind: 'text',
           visible: component.show !== false,
           text: String(component.text ?? ''),
-          fill: resolveColor(blueprintTextColor(component, standaloneText)),
+          fill: storedColor(blueprintTextColor(component, standaloneText)),
           ...(textAlpha !== 1 ? {alpha: textAlpha} : {}),
           ...policy,
           ...(!standaloneText ? {
@@ -363,18 +374,29 @@ export function convertBlueprint(data, options = {}) {
         for (const entry of text.losses) loss(id,`components.${componentId}.style.${entry.field}`,entry.reason);
         if (component.split) loss(id,`components.${componentId}.split`,'Alpha fixed-character split is not represented by the v1 wrap policy');
       } else if (['bar', 'background'].includes(component.type)) {
-        const fill = resolveColor(
-          source.fill ?? (component.type === 'bar' ? 'white' : 'transparent'),
-        );
-        const tint = resolveColor(component.tint ?? 0xffffff);
+        const rawFill = source.fill ?? (component.type === 'bar' ? 'white' : 'transparent');
+        const rawTint = component.tint ?? 0xffffff;
+        const fill = resolveColor(rawFill);
+        const tint = resolveColor(rawTint);
         const {alpha:rectAlpha,translucent} = blueprintRectangleOpacity(componentAlpha,fill);
+        const themedFill = colors.has(rawFill), themedTint = colors.has(rawTint);
+        let color;
+        if (themedFill || themedTint) {
+          const fixedColor = themedFill ? tint : fill;
+          if (!translucent && themedFill !== themedTint &&
+              chroma(fixedColor).rgb(false).every(channel => channel === 255)) {
+            color = storedColor(themedFill ? rawFill : rawTint);
+          } else {
+            loss(id, `${componentPath}.source.fill`, 'palette color composition resolved during import');
+          }
+        }
         const element = {
           id: elementId,
           ...base,
           kind: 'rect',
           visible: component.show !== false,
           ...(rectAlpha !== 1 ? {alpha: rectAlpha} : {}),
-          fill: compositeColor(fill, tint),
+          fill: color ?? compositeColor(fill, tint),
           radius: typeof source.radius === 'number' ? source.radius : 0,
         };
         if (plain(source.radius))
@@ -392,7 +414,7 @@ export function convertBlueprint(data, options = {}) {
         if (source.borderWidth > 0)
           element.border = {
             width: source.borderWidth,
-            color: resolveColor(source.borderColor ?? 'black'),
+            color: storedColor(source.borderColor ?? 'black'),
           };
         if (component.type === 'bar') {
           // Percentage fractions remain defined even when the owner starts with an empty content box.
@@ -692,7 +714,7 @@ export function convertBlueprint(data, options = {}) {
     let group = lineGroups.get(signature);
     if (!group) lineGroups.set(signature, group = {base, entries: [], colors: new Set()});
     group.entries.push(entry);
-    group.colors.add(color);
+    group.colors.add(JSON.stringify(color));
   }
   let lineDefinitionCount = 0;
   for (const {base, entries, colors} of lineGroups.values()) {
@@ -756,6 +778,7 @@ export function convertBlueprint(data, options = {}) {
   imageReferences.clear();
   sharedDefinitions.clear();
   definitionHints.clear();
+  if (usedColors.size) appearance.palette = Object.fromEntries(usedColors);
   const roundedDocument = roundConversionNumbers(document);
   for (const row of roundedDocument.structure) {
     if (row.placement?.angle === 0) delete row.placement.angle;

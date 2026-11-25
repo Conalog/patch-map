@@ -55,7 +55,7 @@
 
 ## 두 뷰의 표현
 
-`appearance` 바로 아래에 `assets`, `definitions`, `layoutView`, `treeView`를 둔다. 표현은 구조 ID를 `ref`로 참조한다. `definition`은 공유 정의의 이름 문자열만 받는다. 공유하지 않는 객체는 `elements`를 직접 작성하고, 결선은 `kind: 'line'`과 스타일을 직접 작성한다. 객체 정의는 순서 있는 `elements`에 `rect`, `text`, `image`를 조합한다. 몸체와 값 막대 모두 `rect`를 사용한다. 외부 이미지는 직접 URL을 적거나 이름을 통해 `assets[name].source`를 참조한다. 내장 SVG는 `image.asset`에 `builtin:object`, `builtin:device`, `builtin:loading`, `builtin:warning`, `builtin:wifi`를 지정한다.
+`appearance` 바로 아래에 `assets`, `palette`, `definitions`, `layoutView`, `treeView`를 둘 수 있다. 표현은 구조 ID를 `ref`로 참조한다. `definition`은 공유 정의의 이름 문자열만 받는다. 공유하지 않는 객체는 `elements`를 직접 작성하고, 결선은 `kind: 'line'`과 스타일을 직접 작성한다. 객체 정의는 순서 있는 `elements`에 `rect`, `text`, `image`를 조합한다. 몸체와 값 막대 모두 `rect`를 사용한다. 외부 이미지는 직접 URL을 적거나 이름을 통해 `assets[name].source`를 참조한다. 내장 SVG는 `image.asset`에 `builtin:object`, `builtin:device`, `builtin:loading`, `builtin:warning`, `builtin:wifi`를 지정한다.
 
 ```js
 const panel = {elements: [
@@ -81,7 +81,15 @@ const definitions = {panel, wire:{kind:'line', color:'#276fa1', width:3, cap:'ro
 
 사각형·텍스트·이미지의 `alpha`는 0부터 1까지의 유한수다. 기본은 1이며 0은 완전 투명이다. 글자색과 이미지 자체 알파에 요소의 `alpha`를 곱한다. 결선과 좌표 선도 같은 범위의 숫자 `alpha`를 지정할 수 있다.
 
-텍스트의 `text`는 빈 문자열을 포함하는 문자열이다. 생략하면 빈 텍스트를 쓴다. `fill`은 최종 CSS 색 문자열이며 기본은 `#10243b`다. Pixi 텍스트의 색은 변환기에서 `fill`로 옮긴다.
+텍스트의 `text`는 빈 문자열을 포함하는 문자열이다. 생략하면 빈 텍스트를 쓴다. `fill`의 기본은 `#10243b`다. Pixi 텍스트의 색은 변환기에서 `fill`로 옮긴다.
+
+### 색상 팔레트
+
+사각형·텍스트의 `fill`, 사각형의 `border.color`, 결선·폴리라인의 `color`는 직접 색상 문자열 또는 `{token:'primary.default'}` 같은 토큰을 받는다. 선택적인 `appearance.palette`는 토큰 이름을 불투명한 `#RRGGBB` 기본색으로 연결한다. 투명도는 기존 `alpha`로 지정한다.
+
+뷰어를 열 때 `createViewer(host, {document, palette})`로 문서에 선언된 색 일부를 덮어쓸 수 있다. 나머지는 문서 기본색을 사용하며 호스트에만 있는 키는 무시한다. 스타일 예외는 색 필드 전체를 덮어쓴다. 미선언 토큰이나 잘못된 팔레트 값은 초기화에서 거절한다. 색은 뷰어를 열 때 한 번 해석하며 `objects.get()`은 실제 색 문자열을 반환한다. 실행 중 색상 패치는 실제 색 문자열 또는 `null`을 받는다. `null`은 해당 뷰의 팔레트와 객체별 예외를 적용한 색으로 돌아간다.
+
+Pixi 변환기에 `palette`를 넘기면 단일 토큰으로 재현 가능한 등록 색상 이름을 보존하고 실제로 참조한 기본색만 문서에 쓴다. 조합이나 원본 채움 투명도로 단일 토큰을 보존할 수 없으면 계산된 색을 저장하고 변환 진단에 남긴다. 공유 여부는 토큰의 기본색 대신 토큰 이름을 비교한다.
 
 이미지 `asset`에는 등록 자산 이름, 내장 참조, HTTP(S) URL, 루트 상대 경로, 이미지 data URL, blob URL을 쓴다. 이미지는 원본 픽셀 색상을 유지하며 이미지 정의와 실행 중 패치의 `tint`는 허용하지 않는다. 변환기는 기존 이미지의 흰색 이외 tint를 생략하고 변환 진단에 남긴다. 새 이미지가 준비되면 해당 요소를 표시한다.
 

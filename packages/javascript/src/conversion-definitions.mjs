@@ -1,4 +1,6 @@
 const own = (value, key) => Object.hasOwn(value, key);
+const sameStyle = (left, right) =>
+  left === right || (left?.token !== undefined && left.token === right?.token);
 
 function styleFields(element) {
   return element.kind === 'image' ? ['asset'] : ['fill'];
@@ -20,8 +22,8 @@ function styleOverride(base, variant) {
   for (let index = 0; index < base.length; index++) {
     const original = base[index], value = variant[index], patch = {id:value.id};
     for (const field of styleFields(value))
-      if (value[field] !== original[field]) patch[field] = value[field];
-    if (value.kind === 'rect' && value.border?.color !== original.border?.color)
+      if (!sameStyle(value[field], original[field])) patch[field] = value[field];
+    if (value.kind === 'rect' && !sameStyle(value.border?.color, original.border?.color))
       patch.border = {color:value.border.color};
     if (Object.keys(patch).length > 1) elements.push(patch);
   }

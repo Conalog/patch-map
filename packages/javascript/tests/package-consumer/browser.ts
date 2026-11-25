@@ -5,8 +5,9 @@ const document = {
   schemaVersion: 1,
   structure: [{kind: 'object', id: 'panel', placement: {x: 0, y: 0}, bounds: {width: 12, height: 24}}],
   appearance: {
+    palette: {brand: '#bbbbbb'},
     layoutView: {scene: [{ref: 'panel', elements: [
-      {kind: 'rect', id: 'body', fill: '#bbbbbb'},
+      {kind: 'rect', id: 'body', fill: {token:'brand'}},
       ...(['device', 'loading', 'object', 'warning', 'wifi'] as const).map(name =>
         ({kind: 'image' as const, id: name, asset: `builtin:${name}`})),
       {kind: 'image', id: 'dynamic', asset: 'builtin:device'},
@@ -19,7 +20,8 @@ const document = {
 async function run() {
   const host = window.document.querySelector<HTMLElement>('#map');
   if (!host) throw new Error('Missing host');
-  const viewer = createViewer(host, {document, backend: 'webgl2', camera: {animate: false}, ariaLabel: 'Test map'});
+  const viewer = createViewer(host, {document, palette: {brand:'#228833'}, backend: 'webgl2',
+    camera: {animate: false}, ariaLabel: 'Test map'});
   try {
     let revision = 0;
     let selected: readonly string[] = [];
@@ -36,8 +38,10 @@ async function run() {
     const [font] = await window.document.fonts.load('600 64px "PatchMap Fira Code"', 'ON');
     if (font?.status !== 'loaded') throw new Error('Default font must be loaded on the first frame');
     const pose = viewer.camera.getState();
+    const appearance = viewer.objects.get('panel')?.appearance;
+    const body = appearance?.kind === 'elements' ? appearance.elements[0] : undefined;
     if (!pose || !host.querySelector('canvas[aria-label="Test map"]') ||
-        revision !== 3 || viewer.objects.get('panel')?.appearance?.kind !== 'elements') {
+        revision !== 3 || body?.kind !== 'rect' || body.fill !== '#228833') {
       throw new Error('Unexpected state from installed viewer');
     }
 

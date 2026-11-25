@@ -2,6 +2,7 @@ import {projectTree, visitTreeRefs} from './tree-view.mjs';
 import {isBuiltinImage} from './builtin-images.mjs';
 import {expandInset, normalizeFrameInset} from './frame-inset.mjs';
 import {isImageReference} from './image-source.mjs';
+import {readColorPalette} from './color-palette.mjs';
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const lineFields = ['color','width','cap','join','alpha'];
@@ -22,7 +23,7 @@ function mergeFields(base, patch) {
       value = expandInset(value);
       if (Number.isFinite(old)) old = expandInset(old);
     }
-    const nested = record(old) && record(value);
+    const nested = key !== 'fill' && key !== 'color' && record(old) && record(value);
     Object.defineProperty(result, key, {value: nested ? mergeFields(old, value) : value,
       writable: true, configurable: true, enumerable: true});
   }
@@ -99,26 +100,35 @@ function checkVisibility(style) {
   }
 }
 
-export function compileStoredAppearance(input, graph, selectedView) {
-  allowed(input, ['assets','definitions','layoutView','treeView'], 'INVALID_APPEARANCE_FIELDS');
+export function compileStoredAppearance(input, graph, selectedView, paletteOverrides) {
+  allowed(input, ['assets','palette','definitions','layoutView','treeView'], 'INVALID_APPEARANCE_FIELDS');
   check(['treeView','layoutView'].includes(selectedView) && record(input[selectedView]), 'UNKNOWN_VIEW');
   const appearance = structuredClone(input);
   const {assets = {}, definitions = {}} = appearance;
+  const defaultColors = readColorPalette(appearance.palette, 'appearance.palette');
+  const hostColors = readColorPalette(paletteOverrides, 'options.palette', defaultColors);
+  function resolveColor(token, path) {
+    check(Object.keys(token).length === 1 && Object.hasOwn(token, 'token') && id(token.token),
+      `INVALID_COLOR_TOKEN:${path}`);
+    check(defaultColors.has(token.token), `UNKNOWN_COLOR_TOKEN:${path}:${token.token}`);
+    return hostColors.get(token.token) ?? defaultColors.get(token.token);
+  }
   check(record(assets) && record(definitions), 'INVALID_APPEARANCE_DICTIONARY');
   for (const asset of Object.values(assets)) {
     check(record(asset) && id(asset.source) &&
       (!asset.source.startsWith('builtin:') || isBuiltinImage(asset.source)), 'INVALID_ASSET');
   }
-  const palette = Object.create(null);
+  const registered = Object.create(null);
   const byValue = new Map();
   const missingAssets = new Set();
   const overridesByBase = new WeakMap();
   let generated = 0;
-  function register(def, name) {
+  function register(def, name, path) {
     check(record(def), 'INVALID_DEFINITION');
     checkVisibility(def);
     if (def.kind === 'line') {
       allowed(def, ['kind','color','width','cap','join','alpha','visible'], 'INVALID_LINE_DEFINITION');
+      if (record(def.color)) def.color = resolveColor(def.color, `${path}.color`);
       validateLine(def);
       return;
     }
@@ -130,21 +140,26 @@ export function compileStoredAppearance(input, graph, selectedView) {
       do { name = '@inline' + generated++; } while (Object.hasOwn(definitions, name));
     }
     for (const element of def.elements) {
+      if (record(element?.fill) && (element.kind === 'rect' || element.kind === 'text'))
+        element.fill = resolveColor(element.fill, `${path}.elements[${element.id}].fill`);
+      if (element?.kind === 'rect' && record(element.border?.color))
+        element.border = {...element.border,
+          color:resolveColor(element.border.color, `${path}.elements[${element.id}].border.color`)};
       const frame = normalizeFrameInset(element?.frame);
       if (frame !== element?.frame) element.frame = frame;
       if (element?.kind !== 'image') continue;
       if (element.asset === undefined) missingAssets.add(name);
       else check(isImageReference(element.asset, assets), 'UNKNOWN_ASSET');
     }
-    palette[name] = def;
+    registered[name] = def;
     byValue.set(def, name);
     return name;
   }
   for (const [name, def] of Object.entries(definitions)) {
     check(id(name), 'INVALID_DEFINITION_NAME');
-    register(def, name);
+    register(def, name, `appearance.definitions.${name}`);
   }
-  function definition(reference, patch, line) {
+  function definition(reference, patch, line, path) {
     let def = typeof reference === 'string' ? (Object.hasOwn(definitions, reference) && definitions[reference]) : reference;
     check(record(def), 'UNKNOWN_DEFINITION');
     if (patch !== undefined) {
@@ -161,15 +176,15 @@ export function compileStoredAppearance(input, graph, selectedView) {
       }
     }
     check((def.kind === 'line') === line, 'INCOMPATIBLE_DEFINITION');
-    register(def);
+    register(def, undefined, path);
     return def;
   }
-  function binding(entry, defaultReference) {
+  function binding(entry, path, defaultReference) {
     const inline = Object.hasOwn(entry, 'elements');
     check(!Object.hasOwn(entry, 'definition') || id(entry.definition), 'INVALID_DEFINITION_REFERENCE');
     check(!inline || (!Object.hasOwn(entry, 'definition') && !Object.hasOwn(entry, 'overrides')), 'MIXED_INLINE_APPEARANCE');
     const reference = inline ? {elements: entry.elements} : entry.definition ?? defaultReference;
-    const def = definition(reference, entry.overrides, false);
+    const def = definition(reference, entry.overrides, false, path);
     checkVisibility(entry);
     const style = {definition: byValue.get(def), visible: entry.visible ?? def.visible ?? true,
       selectable: entry.selectable ?? def.selectable ?? true};
@@ -177,7 +192,7 @@ export function compileStoredAppearance(input, graph, selectedView) {
     return style;
   }
   function requireAssets(style) { check(!missingAssets.has(style.definition), 'IMAGE_ASSET_REQUIRED'); }
-  function lineBinding(entry) {
+  function lineBinding(entry, path) {
     const referenced = Object.hasOwn(entry, 'definition');
     check(!referenced || id(entry.definition), 'INVALID_DEFINITION_REFERENCE');
     check(!referenced || !lineFields.some(key => Object.hasOwn(entry, key)), 'MIXED_INLINE_APPEARANCE');
@@ -185,7 +200,7 @@ export function compileStoredAppearance(input, graph, selectedView) {
     check(referenced ? entry.kind === undefined : entry.kind === 'line', 'INVALID_LINE_BINDING');
     const inline = {kind: 'line'};
     if (!referenced) for (const key of lineFields) if (Object.hasOwn(entry, key)) inline[key] = entry[key];
-    return definition(referenced ? entry.definition : inline, entry.overrides, true);
+    return definition(referenced ? entry.definition : inline, entry.overrides, true, path);
   }
   const exists = ref => graph.objects.has(ref) || graph.grids.has(ref) || graph.relations.has(ref);
   const structural = ref => exists(ref) || graph.polylines.has(ref) || graph.hierarchies.has(ref);
@@ -209,13 +224,13 @@ export function compileStoredAppearance(input, graph, selectedView) {
     if (object.placement !== null) {
       requireAssets(style);
       if (object.width === undefined || object.height === undefined)
-        for (const element of palette[style.definition].elements) validateElementContext(element, object);
+        for (const element of registered[style.definition].elements) validateElementContext(element, object);
       layoutScene.push({objectId: ref, ...style,
         ...(object.width === undefined || object.height === undefined ? {contentSized:true} : {})});
     }
   }
   const cellStyleFields = ['definition','elements','overrides','visible','selectable'];
-  function gridNode(entry, grid) {
+  function gridNode(entry, grid, path) {
     reserve(entry.ref);
     if (Object.hasOwn(entry, 'children')) {
       allowed(entry, ['ref','children','visible'], 'MIXED_GRID_APPEARANCE');
@@ -223,14 +238,14 @@ export function compileStoredAppearance(input, graph, selectedView) {
       for (const child of array(entry.children, 'INVALID_GRID_CHILDREN')) {
         allowed(child, ['ref', ...cellStyleFields], 'INVALID_GRID_CHILD');
         check(graph.objects.get(child.ref)?.group === grid.id, 'GRID_MEMBERSHIP_MISMATCH');
-        const style = binding(child);
+        const style = binding(child, `${path}.children[${child.ref}]`);
         if (entry.visible === false) style.visible = false;
         addObject(child.ref, style);
       }
       return;
     }
     allowed(entry, ['ref','cellOverrides',...cellStyleFields], 'INVALID_GRID_APPEARANCE');
-    const common = binding(entry);
+    const common = binding(entry, path);
     const exceptions = new Map();
     for (const exception of array(entry.cellOverrides ?? [], 'INVALID_CELL_OVERRIDES')) {
       allowed(exception, ['cell',...cellStyleFields], 'INVALID_CELL_OVERRIDE');
@@ -239,9 +254,9 @@ export function compileStoredAppearance(input, graph, selectedView) {
       const [r,c] = exception.cell;
       const ref = grid.cells[r]?.[c];
       check(ref != null && !exceptions.has(ref), 'INVALID_CELL_OVERRIDE_TARGET');
-      const style = binding(exception, palette[common.definition]);
+      const style = binding(exception, `${path}.cellOverrides[${r},${c}]`, registered[common.definition]);
       if (exception.selectable === undefined && entry.selectable !== undefined) style.selectable = entry.selectable;
-      const replacementVisibility = exception.definition === undefined ? undefined : palette[style.definition].visible;
+      const replacementVisibility = exception.definition === undefined ? undefined : registered[style.definition].visible;
       style.visible = entry.visible !== false &&
         (exception.visible ?? exception.overrides?.visible ?? replacementVisibility ?? common.visible);
       exceptions.set(ref, style);
@@ -254,19 +269,20 @@ export function compileStoredAppearance(input, graph, selectedView) {
       check(record(entry), 'INVALID_SCENE_ENTRY');
       const {ref} = entry;
       check(id(ref), 'SCENE_OBJECT_REF_REQUIRED');
-      if (graph.grids.has(ref)) { gridNode(entry, graph.grids.get(ref)); continue; }
+      const path = `appearance.layoutView.scene[${ref}]`;
+      if (graph.grids.has(ref)) { gridNode(entry, graph.grids.get(ref), path); continue; }
       const polyline = graph.polylines.get(ref);
       if (polyline || graph.relations.has(ref)) {
         allowed(entry, ['ref','definition','overrides','kind','visible',...lineFields], 'INVALID_SCENE_BINDING');
         reserve(ref);
-        const line = lineBinding(entry);
+        const line = lineBinding(entry, path);
         checkVisibility(entry);
         const geometry = polyline ? {kind:'polyline', id:ref, points:polyline.points} : {relationId:ref};
         layoutScene.push({...line, ...geometry, visible:entry.visible ?? line.visible});
       } else {
         check(graph.objects.has(ref), 'UNKNOWN_SCENE_REF');
         allowed(entry, ['ref',...cellStyleFields], 'INVALID_SCENE_BINDING');
-        addObject(ref, binding(entry));
+        addObject(ref, binding(entry, path));
       }
     }
   }
@@ -281,7 +297,7 @@ export function compileStoredAppearance(input, graph, selectedView) {
       check(record(size) && ['width','height'].every(k=>Number.isFinite(size[k]) && size[k]>0), 'INVALID_TREE_SIZE');
       return size;
     }
-    const base = {binding:binding(tree.defaultNode), size:nodeSize(tree.defaultNode.size)};
+    const base = {binding:binding(tree.defaultNode, 'appearance.treeView.defaultNode'), size:nodeSize(tree.defaultNode.size)};
     const roots = new Set();
     for (const ref of array(tree.roots ?? [], 'INVALID_TREE_ROOTS')) {
       check(exists(ref) && !graph.parents.has(ref) && !roots.has(ref), 'INVALID_TREE_ROOT');
@@ -293,8 +309,8 @@ export function compileStoredAppearance(input, graph, selectedView) {
       allowed(node, ['ref','size',...cellStyleFields], 'INVALID_TREE_NODE');
       check(exists(node.ref) && !styles.has(node.ref), 'INVALID_TREE_NODE_REF');
       if (node.size !== undefined) allowed(node.size,['width','height'],'INVALID_TREE_SIZE');
-      const style = binding(node, palette[base.binding.definition]);
-      const def = palette[style.definition];
+      const style = binding(node, `appearance.treeView.nodes[${node.ref}]`, registered[base.binding.definition]);
+      const def = registered[style.definition];
       for (const key of ['visible','selectable']) {
         const specific = node.overrides?.[key] ?? (node.definition !== undefined ? def[key] : undefined);
         style[key] = node[key] ?? specific ?? base.binding[key];
@@ -313,5 +329,5 @@ export function compileStoredAppearance(input, graph, selectedView) {
   if (!projection) {
     projection = {objects:graph.objects, scene:layoutScene};
   }
-  return {...projection, appearance:{assets,definitions:palette,scene:projection.scene}};
+  return {...projection, appearance:{assets,definitions:registered,scene:projection.scene}};
 }

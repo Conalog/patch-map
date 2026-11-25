@@ -1,5 +1,5 @@
 import type {
-  ElementFrame, FrameAlignment, FrameSize, Inset, ObjectDefinition, LineDefinition,
+  ColorPalette, ElementFrame, FrameAlignment, FrameSize, Inset, ObjectDefinition, LineDefinition,
   SceneEntry, StoredAppearance, StoredDocument, TextElement, TextOverflow, TextSize, TextWrap,
 } from './document.mjs';
 import type {Bounds, Coordinate, StoredStructure} from './headless.mjs';
@@ -95,6 +95,8 @@ export interface ComponentStyle extends Pick<TextElement, 'fitAlign'> {
 }
 
 export interface ConvertOptions {
+  /** Legacy color names to preserve as stored tokens, with their default colors. */
+  palette?: ColorPalette;
   resolveColor?: (value: unknown) => BlueprintColor;
   resolveImage?: (key: string) => string | null | undefined;
   lineColor?: BlueprintColor;

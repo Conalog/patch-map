@@ -112,7 +112,7 @@ export function mountViewer(container, options = {}, diagnostics) {
   if (!Number.isFinite(outlineColor.r)) throw new Error('INVALID_SELECTION_OUTLINE_COLOR');
 
   const interaction = selectionInteraction(options.interaction);
-  const core = createDocumentCore(options.document, options.view ?? 'layoutView', measureText);
+  const core = createDocumentCore(options.document, options.view ?? 'layoutView', measureText, options.palette);
   let viewDirty = true;
   let viewport;
   try {

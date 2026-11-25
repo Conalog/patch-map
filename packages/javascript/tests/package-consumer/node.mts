@@ -14,10 +14,7 @@ const blueprint = {data: {children: [
 
 const incoming: unknown = JSON.parse(JSON.stringify(blueprint));
 const converted: ConversionResult = convertBlueprint(incoming, {
-  resolveColor: value => {
-    if (typeof value !== 'string' && typeof value !== 'number') throw new Error('Unexpected legacy color');
-    return value === 'brand' ? '#1565aa' : value;
-  },
+  palette: {brand: '#1565aa'},
   componentStyle: (item, component) => item.size === 20 && component.type === 'text'
     ? {font: {size: 9}, fitAlign: 'left-top'}
     : undefined,
@@ -47,6 +44,7 @@ const label = presentation && 'elements' in presentation
   ? presentation.elements?.find(element => element.kind === 'text') : undefined;
 const fontSize = label?.kind === 'text' ? label.font?.size : undefined;
 if (!label || label.kind !== 'text' || label.id !== 'text' || label.alpha !== .5 || fontSize !== 9 || label.text !== 'PV' ||
+    converted.document.appearance.palette?.brand !== '#1565aa' ||
     converted.targets.get(cell.id)?.componentBindings[1].id !== 'name' ||
     converted.resolveAsset('/unregistered.svg') !== null ||
     converted.resolveImageSource('/unregistered.svg') !== '/unregistered.svg') {
