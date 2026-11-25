@@ -51,10 +51,10 @@ import {convertBlueprint} from '@conalog/patch-map/convert';
 import {createViewer} from '@conalog/patch-map';
 
 const {document, losses} = convertBlueprint(blueprint, {
-  palette: {brand: '#1875bb'},
+  palette: {primary: {default: '#1875bb'}},
   resolveImage: key => key === 'equipment' ? '/icons/equipment.svg' : key,
 });
-const viewer = createViewer(host, {document, view: 'layoutView', palette: {brand: '#228833'}});
+const viewer = createViewer(host, {document, view: 'layoutView', palette: {primary: {default: '#228833'}}});
 await viewer.ready;
 ```
 
@@ -339,16 +339,17 @@ for defaults, sharp turns and connection branches.
 
 ### Color palette
 
-Store default colors in `appearance.palette`, for example
-`{brand: '#1875bb'}`. A rectangle or text `fill`, a rectangle
+Store default colors in nested groups in `appearance.palette`, for example
+`{primary: {default: '#1875bb', dark: '#083967'}}`. A rectangle or text `fill`, a rectangle
 `border.color`, and a connection or polyline `color` can use a direct
-color string or a reference such as `{token: 'brand'}`.
+color string or a reference such as `{token: 'primary.default'}`.
+Dots separate the path segments and cannot appear in a palette key.
 
-Pass `palette: {brand: '#228833'}` to `createViewer` to override
-declared tokens for that view. Palette values are opaque `#RRGGBB` strings.
-The viewer falls back to the document's color for each omitted key and
-ignores host-only keys. Unknown token references and invalid declared
-colors fail when opening the view.
+Pass `palette: {primary: {default: '#228833'}}` to `createViewer` to override
+just `primary.default`. `primary.dark` still uses the document's color.
+Palette leaves are opaque `#RRGGBB` strings. The viewer ignores host-only
+color paths. Unknown token references and invalid declared colors fail
+when opening the view.
 
 Object queries and runtime patches use resolved color strings. A runtime
 color reset via `null` restores the color after applying the stored

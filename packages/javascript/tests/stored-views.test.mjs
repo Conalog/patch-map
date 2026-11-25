@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createDocumentCore} from '../src/core.mjs';
 import {createStructure} from '../src/structure.mjs';
 
-test('view palettes resolve authored colors and preserve the effective colors on reset', () => {
+test('view palettes override individual nested colors and preserve the effective colors on reset', () => {
   const token = token => ({token});
   const doc = {
     schemaVersion:1,
@@ -14,28 +14,28 @@ test('view palettes resolve authored colors and preserve the effective colors on
       {kind:'polyline',id:'guide',points:[[0,15],[20,15]]},
     ],
     appearance:{
-      palette:{accent:'#113355', distinct:'#113355', edge:'#334455'},
+      palette:{primary:{default:'#113355', accent:'#113355', dark:'#334455'}},
       definitions:{
         panel:{elements:[
-          {id:'bar',kind:'rect',fill:token('accent'),border:{width:1,color:token('edge')}},
+          {id:'bar',kind:'rect',fill:token('primary.default'),border:{width:1,color:token('primary.dark')}},
           {id:'name',kind:'text',fill:'#123456',text:'PV'},
         ]},
-        line:{kind:'line',color:token('accent')},
+        line:{kind:'line',color:token('primary.default')},
       },
       layoutView:{scene:[
         {ref:'g',definition:'panel',cellOverrides:[{cell:[0,1],overrides:{elements:[
-          {id:'bar',fill:token('distinct'),border:{width:2}},
+          {id:'bar',fill:token('primary.accent'),border:{width:2}},
         ]}}]},
-        {ref:'wire',definition:'line',overrides:{color:token('edge')}},
-        {ref:'guide',kind:'line',color:token('accent')},
+        {ref:'wire',definition:'line',overrides:{color:token('primary.dark')}},
+        {ref:'guide',kind:'line',color:token('primary.default')},
       ]},
       treeView:{roots:['wire'],defaultNode:{definition:'panel',size:{width:10,height:10}},nodes:[
-        {ref:'g.0.0',overrides:{elements:[{id:'name',fill:token('distinct')}]}},
+        {ref:'g.0.0',overrides:{elements:[{id:'name',fill:token('primary.accent')}]}},
       ]},
     },
   };
   const original = structuredClone(doc);
-  const palette = {accent:'#228833', distinct:'#cc8800', unrelated:'unused'};
+  const palette = {primary:{default:'#228833', accent:'#cc8800', unrelated:'unused'}};
   const layout = createDocumentCore(doc, 'layoutView', undefined, palette);
   const tree = createDocumentCore(doc, 'treeView', undefined, palette);
   const defaults = createDocumentCore(doc);
@@ -50,12 +50,12 @@ test('view palettes resolve authored colors and preserve the effective colors on
     assert.equal(layout.objects.get('g.0.0').appearance.elements[1].fill, '#123456');
     assert.equal(tree.objects.get('g.0.0').appearance.elements[1].fill, '#cc8800');
     assert.deepEqual(bar(layout,'g.0.1').border, {width:2,color:'#334455'});
-    palette.distinct = '#ffffff';
+    palette.primary.accent = '#ffffff';
     layout.objects.update('g.0.1', {elements:[{id:'bar',fill:'#ff0000',border:{color:'#ee0000'}}]});
     layout.objects.update('g.0.1', {elements:[{id:'bar',fill:null,border:{color:null}}]});
     assert.equal(bar(layout,'g.0.1').fill, '#cc8800');
     assert.deepEqual(bar(layout,'g.0.1').border, {width:2,color:'#334455'});
-    assert.throws(() => layout.objects.update('g.0.1',{elements:[{id:'bar',fill:token('accent')}]}),
+    assert.throws(() => layout.objects.update('g.0.1',{elements:[{id:'bar',fill:token('primary.default')}]}),
       /INVALID_ELEMENT_PATCH/);
     assert.deepEqual(doc, original);
   } finally {
@@ -70,22 +70,30 @@ test('palettes reject unknown tokens and invalid declared colors with their loca
     schemaVersion:1,
     structure:[{kind:'object',id:'box',placement:{x:0,y:0},bounds:{width:10,height:10}}],
     appearance:{
-      palette:{accent:'#112233'},
-      definitions:{box:{elements:[{id:'body',kind:'rect',fill:{token:'accent'}}]}},
+      palette:{primary:{accent:'#112233'}},
+      definitions:{box:{elements:[{id:'body',kind:'rect',fill:{token:'primary.accent'}}]}},
       layoutView:{scene:[{ref:'box',definition:'box',overrides:{elements:[{id:'body',fill:{}}]}}]},
     },
   };
   const override = doc.appearance.layoutView.scene[0].overrides.elements[0];
   assert.throws(() => createDocumentCore(doc), /INVALID_COLOR_TOKEN:appearance.layoutView.scene\[box\].elements\[body\].fill/);
-  override.fill = {token:'unknown'};
-  assert.throws(() => createDocumentCore(doc, 'layoutView', undefined, {unknown:'#aabbcc'}),
-    /UNKNOWN_COLOR_TOKEN:appearance.layoutView.scene\[box\].elements\[body\].fill:unknown/);
+  override.fill = {token:'primary.unknown'};
+  assert.throws(() => createDocumentCore(doc, 'layoutView', undefined, {primary:{unknown:'#aabbcc'}}),
+    /UNKNOWN_COLOR_TOKEN:appearance.layoutView.scene\[box\].elements\[body\].fill:primary.unknown/);
   override.fill = '#ffaa00';
-  assert.throws(() => createDocumentCore(doc, 'layoutView', undefined, {accent:'red'}),
-    /INVALID_PALETTE_COLOR:options.palette.accent/);
-  doc.appearance.palette.accent = '#1234';
-  assert.throws(() => createDocumentCore(doc, 'layoutView', undefined, {accent:'#aabbcc'}),
-    /INVALID_PALETTE_COLOR:appearance.palette.accent/);
+  assert.throws(() => createDocumentCore(doc, 'layoutView', undefined, {primary:{accent:'red'}}),
+    /INVALID_PALETTE_COLOR:options.palette.primary.accent/);
+  assert.throws(() => createDocumentCore(doc, 'layoutView', undefined, {'primary.accent':'#aabbcc'}),
+    /INVALID_PALETTE_KEY:options.palette.primary.accent/);
+  doc.appearance.palette.primary.accent = '#1234';
+  assert.throws(() => createDocumentCore(doc, 'layoutView', undefined, {primary:{accent:'#aabbcc'}}),
+    /INVALID_PALETTE_COLOR:appearance.palette.primary.accent/);
+  doc.appearance.palette = {'primary.accent':'#112233'};
+  assert.throws(() => createDocumentCore(doc), /INVALID_PALETTE_KEY:appearance.palette.primary.accent/);
+  const cyclic = {};
+  cyclic.primary = cyclic;
+  doc.appearance.palette = cyclic;
+  assert.throws(() => createDocumentCore(doc), /INVALID_COLOR_PALETTE:appearance.palette.primary/);
 });
 
 test('cell overrides inherit grid scene visibility unless they specify visibility', () => {

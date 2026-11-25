@@ -16,13 +16,15 @@ export async function verifyRuntimeStyles(page) {
     const text = {id: 'text', kind: 'text', text: '88', fill: '#fff',
       font: {size: 10}};
     const definitions = {icon: {elements: [icon]}, label: {elements: [text]}, swatch: {elements: [
-      {id:'body',kind:'rect',fill:{token:'brand'}},
+      {id:'body',kind:'rect',fill:{token:'primary.default'}},
     ]}};
     const scene = structure.map(({id}) => ({ref: id, definition: id === 'a' || id === 'b' ? 'icon' : id}));
     const viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, capture: true, pixelRatio: 1,
-      palette: {brand:'#4488cc'},
+      palette: {primary:{default:'#4488cc'}},
       initialCamera: {pan: {x: 0, y: 0}, zoom: 1},
-      document: {schemaVersion: 1, structure, appearance: {palette:{brand:'#112233'},definitions,layoutView:{scene}}}});
+      document: {schemaVersion: 1, structure, appearance: {
+        palette:{primary:{default:'#112233'}},definitions,layoutView:{scene},
+      }}});
     const ctx = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
     ctx.canvas.width = 200;
     ctx.canvas.height = 90;

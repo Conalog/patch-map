@@ -5,7 +5,7 @@ import type {StructureDocument} from '@conalog/patch-map/headless';
 
 const blueprint = {data: {children: [
   {id: 'roof', label:'Array', type: 'grid', cells: [[1, 0, 1]], item: {size: 20, components: [
-    {type: 'background', source: {fill: 'brand'}},
+    {type: 'background', source: {fill: 'primary.default'}},
     {type: 'text', id: 'name', text: 'PV', attrs: {alpha: .5}},
   ]}},
   {id: 'wire', type: 'relations', attrs:{display:'string'}, links: [{source: 'roof.0.0', target: {id: 'roof.0.2'}}], style: {opacity: .5}},
@@ -14,7 +14,7 @@ const blueprint = {data: {children: [
 
 const incoming: unknown = JSON.parse(JSON.stringify(blueprint));
 const converted: ConversionResult = convertBlueprint(incoming, {
-  palette: {brand: '#1565aa'},
+  palette: {primary: {default: '#1565aa'}},
   componentStyle: (item, component) => item.size === 20 && component.type === 'text'
     ? {font: {size: 9}, fitAlign: 'left-top'}
     : undefined,
@@ -43,8 +43,9 @@ const presentation = roof && 'definition' in roof && roof.definition
 const label = presentation && 'elements' in presentation
   ? presentation.elements?.find(element => element.kind === 'text') : undefined;
 const fontSize = label?.kind === 'text' ? label.font?.size : undefined;
+const primary = converted.document.appearance.palette?.primary;
 if (!label || label.kind !== 'text' || label.id !== 'text' || label.alpha !== .5 || fontSize !== 9 || label.text !== 'PV' ||
-    converted.document.appearance.palette?.brand !== '#1565aa' ||
+    typeof primary !== 'object' || primary.default !== '#1565aa' ||
     converted.targets.get(cell.id)?.componentBindings[1].id !== 'name' ||
     converted.resolveAsset('/unregistered.svg') !== null ||
     converted.resolveImageSource('/unregistered.svg') !== '/unregistered.svg') {

@@ -32,8 +32,10 @@ export interface Inset extends InsetSides {
 
 export type FrameSize = number | `${number}%`;
 export type StoredColor = string | {token: string};
-/** Named opaque colors in #RRGGBB form. */
-export type ColorPalette = Readonly<Record<string, string>>;
+/** Nested color groups with opaque #RRGGBB leaves. Token references join keys with dots. */
+export interface ColorPalette {
+  readonly [name: string]: string | ColorPalette;
+}
 
 export interface ElementFrame<Size extends FrameSize | 'auto' = FrameSize> {
   x?: number;

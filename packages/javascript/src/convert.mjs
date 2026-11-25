@@ -3,7 +3,7 @@ import {conversionAssetHint, registerConversionAssets} from './conversion-assets
 import {blueprintLabel} from './blueprint-label.mjs';
 import {blueprintConnectionFields, blueprintLinks, isLegacySingletonString} from './blueprint-connection.mjs';
 import {blueprintRectangleOpacity} from './blueprint-color.mjs';
-import {readColorPalette} from './color-palette.mjs';
+import {readColorPalette, writeColorPalette} from './color-palette.mjs';
 import {
   addConversionDecimals, compareConversionDecimals, conversionDecimalText, maxConversionDecimal, multiplyConversionDecimals,
   normalizedConversionAngle, roundConversionAngle, roundConversionNumber, roundConversionNumbers,
@@ -778,7 +778,7 @@ export function convertBlueprint(data, options = {}) {
   imageReferences.clear();
   sharedDefinitions.clear();
   definitionHints.clear();
-  if (usedColors.size) appearance.palette = Object.fromEntries(usedColors);
+  if (usedColors.size) appearance.palette = writeColorPalette(usedColors);
   const roundedDocument = roundConversionNumbers(document);
   for (const row of roundedDocument.structure) {
     if (row.placement?.angle === 0) delete row.placement.angle;

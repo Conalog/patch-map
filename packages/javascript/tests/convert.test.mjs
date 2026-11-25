@@ -11,30 +11,38 @@ function definitionOf(document, id) {
 }
 
 test('conversion preserves palette keys independently of their default RGB values', () => {
+  const brand = 'primary.brand', warning = 'status.alert.warning';
   const panel = (id, tint, borderColor) => ({
     id, type:'item', components:[{
       id:'bar',type:'bar',tint,source:{fill:'white',borderWidth:1,borderColor},
     }],
   });
   const inputs = [
-    panel('a','brand','brand'), panel('b','warning','brand'), panel('c','brand','warning'),
-    {id:'label',type:'text',text:'Legend',style:{fill:'brand'}},
+    panel('a',brand,brand), panel('b',warning,brand), panel('c',brand,warning),
+    {id:'label',type:'text',text:'Legend',style:{fill:brand}},
     {id:'d',type:'polyline',points:[[0,0],[10,0]]},
     {id:'e',type:'polyline',points:[[0,10],[10,10]]},
     {id:'f',type:'polyline',points:[[0,20],[10,20]],style:{color:'#112233'}},
   ];
-  const palette = {brand:'#112233',warning:'#112233',unused:'#000000'};
-  const {document, losses, resolveColor} = convertBlueprint(inputs,{palette,lineColor:'brand'});
+  const palette = {
+    primary:{brand:'#112233',unused:'#000000'},
+    status:{alert:{warning:'#112233',unused:'#334455'},unused:'#445566'},
+  };
+  const {document, losses, resolveColor} = convertBlueprint(inputs,{palette,lineColor:brand});
   assert.ok(losses.every(loss => loss.id === 'label'));
-  assert.deepEqual(document.appearance.palette, {brand:'#112233',warning:'#112233'});
-  assert.equal(resolveColor('brand'),'#112233');
+  assert.deepEqual(document.appearance.palette, {
+    primary:{brand:'#112233'},status:{alert:{warning:'#112233'}},
+  });
+  assert.equal(resolveColor(brand),'#112233');
   const scene = new Map(document.appearance.layoutView.scene.map(entry => [entry.ref,entry]));
-  assert.deepEqual(scene.get('b').overrides.elements, [{id:'bar',fill:{token:'warning'}}]);
-  assert.deepEqual(scene.get('c').overrides.elements, [{id:'bar',border:{color:{token:'warning'}}}]);
+  assert.deepEqual(scene.get('b').overrides.elements, [{id:'bar',fill:{token:warning}}]);
+  assert.deepEqual(scene.get('c').overrides.elements, [{id:'bar',border:{color:{token:warning}}}]);
   assert.equal(scene.get('d').definition, scene.get('e').definition);
-  assert.deepEqual(scene.get('d').overrides, {color:{token:'brand'}});
+  assert.deepEqual(scene.get('d').overrides, {color:{token:brand}});
   assert.deepEqual(scene.get('f').overrides, {color:'#112233'});
-  const core = createDocumentCore(document,'layoutView',undefined,{brand:'#228833',warning:'#cc8800'});
+  const core = createDocumentCore(document,'layoutView',undefined,{
+    primary:{brand:'#228833'},status:{alert:{warning:'#cc8800'}},
+  });
   try {
     assert.equal(core.objects.get('b').appearance.elements[0].fill,'#cc8800');
     assert.equal(core.objects.get('c').appearance.elements[0].border.color,'#cc8800');
@@ -42,9 +50,10 @@ test('conversion preserves palette keys independently of their default RGB value
     assert.equal(core.objects.get('e').appearance.style.color,'#228833');
     assert.equal(core.objects.get('f').appearance.style.color,'#112233');
   } finally {core.dispose();}
-  const equalLines = convertBlueprint(inputs.slice(4,6),{palette,lineColor:'brand'}).document;
-  assert.deepEqual(definitionOf(equalLines,'d').color,{token:'brand'});
+  const equalLines = convertBlueprint(inputs.slice(4,6),{palette,lineColor:brand}).document;
+  assert.deepEqual(definitionOf(equalLines,'d').color,{token:brand});
   assert.ok(equalLines.appearance.layoutView.scene.every(entry => entry.overrides === undefined));
+  assert.throws(() => convertBlueprint([],{palette:{[brand]:'#112233'}}), /INVALID_PALETTE_KEY:options.palette.primary.brand/);
 });
 
 test('conversion bakes non-identity Pixi color combinations and reports the loss of the token', () => {

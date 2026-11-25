@@ -5,9 +5,9 @@ const document = {
   schemaVersion: 1,
   structure: [{kind: 'object', id: 'panel', placement: {x: 0, y: 0}, bounds: {width: 12, height: 24}}],
   appearance: {
-    palette: {brand: '#bbbbbb'},
+    palette: {primary: {default: '#bbbbbb'}},
     layoutView: {scene: [{ref: 'panel', elements: [
-      {kind: 'rect', id: 'body', fill: {token:'brand'}},
+      {kind: 'rect', id: 'body', fill: {token:'primary.default'}},
       ...(['device', 'loading', 'object', 'warning', 'wifi'] as const).map(name =>
         ({kind: 'image' as const, id: name, asset: `builtin:${name}`})),
       {kind: 'image', id: 'dynamic', asset: 'builtin:device'},
@@ -20,7 +20,7 @@ const document = {
 async function run() {
   const host = window.document.querySelector<HTMLElement>('#map');
   if (!host) throw new Error('Missing host');
-  const viewer = createViewer(host, {document, palette: {brand:'#228833'}, backend: 'webgl2',
+  const viewer = createViewer(host, {document, palette: {primary:{default:'#228833'}}, backend: 'webgl2',
     camera: {animate: false}, ariaLabel: 'Test map'});
   try {
     let revision = 0;
