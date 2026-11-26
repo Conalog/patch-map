@@ -391,8 +391,9 @@ A patch only changes this viewer's runtime. The host owns persistence.
 
 Repeated rows merge in order by object ID, element ID and nested field.
 The last row supplying an element's `frame.heightFraction` (or resetting its whole `frame`) controls its animation flag. Style-only patches keep an active height animation running.
-The viewer's `animationMs` uses quadratic ease-out for rectangle and image
-`frame.heightFraction` changes. Its default is 0. Text changes apply immediately.
+Rectangle and image `frame.heightFraction` changes use a fixed 200 ms quadratic
+ease-out. An update row with `animate: false` displays the target height in the
+first frame that applies the row. Text changes apply immediately.
 For readable rectangles, the effective authored frame selects the rotation
 pivot for all runtime height patches, including resets.
 Input binding expressions and `inputs` updates are rejected.

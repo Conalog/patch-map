@@ -1,9 +1,15 @@
 import type {ImageElement, TextElement, Viewer, StoredDocument} from '@conalog/patch-map';
+import {createViewer} from '@conalog/patch-map';
 import {convertBlueprint} from '@conalog/patch-map/convert';
 // @ts-expect-error The icon catalog is internal to the converter.
 import {resolveBlueprintImage} from '@conalog/patch-map/convert';
 
 declare const viewer: Viewer;
+declare const host: HTMLElement;
+declare const document: StoredDocument;
+
+// @ts-expect-error The viewer uses a fixed height animation duration.
+createViewer(host, {document, animationMs: 100});
 
 // @ts-expect-error The converter takes only the legacy blueprint.
 convertBlueprint([], {palette: {black: '#112233'}});

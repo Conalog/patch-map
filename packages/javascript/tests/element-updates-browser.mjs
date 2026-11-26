@@ -6,7 +6,7 @@ async function verifyHeightActions(page) {
     const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const host = document.body.appendChild(document.createElement('div'));
     host.style.cssText = 'position:fixed;left:0;top:0;width:180px;height:110px;z-index:60000';
-    const viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, pixelRatio: 1, animationMs: 240,
+    const viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, pixelRatio: 1,
       initialCamera: {pan: {x: 10, y: 10}, zoom: 1}, document: {schemaVersion: 1, structure: [
         {kind: 'object', id: 'bars', placement: {x: 0, y: 0}, bounds: {width: 150, height: 60}},
         {kind: 'object', id: 'other', placement: {x: 200, y: 0}, bounds: {width: 20, height: 20}},
@@ -175,7 +175,7 @@ async function verifyLongLivedHeightClock(page) {
     host.style.cssText = 'position:fixed;left:0;top:0;width:80px;height:64px;z-index:60000';
     const frames = [], changes = [];
     const viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, pixelRatio: 1, capture: true,
-      onFrame: frame => frames.push(frame), animationMs: 5, initialCamera: {pan: {x: 0, y: 0}, zoom: 1},
+      onFrame: frame => frames.push(frame), initialCamera: {pan: {x: 0, y: 0}, zoom: 1},
       document: {schemaVersion: 1, structure: [
         {kind: 'object', id: 'panel', placement: {x: 10, y: 10}, bounds: {width: 30, height: 40}},
       ], appearance: {layoutView: {scene: [{ref: 'panel', elements: [
@@ -197,7 +197,8 @@ async function verifyLongLivedHeightClock(page) {
       window.requestAnimationFrame = callback => { callbacks.set(++id, callback); return id; };
       window.cancelAnimationFrame = id => callbacks.delete(id);
       viewer.objects.update('panel', {elements: [{id: 'bar', frame: {heightFraction: .2}}]});
-      const first = step(2 ** 27), final = step(2 ** 27 + 7);
+      // A Float32 timestamp at 2 ** 32 cannot distinguish the start from the end.
+      const first = step(2 ** 32), final = step(2 ** 32 + 200);
       return {first, final, changes, applied: frames[1].applied, effects: frames[2].effects, pending: callbacks.size};
     } finally {
       viewer.dispose();
@@ -217,7 +218,7 @@ async function verifyQuantizedHeightClock(page) {
     host.style.cssText = 'position:fixed;left:0;top:0;width:80px;height:64px;z-index:60000';
     const frames = [], picks = [], revisions = [];
     const viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, pixelRatio: 1, capture: true,
-      onFrame: frame => frames.push(frame), animationMs: 24, initialCamera: {pan: {x: 0, y: 0}, zoom: 1},
+      onFrame: frame => frames.push(frame), initialCamera: {pan: {x: 0, y: 0}, zoom: 1},
       document: {schemaVersion: 1, structure: [
         {kind: 'object', id: 'panel', placement: {x: 10, y: 10}, bounds: {width: 30, height: 40}},
       ], appearance: {layoutView: {scene: [{ref: 'panel', elements: [
@@ -236,7 +237,8 @@ async function verifyQuantizedHeightClock(page) {
       step(elapsed, heightFraction) {
         if (heightFraction !== undefined) viewer.objects.update('panel', {elements: [{id: 'bar', frame: {heightFraction}}]});
         const before = frames.length;
-        for (const [id, callback] of [...callbacks]) if (callbacks.delete(id)) callback(2 ** 27 + elapsed);
+        // Float32 timestamps here advance in 128 ms increments.
+        for (const [id, callback] of [...callbacks]) if (callbacks.delete(id)) callback(2 ** 30 + elapsed);
         if (frames.length !== before + 1) throw Error('Quantized height frame did not submit');
         context.drawImage(viewer.diagnostics.frameCanvas, 0, 0);
         const node = viewer.diagnostics.snapshot().objects[0];
@@ -256,17 +258,17 @@ async function verifyQuantizedHeightClock(page) {
     const background = [237, 241, 247, 255], green = [0, 255, 0, 255];
     const unchanged = {height: 0, fraction: 0, effects: [], pixel: background};
     assert.deepEqual(await page.evaluate(() => quantizedHeight.step(0, .5)), unchanged);
-    assert.deepEqual(await page.evaluate(() => quantizedHeight.step(7)), unchanged);
+    assert.deepEqual(await page.evaluate(() => quantizedHeight.step(63)), unchanged);
     await page.mouse.click(49, 44);
-    assert.deepEqual(await page.evaluate(() => quantizedHeight.step(8, .8)), unchanged);
+    assert.deepEqual(await page.evaluate(() => quantizedHeight.step(64, .8)), unchanged);
     await page.mouse.click(49, 44);
-    const middle = await page.evaluate(() => quantizedHeight.step(17));
+    const middle = await page.evaluate(() => quantizedHeight.step(129));
     assert.equal(middle.height, 24);
     assert.ok(Math.abs(middle.fraction - .6) < 1e-12);
     assert.deepEqual(middle.effects, [['panel', 2, 'bar']]);
     assert.deepEqual(middle.pixel, green);
     await page.mouse.click(49, 44);
-    assert.deepEqual(await page.evaluate(() => quantizedHeight.step(32)), {height: 32, fraction: .8, effects: [], pixel: green});
+    assert.deepEqual(await page.evaluate(() => quantizedHeight.step(264)), {height: 32, fraction: .8, effects: [], pixel: green});
     assert.deepEqual(await page.evaluate(() => [quantizedHeight.picks, quantizedHeight.revisions]), [[null, null, 'panel'], [1, 2]]);
   } finally { await page.evaluate(() => quantizedHeight.dispose()); }
 }
@@ -276,7 +278,7 @@ async function verifySparseImmediateHeights(page) {
     const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const host = document.body.appendChild(document.createElement('div'));
     host.style.cssText = 'position:fixed;left:0;top:0;width:300px;height:200px;z-index:60000';
-    const viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, pixelRatio: 1, animationMs: 100,
+    const viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, pixelRatio: 1,
       document: {schemaVersion: 1, structure: [
         {kind: 'grid', id: 'grid', placement: {x: 0, y: 0}, rows: 16, columns: 16, cellBounds: {width: 8, height: 8}, gap: {x: 0, y: 0}},
       ], appearance: {layoutView: {scene: [{ref: 'grid', elements: [{id: 'bar', kind: 'rect', frame: {heightFraction: 0}}]}]}}}});
@@ -307,7 +309,7 @@ async function verifyReadableRectangleHeight(page) {
     const host = document.body.appendChild(document.createElement('div'));
     host.style.cssText = 'position:fixed;left:0;top:0;width:100px;height:80px;z-index:60000';
     const viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, pixelRatio: 1, capture: true,
-      animationMs: 200, initialCamera: {pan: {x: 0, y: 0}, zoom: 1}, document: {schemaVersion: 1, structure: [
+      initialCamera: {pan: {x: 0, y: 0}, zoom: 1}, document: {schemaVersion: 1, structure: [
         {kind: 'object', id: 'panel', placement: {x: 60, y: 50, angle: 180}, bounds: {width: 30, height: 30}},
       ], appearance: {layoutView: {scene: [{ref: 'panel', elements: [
         {id: 'rect', kind: 'rect', fill: '#00ff00', orientation: 'readable', extendHitArea: true,
@@ -323,7 +325,7 @@ async function verifyReadableRectangleHeight(page) {
     await viewer.ready;
     const request = window.requestAnimationFrame, cancel = window.cancelAnimationFrame;
     const callbacks = new Map();
-    let id = 0, time = performance.now();
+    let id = 0, time = Math.ceil(performance.now());
     window.requestAnimationFrame = callback => { callbacks.set(++id, callback); return id; };
     window.cancelAnimationFrame = id => callbacks.delete(id);
     window.readableHeight = {
@@ -364,7 +366,8 @@ async function verifyReadableRectangleHeight(page) {
     await assertPicks(fullHits);
     assert.deepEqual(await page.evaluate(() => readableHeight.step(16, .5)), {pixels: fullPixels, accepted: halfHits, height: 25});
     await assertPicks(fullHits);
-    assert.deepEqual(await page.evaluate(() => readableHeight.step(200)), {pixels: halfPixels, accepted: halfHits, height: 12.5});
+    assert.equal(await page.evaluate(() => readableHeight.step(100).height), 15.625);
+    assert.deepEqual(await page.evaluate(() => readableHeight.step(100)), {pixels: halfPixels, accepted: halfHits, height: 12.5});
     await assertPicks(halfHits);
     assert.deepEqual(await page.evaluate(() => readableHeight.step(16, null)), {pixels: halfPixels, accepted: fullHits, height: 12.5});
     await assertPicks(halfHits);
@@ -388,7 +391,7 @@ export async function verifyDirectElements(page) {
     const host = document.body.appendChild(document.createElement('div'));
     host.style.cssText = 'position:fixed;left:0;top:0;width:300px;height:180px;z-index:60000';
     const viewer = createDiagnosticViewer(host, {backend:window.patchmapBackend, capture:true, pixelRatio:1,
-      animationMs:200, initialCamera:{pan:{x:20,y:20},zoom:1}, document:{schemaVersion:1,structure:[
+      initialCamera:{pan:{x:20,y:20},zoom:1}, document:{schemaVersion:1,structure:[
         {kind:'grid',id:'roof',placement:{x:0,y:0},rows:1,columns:2,cellBounds:{width:40,height:60},gap:{x:20,y:0}},
       ],appearance:{definitions:{panel:{elements:[
         {id:'body',kind:'rect',fill:'#ffffff'},
@@ -454,7 +457,7 @@ export async function verifyConvertedDefaults(page) {
     const host=document.body.appendChild(document.createElement('div'));
     host.style.cssText='position:fixed;left:0;top:0;width:100px;height:100px;z-index:65000';
     const viewer=createDiagnosticViewer(host,{document:doc,backend:window.patchmapBackend,capture:true,pixelRatio:1,
-      animationMs:200,initialCamera:{pan:{x:20,y:20},zoom:1}});
+      initialCamera:{pan:{x:20,y:20},zoom:1}});
     try{
       await viewer.ready;
       const canvas=document.createElement('canvas');canvas.width=100;canvas.height=100;

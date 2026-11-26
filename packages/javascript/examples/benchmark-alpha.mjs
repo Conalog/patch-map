@@ -1,5 +1,6 @@
 import {frameAnchors, layout} from '../src/element-geometry.mjs';
 import {normalizeFrameInset} from '../src/frame-inset.mjs';
+import {heightAnimationMs} from '../src/height-motion.mjs';
 
 async function loadAlphaPackage() {
   try {
@@ -11,7 +12,7 @@ async function loadAlphaPackage() {
 
 // External comparison boundary: the published alpha accepts its own record format.
 // Three.js and alpha both start from the same storage v1 document and element patches.
-export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}, animationMs) {
+export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}) {
   const {document} = fixture;
   if (document?.schemaVersion !== 1 || !Array.isArray(fixture.initial)) {
     throw new Error('alpha comparison requires storage v1 and external initial updates');
@@ -92,7 +93,7 @@ export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}, animati
         barHeight = rectangle.height;
         components.push({...base, type: 'bar', source, placement: anchor, attrs,
           size: {width: rectangle.width, height: rectangle.height}, show: grid ? usesBar : element.visible !== false,
-          animation: animationMs > 0, animationDuration: animationMs});
+          animation: true, animationDuration: heightAnimationMs});
       } else {
         // Alpha backgrounds always start with the owner size. Scaling preserves
         // partial v1 rectangle bounds; alpha's radius/stroke under nonuniform
@@ -141,7 +142,7 @@ export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}, animati
 
 export async function createAlphaBenchmarkViewer(stage, {fixture, data, backend, protocol, camera}) {
   const {PatchMap} = await loadAlphaPackage();
-  const {records, heights} = adaptV1ToAlpha(fixture, data, protocol.animationMs);
+  const {records, heights} = adaptV1ToAlpha(fixture, data);
   const host = document.createElement('div');
   host.style.cssText = 'width:100%;height:100%;position:relative';
   stage.append(host);

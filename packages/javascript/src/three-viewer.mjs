@@ -18,7 +18,7 @@ import {createSelectionPicker} from './selection-picking.mjs';
 import {createSelectionPointer, selectionInteraction} from './selection-pointer.mjs';
 import {createViewHighlight} from './view-highlight.mjs';
 import {appendLineStroke, connectionStrokePaths} from './line-stroke.mjs';
-import {canInterpolateHeightOnGpu, gpuHeightProgress, heightProgress} from './height-motion.mjs';
+import {canInterpolateHeightOnGpu, gpuHeightProgress, heightAnimationMs, heightProgress} from './height-motion.mjs';
 
 const layer = {side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false};
 const baseLabelTexels = 256;
@@ -97,11 +97,11 @@ export function createViewer(container, options) {
 
 export function mountViewer(container, options = {}, diagnostics) {
   const {
-    ariaLabel, animationMs = 0, selectionOutlineColor = '#ef6c00',
+    ariaLabel, selectionOutlineColor = '#ef6c00',
     pixelRatio = Math.min(devicePixelRatio, 2), backend = 'auto',
   } = options;
   const {capture = false, onFrame, initialCamera, imageAtlas: useImageAtlas = true} = diagnostics ?? {};
-  if ((ariaLabel !== undefined && typeof ariaLabel !== 'string') || !container?.appendChild || !Number.isFinite(animationMs) || animationMs < 0 ||
+  if ((ariaLabel !== undefined && typeof ariaLabel !== 'string') || !container?.appendChild ||
       !Number.isFinite(pixelRatio) || pixelRatio <= 0 || !['auto', 'webgpu', 'webgl2'].includes(backend)) {
     throw new Error('INVALID_VIEWER_OPTIONS');
   }
@@ -201,7 +201,7 @@ export function mountViewer(container, options = {}, diagnostics) {
       if (others) for (const alias of others) setNodeHighlight(alias, highlighted);
     },
   });
-  const picker = createSelectionPicker(pickOrder, () => publishedAt, animationMs);
+  const picker = createSelectionPicker(pickOrder, () => publishedAt, heightAnimationMs);
   const clicks = createViewerSignal();
   const errors = createViewerSignal();
   const pointer = createSelectionPointer({interaction, selection, view: () => published, picker,
@@ -424,12 +424,12 @@ export function mountViewer(container, options = {}, diagnostics) {
       const animate = visible && node.visible && !immediate?.has(key);
       const old = node.display[key];
       const height = value.frame?.heightFraction ?? 1;
-      const from = animate && previous?.gpu ? interpolate(previous, publishedAt, animationMs) : old.frame?.heightFraction ?? 1;
+      const from = animate && previous?.gpu ? interpolate(previous, publishedAt, heightAnimationMs) : old.frame?.heightFraction ?? 1;
       node.display[key] = value;
       const heightChanged = height !== (node.target[key].frame?.heightFraction ?? 1);
       if (animate && previous && !heightChanged) {
         node.display[key] = {...value, frame: {...value.frame, heightFraction: old.frame.heightFraction}};
-      } else if (animate && node.heightInputs.has(key) && animationMs > 0 && from !== height) {
+      } else if (animate && node.heightInputs.has(key) && from !== height) {
         const motion = node.heightInputs.get(key);
         node.display[key] = {...value, frame: {...value.frame, heightFraction: from}};
         node.tweens.set(key, {from, to: height, start: now, revision, started: false,
@@ -451,9 +451,9 @@ export function mountViewer(container, options = {}, diagnostics) {
       for (const [key, tween] of node.tweens) {
         const {start} = tween;
         const target = node.target[key];
-        const complete = now - start >= animationMs;
+        const complete = now - start >= heightAnimationMs;
         if (tween.gpu) {
-          if (effects && !tween.started && gpuHeightProgress(now, start, animationMs) > 0) {
+          if (effects && !tween.started && gpuHeightProgress(now, start, heightAnimationMs) > 0) {
             effects.push([node.id, tween.revision, key]);
             tween.started = true;
           }
@@ -464,7 +464,7 @@ export function mountViewer(container, options = {}, diagnostics) {
           }
           continue;
         }
-        const value = interpolate(tween, now, animationMs);
+        const value = interpolate(tween, now, heightAnimationMs);
         if (complete || !Object.is(value, node.display[key].frame.heightFraction)) {
           node.display[key] = complete ? target : {...target, frame: {...target.frame, heightFraction: value}};
           for (const index of tween.indices) markElement(node, index);
@@ -701,7 +701,7 @@ export function mountViewer(container, options = {}, diagnostics) {
       const heightDirection = orientMesh(mesh, node.placement, definition, element.ownerPivot);
       const alignment = .5 - element.alignY;
       mesh.userData.heightMotion = gpuMotion ? {height: targetHeight, shiftY: (targetHeight - height) * alignment * heightDirection,
-        start: gpuMotion.start, end: gpuMotion.start + animationMs} : null;
+        start: gpuMotion.start, end: gpuMotion.start + heightAnimationMs} : null;
       if (definition.kind === 'image') refreshImage(node, element);
       else if (definition.kind === 'rect') {
         const value = definition.fill;
@@ -853,7 +853,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     const start = onFrame ? performance.now() : 0;
     const applied = onFrame ? [] : null;
     const effects = onFrame ? [] : null;
-    const gpuTiming = animationMs > 0 && canInterpolateHeightOnGpu(now, animationMs);
+    const gpuTiming = canInterpolateHeightOnGpu(now, heightAnimationMs);
     function accept(node, change, visible) {
       const immediate = immediateHeights.size ? immediateHeights.get(node.id) : undefined;
       acceptTarget(node, now, visible, change?.keys ?? [], change?.revision, immediate, gpuTiming);
@@ -1146,12 +1146,12 @@ export function mountViewer(container, options = {}, diagnostics) {
         objects: pickOrder.map(node => {
           const display = structuredClone(node.display);
           for (const [key, tween] of node.tweens) {
-            if (tween.gpu) display[key] = {...display[key], frame: {...display[key].frame, heightFraction: interpolate(tween, publishedAt, animationMs)}};
+            if (tween.gpu) display[key] = {...display[key], frame: {...display[key].frame, heightFraction: interpolate(tween, publishedAt, heightAnimationMs)}};
           }
           return {id: node.id, display, visible: node.visible, elements: node.elements.map(({definition, mesh, text}) => {
             const motion = mesh.userData.heightMotion;
             const from = Math.abs(mesh.scale.y);
-            const height = motion ? interpolate({from, to: Math.abs(motion.height), start: motion.start, gpu: true}, publishedAt, animationMs) : from;
+            const height = motion ? interpolate({from, to: Math.abs(motion.height), start: motion.start, gpu: true}, publishedAt, heightAnimationMs) : from;
             const visible = node.visible && mesh.visible && height > 0;
             const value = !visible && definition.kind === 'text' ? definition.text : text;
             return {id: definition.id, visible, width: mesh.scale.x, height, text: value == null ? value : String(value)};

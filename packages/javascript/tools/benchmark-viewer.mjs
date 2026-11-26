@@ -4,6 +4,7 @@ import {arch, cpus, platform, release, totalmem} from 'node:os';
 import {parseArgs} from 'node:util';
 import {chromium} from 'playwright-core';
 import {duplicateScene} from './benchmark-scene.mjs';
+import {heightAnimationMs} from '../src/height-motion.mjs';
 
 const {values: args} = parseArgs({options: {
   protocol: {type: 'string', default: new URL('./benchmark-protocol.json', import.meta.url).pathname},
@@ -94,7 +95,7 @@ async function measure(page, fixture, mode) {
     }
 
     const viewer = createDiagnosticViewer(host, {
-      document: fixture.document, backend: requestedBackend, pixelRatio: protocol.dpr, animationMs: protocol.animationMs,
+      document: fixture.document, backend: requestedBackend, pixelRatio: protocol.dpr,
       // The protocol supplies an absolute camera sample for each scheduled frame.
       camera: {animate: false},
       onFrame(frame) {
@@ -331,7 +332,7 @@ const resultDir = new URL('../artifacts/benchmark/', import.meta.url);
 await mkdir(resultDir, {recursive: true});
 const id = new Date().toISOString().replaceAll(':', '-');
 const record = {
-  id, backend: args.backend, protocol, runs: [],
+  id, backend: args.backend, protocol, heightAnimationMs, runs: [],
   machine: {arch: arch(), platform: platform(), release: release(), cpu: cpus()[0]?.model, ram: totalmem()},
   hashes: {
     protocol: createHash('sha256').update(protocolBytes).digest('hex'),

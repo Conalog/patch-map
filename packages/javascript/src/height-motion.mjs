@@ -1,3 +1,4 @@
+export const heightAnimationMs = 200;
 export const minimumGpuHeightDuration = Math.fround(.001);
 
 export function canInterpolateHeightOnGpu(start, duration) {

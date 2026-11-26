@@ -32,7 +32,7 @@ export async function verifyFrameReentry(page) {
     const title = {id: 'title', kind: 'text', text:'',
       frame: {height: 18, anchor: 'top', heightFraction:0}};
     const viewer = createDiagnosticViewer(host, {
-      backend: window.patchmapBackend, capture: true, pixelRatio: 1, animationMs: 200,
+      backend: window.patchmapBackend, capture: true, pixelRatio: 1,
       document: {schemaVersion: 1, structure: ids.map((id, i) => ({
         kind: 'object', id, placement: {x: i * 40, y: 0}, bounds: {width: 40, height: 40},
       })),

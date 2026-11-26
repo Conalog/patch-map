@@ -9,7 +9,7 @@ const [fixture, initial] = await Promise.all(
   ['./small.json', './small-initial.json'].map(path => fetch(path).then(response => response.json()))
 );
 const backend=new URL(location.href).searchParams.get("backend")??"auto";
-const viewer=createDiagnosticViewer(document.querySelector('#map'),{document:fixture,backend,capture:true,animationMs:200});
+const viewer=createDiagnosticViewer(document.querySelector('#map'),{document:fixture,backend,capture:true});
 viewer.on('click', e=>document.querySelector('#info').textContent='선택 이벤트: '+JSON.stringify(e));
 viewer.objects.updateMany(initial);window.viewer=viewer;window.fixture=fixture;let shown=false,moved=false;
 update.onclick=()=>viewer.objects.updateMany([{objectId:'I1',elements:[{id:'fill',frame:{heightFraction:.85}},{id:'value',text:'85\nkW'},{id:'status',visible:false}]},{objectId:'E1',elements:[{id:'fill',frame:{heightFraction:.5}},{id:'value',text:'50%'},{id:'status',visible:false}]}]);

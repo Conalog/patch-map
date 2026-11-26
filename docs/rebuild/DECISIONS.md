@@ -63,6 +63,7 @@
 |D57|Pixi 컴포넌트의 v1 요소 ID, 배치 및 상태 이미지 변환 규칙은 SDK 변환기가 공통 적용한다. 서비스는 저장된 요소 ID로 갱신 대상을 찾는다. 변환 옵션은 팔레트와 이미지 참조를 설정한다.|2026-11-26 사용자 요청. D55의 요소 ID 지정 방식은 이 결정으로 대체한다. [v1 저장 계약](STORAGE-V1.md)|
 |D58|`convertBlueprint`의 유일한 옵션은 `palette`다. 이미지 별칭은 SDK의 공용 목록에서 해석하고, 사용자 이미지는 원본 도면에 URL을 적는다.|2026-11-26 사용자 요청. D57의 이미지 변환 옵션을 제거한다. [v1 저장 계약](STORAGE-V1.md)|
 |D59|`convertBlueprint`는 원본 도면만 받고 기본 팔레트를 저장한다. 저장할 색은 변환 뒤 문서 팔레트에서 바꾸고 뷰별 색은 `createViewer`의 `palette`로 지정한다.|2026-11-26 사용자 요청. D56·D58의 변환 팔레트 옵션을 제거한다. [색상 팔레트 계약](STORAGE-V1.md#색상-팔레트)|
+|D60|직사각형·이미지의 `frame.heightFraction` 변경은 SDK에서 200ms quadratic ease-out으로 고정한다. `createViewer`의 지속 시간 옵션을 제거하고 `animate: false`는 갱신 행에 계속 허용한다.|2026-11-26 사용자 요청. [JavaScript 갱신 계약](../../packages/javascript/docs/README.md)|
 
 ## 중복/문맥 손실 정정
 

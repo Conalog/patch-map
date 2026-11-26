@@ -35,7 +35,7 @@ try {
       const events = [];
       let pending = Infinity;
       const viewer = createDiagnosticViewer(document.querySelector('#map'), {document: doc, backend, pixelRatio: 1, capture: true,
-        animationMs: 200, camera: {initial: {center: centerWorld, zoom: 2, rotation: 0}, animate: false},
+        camera: {initial: {center: centerWorld, zoom: 2, rotation: 0}, animate: false},
         onFrame: frame => { pending = frame.pending; }});
       const camera = () => JSON.stringify(viewer.camera.getState());
       viewer.on('selectionchange', event => { if (event.source === 'pointer') events.push(event.selected); });

@@ -90,7 +90,7 @@ export async function verifySchemaGeometry(page) {
         if (expectedInk !== isTextInk(turned, i)) turnedLabelDifferences++;
       }
       const before=actual.diagnostics.snapshot();
-      const done=nextFrame(actual);actual.objects.updateMany([{objectId:'P0',elements:[{id:"bar",frame:{heightFraction:null}}]}]);await done;
+      const done=nextFrame(actual);actual.objects.updateMany([{objectId:'P0',animate:false,elements:[{id:"bar",frame:{heightFraction:null}}]}]);await done;
       const after=actual.diagnostics.snapshot();
       return {different,maximum,labelPixels,turnedLabelDifferences,backend:actual.diagnostics.stats.backend,
         visibleBefore:before.objects[0].elements.map(x=>x.visible),

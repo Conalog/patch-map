@@ -19,7 +19,6 @@ export interface ViewerOptions {
   interaction?: InteractionOptions;
   backend?: Backend;
   pixelRatio?: number;
-  animationMs?: number;
   ariaLabel?: string;
   selectionOutlineColor?: string;
 }

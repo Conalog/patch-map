@@ -87,7 +87,7 @@ async function verifyFramePublication(page) {
     const selected = [];
     const setup = input => {
       const viewer = createDiagnosticViewer(host, {
-        document: {schemaVersion: 1, structure, appearance: input}, backend: window.patchmapBackend, capture: true, pixelRatio: 1, animationMs: 200,
+        document: {schemaVersion: 1, structure, appearance: input}, backend: window.patchmapBackend, capture: true, pixelRatio: 1,
         initialCamera: {pan: {x: 20, y: 20}, zoom: 1}, camera: {animate: false},
       });
       viewer.on('click', result => selected.push(result.objectId));
@@ -598,18 +598,21 @@ async function verifyValueQueue(page) {
       }
     }
     try {
-      viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:[{id:"bar",frame:{heightFraction:.1}},{id:"text",text:'old'}]})));
+      viewer.objects.updateMany(ids.map(objectId => ({objectId, animate: false, elements:[{id:"bar",frame:{heightFraction:.1}},{id:"text",text:'old'}]})));
       await window.waitForCanvas(viewer);
       step();
       frames.length = 0;
       let budgetTime = performance.now();
       Object.defineProperty(performance, 'now', {value: () => budgetTime += 3, configurable: true});
       const start = viewer.diagnostics.stats.elementRefreshes;
-      viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:[{id:"bar",frame:{heightFraction:.5}},{id:"text",text:'pending'}]})));
+      viewer.objects.updateMany(ids.map(objectId => ({objectId, animate: false, elements:[{id:"bar",frame:{heightFraction:.5}},{id:"text",text:'pending'}]})));
       step();
       const first = viewer.diagnostics.snapshot().objects;
       const elementUpdates = viewer.diagnostics.stats.elementRefreshes - start;
-      viewer.objects.updateMany([{objectId: 'B', elements:[{id:"bar",frame:{heightFraction:.8}}]}, {objectId: 'A', elements:[{id:"bar",frame:{heightFraction:.7}}]}]);
+      viewer.objects.updateMany([
+        {objectId: 'B', animate: false, elements:[{id:"bar",frame:{heightFraction:.8}}]},
+        {objectId: 'A', animate: false, elements:[{id:"bar",frame:{heightFraction:.7}}]},
+      ]);
       step();
       const second = viewer.diagnostics.snapshot().objects;
       step();

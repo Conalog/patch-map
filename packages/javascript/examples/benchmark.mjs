@@ -192,7 +192,7 @@ async function mount(start, {allPanels = false} = {}) {
     } else {
       viewer = createDiagnosticViewer(stage, {
         document: fixture.document, backend,
-        pixelRatio: protocol.dpr, animationMs: protocol.animationMs, onFrame: recordFrame,
+        pixelRatio: protocol.dpr, onFrame: recordFrame,
       });
       viewer.objects.updateMany(data.initial);
       setCamera(viewer, camera.x, camera.y, camera.zoom);

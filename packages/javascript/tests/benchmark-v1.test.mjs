@@ -104,7 +104,7 @@ test('published alpha comparison adapts the same v1 occupancy, style, IDs and do
   for (const factor of [1,2]) {
     const fixture=factor===2 ? duplicateScene(storedFixture()) : storedFixture();
     const data=prepareBenchmarkScene(fixture,'mixed',{fitPanelLabels:true});
-    const {records,heights}=adaptV1ToAlpha(fixture,data,200);
+    const {records,heights}=adaptV1ToAlpha(fixture,data);
     const grid=records.find(row=>row.id==='G');
     assert.deepEqual(grid.cells,[[1,0,0],[0,0,1]]);
     assert.deepEqual([...heights.keys()],data.panelIds);
@@ -160,7 +160,7 @@ test('alpha comparison exactly projects canonical inset at every bar level',()=>
   for(const fixture of [canonical,...anchored]) {
     const original=JSON.stringify(fixture);
     const data=prepareBenchmarkScene(fixture,'bar');
-    const {records,heights}=adaptV1ToAlpha(fixture,data,200);
+    const {records,heights}=adaptV1ToAlpha(fixture,data);
     const item=records[0].item;
     const elements=fixture.document.appearance.definitions.G.elements;
     for(const component of item.components.filter(row=>row.type==='bar'||row.type==='icon')) {
@@ -175,7 +175,7 @@ test('alpha comparison exactly projects canonical inset at every bar level',()=>
     }
     assert.equal(JSON.stringify(fixture),original);
   }
-  const {records,heights}=adaptV1ToAlpha(canonical,prepareBenchmarkScene(canonical,'bar'),200);
+  const {records,heights}=adaptV1ToAlpha(canonical,prepareBenchmarkScene(canonical,'bar'));
   assert.equal(heights.get('G.0.0'),68.4);
   const rectangle=alphaRectangle(records[0].item,records[0].item.components[1]);
   assert.deepEqual({x:rectangle.x,width:rectangle.width,height:rectangle.height},{x:2,width:36,height:68.4});
@@ -190,7 +190,7 @@ test('alpha comparison uses glyph fit alignment independently of the text frame 
     fixture.document.structure[0].cellBounds={width:100,height:80};
     fixture.document.appearance.definitions.panel.elements.push({id:'text',kind:'text',text:'Name',font:{size:'contain'},fitAlign,
       frame:{inset:{left:10,right:20,top:5,bottom:15},width:'60%',height:'50%',anchor:'bottom',x:4,y:-2}});
-    const {records}=adaptV1ToAlpha(fixture,{usesBar:true,usesText:true,formatText:String},200);
+    const {records}=adaptV1ToAlpha(fixture,{usesBar:true,usesText:true,formatText:String});
     const item=records[0].item;
     const component=item.components.find(row=>row.id==='text');
     assert.equal(component.placement,fitAlign ?? 'center');
@@ -215,7 +215,7 @@ test('alpha reverse maps v1 default font and explicit text policies',()=>{
     const fixture=storedFixture();
     fixture.document.appearance.definitions.panel.elements.push({id:'text',kind:'text',text:'Name',
       font,wrap,overflow});
-    const {records}=adaptV1ToAlpha(fixture,{usesBar:true,usesText:true,formatText:String},200);
+    const {records}=adaptV1ToAlpha(fixture,{usesBar:true,usesText:true,formatText:String});
     const {style}=records[0].item.components.find(row=>row.id==='text');
     assert.deepEqual(style,{fontFamily:'FiraCode',fontWeight:600,align:'center',...expected});
   }
@@ -231,7 +231,7 @@ test('alpha comparison retains partial static rectangle bounds and authored pain
   const body=fixture.document.appearance.definitions.panel.elements[0];
   Object.assign(body,{radius:3,alpha:.5,border:{width:2,color:'#111'},frame:{inset:4,width:'50%',height:20,anchor:'bottom',x:2,y:-3}});
   fixture.document.appearance.layoutView.scene[1].alpha = .25;
-  const {records}=adaptV1ToAlpha(fixture,{usesBar:true,usesText:false,formatText:String},200);
+  const {records}=adaptV1ToAlpha(fixture,{usesBar:true,usesText:false,formatText:String});
   const item=records[0].item;
   const component=item.components.find(row=>row.id==='body');
   assert.equal(component.type,'background');
@@ -276,7 +276,7 @@ if (process.env.PATCHMAP_KUCHINASHI_SOURCE) {
           assert.equal(bar.visible,true,id);
           assert.equal(bar.frame.heightFraction,.5,id);
         }
-        const {records,heights}=adaptV1ToAlpha(stored,data,200);
+        const {records,heights}=adaptV1ToAlpha(stored,data);
         assert.deepEqual([...heights.keys()],data.panelIds);
         for(const grid of source.filter(row=>row.type==='grid')) {
           for(let r=0;r<grid.cells.length;r++) for(let c=0;c<grid.cells[r].length;c++) if(grid.cells[r][c]===1) {

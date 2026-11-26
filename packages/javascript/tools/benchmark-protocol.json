@@ -7,7 +7,6 @@
   "scoreMs": 9000,
   "drainMs": 2000,
   "repeats": 2,
-  "animationMs": 200,
   "normal": {"periodMs": 300, "partialRatio": 0.1, "fullTick": 15},
   "full": {"periodMs": 200, "partialRatio": 1, "fullTick": null},
   "p95CallbackLimitMs": 20,
