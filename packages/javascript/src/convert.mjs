@@ -24,6 +24,8 @@ const defaultBlueprintColors = new Map([
   ['gray.base', '#D9D9D9'],
   ['gray.dark', '#71717A'],
   ['red.base', '#EF4444'],
+  ['black', '#1A1A1A'],
+  ['white', '#FFFFFF'],
 ]);
 const defaultColorPaths = [...defaultBlueprintColors.keys()];
 const pixiColorPaths = new Map([
@@ -100,6 +102,8 @@ function cssColor(value) {
     throw new TypeError(`Invalid blueprint color: ${value}`);
   return value;
 }
+
+const isWhite = color => chroma(color).rgb(false).every(channel => channel === 255);
 
 function compositeColor(fill, tint) {
   const a = chroma(fill).rgb(),
@@ -362,12 +366,12 @@ export function convertBlueprint(data, options = {}) {
         const {alpha:rectAlpha,translucent} = blueprintRectangleOpacity(componentAlpha,fill);
         const themedFill = colors.has(fillToken), themedTint = colors.has(tintToken);
         let color;
-        if (themedFill || themedTint) {
-          const fixedColor = themedFill ? tint : fill;
-          if (!translucent && themedFill !== themedTint &&
-              chroma(fixedColor).rgb(false).every(channel => channel === 255)) {
-            color = storedColor(themedFill ? rawFill : rawTint, themedFill ? fillToken : tintToken);
-          }
+        if (!translucent) {
+          // A white Pixi mask can still be neutral when it names the palette's white.
+          if (themedTint && (!themedFill || fillToken === 'white') && isWhite(fill))
+            color = {token:tintToken};
+          else if (themedFill && (!themedTint || tintToken === 'white') && isWhite(tint))
+            color = {token:fillToken};
         }
         const element = {
           id: elementId,

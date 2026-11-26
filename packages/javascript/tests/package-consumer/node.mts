@@ -43,10 +43,11 @@ const presentation = roof && 'definition' in roof && roof.definition
 const label = presentation && 'elements' in presentation
   ? presentation.elements?.find(element => element.kind === 'text') : undefined;
 const fontSize = label?.kind === 'text' ? label.font?.size : undefined;
-const {primary, gray, red} = converted.appearance.palette;
+const {primary, gray, red, black, white} = converted.appearance.palette;
 if (!label || label.kind !== 'text' || label.id !== 'text' || label.alpha !== .5 || fontSize !== 9 || label.text !== 'PV' ||
     typeof primary !== 'object' || primary.base !== '#1565aa' ||
     typeof gray !== 'object' || gray.base !== '#D9D9D9' || typeof red !== 'object' || red.base !== '#EF4444' ||
+    black !== '#1A1A1A' || white !== '#FFFFFF' ||
     Object.keys(converted).sort().join(',') !== 'appearance,schemaVersion,structure') {
   throw new Error('Unexpected text or document from installed converter');
 }

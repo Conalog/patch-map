@@ -8,6 +8,7 @@ const defaultPalette = {
   primary:{light:'#9EB3C3',base:'#0c73bf',dark:'#063559'},
   gray:{base:'#D9D9D9',dark:'#71717A'},
   red:{base:'#EF4444'},
+  black:'#1A1A1A',white:'#FFFFFF',
 };
 
 function definitionOf(document, id) {
@@ -100,20 +101,47 @@ test('conversion always writes independent palette defaults and rejects old over
     /INVALID_PALETTE_KEY:options.palette.gray.base.custom/);
 });
 
+test('black and white tokens can be overridden while a neutral white mask preserves the other token', () => {
+  const input = [
+    {id:'swatch',type:'rect',fill:'white',stroke:{width:1,color:'black'}},
+    {id:'label',type:'text',text:'Label',style:{fill:'black'}},
+    {id:'panel',type:'item',components:[
+      {type:'bar',source:{fill:'white'},tint:'primary.base'},
+      {type:'bar',source:{fill:'primary.base'},tint:'white'},
+    ]},
+  ];
+  const document = convertBlueprint(input,{palette:{black:'#333333'}});
+  const swatch = definitionOf(document,'swatch').elements[0];
+  assert.deepEqual(swatch.fill,{token:'white'});
+  assert.deepEqual(swatch.border.color,{token:'black'});
+  assert.deepEqual(definitionOf(document,'label').elements[0].fill,{token:'black'});
+  assert.deepEqual(definitionOf(document,'panel').elements.map(element=>element.fill),
+    [{token:'primary.base'},{token:'primary.base'}]);
+  const core = createDocumentCore(document,'layoutView',undefined,{white:'#DDDDDD'});
+  try {
+    assert.equal(core.objects.get('swatch').appearance.elements[0].fill,'#DDDDDD');
+    assert.equal(core.objects.get('label').appearance.elements[0].fill,'#333333');
+    assert.equal(core.objects.get('panel').appearance.elements[0].fill,defaultPalette.primary.base);
+  } finally {core.dispose();}
+
+  const tinted = convertBlueprint(input,{palette:{white:'#808080',primary:{base:'#228833'}}});
+  assert.deepEqual(definitionOf(tinted,'panel').elements.map(element=>element.fill),['#11441a','#11441a']);
+});
+
 test('conversion bakes non-identity Pixi color combinations', () => {
   const document = convertBlueprint([
     {id:'mix',type:'item',components:[
       {id:'shade',type:'bar',source:{fill:'#808080'},tint:'brand'},
-      {id:'both',type:'bar',source:{fill:'white'},tint:'brand'},
+      {id:'both',type:'bar',source:{fill:'base'},tint:'brand'},
       {id:'alpha',type:'bar',source:{fill:'#ffffff80'},tint:'brand'},
     ]},
-  ],{palette:{brand:'#228833',white:'#ffffff'}});
+  ],{palette:{brand:'#228833',base:'#808080'}});
   const [shade,both,alpha] = definitionOf(document,'mix').elements;
   assert.equal(shade.fill,'#11441a');
-  assert.equal(both.fill,'#228833');
+  assert.equal(both.fill,'#11441a');
   assert.equal(alpha.fill,'#228833');
   assert.equal(alpha.alpha,0.5);
-  assert.deepEqual(document.appearance.palette,{...defaultPalette,brand:'#228833',white:'#ffffff'});
+  assert.deepEqual(document.appearance.palette,{...defaultPalette,brand:'#228833',base:'#808080'});
 });
 
 test('conversion keeps a coordinate path in structure and shares its line style with a connection', () => {
@@ -196,7 +224,7 @@ test('conversion omits display defaults but retains authored content, geometry a
     assert.equal(e.frame.width,'100%');assert.equal(e.frame.height,'100%');
   }
   assert.equal(Object.hasOwn(elements.background,'radius'),false);
-  assert.equal(elements.background.fill,'#ffffff');
+  assert.deepEqual(elements.background.fill,{token:'white'});
   assert.equal(Object.hasOwn(elements.icon,'tint'),false);
   assert.equal(Object.hasOwn(elements.icon.frame,'anchor'),false);
   assert.equal(elements.text.text,'');
@@ -503,7 +531,7 @@ test('conversion rounds the composed authored alpha at the element and line boun
   const [image,text,rgba,below,percent] = definitionOf(document,'a').elements;
   assert.deepEqual([image,text,rgba,below,percent].map(element => element.alpha),[.04,.04,.04,.03,.04]);
   assert.equal(text.fill,tint);
-  assert.deepEqual(rgba.border,{width:1,color:'black'});
+  assert.deepEqual(rgba.border,{width:1,color:{token:'black'}});
   assert.equal(definitionOf(document,'nested-icon').elements[0].alpha,.01);
   assert.equal(definitionOf(document,'wire').alpha,.04);
   assert.equal(definitionOf(document,'hex').elements[0].alpha,0);
@@ -538,7 +566,7 @@ test('converted grid shares input definitions and preserves connections and loca
     core.objects.update('grid.0.0', {elements:[{id:'bar',visible:false,fill:'#0000ff',frame:{heightFraction:.6}}]});
     const first = core.elementValues('grid.0.0');
     assert.deepEqual([first.bar.visible, first.bar.fill, first.bar.frame.heightFraction], [false, '#0000ff', .6]);
-    assert.deepEqual([first.background.visible ?? true, first.background.fill, first.text.fill], [true, '#ffffff', '#002244']);
+    assert.deepEqual([first.background.visible ?? true, first.background.fill, first.text.fill], [true, '#FFFFFF', '#002244']);
     assert.deepEqual([first.bar2.visible ?? true, first.bar2.fill, first.bar2.frame.heightFraction], [true, '#003300', 1]);
     const second = core.elementValues('grid.0.2');
     assert.deepEqual([second.bar.visible ?? true, second.bar.fill, second.bar.frame.heightFraction], [true, '#ff0000', 1]);

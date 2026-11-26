@@ -347,12 +347,13 @@ color reset via `null` restores the color after applying the stored
 overrides and the viewer's palette.
 
 The Pixi importer always writes `primary.light/base/dark`, `gray.base/dark`,
-and `red.base` to the document palette. Pass a nested `palette` option to
+`red.base`, `black` and `white` to the document palette. Pass a nested `palette` option to
 override individual defaults or add custom paths. The merged palette is stored
 in the document and used during conversion. Legacy Pixi color names are read
 at import and emitted as current token names. Palette options use current
 names. If a legacy color combination cannot be represented by one token, the
-importer uses the resolved colors. The optional `resolveColor` callback
+importer uses the resolved colors. A pure white mask preserves the other color
+token. The optional `resolveColor` callback
 handles input values outside the merged palette.
 
 ## Updating objects
