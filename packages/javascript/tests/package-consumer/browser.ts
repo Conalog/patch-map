@@ -1,11 +1,14 @@
 import {createViewer} from '@conalog/patch-map';
 import type {StoredDocument} from '@conalog/patch-map';
-import {resolveBlueprintImage} from '@conalog/patch-map/convert';
+import {convertBlueprint} from '@conalog/patch-map/convert';
+
+const iconNames = ['device', 'loading', 'object', 'warning', 'wifi', 'cloud_alert', 'inverter_frame'];
 
 function imageUrl(name: string) {
-  const url = resolveBlueprintImage(name);
-  if (!url) throw new Error(`Missing file-service image ${name}`);
-  return url;
+  const [entry] = convertBlueprint([{id: name, type: 'image', source: name}]).appearance.layoutView.scene;
+  const element = entry && 'elements' in entry ? entry.elements?.[0] : undefined;
+  if (element?.kind !== 'image') throw new Error(`Missing file-service image ${name}`);
+  return element.asset;
 }
 
 const document = {
@@ -15,7 +18,7 @@ const document = {
     palette: {primary: {base: '#bbbbbb'}},
     layoutView: {scene: [{ref: 'panel', elements: [
       {kind: 'rect', id: 'body', fill: {token:'primary.base'}},
-      ...['device', 'loading', 'object', 'warning', 'wifi', 'cloud_alert', 'inverter_frame'].map(name =>
+      ...iconNames.map(name =>
         ({kind: 'image' as const, id: name, asset: imageUrl(name)})),
       {kind: 'image', id: 'dynamic', asset: imageUrl('device')},
       {kind: 'text', id: 'label', text: '', alpha: 1,

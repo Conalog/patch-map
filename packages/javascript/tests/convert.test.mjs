@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {convertBlueprint, resolveBlueprintImage} from '@conalog/patch-map/convert';
+import {convertBlueprint} from '@conalog/patch-map/convert';
+import {resolveBlueprintImage} from '../src/blueprint-images.mjs';
 import {createDocumentCore} from '../src/core.mjs';
 import {layout} from '../src/element-geometry.mjs';
 

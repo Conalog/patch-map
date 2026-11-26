@@ -8,7 +8,7 @@ import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {chromium} from 'playwright-core';
-import {resolveBlueprintImage} from '../src/convert.mjs';
+import {resolveBlueprintImage} from '../src/blueprint-images.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const tsc = join(root, 'node_modules/typescript/bin/tsc');

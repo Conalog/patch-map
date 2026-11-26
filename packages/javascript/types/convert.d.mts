@@ -82,6 +82,3 @@ export interface ConvertedDocument extends StoredDocument {
 
 /** Validates legacy data at the import boundary. Use BlueprintInput to check authored examples. */
 export function convertBlueprint(data: unknown): ConvertedDocument;
-
-/** Returns the URL for a Blueprint image alias or an authored image URL. */
-export function resolveBlueprintImage(source: string): string | undefined;

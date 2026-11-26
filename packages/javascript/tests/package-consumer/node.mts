@@ -1,4 +1,4 @@
-import {convertBlueprint, resolveBlueprintImage} from '@conalog/patch-map/convert';
+import {convertBlueprint} from '@conalog/patch-map/convert';
 import type {BlueprintInput, ConvertedDocument} from '@conalog/patch-map/convert';
 import {createStructure} from '@conalog/patch-map/headless';
 import type {StructureDocument} from '@conalog/patch-map/headless';
@@ -45,7 +45,8 @@ const inverter = converted.appearance.layoutView.scene.find(entry => entry.ref =
 const inverterElements = inverter && 'elements' in inverter ? inverter.elements : undefined;
 const inverterLabel = inverterElements?.find(element => element.kind === 'text');
 if (inverterLabel?.kind !== 'text' || inverterLabel.font?.size !== 9 || inverterLabel.overflow !== 'ellipsis' ||
-    !inverterElements?.some(element => element.kind === 'image' && element.asset === resolveBlueprintImage('cloud_alert'))) {
+    !inverterElements?.some(element => element.kind === 'image' && element.id === 'icon:image:cloudAlert' &&
+      /^https:\/\/file\.conalog\.com\/files\/patch-map\/.+\.svg$/.test(element.asset))) {
   throw new Error('Unexpected built-in inverter presentation from installed converter');
 }
 const {primary, gray, red, black, white} = converted.appearance.palette;

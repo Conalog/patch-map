@@ -1,5 +1,7 @@
 import type {ImageElement, TextElement, Viewer, StoredDocument} from '@conalog/patch-map';
 import {convertBlueprint} from '@conalog/patch-map/convert';
+// @ts-expect-error The icon catalog is internal to the converter.
+import {resolveBlueprintImage} from '@conalog/patch-map/convert';
 
 declare const viewer: Viewer;
 

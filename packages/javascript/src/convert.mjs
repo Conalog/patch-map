@@ -18,8 +18,6 @@ import {inverterWiringNodes} from './blueprint-wiring.mjs';
 import {allocateHierarchyId} from './hierarchy-id.mjs';
 import {readPolylinePoints} from './structure.mjs';
 
-export {resolveBlueprintImage};
-
 const defaultObjectImage = resolveBlueprintImage('object');
 const defaultBlueprintColors = new Map([
   ['primary.light', '#9EB3C3'],
