@@ -12,7 +12,6 @@ import {createImageAtlas} from './image-atlas.mjs';
 import {defaultTextFont, loadDefaultFont} from './default-font.mjs';
 import {layoutTextFrame, resolveTextPolicy, textLayout, usesAutoTextFrame} from './text-layout.mjs';
 import {isImageReference} from './image-source.mjs';
-import {builtinImageSource} from './builtin-image-source.mjs';
 import {drawBackend, openBackend, uploadAtlasTexture} from './three-backend.mjs';
 import {createSelectionModel} from './selection-model.mjs';
 import {createSelectionPicker} from './selection-picking.mjs';
@@ -298,9 +297,8 @@ export function mountViewer(container, options = {}, diagnostics) {
   function loadImage(key, objectId, authored = false) {
     if (!images.has(key)) {
       const asset = Object.hasOwn(assets, key) ? assets[key] : undefined;
-      const builtin = builtinImageSource(key);
-      const source = builtin ?? (asset ? builtinImageSource(asset.source) ?? asset.source : key);
-      const image = {key, temporary: !authored && !asset && !builtin, owners: new Map(), ready: false, failed: false, texture: null};
+      const source = asset?.source ?? key;
+      const image = {key, temporary: !authored && !asset, owners: new Map(), ready: false, failed: false, texture: null};
       function complete(failed) {
         if (stats.disposed || images.get(key) !== image) return;
         image.ready = !failed;

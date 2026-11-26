@@ -1,4 +1,4 @@
-import {convertBlueprint} from '@conalog/patch-map/convert';
+import {convertBlueprint, resolveBlueprintImage} from '@conalog/patch-map/convert';
 import type {BlueprintInput, ConvertedDocument} from '@conalog/patch-map/convert';
 import {createStructure} from '@conalog/patch-map/headless';
 import type {StructureDocument} from '@conalog/patch-map/headless';
@@ -47,7 +47,7 @@ const inverter = converted.appearance.layoutView.scene.find(entry => entry.ref =
 const inverterElements = inverter && 'elements' in inverter ? inverter.elements : undefined;
 const inverterLabel = inverterElements?.find(element => element.kind === 'text');
 if (inverterLabel?.kind !== 'text' || inverterLabel.font?.size !== 9 || inverterLabel.overflow !== 'ellipsis' ||
-    !inverterElements?.some(element => element.kind === 'image' && element.asset === 'builtin:cloud-alert')) {
+    !inverterElements?.some(element => element.kind === 'image' && element.asset === resolveBlueprintImage('cloud_alert'))) {
   throw new Error('Unexpected built-in inverter presentation from installed converter');
 }
 const {primary, gray, red, black, white} = converted.appearance.palette;
@@ -70,7 +70,7 @@ if(createStructure(namedKinds).get('hierarchy')?.label!=='Membership')throw Erro
 const imageTemplate: ConvertedDocument = {
   schemaVersion:1,structure:[{id:'device',kind:'object',placement:{x:0,y:0},bounds:{width:40,height:40}}],
   appearance:{assets:{},palette:converted.appearance.palette,definitions:{equipment:{elements:[{id:'icon',kind:'image'}]}},layoutView:{scene:[
-    {ref:'device',definition:'equipment',overrides:{elements:[{id:'icon',asset:'builtin:device'}]}},
+    {ref:'device',definition:'equipment',overrides:{elements:[{id:'icon',asset:'/images/device.svg'}]}},
   ]}},
 };
 if(createStructure(imageTemplate).get('device')?.kind!=='object')throw Error('Shared image template type missing');

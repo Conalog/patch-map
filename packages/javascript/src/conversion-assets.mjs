@@ -1,4 +1,3 @@
-import {isBuiltinImage} from './builtin-images.mjs';
 import {isImageSource} from './image-source.mjs';
 
 function camelName(value) {
@@ -23,7 +22,7 @@ export function registerConversionAssets(appearance, hintsBySource) {
   function collect(elements) {
     for (const element of elements ?? []) {
       const source = element.asset;
-      if (typeof source !== 'string' || isBuiltinImage(source)) continue;
+      if (typeof source !== 'string') continue;
       if (!stored.has(source)) stored.set(source,[]);
       stored.get(source).push(element);
     }

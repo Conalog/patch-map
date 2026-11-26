@@ -148,7 +148,7 @@ test('diagnostic element values cannot edit shared authored or accepted values',
 test('retired input bindings fail both at admission and the public update boundary', () => {
   const source = fixture();
   source.appearance.definitions.panel.elements[1].fill = {input: 'fill'};
-  assert.throws(() => createDocumentCore(source), /INVALID_ELEMENT_FILL/);
+  assert.throws(() => createDocumentCore(source), /INVALID_COLOR_TOKEN/);
   const tinted = fixture();
   tinted.appearance.definitions.panel.elements[1].tint = {input:'tint'};
   assert.throws(() => createDocumentCore(tinted), /INVALID_RECT_TINT/);
@@ -217,7 +217,7 @@ test('repeated writes that return to accepted state preserve no-op notifications
 
 test('image tint is rejected at admission and atomically during updates; rectangle tint remains supported', () => {
   const source = fixture();
-  source.appearance.definitions.panel.elements.push({id:'icon',kind:'image',asset:'builtin:warning'});
+  source.appearance.definitions.panel.elements.push({id:'icon',kind:'image',asset:'/icons/warning.svg'});
   const invalid = structuredClone(source);
   invalid.appearance.definitions.panel.elements.at(-1).tint = '#ffffff';
   assert.throws(() => createDocumentCore(invalid), /INVALID_ELEMENT_FIELDS/);

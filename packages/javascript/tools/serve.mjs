@@ -2,13 +2,10 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {builtinImageAlias, builtinImageNames} from '../src/builtin-images.mjs';
-import {builtinImageSource} from '../src/builtin-image-source.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 const port = Number(process.env.PORT ?? 4319);
-const sharedAssets = new Set(['/shared/assets/fonts/FiraCode-VF.woff2',
-  ...builtinImageNames.map(name => builtinImageSource(builtinImageAlias(name)))]);
+const sharedFont = '/shared/assets/fonts/FiraCode-VF.woff2';
 const contentTypes = {'.html': 'text/html', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2'};
 
 http.createServer(async (req, res) => {
@@ -24,7 +21,7 @@ http.createServer(async (req, res) => {
       res.end();
       return;
     }
-    if (sharedAssets.has(pathname)) {
+    if (pathname === sharedFont) {
       const asset = await fs.readFile(path.resolve(root, `../..${pathname}`));
       res.setHeader('Content-Type', contentTypes[path.extname(pathname)]);
       res.end(asset);

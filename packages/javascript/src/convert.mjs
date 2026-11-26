@@ -11,13 +11,17 @@ import {
   roundConversionRatio,
 } from './conversion-precision.mjs';
 import chroma from 'chroma-js';
-import {builtinImageAlias, isBuiltinImage} from './builtin-images.mjs';
+import {resolveBlueprintImage} from './blueprint-images.mjs';
 import {BlueprintPercentage, blueprintFrame, blueprintRotation, normalizeBlueprintFrame} from './blueprint-frame.mjs';
 import {blueprintText, blueprintTextColor} from './blueprint-text.mjs';
 import {inverterWiringNodes} from './blueprint-wiring.mjs';
 import {allocateHierarchyId} from './hierarchy-id.mjs';
 import {isImageSource} from './image-source.mjs';
 import {readPolylinePoints} from './structure.mjs';
+
+export {resolveBlueprintImage};
+
+const defaultObjectImage = resolveBlueprintImage('object');
 const defaultBlueprintColors = new Map([
   ['primary.light', '#9EB3C3'],
   ['primary.base', '#0c73bf'],
@@ -200,8 +204,8 @@ export function convertBlueprint(data, options = {}) {
   function imageUrl(source) {
     const key = sourceKey(source);
     if (typeof key !== 'string') return null;
-    const url = options.resolveImage?.(key) ?? builtinImageAlias(key) ?? key;
-    return isBuiltinImage(url) || isImageSource(url) ? url : null;
+    const url = options.resolveImage?.(key) ?? resolveBlueprintImage(key);
+    return isImageSource(url) ? url : null;
   }
   function reserve(id) {
     if (typeof id !== 'string' || !id || ids.has(id)) fail(id, 'id', 'duplicate or invalid ID');
@@ -305,20 +309,19 @@ export function convertBlueprint(data, options = {}) {
         if (!asset && !dynamic) return;
         const visible = Boolean(asset) && !variant && component.show !== false;
         const imageAlpha = roundConversionNumber(componentAlpha);
+        const imageSource = asset ?? defaultObjectImage;
         addElement({
           id: variant ? `${elementId}:image:${encodeURIComponent(variant.source)}` : elementId,
           ...base,
           kind: 'image',
-          asset: asset ?? 'builtin:object',
+          asset: imageSource,
           ...(imageAlpha !== 1 ? {alpha: imageAlpha} : {}),
           frame: variant?.frame ? normalizeBlueprintFrame(frame, variant.frame) : frame,
           visible,
         });
-        if (asset && !isBuiltinImage(asset)) {
-          const hint = conversionAssetHint(owner,component,source);
-          if (!imageReferences.has(asset)) imageReferences.set(asset, new Set());
-          imageReferences.get(asset).add(hint);
-        }
+        const hint = conversionAssetHint(owner,component,asset ? source : 'object');
+        if (!imageReferences.has(imageSource)) imageReferences.set(imageSource, new Set());
+        imageReferences.get(imageSource).add(hint);
       };
       const source = component.source ?? {};
       if (

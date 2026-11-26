@@ -1,5 +1,12 @@
 import {createViewer} from '@conalog/patch-map';
 import type {StoredDocument} from '@conalog/patch-map';
+import {resolveBlueprintImage} from '@conalog/patch-map/convert';
+
+function imageUrl(name: string) {
+  const url = resolveBlueprintImage(name);
+  if (!url) throw new Error(`Missing file-service image ${name}`);
+  return url;
+}
 
 const document = {
   schemaVersion: 1,
@@ -8,9 +15,9 @@ const document = {
     palette: {primary: {base: '#bbbbbb'}},
     layoutView: {scene: [{ref: 'panel', elements: [
       {kind: 'rect', id: 'body', fill: {token:'primary.base'}},
-      ...(['device', 'loading', 'object', 'warning', 'wifi', 'cloud-alert', 'inverter-frame'] as const).map(name =>
-        ({kind: 'image' as const, id: name, asset: `builtin:${name}`})),
-      {kind: 'image', id: 'dynamic', asset: 'builtin:device'},
+      ...['device', 'loading', 'object', 'warning', 'wifi', 'cloud_alert', 'inverter_frame'].map(name =>
+        ({kind: 'image' as const, id: name, asset: imageUrl(name)})),
+      {kind: 'image', id: 'dynamic', asset: imageUrl('device')},
       {kind: 'text', id: 'label', text: '', alpha: 1,
         frame: {width: '75%', height: 'auto', inset: {x: 1, y: 2}}, wrap: 'word'},
     ]}]},
@@ -29,7 +36,7 @@ async function run() {
     viewer.on('selectionchange', event => { selected = event.selected; });
     viewer.objects.update('panel', {elements: [
       {id:'label',text:'ON',alpha:.5,frame:{inset:{x:null, y:3, bottom:2}}},
-      {id:'dynamic',asset:'builtin:wifi'},
+      {id:'dynamic',asset:imageUrl('wifi')},
     ]});
     viewer.objects.updateMany(['panel'], {elements:[{id:'label',alpha:0}]});
     viewer.objects.updateMany([{objectId:'panel',elements:[{id:'label',alpha:null}]}]);

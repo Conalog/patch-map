@@ -8,6 +8,7 @@ import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {chromium} from 'playwright-core';
+import {resolveBlueprintImage} from '../src/convert.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const tsc = join(root, 'node_modules/typescript/bin/tsc');
@@ -80,27 +81,20 @@ test('installed tarball resolves declarations and runs in Node and Chromium', as
       await page.route(browserUrl + '/', route => route.fulfill({contentType: 'text/html', body:
         '<!doctype html><div id="map" style="width:320px;height:200px"></div><script type="module" src="/app.js"></script>'}));
       await page.route(browserUrl + '/app.js', route => route.fulfill({contentType: 'text/javascript', body: bundle.text}));
+      const expectedIcons = ['device','loading','object','warning','wifi','cloud_alert','inverter_frame'].map(resolveBlueprintImage);
+      await page.route('https://file.conalog.com/files/patch-map/**', route => route.fulfill({
+        contentType: 'image/svg+xml', headers: {'Access-Control-Allow-Origin': '*'},
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="orange"/></svg>',
+      }));
       const result = Promise.race([
         page.waitForSelector('#map[data-result="passed"]'),
         page.waitForEvent('pageerror').then(error => { throw error; }),
       ]);
       await Promise.all([page.goto(browserUrl), result]);
-      const builtins = ['device', 'loading', 'object', 'warning', 'wifi', 'cloud-alert', 'inverter-frame'];
-      await page.waitForFunction(count => new Set(window.patchMapImageSources).size >= count, builtins.length);
-      const imageDigests = await page.evaluate(async () => {
-        const sources = [...new Set(window.patchMapImageSources)];
-        return Promise.all(sources.map(async source => {
-          if (!source.startsWith('data:image/svg+xml')) throw new Error(`Unexpected image source: ${source}`);
-          const bytes = await (await fetch(source)).arrayBuffer();
-          const hash = await crypto.subtle.digest('SHA-256', bytes);
-          return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
-        }));
-      });
-      const iconSource = new URL('../../../shared/assets/icons/', import.meta.url);
-      const expectedIcons = await Promise.all(builtins.map(async name =>
-        createHash('sha256').update(await readFile(new URL(`${name}.svg`, iconSource))).digest('hex')));
-      assert.deepEqual(imageDigests.sort(), expectedIcons.sort());
-      assert.deepEqual(requests.filter(url => /\/icons\/|\/shared\/.*\.svg(?:[?#]|$)/.test(url)), []);
+      await page.waitForFunction(count => new Set(window.patchMapImageSources).size >= count, expectedIcons.length);
+      const sources = await page.evaluate(() => [...new Set(window.patchMapImageSources)]);
+      assert.deepEqual(sources.sort(), expectedIcons.sort());
+      assert.deepEqual([...new Set(requests.filter(url => url.endsWith('.svg')))].sort(), expectedIcons);
       const digest = await page.evaluate(async () => {
         const hash = await crypto.subtle.digest('SHA-256', window.patchMapFontBytes);
         return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');

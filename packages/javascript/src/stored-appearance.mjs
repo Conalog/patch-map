@@ -1,7 +1,6 @@
 import {projectTree, visitTreeRefs} from './tree-view.mjs';
-import {isBuiltinImage} from './builtin-images.mjs';
 import {expandInset, normalizeFrameInset} from './frame-inset.mjs';
-import {isImageReference} from './image-source.mjs';
+import {isImageReference, isImageSource} from './image-source.mjs';
 import {readColorPalette} from './color-palette.mjs';
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -116,7 +115,7 @@ export function compileStoredAppearance(input, graph, selectedView, paletteOverr
   check(record(assets) && record(definitions), 'INVALID_APPEARANCE_DICTIONARY');
   for (const asset of Object.values(assets)) {
     check(record(asset) && id(asset.source) &&
-      (!asset.source.startsWith('builtin:') || isBuiltinImage(asset.source)), 'INVALID_ASSET');
+      (isImageSource(asset.source) || !/^[a-z][a-z\d+.-]*:/i.test(asset.source)), 'INVALID_ASSET');
   }
   const registered = Object.create(null);
   const byValue = new Map();

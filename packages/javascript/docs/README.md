@@ -136,8 +136,10 @@ appends `:image:<encoded source alias>` so two aliases can share an asset and st
 have separate frames. Each object or grid cell can update its own elements using
 the stored IDs.
 The importer applies the inverter label, bar and frame layout and prepares the
-status image variants. Pixi aliases for built-in icons default to their `builtin:`
-references. The `resolveImage` import option can supply a custom source for an alias.
+status image variants. The converter resolves standard PlantMap aliases to the
+file-service SVG URLs and writes those URLs into the v1 document. Hosts can use
+`resolveBlueprintImage(key)` from `/convert` to look up the same URL. The
+`resolveImage` import option can supply a custom source for an alias.
 Runtime element patches take final color strings and v1 image references.
 The importer writes a source used once directly into its inline element or
 element override. When multiple serialized fields reference the same source,
@@ -155,22 +157,21 @@ Shared object definition names come from their source display classification (`e
 ## Image elements
 
 ```js
-const waiting = {id: 'waiting', kind: 'image', asset: 'builtin:loading'};
+const waiting = {id: 'waiting', kind: 'image', asset: '/images/loading.svg'};
 const plan = {id: 'plan', kind: 'image', asset: '/images/site-plan.png'};
 const status = {id: 'status', kind: 'image',
   asset: '/images/default-device.svg'};
 viewer.objects.update('inverter-1', {elements: [
-  {id: 'status', asset: 'builtin:warning'},
+  {id: 'status', asset: '/images/warning.svg'},
 ]});
 ```
 
-The installed package includes `builtin:object`, `builtin:device`, `builtin:loading`,
-`builtin:warning`, `builtin:wifi`, `builtin:cloud-alert` and `builtin:inverter-frame`. Image sources also
-accept names in `appearance.assets`, HTTP(S) URLs, root-relative paths,
-image data URLs and blob URLs. A replacement appears once loaded.
+Image elements accept names in `appearance.assets`, HTTP(S) URLs, root-relative
+paths, image data URLs and blob URLs. Asset declarations can also use a
+page-relative path. A replacement appears once loaded.
 Images preserve their source pixel colors; image definitions and patches reject `tint`.
 
-The viewer can batch small built-in and user images through shared texture
+The viewer can batch small images through shared texture
 pages. It keeps draw order and the same asset references. While a page is
 being prepared or when an image cannot use the page safely, the viewer draws
 the original texture. Pages and pending uploads are bounded per viewer.

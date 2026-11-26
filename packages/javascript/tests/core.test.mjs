@@ -354,24 +354,21 @@ test('inset sides merge across named, scene, cell and tree overrides', () => {
   assert.deepEqual(doc, original);
 });
 
-test('built-in image references are admitted without asset declarations', () => {
-  const names = ['device', 'loading', 'object', 'warning', 'wifi'];
+test('direct image URLs are admitted and retired image references are rejected', () => {
   const source = asset => ({schemaVersion: 1, structure: [
 {kind:'object', id:'icons', placement:{x: 0, y: 0}, bounds:{width: 20, height: 20}}
 ], appearance: {
     layoutView: {scene: [{ref:'icons', selectable:false, elements: [{id: 'icon', kind: 'image', asset}]}]},
   }});
-  for (const name of names) {
-    const ref = `builtin:${name}`;
-    for (const asset of [ref, ref]) {
-      const core = createDocumentCore(source(asset));
-      try {
-        core.objects.update('icons', {elements:[{id:'icon',asset:ref}]});
-        assert.equal(core.elementValues('icons').icon.asset, ref);
-      } finally { core.dispose(); }
-    }
-  }
-  for (const asset of ['builtin:missing', 'builtin:missing']) {
-    assert.throws(() => createDocumentCore(source(asset)), /UNKNOWN_ASSET/);
-  }
+  const ref = 'https://example.test/icons/warning.svg';
+  const core = createDocumentCore(source('/icons/object.svg'));
+  try {
+    core.objects.update('icons', {elements:[{id:'icon',asset:ref}]});
+    assert.equal(core.elementValues('icons').icon.asset, ref);
+    assert.throws(() => core.objects.update('icons', {elements:[{id:'icon',asset:'builtin:warning'}]}), /UNKNOWN_ASSET/);
+  } finally { core.dispose(); }
+  assert.throws(() => createDocumentCore(source('builtin:warning')), /UNKNOWN_ASSET/);
+  const named = source('warning');
+  named.appearance.assets = {warning:{source:'builtin:warning'}};
+  assert.throws(() => createDocumentCore(named), /INVALID_ASSET/);
 });

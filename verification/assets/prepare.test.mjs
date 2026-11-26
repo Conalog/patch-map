@@ -58,9 +58,9 @@ test('JavaScript reads only consumed inputs while complete and Flutter checks re
       const root = fixture(t), path = join(root, 'shared/assets/fonts', name);
       if (missing) rmSync(path);
       else writeFileSync(path, 'corrupt');
-      assert.equal(prepareAssets({ root, packageName: 'javascript' }).assets, 9);
+      assert.equal(prepareAssets({ root, packageName: 'javascript' }).assets, 2);
       const selected = readSharedAssets(root, 'javascript');
-      assert.equal(selected.size, 9);
+      assert.equal(selected.size, 2);
       assert.equal(selected.has(`fonts/${name}`), false);
       assert.throws(() => readSharedAssets(root));
       assert.throws(() => prepareAssets({ root, packageName: 'flutter' }));
@@ -74,7 +74,7 @@ test('JavaScript validates its WOFF2 format without requiring Dart native source
   const font = readFileSync(path);
   font[font.length - 1] ^= 1;
   writeFileSync(path, font);
-  assert.equal(prepareAssets({ root, packageName: 'javascript' }).assets, 9);
+  assert.equal(prepareAssets({ root, packageName: 'javascript' }).assets, 2);
   assert.throws(() => readSharedAssets(root), /provenance drift/u);
   assert.throws(() => prepareAssets({ root, packageName: 'flutter' }), /provenance drift/u);
   for (const invalid of ['corrupt', 'wOF']) {
@@ -85,7 +85,7 @@ test('JavaScript validates its WOFF2 format without requiring Dart native source
 });
 
 test('JavaScript rejects missing or unsafe consumed sources before generating outputs', (t) => {
-  for (const name of ['fonts/FiraCode-VF.woff2', 'fonts/LICENSE.txt', 'icons/object.svg']) {
+  for (const name of ['fonts/FiraCode-VF.woff2', 'fonts/LICENSE.txt']) {
     for (const unsafe of [true, false]) {
       const root = fixture(t), path = join(root, 'shared/assets', name);
       rmSync(path);

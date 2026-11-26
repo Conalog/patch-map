@@ -26,14 +26,14 @@ test('catalog covers canonical files once and keeps generated outputs within the
 });
 
 test('release ownership follows direct and generated consumers, with conservative unknown shared inputs', () => {
-  for (const path of ['shared/assets/icons/object.svg', 'shared/assets/fonts/FiraCode-VF.woff2', 'shared/assets/fonts/LICENSE.txt']) {
+  for (const path of ['shared/assets/fonts/FiraCode-VF.woff2', 'shared/assets/fonts/LICENSE.txt']) {
     assert.deepEqual(assetConsumerPaths(path).sort(), ['packages/flutter', 'packages/javascript']);
   }
-  for (const path of ['shared/assets/fonts/FiraCode-VF.ttf', 'shared/assets/fonts/provenance.json']) {
+  for (const path of ['shared/assets/icons/object.svg', 'shared/assets/fonts/FiraCode-VF.ttf', 'shared/assets/fonts/provenance.json']) {
     assert.deepEqual(assetConsumerPaths(path), ['packages/flutter']);
   }
   for (const path of ['shared/assets/icons/cloud-alert.svg', 'shared/assets/icons/inverter-frame.svg']) {
-    assert.deepEqual(assetConsumerPaths(path), ['packages/javascript']);
+    assert.deepEqual(assetConsumerPaths(path), []);
   }
   for (const path of ['verification/assets/catalog.mjs', 'verification/assets/prepare.mjs', 'shared/assets/new.svg']) {
     assert.deepEqual(assetConsumerPaths(path).sort(), ['packages/flutter', 'packages/javascript']);

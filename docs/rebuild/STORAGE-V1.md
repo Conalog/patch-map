@@ -55,7 +55,7 @@
 
 ## 두 뷰의 표현
 
-`appearance` 바로 아래에 `assets`, `palette`, `definitions`, `layoutView`, `treeView`를 둘 수 있다. 표현은 구조 ID를 `ref`로 참조한다. `definition`은 공유 정의의 이름 문자열만 받는다. 공유하지 않는 객체는 `elements`를 직접 작성하고, 결선은 `kind: 'line'`과 스타일을 직접 작성한다. 객체 정의는 순서 있는 `elements`에 `rect`, `text`, `image`를 조합한다. 몸체와 값 막대 모두 `rect`를 사용한다. 외부 이미지는 직접 URL을 적거나 이름을 통해 `assets[name].source`를 참조한다. 내장 SVG는 `image.asset`에 `builtin:object`, `builtin:device`, `builtin:loading`, `builtin:warning`, `builtin:wifi`, `builtin:cloud-alert`, `builtin:inverter-frame`을 지정한다.
+`appearance` 바로 아래에 `assets`, `palette`, `definitions`, `layoutView`, `treeView`를 둘 수 있다. 표현은 구조 ID를 `ref`로 참조한다. `definition`은 공유 정의의 이름 문자열만 받는다. 공유하지 않는 객체는 `elements`를 직접 작성하고, 결선은 `kind: 'line'`과 스타일을 직접 작성한다. 객체 정의는 순서 있는 `elements`에 `rect`, `text`, `image`를 조합한다. 몸체와 값 막대 모두 `rect`를 사용한다. 외부 이미지는 직접 URL을 적거나 이름을 통해 `assets[name].source`를 참조한다. 변환기는 PlantMap 아이콘 별칭을 공용 file-service의 SVG URL로 해석해 저장한다.
 
 ```js
 const panel = {elements: [
@@ -91,7 +91,7 @@ const definitions = {panel, wire:{kind:'line', color:'#276fa1', width:3, cap:'ro
 
 Pixi 변환기는 `primary.light/base/dark`, `gray.base/dark`, `red.base`, `black`, `white`를 `appearance.palette`에 모두 저장한다. Pixi 원본의 순백색 곱셈 항이 중립일 때는 나머지 색 토큰을 보존한다. 변환 옵션 `palette`는 기본색을 키별로 덮어쓰거나 색을 추가한다. 변환 과정에서 해석한 팔레트 전체가 문서에 저장된다. Pixi 원본 색 이름은 가져올 때 현재 키로 옮기며 팔레트 옵션은 현재 키를 사용한다. 조합이나 원본 채움 투명도로 단일 토큰을 보존할 수 없으면 계산된 색을 저장한다. 표현을 공유할 때 토큰 이름을 비교한다.
 
-이미지 `asset`에는 등록 자산 이름, 내장 참조, HTTP(S) URL, 루트 상대 경로, 이미지 data URL, blob URL을 쓴다. 이미지는 원본 픽셀 색상을 유지하며 이미지 정의와 실행 중 패치의 `tint`는 허용하지 않는다. 변환기는 기존 이미지의 tint를 생략한다. 새 이미지가 준비되면 해당 요소를 표시한다.
+이미지 `asset`에는 등록 자산 이름, HTTP(S) URL, 루트 상대 경로, 이미지 data URL, blob URL을 쓴다. 이미지는 원본 픽셀 색상을 유지하며 이미지 정의와 실행 중 패치의 `tint`는 허용하지 않는다. 변환기는 기존 이미지의 tint를 생략한다. 새 이미지가 준비되면 해당 요소를 표시한다.
 
 텍스트 `frame.width`와 `frame.height`는 각 축을 독립적으로 계산한다.
 

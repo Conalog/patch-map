@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {convertBlueprint} from '@conalog/patch-map/convert';
+import {convertBlueprint, resolveBlueprintImage} from '@conalog/patch-map/convert';
 import {createDocumentCore} from '../src/core.mjs';
 import {layout} from '../src/element-geometry.mjs';
 
@@ -18,6 +18,8 @@ function definitionOf(document, id) {
 }
 
 const isBaseElement = ({id}) => !id.includes(':image:');
+const fileStatusAssets = Object.fromEntries(['loading','warning','wifi','device','cloudAlert'].map(name =>
+  [name,{source:resolveBlueprintImage(name)}]));
 
 test('conversion preserves palette keys independently of their default RGB values', () => {
   const brand = 'primary.brand', warning = 'status.alert.warning';
@@ -767,8 +769,8 @@ test('fixed inverter image variants preserve layout and switch independently eve
   try {
     const values = core.elementValues('device');
     const [loading, warning] = [values['icon:image:loading'], values['icon:image:warning']];
-    assert.equal(values['background:image:inverterFrame'].asset, 'builtin:inverter-frame');
-    assert.equal(values['icon:image:cloudAlert'].asset, 'builtin:cloud-alert');
+    assert.equal(values['background:image:inverterFrame'].asset, resolveBlueprintImage('inverter_frame'));
+    assert.equal(values['icon:image:cloudAlert'].asset, resolveBlueprintImage('cloud_alert'));
     assert.equal(values.icon.frame.width,12);
     assert.equal(loading.asset, warning.asset);
     assert.equal(loading.frame.width,28);
@@ -813,7 +815,7 @@ test('conversion omits unresolved images and accepts reserved-looking alias keys
     ]);
     const values = core.elementValues('a');
     assert.equal(values['icon:image:loading'],undefined);
-    assert.equal(values['icon:image:warning'].asset,'builtin:warning');
+    assert.equal(values['icon:image:warning'].asset,resolveBlueprintImage('warning'));
   } finally { core.dispose(); }
 });
 
@@ -845,7 +847,9 @@ test('conversion registers only shared image sources, including authored fallbac
   });
   const assets = new Map(Object.entries(document.appearance.assets).map(([name,{source}]) => [source,name]));
   const name = assets.get(sharedUrl), panelAsset = assets.get('/panel.png');
-  assert.deepEqual(document.appearance.assets, {[name]:{source:sharedUrl},[panelAsset]:{source:'/panel.png'}});
+  assert.deepEqual(document.appearance.assets, {
+    [name]:{source:sharedUrl},[panelAsset]:{source:'/panel.png'},...fileStatusAssets,
+  });
   const elements = id => definitionOf(document,id).elements;
   assert.equal(elements('plan')[0].asset,'https://example.test/plan.png');
   assert.equal(elements('panel'),elements('second-panel'));
@@ -957,18 +961,31 @@ test('conversion omits owner and group scale while preserving rotation and trans
   createDocumentCore(document).dispose();
 });
 
-test('legacy built-in icon names resolve to canonical references without registering assets', () => {
-  const names = ['device', 'loading', 'object', 'warning', 'wifi'];
+test('all catalog names and legacy aliases resolve to the uploaded SVGs', () => {
+  const names = [
+    'inverter','edge','combiner','stick','router','insolation_sensor','fire_sensor',
+    'loading','device','warning','wifi','cloud_alert','inverter_frame','ess','dc_switch','mppt','string','object',
+  ];
   const input = names.map(name => ({id: name, type: 'item', size: 40,
     components: [{id: 'icon', type: 'icon', source: name}]}));
   const result = convertBlueprint(input);
   const core=createDocumentCore(result);
-  for (const name of names) {
-    const ref = `builtin:${name}`;
-    assert.equal(core.objects.get(name).appearance.elements[0].asset, ref);
-  }
-  assert.equal(Object.keys(result.appearance.assets ?? {}).length, 0);
-  core.dispose();
+  try {
+    const urls = names.map(name => {
+      const asset = core.objects.get(name).appearance.elements[0].asset;
+      const url = result.appearance.assets[asset]?.source ?? asset;
+      assert.match(url,/^https:\/\/file\.conalog\.com\/files\/patch-map\/2026\/11-26\/[a-z0-9]+\.svg$/);
+      assert.equal(url,resolveBlueprintImage(name));
+      return url;
+    });
+    assert.equal(new Set(urls).size,names.length);
+    assert.equal(resolveBlueprintImage('plantmapEdge'),resolveBlueprintImage('edge'));
+    assert.equal(resolveBlueprintImage('inverterFrame'),resolveBlueprintImage('inverter_frame'));
+    assert.equal(resolveBlueprintImage('cloudAlert'),resolveBlueprintImage('cloud_alert'));
+    assert.equal(resolveBlueprintImage('wiringDcSwitch'),resolveBlueprintImage('dc_switch'));
+    assert.equal(resolveBlueprintImage('wiringMppt'),resolveBlueprintImage('mppt'));
+    assert.equal(resolveBlueprintImage('wiringString'),resolveBlueprintImage('string'));
+  } finally {core.dispose();}
 
   const override = convertBlueprint(input, {resolveImage: name => `/custom/${name}.svg`});
   const custom = createDocumentCore(override);
@@ -980,8 +997,8 @@ test('legacy built-in icon names resolve to canonical references without registe
 
 test('legacy images retain source colors and ignore invalid tint names', () => {
   const document = convertBlueprint([{id:'p',type:'item',components:[
-    {id:'status',type:'icon',source:'builtin:warning',tint:'removed.theme.color'},
-    {id:'white',type:'icon',source:'builtin:wifi',tint:0xffffff},
+    {id:'status',type:'icon',source:'warning',tint:'removed.theme.color'},
+    {id:'white',type:'icon',source:'wifi',tint:0xffffff},
     {id:'background',type:'background',source:'/background.svg',tint:0},
     {id:'bar',type:'bar',tint:'#123456'},
   ]}]);
@@ -1375,7 +1392,7 @@ test('shared image templates omit every asset and use readable collision-safe na
     id:String(i),type:'item',attrs:{display:'edge'},size:40,components:[{type:'icon',source,size:20}],
   }));
   const document=convertBlueprint(input);
-  assert.deepEqual(document.appearance.assets,{edge:{source:'/one.svg'},edge2:{source:'/two.svg'}});
+  assert.deepEqual(document.appearance.assets,{edge:{source:'/one.svg'},edge2:{source:'/two.svg'},...fileStatusAssets});
   assert.equal(Object.hasOwn(document.appearance.definitions.edge.elements[0],'asset'),false);
   for(const [i,entry]of document.appearance.layoutView.scene.entries()){
     const expected=i<2?'edge':'edge2';

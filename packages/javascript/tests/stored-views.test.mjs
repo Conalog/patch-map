@@ -657,7 +657,7 @@ test('stored decoration placement rejects unsupported fields', () => {
 
 test('object presentations require structural IDs instead of appearance-owned placement', () => {
   for(const kind of ['rect','image','text']) {
-    const element={id:'element',kind,...(kind==='image'?{asset:'builtin:warning'}:{})};
+    const element={id:'element',kind,...(kind==='image'?{asset:'/icons/warning.svg'}:{})};
     const source={schemaVersion:1,structure:[],appearance:{layoutView:{scene:[
       {id:'old-object',placement:{x:0,y:0},bounds:{width:40,height:60},elements:[element]},
     ]}}};

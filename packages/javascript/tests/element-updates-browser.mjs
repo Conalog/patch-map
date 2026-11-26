@@ -13,7 +13,9 @@ async function verifyHeightActions(page) {
       ], appearance: {layoutView: {scene: [{ref: 'bars', elements: [
         {kind: 'rect', id: 'bar', frame: {width: 35, heightFraction: .2, anchor: 'left-bottom'}},
         {kind: 'rect', id: 'implicit', frame: {x: 50, width: 35, anchor: 'left-bottom'}},
-        {kind: 'image', id: 'image', asset: 'builtin:warning', frame: {x: 100, width: 35, anchor: 'left-bottom'}},
+        {kind: 'image', id: 'image', asset: 'data:image/svg+xml,' + encodeURIComponent(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="orange"/></svg>'),
+        frame: {x: 100, width: 35, anchor: 'left-bottom'}},
       ]}, {ref: 'other', elements: [{kind: 'rect', id: 'bar', frame: {heightFraction: .2}}]}]}}}});
     const sample = () => viewer.diagnostics.snapshot().objects[0].elements.map(element => element.height);
     const update = (id, heightFraction, animate) => viewer.objects.update('bars', {

@@ -4,11 +4,11 @@ export async function verifyOrderedImages(page) {
     const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const {WebGPURenderer} = await import('three/webgpu');
     const width = 320, height = 120;
-    const colors = ['#efb827', '#396cb5', '#49ad71'];
+    const colors = ['#efb827', '#396cb5', '#49ad71', '#bba653', '#3261c6'];
     const uri = color => 'data:image/svg+xml,' + encodeURIComponent(
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">' +
       '<path fill="' + color + '" fill-opacity=".62" d="M1 2h27L13 29H1z"/><path fill="white" d="M1 2h7v7H1z"/></svg>');
-    const sources = [...colors.map(uri), 'builtin:device', 'builtin:wifi'];
+    const sources = colors.map(uri);
     const objects = Array.from({length: 12}, (_, index) => ({
       kind: 'object', id: 'o' + index, bounds: {width: 50, height: 50},
       placement: {x: 12 + index * 21, y: index % 2 ? 75 : 20, angle: index % 2 ? -90 : 0,
