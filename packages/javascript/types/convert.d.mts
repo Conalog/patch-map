@@ -91,10 +91,8 @@ export interface ComponentStyle extends Pick<TextElement, 'fitAlign'> {
 }
 
 export interface ConvertOptions {
-  /** Default colors for the token paths used in the converted document. */
+  /** Extends or overrides the built-in colors written to the document palette. */
   palette?: ColorPalette;
-  /** Maps legacy color names to token paths in the import palette. */
-  colorAliases?: Readonly<Record<string, string>>;
   resolveColor?: (value: unknown) => BlueprintColor;
   resolveImage?: (key: string) => string | null | undefined;
   lineColor?: BlueprintColor;
@@ -107,6 +105,7 @@ export interface ConvertedDocument extends StoredDocument {
     assets: Record<string, {source: string}>;
     definitions: Record<string, ObjectDefinition | LineDefinition>;
     layoutView: {scene: SceneEntry[]};
+    palette: ColorPalette;
   };
 }
 

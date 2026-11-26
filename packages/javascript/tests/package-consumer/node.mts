@@ -15,7 +15,6 @@ const blueprint = {data: {children: [
 const incoming: unknown = JSON.parse(JSON.stringify(blueprint));
 const converted: ConvertedDocument = convertBlueprint(incoming, {
   palette: {primary: {base: '#1565aa'}},
-  colorAliases: {'primary.default': 'primary.base'},
   componentStyle: (item, component) => item.size === 20 && component.type === 'text'
     ? {font: {size: 9}, fitAlign: 'left-top'}
     : undefined,
@@ -44,9 +43,10 @@ const presentation = roof && 'definition' in roof && roof.definition
 const label = presentation && 'elements' in presentation
   ? presentation.elements?.find(element => element.kind === 'text') : undefined;
 const fontSize = label?.kind === 'text' ? label.font?.size : undefined;
-const primary = converted.appearance.palette?.primary;
+const {primary, gray, red} = converted.appearance.palette;
 if (!label || label.kind !== 'text' || label.id !== 'text' || label.alpha !== .5 || fontSize !== 9 || label.text !== 'PV' ||
     typeof primary !== 'object' || primary.base !== '#1565aa' ||
+    typeof gray !== 'object' || gray.base !== '#D9D9D9' || typeof red !== 'object' || red.base !== '#EF4444' ||
     Object.keys(converted).sort().join(',') !== 'appearance,schemaVersion,structure') {
   throw new Error('Unexpected text or document from installed converter');
 }
@@ -61,7 +61,7 @@ if(createStructure(namedKinds).get('hierarchy')?.label!=='Membership')throw Erro
 
 const imageTemplate: ConvertedDocument = {
   schemaVersion:1,structure:[{id:'device',kind:'object',placement:{x:0,y:0},bounds:{width:40,height:40}}],
-  appearance:{assets:{},definitions:{equipment:{elements:[{id:'icon',kind:'image'}]}},layoutView:{scene:[
+  appearance:{assets:{},palette:converted.appearance.palette,definitions:{equipment:{elements:[{id:'icon',kind:'image'}]}},layoutView:{scene:[
     {ref:'device',definition:'equipment',overrides:{elements:[{id:'icon',asset:'builtin:device'}]}},
   ]}},
 };

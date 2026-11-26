@@ -52,10 +52,9 @@ import {createViewer} from '@conalog/patch-map';
 
 const document = convertBlueprint(blueprint, {
   palette: {primary: {base: '#1875bb'}},
-  colorAliases: {'primary.default': 'primary.base'},
   resolveImage: key => key === 'equipment' ? '/icons/equipment.svg' : key,
 });
-const viewer = createViewer(host, {document, view: 'layoutView', palette: {primary: {base: '#228833'}}});
+const viewer = createViewer(host, {document, view: 'layoutView'});
 await viewer.ready;
 ```
 
@@ -347,13 +346,14 @@ Object queries and runtime patches use resolved color strings. A runtime
 color reset via `null` restores the color after applying the stored
 overrides and the viewer's palette.
 
-The Pixi importer accepts a `palette` of document token defaults and optional
-`colorAliases` that map source color names to paths in that palette. For example,
-`{'primary.default': 'primary.base'}` imports a legacy reference as
-`{token: 'primary.base'}`. The importer saves only the tokens the document uses.
-If a legacy color combination cannot be represented by a single token, the
-importer uses a resolved color. The optional `resolveColor` callback receives
-the source color value for literal resolution.
+The Pixi importer always writes `primary.light/base/dark`, `gray.base/dark`,
+and `red.base` to the document palette. Pass a nested `palette` option to
+override individual defaults or add custom paths. The merged palette is stored
+in the document and used during conversion. Legacy Pixi color names are read
+at import and emitted as current token names. Palette options use current
+names. If a legacy color combination cannot be represented by one token, the
+importer uses the resolved colors. The optional `resolveColor` callback
+handles input values outside the merged palette.
 
 ## Updating objects
 

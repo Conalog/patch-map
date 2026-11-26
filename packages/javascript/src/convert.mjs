@@ -17,6 +17,21 @@ import {inverterWiringNodes} from './blueprint-wiring.mjs';
 import {allocateHierarchyId} from './hierarchy-id.mjs';
 import {isImageSource} from './image-source.mjs';
 import {readPolylinePoints} from './structure.mjs';
+const defaultBlueprintColors = new Map([
+  ['primary.light', '#9EB3C3'],
+  ['primary.base', '#0c73bf'],
+  ['primary.dark', '#063559'],
+  ['gray.base', '#D9D9D9'],
+  ['gray.dark', '#71717A'],
+  ['red.base', '#EF4444'],
+]);
+const defaultColorPaths = [...defaultBlueprintColors.keys()];
+const pixiColorPaths = new Map([
+  ['gray.light', 'primary.light'],
+  ['primary.default', 'primary.base'],
+  ['gray.default', 'gray.base'],
+  ['primary.accent', 'red.base'],
+]);
 const SIDES = ['top', 'right', 'bottom', 'left'];
 const plain = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const sourceKey = (source) => (typeof source === 'string' ? source : source?.src);
@@ -146,15 +161,19 @@ function omitElementDefaults(element) {
 export function convertBlueprint(data, options = {}) {
   const root = Array.isArray(data) ? data : (data?.children ?? data?.data?.children ?? data?.data);
   if (!Array.isArray(root)) throw new TypeError('Expected legacy blueprint children');
+  const colors = new Map(defaultBlueprintColors);
+  for (const [path, value] of readColorPalette(options.palette, 'options.palette')) {
+    if (pixiColorPaths.has(path) ||
+        defaultColorPaths.some(name => name.startsWith(path + '.') || path.startsWith(name + '.')))
+      throw new TypeError(`INVALID_PALETTE_KEY:options.palette.${path}`);
+    colors.set(path, value);
+  }
   const document = {
     schemaVersion: 1,
     structure: [],
-    appearance: { assets: {}, definitions: {}, layoutView: { scene: [] } },
+    appearance: { assets: {}, definitions: {}, layoutView: { scene: [] }, palette: writeColorPalette(colors) },
   };
   const { appearance } = document;
-  const colors = readColorPalette(options.palette, 'options.palette');
-  const colorAliases = options.colorAliases ?? {};
-  const usedColors = new Map();
   const authoredOrder = [], authoredParents = new Map(), cellIds = new Set();
   const ids = new Set(),
     objectIds = new Set(),
@@ -165,16 +184,13 @@ export function convertBlueprint(data, options = {}) {
   const definitionHints = new Map();
   const inverterWiring = new Map();
   function colorToken(value) {
-    return typeof value === 'string' && Object.hasOwn(colorAliases, value) ? colorAliases[value] : value;
+    return pixiColorPaths.get(value) ?? value;
   }
   function resolveColor(value, token = colorToken(value)) {
-    const color = options.resolveColor ? options.resolveColor(value) : value;
-    return cssColor(color === value ? colors.get(token) ?? value : color);
+    return cssColor(colors.get(token) ?? (options.resolveColor ? options.resolveColor(value) : value));
   }
   function storedColor(value, token = colorToken(value)) {
-    if (!colors.has(token)) return resolveColor(value, token);
-    usedColors.set(token, colors.get(token));
-    return {token};
+    return colors.has(token) ? {token} : resolveColor(value, token);
   }
   function imageUrl(source) {
     const key = sourceKey(source);
@@ -194,7 +210,7 @@ export function convertBlueprint(data, options = {}) {
       ...(shown ? {} : {visible: false}),
       definition: {
         kind: 'line',
-        color: storedColor(style.color ?? options.lineColor ?? '#9EB3C3'),
+        color: storedColor(style.color ?? options.lineColor ?? 'primary.light'),
         width: style.width ?? 1,
         cap: style.cap ?? 'butt',
         join: style.join ?? 'miter',
@@ -695,7 +711,6 @@ export function convertBlueprint(data, options = {}) {
   imageReferences.clear();
   sharedDefinitions.clear();
   definitionHints.clear();
-  if (usedColors.size) appearance.palette = writeColorPalette(usedColors);
   const roundedDocument = roundConversionNumbers(document);
   for (const row of roundedDocument.structure) {
     if (row.placement?.angle === 0) delete row.placement.angle;

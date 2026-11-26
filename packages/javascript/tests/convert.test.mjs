@@ -4,6 +4,12 @@ import {convertBlueprint} from '@conalog/patch-map/convert';
 import {createDocumentCore} from '../src/core.mjs';
 import {layout} from '../src/element-geometry.mjs';
 
+const defaultPalette = {
+  primary:{light:'#9EB3C3',base:'#0c73bf',dark:'#063559'},
+  gray:{base:'#D9D9D9',dark:'#71717A'},
+  red:{base:'#EF4444'},
+};
+
 function definitionOf(document, id) {
   const {definitions, layoutView} = document.appearance;
   const entry = layoutView.scene.find(row => (row.ref ?? row.id) === id);
@@ -30,7 +36,7 @@ test('conversion preserves palette keys independently of their default RGB value
   };
   const document = convertBlueprint(inputs,{palette,lineColor:brand});
   assert.deepEqual(document.appearance.palette, {
-    primary:{brand:'#112233'},status:{alert:{warning:'#112233'}},
+    ...defaultPalette, primary:{...defaultPalette.primary,...palette.primary}, status:palette.status,
   });
   const scene = new Map(document.appearance.layoutView.scene.map(entry => [entry.ref,entry]));
   assert.deepEqual(scene.get('b').overrides.elements, [{id:'bar',fill:{token:warning}}]);
@@ -64,15 +70,14 @@ test('conversion imports legacy colors under the canonical palette paths', () =>
     {id:'route',type:'polyline',points:[[0,0],[10,0]],style:{color:'gray.light'}},
   ];
   const document = convertBlueprint(input, {
-    palette:{primary:{base:'#228833',light:'#9EB3C3',dark:'#063559'},red:{base:'#EF4444'}},
-    colorAliases:{'primary.default':'primary.base','gray.light':'primary.light','primary.accent':'red.base'},
+    palette:{primary:{base:'#228833'}},
     resolveColor:value => value === 'primary.default' ? '#00ff00' : value,
   });
-  assert.deepEqual(document.appearance.palette,{primary:{base:'#228833',dark:'#063559',light:'#9EB3C3'}});
+  assert.deepEqual(document.appearance.palette,{...defaultPalette,primary:{...defaultPalette.primary,base:'#228833'}});
   const [bar, combined] = definitionOf(document,'unit').elements;
   assert.deepEqual(bar.fill,{token:'primary.base'});
   assert.deepEqual(bar.border.color,{token:'primary.dark'});
-  assert.equal(combined.fill,'#008000');
+  assert.equal(combined.fill,'#11441a');
   assert.deepEqual(definitionOf(document,'label').elements[0].fill,{token:'primary.base'});
   assert.deepEqual(definitionOf(document,'route').color,{token:'primary.light'});
   const core = createDocumentCore(document,'layoutView',undefined,{primary:{light:'#116611'}});
@@ -80,6 +85,19 @@ test('conversion imports legacy colors under the canonical palette paths', () =>
     assert.equal(core.objects.get('unit').appearance.elements[0].fill,'#228833');
     assert.equal(core.objects.get('route').appearance.style.color,'#116611');
   } finally {core.dispose();}
+});
+
+test('conversion always writes independent palette defaults and rejects old override keys', () => {
+  const first = convertBlueprint([]);
+  assert.deepEqual(first.appearance.palette, defaultPalette);
+  first.appearance.palette.gray.base = '#010203';
+  assert.deepEqual(convertBlueprint([]).appearance.palette, defaultPalette);
+  assert.throws(() => convertBlueprint([],{palette:{primary:{default:'#010203'}}}),
+    /INVALID_PALETTE_KEY:options.palette.primary.default/);
+  assert.throws(() => convertBlueprint([],{palette:{primary:'#010203'}}),
+    /INVALID_PALETTE_KEY:options.palette.primary$/);
+  assert.throws(() => convertBlueprint([],{palette:{gray:{base:{custom:'#010203'}}}}),
+    /INVALID_PALETTE_KEY:options.palette.gray.base.custom/);
 });
 
 test('conversion bakes non-identity Pixi color combinations', () => {
@@ -95,7 +113,7 @@ test('conversion bakes non-identity Pixi color combinations', () => {
   assert.equal(both.fill,'#228833');
   assert.equal(alpha.fill,'#228833');
   assert.equal(alpha.alpha,0.5);
-  assert.equal(document.appearance.palette,undefined);
+  assert.deepEqual(document.appearance.palette,{...defaultPalette,brand:'#228833',white:'#ffffff'});
 });
 
 test('conversion keeps a coordinate path in structure and shares its line style with a connection', () => {
