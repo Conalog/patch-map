@@ -2,6 +2,7 @@ import {patchElement, sameElement} from './element-patch.mjs';
 import {runtimeReaders} from './geometry-reader.mjs';
 import {isImageReference} from './image-source.mjs';
 import {createViewBounds} from './view-bounds.mjs';
+import {resolveColorToken} from './color-palette.mjs';
 import {compileStoredAppearance, validateElementContext} from './stored-appearance.mjs';
 import {admitStoredStructure, contains, finite, readBounds, structureQueries} from './structure.mjs';
 import {frameAnchors, containsElement, layout, usesOwnerPivot} from './element-geometry.mjs';
@@ -138,7 +139,7 @@ export function createDocumentCore(document, view = 'layoutView', measureText, p
 
 function runtimeCore(admitted, projection, view, measureText) {
   const {grids, relations, reverseRelations} = admitted;
-  const {objects, aliases, duplicates} = projection;
+  const {objects, aliases, duplicates, colors} = projection;
   const separateObjects = objects !== admitted.objects;
   const selectedRef = id => aliases?.get(id) ?? id;
   // Tree edges are anonymous projected geometry rather than independently
@@ -486,6 +487,7 @@ function runtimeCore(admitted, projection, view, measureText) {
     get revision() { return revision; },
     get disposed() { return disposed; },
     get structure() { return queries; },
+    resolveColorToken(reference, path) { alive(); return resolveColorToken(colors, reference, path); },
     objects: Object.freeze({
       get: getObject,
       update(id, patch) { updateObjects([id], patch, true); },
@@ -567,6 +569,7 @@ function runtimeCore(admitted, projection, view, measureText) {
       bindings.clear();
       lines.clear();
       for (const key of Object.keys(assets)) delete assets[key];
+      colors.clear();
       visibilityOverrides.clear();
       reverseRelations.clear();
       sequence.length = 0;

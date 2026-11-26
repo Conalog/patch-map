@@ -30,8 +30,15 @@ const document = {
 async function run() {
   const host = window.document.querySelector<HTMLElement>('#map');
   if (!host) throw new Error('Missing host');
+  try {
+    createViewer(host, {document, selectionOutlineColor: {token: 'primary.missing'}});
+    throw new Error('Unknown selection outline token was accepted');
+  } catch (error) {
+    if (!(error instanceof Error) || error.message !==
+        'UNKNOWN_COLOR_TOKEN:options.selectionOutlineColor:primary.missing') throw error;
+  }
   const viewer = createViewer(host, {document, palette: {primary:{base:'#228833'}}, backend: 'webgl2',
-    camera: {animate: false}, ariaLabel: 'Test map'});
+    selectionOutlineColor: {token: 'primary.base'}, camera: {animate: false}, ariaLabel: 'Test map'});
   try {
     let revision = 0;
     let selected: readonly string[] = [];

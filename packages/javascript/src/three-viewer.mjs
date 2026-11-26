@@ -105,16 +105,18 @@ export function mountViewer(container, options = {}, diagnostics) {
       !Number.isFinite(pixelRatio) || pixelRatio <= 0 || !['auto', 'webgpu', 'webgl2'].includes(backend)) {
     throw new Error('INVALID_VIEWER_OPTIONS');
   }
-  // Three leaves the previous channels untouched for an unrecognized color string.
-  const outlineColor = new THREE.Color(NaN, NaN, NaN);
-  if (typeof selectionOutlineColor === 'string') outlineColor.setStyle(selectionOutlineColor.trim());
-  if (!Number.isFinite(outlineColor.r)) throw new Error('INVALID_SELECTION_OUTLINE_COLOR');
-
   const interaction = selectionInteraction(options.interaction);
   const core = createDocumentCore(options.document, options.view ?? 'layoutView', measureText, options.palette);
   let viewDirty = true;
-  let viewport;
+  let viewport, outlineColor;
   try {
+    const color = selectionOutlineColor && typeof selectionOutlineColor === 'object'
+      ? core.resolveColorToken(selectionOutlineColor, 'options.selectionOutlineColor')
+      : selectionOutlineColor;
+    // Three leaves the previous channels untouched for an unrecognized color string.
+    outlineColor = new THREE.Color(NaN, NaN, NaN);
+    if (typeof color === 'string') outlineColor.setStyle(color.trim());
+    if (!Number.isFinite(outlineColor.r)) throw new Error('INVALID_SELECTION_OUTLINE_COLOR');
     viewport = createViewport({initialCamera, camera: options.camera}, {bounds: core.viewBounds,
       request() { viewDirty = true; request(); },
       alive() { if (stats.disposed) throw new Error('DISPOSED'); },

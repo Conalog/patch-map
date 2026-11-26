@@ -1,7 +1,7 @@
 import {projectTree, visitTreeRefs} from './tree-view.mjs';
 import {expandInset, normalizeFrameInset} from './frame-inset.mjs';
 import {isImageReference, isImageSource} from './image-source.mjs';
-import {readColorPalette} from './color-palette.mjs';
+import {readColorPalette, resolveColorToken} from './color-palette.mjs';
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const lineFields = ['color','width','cap','join','alpha'];
@@ -104,13 +104,9 @@ export function compileStoredAppearance(input, graph, selectedView, paletteOverr
   check(['treeView','layoutView'].includes(selectedView) && record(input[selectedView]), 'UNKNOWN_VIEW');
   const appearance = structuredClone(input);
   const {assets = {}, definitions = {}} = appearance;
-  const defaultColors = readColorPalette(appearance.palette, 'appearance.palette');
-  const hostColors = readColorPalette(paletteOverrides, 'options.palette', defaultColors);
-  function resolveColor(token, path) {
-    check(Object.keys(token).length === 1 && Object.hasOwn(token, 'token') && id(token.token),
-      `INVALID_COLOR_TOKEN:${path}`);
-    check(defaultColors.has(token.token), `UNKNOWN_COLOR_TOKEN:${path}:${token.token}`);
-    return hostColors.get(token.token) ?? defaultColors.get(token.token);
+  const colors = readColorPalette(appearance.palette, 'appearance.palette');
+  for (const [name, color] of readColorPalette(paletteOverrides, 'options.palette', colors)) {
+    colors.set(name, color);
   }
   check(record(assets) && record(definitions), 'INVALID_APPEARANCE_DICTIONARY');
   for (const asset of Object.values(assets)) {
@@ -127,7 +123,7 @@ export function compileStoredAppearance(input, graph, selectedView, paletteOverr
     checkVisibility(def);
     if (def.kind === 'line') {
       allowed(def, ['kind','color','width','cap','join','alpha','visible'], 'INVALID_LINE_DEFINITION');
-      if (record(def.color)) def.color = resolveColor(def.color, `${path}.color`);
+      if (record(def.color)) def.color = resolveColorToken(colors, def.color, `${path}.color`);
       validateLine(def);
       return;
     }
@@ -140,10 +136,10 @@ export function compileStoredAppearance(input, graph, selectedView, paletteOverr
     }
     for (const element of def.elements) {
       if (record(element?.fill) && (element.kind === 'rect' || element.kind === 'text'))
-        element.fill = resolveColor(element.fill, `${path}.elements[${element.id}].fill`);
+        element.fill = resolveColorToken(colors, element.fill, `${path}.elements[${element.id}].fill`);
       if (element?.kind === 'rect' && record(element.border?.color))
         element.border = {...element.border,
-          color:resolveColor(element.border.color, `${path}.elements[${element.id}].border.color`)};
+          color:resolveColorToken(colors, element.border.color, `${path}.elements[${element.id}].border.color`)};
       const frame = normalizeFrameInset(element?.frame);
       if (frame !== element?.frame) element.frame = frame;
       if (element?.kind !== 'image') continue;
@@ -328,5 +324,5 @@ export function compileStoredAppearance(input, graph, selectedView, paletteOverr
   if (!projection) {
     projection = {objects:graph.objects, scene:layoutScene};
   }
-  return {...projection, appearance:{assets,definitions:registered,scene:projection.scene}};
+  return {...projection, colors, appearance:{assets,definitions:registered,scene:projection.scene}};
 }

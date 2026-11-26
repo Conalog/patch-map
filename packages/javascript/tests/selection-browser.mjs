@@ -11,11 +11,13 @@ export async function verifyTreeSelectionOutlines(page) {
         cellBounds: {width: 24, height: 14}, gap: {x: 0, y: 0}},
       {kind: 'connection', id: 'first', links: [{source: shared, target: 'grid.0.1'}]},
       {kind: 'connection', id: 'second', links: [{source: shared, target: 'grid.0.2'}]},
-    ], appearance: {definitions: {node: {elements: [{id: 'body', kind: 'rect', fill: '#000000'}]}},
+    ], appearance: {palette: {primary: {base: '#228833'}},
+      definitions: {node: {elements: [{id: 'body', kind: 'rect', fill: '#000000'}]}},
       layoutView: {scene: []}, treeView: {roots: ['first', 'second'],
         defaultNode: {definition: 'node', size: {width: 24, height: 14}}}}};
     const pan = {x: 4, y: 4};
-    const viewer = createDiagnosticViewer(host, {document: documentV1, view: 'treeView', selectionOutlineColor: '#2563eb', backend: window.patchmapBackend,
+    const viewer = createDiagnosticViewer(host, {document: documentV1, view: 'treeView',
+      palette: {primary: {base: '#2563eb'}}, selectionOutlineColor: {token: 'primary.base'}, backend: window.patchmapBackend,
       capture: true, pixelRatio: 1, initialCamera: {pan, zoom: 1}});
     try {
       await viewer.ready;

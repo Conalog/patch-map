@@ -1,5 +1,5 @@
 import type {Coordinate, Point, Structure, StructureQueries} from './headless.mjs';
-import type {ColorPalette, ElementDefinition, LineStyle, ObjectPatch, ObjectUpdate, StoredDocument} from './document.mjs';
+import type {ColorPalette, ElementDefinition, LineStyle, ObjectPatch, ObjectUpdate, StoredColor, StoredDocument} from './document.mjs';
 
 export type * from './document.mjs';
 export type {
@@ -20,7 +20,7 @@ export interface ViewerOptions {
   backend?: Backend;
   pixelRatio?: number;
   ariaLabel?: string;
-  selectionOutlineColor?: string;
+  selectionOutlineColor?: StoredColor;
 }
 
 export function createViewer(host: HTMLElement, options: ViewerOptions): Viewer;

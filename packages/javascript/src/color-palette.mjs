@@ -29,6 +29,16 @@ export function readColorPalette(value, path, declared) {
   return colors;
 }
 
+export function resolveColorToken(colors, reference, path) {
+  if (!isGroup(reference) || Object.keys(reference).length !== 1 || !Object.hasOwn(reference, 'token') ||
+      typeof reference.token !== 'string' || reference.token.length === 0) {
+    throw new Error(`INVALID_COLOR_TOKEN:${path}`);
+  }
+  const color = colors.get(reference.token);
+  if (color === undefined) throw new Error(`UNKNOWN_COLOR_TOKEN:${path}:${reference.token}`);
+  return color;
+}
+
 export function writeColorPalette(colors) {
   const palette = {};
   const set = (group, name, value) =>
