@@ -72,7 +72,6 @@ test('conversion imports legacy colors under the canonical palette paths', () =>
   ];
   const document = convertBlueprint(input, {
     palette:{primary:{base:'#228833'}},
-    resolveColor:value => value === 'primary.default' ? '#00ff00' : value,
   });
   assert.deepEqual(document.appearance.palette,{...defaultPalette,primary:{...defaultPalette.primary,base:'#228833'}});
   const [bar, combined] = definitionOf(document,'unit').elements;
@@ -553,7 +552,7 @@ test('converted grid shares input definitions and preserves connections and loca
     {id: 'wire', type: 'relations', links: [{source: 'grid.0.0', target: 'grid.0.2', zIndex: 3}]},
   ];
   const document = convertBlueprint(source, {
-    resolveColor: token => token === 'brand' ? '#ff0000' : token,
+    palette: {brand: '#ff0000'},
   });
   const core = createDocumentCore(document);
   try {
@@ -1012,19 +1011,16 @@ test('legacy built-in icon names resolve to canonical references without registe
   } finally {custom.dispose();}
 });
 
-test('legacy images retain source colors without resolving legacy tint', () => {
-  const seen=[];
+test('legacy images retain source colors and ignore invalid tint names', () => {
   const document = convertBlueprint([{id:'p',type:'item',components:[
     {id:'status',type:'icon',source:'builtin:warning',tint:'removed.theme.color'},
     {id:'white',type:'icon',source:'builtin:wifi',tint:0xffffff},
     {id:'background',type:'background',source:'/background.svg',tint:0},
     {id:'bar',type:'bar',tint:'#123456'},
-  ]}], {resolveColor:value=>{seen.push(value);return value;},
-    componentStyle:()=>({imageVariants:[{source:'builtin:loading'}]})});
+  ]}], {componentStyle:()=>({imageVariants:[{source:'builtin:loading'}]})});
   const images=definitionOf(document,'p').elements.filter(e=>e.kind==='image');
   assert.ok(images.length>3);
   assert.ok(images.every(e=>!Object.hasOwn(e,'tint')));
-  assert.equal(seen.includes('removed.theme.color'),false);
   assert.equal(definitionOf(document,'p').elements.find(e=>e.id==='bar').fill,'#123456');
   createDocumentCore(document).dispose();
 });

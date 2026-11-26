@@ -93,7 +93,6 @@ export interface ComponentStyle extends Pick<TextElement, 'fitAlign'> {
 export interface ConvertOptions {
   /** Extends or overrides the built-in colors written to the document palette. */
   palette?: ColorPalette;
-  resolveColor?: (value: unknown) => BlueprintColor;
   resolveImage?: (key: string) => string | null | undefined;
   lineColor?: BlueprintColor;
   componentStyle?: (item: BlueprintItem, component: BlueprintComponent, index: number) => ComponentStyle | null | undefined;

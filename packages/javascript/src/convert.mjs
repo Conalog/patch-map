@@ -190,11 +190,11 @@ export function convertBlueprint(data, options = {}) {
   function colorToken(value) {
     return pixiColorPaths.get(value) ?? value;
   }
-  function resolveColor(value, token = colorToken(value)) {
-    return cssColor(colors.get(token) ?? (options.resolveColor ? options.resolveColor(value) : value));
+  function resolvedColor(value, token = colorToken(value)) {
+    return cssColor(colors.get(token) ?? value);
   }
   function storedColor(value, token = colorToken(value)) {
-    return colors.has(token) ? {token} : resolveColor(value, token);
+    return colors.has(token) ? {token} : resolvedColor(value, token);
   }
   function imageUrl(source) {
     const key = sourceKey(source);
@@ -361,8 +361,8 @@ export function convertBlueprint(data, options = {}) {
         const rawFill = source.fill ?? (component.type === 'bar' ? 'white' : 'transparent');
         const rawTint = component.tint ?? 0xffffff;
         const fillToken = colorToken(rawFill), tintToken = colorToken(rawTint);
-        const fill = resolveColor(rawFill, fillToken);
-        const tint = resolveColor(rawTint, tintToken);
+        const fill = resolvedColor(rawFill, fillToken);
+        const tint = resolvedColor(rawTint, tintToken);
         const {alpha:rectAlpha,translucent} = blueprintRectangleOpacity(componentAlpha,fill);
         const themedFill = colors.has(fillToken), themedTint = colors.has(tintToken);
         let color;

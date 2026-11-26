@@ -135,9 +135,9 @@ style and on each image variant. Variants accept `source` and a partial `frame`.
 The index is the component’s zero-based position in paint order. Explicit IDs
 take precedence over generated IDs and allow separate variants that share a source.
 Each object or grid cell can update its own elements using the stored IDs.
-Import options `resolveColor` and `resolveImage` handle legacy values.
 Pixi aliases for the five built-in icons default to their `builtin:`
-references. An import option can supply a custom source for an alias.
+references. The `resolveImage` import option can supply a custom source for
+an alias.
 Runtime element patches take final color strings and v1 image references.
 The importer writes a source used once directly into its inline element or
 element override. When multiple serialized fields reference the same source,
@@ -351,10 +351,9 @@ The Pixi importer always writes `primary.light/base/dark`, `gray.base/dark`,
 override individual defaults or add custom paths. The merged palette is stored
 in the document and used during conversion. Legacy Pixi color names are read
 at import and emitted as current token names. Palette options use current
-names. If a legacy color combination cannot be represented by one token, the
-importer uses the resolved colors. A pure white mask preserves the other color
-token. The optional `resolveColor` callback
-handles input values outside the merged palette.
+names. Register custom source color names in `palette`. If a legacy color
+combination cannot be represented by one token, the importer uses the resolved
+colors. A pure white mask preserves the other color token.
 
 ## Updating objects
 
