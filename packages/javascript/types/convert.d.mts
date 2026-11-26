@@ -94,7 +94,6 @@ export interface ConvertOptions {
   /** Extends or overrides the built-in colors written to the document palette. */
   palette?: ColorPalette;
   resolveImage?: (key: string) => string | null | undefined;
-  lineColor?: BlueprintColor;
   componentStyle?: (item: BlueprintItem, component: BlueprintComponent, index: number) => ComponentStyle | null | undefined;
 }
 

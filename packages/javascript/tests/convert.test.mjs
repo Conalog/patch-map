@@ -30,12 +30,14 @@ test('conversion preserves palette keys independently of their default RGB value
     {id:'d',type:'polyline',points:[[0,0],[10,0]]},
     {id:'e',type:'polyline',points:[[0,10],[10,10]]},
     {id:'f',type:'polyline',points:[[0,20],[10,20]],style:{color:'#112233'}},
+    {id:'route',type:'polyline',points:[[0,30],[10,30]],style:{color:brand}},
+    {id:'wire',type:'relations',links:[{source:'a',target:'b'}]},
   ];
   const palette = {
-    primary:{brand:'#112233',unused:'#000000'},
+    primary:{light:'#112233',brand:'#112233',unused:'#000000'},
     status:{alert:{warning:'#112233',unused:'#334455'},unused:'#445566'},
   };
-  const document = convertBlueprint(inputs,{palette,lineColor:brand});
+  const document = convertBlueprint(inputs,{palette});
   assert.deepEqual(document.appearance.palette, {
     ...defaultPalette, primary:{...defaultPalette.primary,...palette.primary}, status:palette.status,
   });
@@ -43,20 +45,24 @@ test('conversion preserves palette keys independently of their default RGB value
   assert.deepEqual(scene.get('b').overrides.elements, [{id:'bar',fill:{token:warning}}]);
   assert.deepEqual(scene.get('c').overrides.elements, [{id:'bar',border:{color:{token:warning}}}]);
   assert.equal(scene.get('d').definition, scene.get('e').definition);
-  assert.deepEqual(scene.get('d').overrides, {color:{token:brand}});
+  assert.deepEqual(scene.get('d').overrides, {color:{token:'primary.light'}});
   assert.deepEqual(scene.get('f').overrides, {color:'#112233'});
+  assert.deepEqual(scene.get('route').overrides, {color:{token:brand}});
+  assert.deepEqual(scene.get('wire').overrides, {color:{token:'primary.light'}});
   const core = createDocumentCore(document,'layoutView',undefined,{
-    primary:{brand:'#228833'},status:{alert:{warning:'#cc8800'}},
+    primary:{light:'#445566',brand:'#228833'},status:{alert:{warning:'#cc8800'}},
   });
   try {
     assert.equal(core.objects.get('b').appearance.elements[0].fill,'#cc8800');
     assert.equal(core.objects.get('c').appearance.elements[0].border.color,'#cc8800');
     assert.equal(core.objects.get('label').appearance.elements[0].fill,'#228833');
-    assert.equal(core.objects.get('e').appearance.style.color,'#228833');
+    assert.equal(core.objects.get('e').appearance.style.color,'#445566');
     assert.equal(core.objects.get('f').appearance.style.color,'#112233');
+    assert.equal(core.objects.get('route').appearance.style.color,'#228833');
+    assert.equal(core.objects.get('wire').appearance.style.color,'#445566');
   } finally {core.dispose();}
-  const equalLines = convertBlueprint(inputs.slice(4,6),{palette,lineColor:brand});
-  assert.deepEqual(definitionOf(equalLines,'d').color,{token:brand});
+  const equalLines = convertBlueprint(inputs.slice(4,6),{palette});
+  assert.deepEqual(definitionOf(equalLines,'d').color,{token:'primary.light'});
   assert.ok(equalLines.appearance.layoutView.scene.every(entry => entry.overrides === undefined));
   assert.throws(() => convertBlueprint([],{palette:{[brand]:'#112233'}}), /INVALID_PALETTE_KEY:options.palette.primary.brand/);
 });

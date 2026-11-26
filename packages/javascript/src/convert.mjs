@@ -214,7 +214,7 @@ export function convertBlueprint(data, options = {}) {
       ...(shown ? {} : {visible: false}),
       definition: {
         kind: 'line',
-        color: storedColor(style.color ?? options.lineColor ?? 'primary.light'),
+        color: storedColor(style.color ?? 'primary.light'),
         width: style.width ?? 1,
         cap: style.cap ?? 'butt',
         join: style.join ?? 'miter',

@@ -126,7 +126,7 @@ Pixi 변환기는 `primary.light/base/dark`, `gray.base/dark`, `red.base`, `blac
 
 공유하지 않는 객체는 scene의 `elements`에 직접 저장한다. `definition`과 `elements`는 함께 지정할 수 없고 인라인 표현에는 `overrides`를 붙일 수 없다. 격자 셀과 트리 노드는 상위 기본 표현을 상속해 `definition` 없이 `overrides`만 지정할 수 있다. 변환기는 한 번 쓰는 정의를 인라인으로 옮기고 여러 객체나 셀에 쓰는 정의만 `definitions`에 남긴다. 이때 객체·요소 ID는 유지한다.
 
-변환된 결선은 `width`, `cap`, `join`, `alpha`가 같으면 공통 line 정의를 참조하고 색상 차이는 `overrides.color`로 쓴다. 같은 그룹의 색이 전부 같으면 그 색도 정의에 한 번 저장한다. 공유하지 않는 결선은 `kind:'line'`과 스타일을 직접 작성한다.
+원본에서 `style.color`가 생략된 결선과 폴리라인은 `primary.light` 토큰을 사용한다. 변환된 결선은 `width`, `cap`, `join`, `alpha`가 같으면 공통 line 정의를 참조하고 색상 차이는 `overrides.color`로 쓴다. 같은 그룹의 색이 전부 같으면 그 색도 정의에 한 번 저장한다. 공유하지 않는 결선은 `kind:'line'`과 스타일을 직접 작성한다.
 
 텍스트 객체의 `bounds`에서 생략한 축은 표시할 때 내용 크기로 계산하며 카메라 맞춤에도 반영한다. 구조 조회는 작성된 축만 반환하고 계산된 글자 영역을 구조에 덮어쓰지 않는다. 크기가 없는 객체를 결선에서 참조하면 생략한 축의 연결 중심은 객체 원점이다. 비텍스트 요소의 바깥 크기는 두 축 모두 필요하다.
 

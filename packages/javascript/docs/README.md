@@ -125,8 +125,10 @@ size and only anchored edges shift, and all four text margins affect fitting.
 Fitted text preserves the padded center on each unanchored axis. Use `fitAlign`
 to position its lines within the frame (see [Text elements](#text-elements)).
 
-Hosts may supply `lineColor` for unstyled connections and
-`componentStyle(item, component, index)` to return optional sizing `bounds`, `inset`,
+The importer uses the `primary.light` palette token for connections and polylines
+whose source omits `style.color`. Set `palette.primary.light` to change that default.
+
+Hosts may supply `componentStyle(item, component, index)` to return optional sizing `bounds`, `inset`,
 partial `frame`, text options `font`, `wrap`, `overflow`, `fitAlign`, or
 `imageVariants`. The converter returns a v1 document directly. Converted element
 IDs normally use role names such as `background`, `bar`, `text` and `icon`, with
