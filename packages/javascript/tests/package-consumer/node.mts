@@ -14,7 +14,8 @@ const blueprint = {data: {children: [
 
 const incoming: unknown = JSON.parse(JSON.stringify(blueprint));
 const converted: ConvertedDocument = convertBlueprint(incoming, {
-  palette: {primary: {default: '#1565aa'}},
+  palette: {primary: {base: '#1565aa'}},
+  colorAliases: {'primary.default': 'primary.base'},
   componentStyle: (item, component) => item.size === 20 && component.type === 'text'
     ? {font: {size: 9}, fitAlign: 'left-top'}
     : undefined,
@@ -45,7 +46,7 @@ const label = presentation && 'elements' in presentation
 const fontSize = label?.kind === 'text' ? label.font?.size : undefined;
 const primary = converted.appearance.palette?.primary;
 if (!label || label.kind !== 'text' || label.id !== 'text' || label.alpha !== .5 || fontSize !== 9 || label.text !== 'PV' ||
-    typeof primary !== 'object' || primary.default !== '#1565aa' ||
+    typeof primary !== 'object' || primary.base !== '#1565aa' ||
     Object.keys(converted).sort().join(',') !== 'appearance,schemaVersion,structure') {
   throw new Error('Unexpected text or document from installed converter');
 }

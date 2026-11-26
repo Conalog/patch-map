@@ -153,6 +153,7 @@ export function convertBlueprint(data, options = {}) {
   };
   const { appearance } = document;
   const colors = readColorPalette(options.palette, 'options.palette');
+  const colorAliases = options.colorAliases ?? {};
   const usedColors = new Map();
   const authoredOrder = [], authoredParents = new Map(), cellIds = new Set();
   const ids = new Set(),
@@ -163,14 +164,17 @@ export function convertBlueprint(data, options = {}) {
   const sharedDefinitions = new Map();
   const definitionHints = new Map();
   const inverterWiring = new Map();
-  function resolveColor(value) {
-    const color = options.resolveColor ? options.resolveColor(value) : value;
-    return cssColor(color === value ? colors.get(value) ?? value : color);
+  function colorToken(value) {
+    return typeof value === 'string' && Object.hasOwn(colorAliases, value) ? colorAliases[value] : value;
   }
-  function storedColor(value) {
-    if (!colors.has(value)) return resolveColor(value);
-    usedColors.set(value, colors.get(value));
-    return {token:value};
+  function resolveColor(value, token = colorToken(value)) {
+    const color = options.resolveColor ? options.resolveColor(value) : value;
+    return cssColor(color === value ? colors.get(token) ?? value : color);
+  }
+  function storedColor(value, token = colorToken(value)) {
+    if (!colors.has(token)) return resolveColor(value, token);
+    usedColors.set(token, colors.get(token));
+    return {token};
   }
   function imageUrl(source) {
     const key = sourceKey(source);
@@ -336,16 +340,17 @@ export function convertBlueprint(data, options = {}) {
       } else if (['bar', 'background'].includes(component.type)) {
         const rawFill = source.fill ?? (component.type === 'bar' ? 'white' : 'transparent');
         const rawTint = component.tint ?? 0xffffff;
-        const fill = resolveColor(rawFill);
-        const tint = resolveColor(rawTint);
+        const fillToken = colorToken(rawFill), tintToken = colorToken(rawTint);
+        const fill = resolveColor(rawFill, fillToken);
+        const tint = resolveColor(rawTint, tintToken);
         const {alpha:rectAlpha,translucent} = blueprintRectangleOpacity(componentAlpha,fill);
-        const themedFill = colors.has(rawFill), themedTint = colors.has(rawTint);
+        const themedFill = colors.has(fillToken), themedTint = colors.has(tintToken);
         let color;
         if (themedFill || themedTint) {
           const fixedColor = themedFill ? tint : fill;
           if (!translucent && themedFill !== themedTint &&
               chroma(fixedColor).rgb(false).every(channel => channel === 255)) {
-            color = storedColor(themedFill ? rawFill : rawTint);
+            color = storedColor(themedFill ? rawFill : rawTint, themedFill ? fillToken : tintToken);
           }
         }
         const element = {

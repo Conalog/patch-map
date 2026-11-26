@@ -51,10 +51,11 @@ import {convertBlueprint} from '@conalog/patch-map/convert';
 import {createViewer} from '@conalog/patch-map';
 
 const document = convertBlueprint(blueprint, {
-  palette: {primary: {default: '#1875bb'}},
+  palette: {primary: {base: '#1875bb'}},
+  colorAliases: {'primary.default': 'primary.base'},
   resolveImage: key => key === 'equipment' ? '/icons/equipment.svg' : key,
 });
-const viewer = createViewer(host, {document, view: 'layoutView', palette: {primary: {default: '#228833'}}});
+const viewer = createViewer(host, {document, view: 'layoutView', palette: {primary: {base: '#228833'}}});
 await viewer.ready;
 ```
 
@@ -331,13 +332,13 @@ for defaults, sharp turns and connection branches.
 ### Color palette
 
 Store default colors in nested groups in `appearance.palette`, for example
-`{primary: {default: '#1875bb', dark: '#083967'}}`. A rectangle or text `fill`, a rectangle
+`{primary: {base: '#1875bb', dark: '#083967'}}`. A rectangle or text `fill`, a rectangle
 `border.color`, and a connection or polyline `color` can use a direct
-color string or a reference such as `{token: 'primary.default'}`.
+color string or a reference such as `{token: 'primary.base'}`.
 Dots separate the path segments and cannot appear in a palette key.
 
-Pass `palette: {primary: {default: '#228833'}}` to `createViewer` to override
-just `primary.default`. `primary.dark` still uses the document's color.
+Pass `palette: {primary: {base: '#228833'}}` to `createViewer` to override
+just `primary.base`. `primary.dark` still uses the document's color.
 Palette leaves are opaque `#RRGGBB` strings. The viewer ignores host-only
 color paths. Unknown token references and invalid declared colors fail
 when opening the view.
@@ -346,10 +347,13 @@ Object queries and runtime patches use resolved color strings. A runtime
 color reset via `null` restores the color after applying the stored
 overrides and the viewer's palette.
 
-The Pixi importer accepts a `palette` option to register legacy names
-and their document defaults. It saves the tokens used by the document.
-An unrepresentable color combination is imported as a resolved color
-and reported in `losses`.
+The Pixi importer accepts a `palette` of document token defaults and optional
+`colorAliases` that map source color names to paths in that palette. For example,
+`{'primary.default': 'primary.base'}` imports a legacy reference as
+`{token: 'primary.base'}`. The importer saves only the tokens the document uses.
+If a legacy color combination cannot be represented by a single token, the
+importer uses a resolved color. The optional `resolveColor` callback receives
+the source color value for literal resolution.
 
 ## Updating objects
 

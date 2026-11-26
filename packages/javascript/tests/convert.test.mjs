@@ -54,6 +54,34 @@ test('conversion preserves palette keys independently of their default RGB value
   assert.throws(() => convertBlueprint([],{palette:{[brand]:'#112233'}}), /INVALID_PALETTE_KEY:options.palette.primary.brand/);
 });
 
+test('conversion imports legacy colors under the canonical palette paths', () => {
+  const input = [
+    {id:'unit',type:'item',components:[
+      {type:'bar',tint:'primary.default',source:{fill:'white',borderWidth:2,borderColor:'primary.dark'}},
+      {type:'bar',tint:'primary.default',source:{fill:'#808080'}},
+    ]},
+    {id:'label',type:'text',text:'Legend',style:{fill:'primary.default'}},
+    {id:'route',type:'polyline',points:[[0,0],[10,0]],style:{color:'gray.light'}},
+  ];
+  const document = convertBlueprint(input, {
+    palette:{primary:{base:'#228833',light:'#9EB3C3',dark:'#063559'},red:{base:'#EF4444'}},
+    colorAliases:{'primary.default':'primary.base','gray.light':'primary.light','primary.accent':'red.base'},
+    resolveColor:value => value === 'primary.default' ? '#00ff00' : value,
+  });
+  assert.deepEqual(document.appearance.palette,{primary:{base:'#228833',dark:'#063559',light:'#9EB3C3'}});
+  const [bar, combined] = definitionOf(document,'unit').elements;
+  assert.deepEqual(bar.fill,{token:'primary.base'});
+  assert.deepEqual(bar.border.color,{token:'primary.dark'});
+  assert.equal(combined.fill,'#008000');
+  assert.deepEqual(definitionOf(document,'label').elements[0].fill,{token:'primary.base'});
+  assert.deepEqual(definitionOf(document,'route').color,{token:'primary.light'});
+  const core = createDocumentCore(document,'layoutView',undefined,{primary:{light:'#116611'}});
+  try {
+    assert.equal(core.objects.get('unit').appearance.elements[0].fill,'#228833');
+    assert.equal(core.objects.get('route').appearance.style.color,'#116611');
+  } finally {core.dispose();}
+});
+
 test('conversion bakes non-identity Pixi color combinations', () => {
   const document = convertBlueprint([
     {id:'mix',type:'item',components:[
