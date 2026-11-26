@@ -16,9 +16,7 @@ const blueprint = {data: {children: [
 ]}} as const satisfies BlueprintInput;
 
 const incoming: unknown = JSON.parse(JSON.stringify(blueprint));
-const converted: ConvertedDocument = convertBlueprint(incoming, {
-  palette: {primary: {base: '#1565aa'}},
-});
+const converted: ConvertedDocument = convertBlueprint(incoming);
 const document: StructureDocument = converted;
 const structure = createStructure(document);
 const cell = structure.get('roof.0.2');
@@ -52,7 +50,7 @@ if (inverterLabel?.kind !== 'text' || inverterLabel.font?.size !== 9 || inverter
 }
 const {primary, gray, red, black, white} = converted.appearance.palette;
 if (!label || label.kind !== 'text' || label.id !== 'text' || label.alpha !== .5 || fontSize !== 9 || label.text !== 'PV' ||
-    typeof primary !== 'object' || primary.base !== '#1565aa' ||
+    typeof primary !== 'object' || primary.base !== '#0c73bf' ||
     typeof gray !== 'object' || gray.base !== '#D9D9D9' || typeof red !== 'object' || red.base !== '#EF4444' ||
     black !== '#1A1A1A' || white !== '#FFFFFF' ||
     Object.keys(converted).sort().join(',') !== 'appearance,schemaVersion,structure') {

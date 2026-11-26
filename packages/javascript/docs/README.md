@@ -13,7 +13,7 @@ The tarball declares its exact Three.js dependency.
 
 The root entry exports types such as `StoredDocument`, `ViewerOptions` and
 `Viewer`. Import `StructureDocument` and `StructureQueries` from `/headless`
-or `ConvertOptions` and `ConvertedDocument` from `/convert`. Both subpaths can
+or `ConvertedDocument` from `/convert`. Both subpaths can
 be used in a Node project without DOM types. The converter validates legacy data
 at runtime. Use `BlueprintInput` when authoring legacy fixtures in TypeScript.
 `/diagnostics` remains an untyped entry for local instrumentation.
@@ -50,10 +50,12 @@ go directly into `createViewer`.
 import {convertBlueprint} from '@conalog/patch-map/convert';
 import {createViewer} from '@conalog/patch-map';
 
-const document = convertBlueprint(blueprint, {
+const document = convertBlueprint(blueprint);
+const viewer = createViewer(host, {
+  document,
+  view: 'layoutView',
   palette: {primary: {base: '#1875bb'}},
 });
-const viewer = createViewer(host, {document, view: 'layoutView'});
 await viewer.ready;
 ```
 
@@ -346,14 +348,13 @@ Object queries and runtime patches use resolved color strings. A runtime
 color reset via `null` restores the color after applying the stored
 overrides and the viewer's palette.
 
-The Pixi importer always writes `primary.light/base/dark`, `gray.base/dark`,
-`red.base`, `black` and `white` to the document palette. Pass a nested `palette` option to
-override individual defaults or add custom paths. The merged palette is stored
-in the document and used during conversion. Legacy Pixi color names are read
-at import and emitted as current token names. Palette options use current
-names. Register custom source color names in `palette`. If a legacy color
-combination cannot be represented by one token, the importer uses the resolved
-colors. A pure white mask preserves the other color token.
+The Pixi importer always writes the default `primary.light/base/dark`,
+`gray.base/dark`, `red.base`, `black` and `white` to the document palette.
+It maps legacy Pixi color names to current token names and accepts direct color
+values. To store a themed document, edit `appearance.palette` after conversion.
+If a legacy color combination cannot be represented by one token, the importer
+calculates and stores a literal color using the defaults. A pure white mask
+preserves the other color token.
 
 ## Updating objects
 

@@ -21,8 +21,8 @@ const isBaseElement = ({id}) => !id.includes(':image:');
 const fileStatusAssets = Object.fromEntries(['loading','warning','wifi','device','cloudAlert'].map(name =>
   [name,{source:resolveBlueprintImage(name)}]));
 
-test('conversion preserves palette keys independently of their default RGB values', () => {
-  const brand = 'primary.brand', warning = 'status.alert.warning';
+test('conversion preserves distinct palette tokens and literal colors', () => {
+  const brand = 'primary.base', warning = 'red.base';
   const panel = (id, tint, borderColor) => ({
     id, type:'item', components:[{
       id:'bar',type:'bar',tint,source:{fill:'white',borderWidth:1,borderColor},
@@ -33,42 +33,35 @@ test('conversion preserves palette keys independently of their default RGB value
     {id:'label',type:'text',text:'Legend',style:{fill:brand}},
     {id:'d',type:'polyline',points:[[0,0],[10,0]]},
     {id:'e',type:'polyline',points:[[0,10],[10,10]]},
-    {id:'f',type:'polyline',points:[[0,20],[10,20]],style:{color:'#112233'}},
+    {id:'f',type:'polyline',points:[[0,20],[10,20]],style:{color:defaultPalette.primary.light}},
     {id:'route',type:'polyline',points:[[0,30],[10,30]],style:{color:brand}},
     {id:'wire',type:'relations',links:[{source:'a',target:'b'}]},
   ];
-  const palette = {
-    primary:{light:'#112233',brand:'#112233',unused:'#000000'},
-    status:{alert:{warning:'#112233',unused:'#334455'},unused:'#445566'},
-  };
-  const document = convertBlueprint(inputs,{palette});
-  assert.deepEqual(document.appearance.palette, {
-    ...defaultPalette, primary:{...defaultPalette.primary,...palette.primary}, status:palette.status,
-  });
+  const document = convertBlueprint(inputs);
+  assert.deepEqual(document.appearance.palette, defaultPalette);
   const scene = new Map(document.appearance.layoutView.scene.map(entry => [entry.ref,entry]));
   assert.deepEqual(scene.get('b').overrides.elements, [{id:'bar',fill:{token:warning}}]);
   assert.deepEqual(scene.get('c').overrides.elements, [{id:'bar',border:{color:{token:warning}}}]);
   assert.equal(scene.get('d').definition, scene.get('e').definition);
   assert.deepEqual(scene.get('d').overrides, {color:{token:'primary.light'}});
-  assert.deepEqual(scene.get('f').overrides, {color:'#112233'});
+  assert.deepEqual(scene.get('f').overrides, {color:defaultPalette.primary.light});
   assert.deepEqual(scene.get('route').overrides, {color:{token:brand}});
   assert.deepEqual(scene.get('wire').overrides, {color:{token:'primary.light'}});
   const core = createDocumentCore(document,'layoutView',undefined,{
-    primary:{light:'#445566',brand:'#228833'},status:{alert:{warning:'#cc8800'}},
+    primary:{light:'#445566',base:'#228833'},red:{base:'#cc8800'},
   });
   try {
     assert.equal(core.objects.get('b').appearance.elements[0].fill,'#cc8800');
     assert.equal(core.objects.get('c').appearance.elements[0].border.color,'#cc8800');
     assert.equal(core.objects.get('label').appearance.elements[0].fill,'#228833');
     assert.equal(core.objects.get('e').appearance.style.color,'#445566');
-    assert.equal(core.objects.get('f').appearance.style.color,'#112233');
+    assert.equal(core.objects.get('f').appearance.style.color,defaultPalette.primary.light);
     assert.equal(core.objects.get('route').appearance.style.color,'#228833');
     assert.equal(core.objects.get('wire').appearance.style.color,'#445566');
   } finally {core.dispose();}
-  const equalLines = convertBlueprint(inputs.slice(4,6),{palette});
+  const equalLines = convertBlueprint(inputs.slice(4,6));
   assert.deepEqual(definitionOf(equalLines,'d').color,{token:'primary.light'});
   assert.ok(equalLines.appearance.layoutView.scene.every(entry => entry.overrides === undefined));
-  assert.throws(() => convertBlueprint([],{palette:{[brand]:'#112233'}}), /INVALID_PALETTE_KEY:options.palette.primary.brand/);
 });
 
 test('conversion imports legacy colors under the canonical palette paths', () => {
@@ -80,34 +73,27 @@ test('conversion imports legacy colors under the canonical palette paths', () =>
     {id:'label',type:'text',text:'Legend',style:{fill:'primary.default'}},
     {id:'route',type:'polyline',points:[[0,0],[10,0]],style:{color:'gray.light'}},
   ];
-  const document = convertBlueprint(input, {
-    palette:{primary:{base:'#228833'}},
-  });
-  assert.deepEqual(document.appearance.palette,{...defaultPalette,primary:{...defaultPalette.primary,base:'#228833'}});
+  const document = convertBlueprint(input);
+  assert.deepEqual(document.appearance.palette,defaultPalette);
   const [bar, combined] = definitionOf(document,'unit').elements;
   assert.deepEqual(bar.fill,{token:'primary.base'});
   assert.deepEqual(bar.border.color,{token:'primary.dark'});
-  assert.equal(combined.fill,'#11441a');
+  assert.equal(combined.fill,'#063a60');
   assert.deepEqual(definitionOf(document,'label').elements[0].fill,{token:'primary.base'});
   assert.deepEqual(definitionOf(document,'route').color,{token:'primary.light'});
-  const core = createDocumentCore(document,'layoutView',undefined,{primary:{light:'#116611'}});
+  const core = createDocumentCore(document,'layoutView',undefined,{primary:{base:'#228833',light:'#116611'}});
   try {
     assert.equal(core.objects.get('unit').appearance.elements[0].fill,'#228833');
+    assert.equal(core.objects.get('unit').appearance.elements[1].fill,'#063a60');
     assert.equal(core.objects.get('route').appearance.style.color,'#116611');
   } finally {core.dispose();}
 });
 
-test('conversion always writes independent palette defaults and rejects old override keys', () => {
+test('conversion always writes independent palette defaults', () => {
   const first = convertBlueprint([]);
   assert.deepEqual(first.appearance.palette, defaultPalette);
   first.appearance.palette.gray.base = '#010203';
   assert.deepEqual(convertBlueprint([]).appearance.palette, defaultPalette);
-  assert.throws(() => convertBlueprint([],{palette:{primary:{default:'#010203'}}}),
-    /INVALID_PALETTE_KEY:options.palette.primary.default/);
-  assert.throws(() => convertBlueprint([],{palette:{primary:'#010203'}}),
-    /INVALID_PALETTE_KEY:options.palette.primary$/);
-  assert.throws(() => convertBlueprint([],{palette:{gray:{base:{custom:'#010203'}}}}),
-    /INVALID_PALETTE_KEY:options.palette.gray.base.custom/);
 });
 
 test('black and white tokens can be overridden while a neutral white mask preserves the other token', () => {
@@ -119,38 +105,35 @@ test('black and white tokens can be overridden while a neutral white mask preser
       {type:'bar',source:{fill:'primary.base'},tint:'white'},
     ]},
   ];
-  const document = convertBlueprint(input,{palette:{black:'#333333'}});
+  const document = convertBlueprint(input);
   const swatch = definitionOf(document,'swatch').elements[0];
   assert.deepEqual(swatch.fill,{token:'white'});
   assert.deepEqual(swatch.border.color,{token:'black'});
   assert.deepEqual(definitionOf(document,'label').elements[0].fill,{token:'black'});
   assert.deepEqual(definitionOf(document,'panel').elements.map(element=>element.fill),
     [{token:'primary.base'},{token:'primary.base'}]);
-  const core = createDocumentCore(document,'layoutView',undefined,{white:'#DDDDDD'});
+  const core = createDocumentCore(document,'layoutView',undefined,{black:'#333333',white:'#DDDDDD'});
   try {
     assert.equal(core.objects.get('swatch').appearance.elements[0].fill,'#DDDDDD');
     assert.equal(core.objects.get('label').appearance.elements[0].fill,'#333333');
     assert.equal(core.objects.get('panel').appearance.elements[0].fill,defaultPalette.primary.base);
   } finally {core.dispose();}
-
-  const tinted = convertBlueprint(input,{palette:{white:'#808080',primary:{base:'#228833'}}});
-  assert.deepEqual(definitionOf(tinted,'panel').elements.map(element=>element.fill),['#11441a','#11441a']);
 });
 
 test('conversion bakes non-identity Pixi color combinations', () => {
   const document = convertBlueprint([
     {id:'mix',type:'item',components:[
-      {id:'shade',type:'bar',source:{fill:'#808080'},tint:'brand'},
-      {id:'both',type:'bar',source:{fill:'base'},tint:'brand'},
-      {id:'alpha',type:'bar',source:{fill:'#ffffff80'},tint:'brand'},
+      {id:'shade',type:'bar',source:{fill:'#808080'},tint:'primary.base'},
+      {id:'both',type:'bar',source:{fill:'gray.base'},tint:'primary.base'},
+      {id:'alpha',type:'bar',source:{fill:'#ffffff80'},tint:'primary.base'},
     ]},
-  ],{palette:{brand:'#228833',base:'#808080'}});
+  ]);
   const [shade,both,alpha] = definitionOf(document,'mix').elements;
-  assert.equal(shade.fill,'#11441a');
-  assert.equal(both.fill,'#11441a');
-  assert.equal(alpha.fill,'#228833');
+  assert.equal(shade.fill,'#063a60');
+  assert.equal(both.fill,'#0a62a3');
+  assert.equal(alpha.fill,'#0c73bf');
   assert.equal(alpha.alpha,0.5);
-  assert.deepEqual(document.appearance.palette,{...defaultPalette,brand:'#228833',base:'#808080'});
+  assert.deepEqual(document.appearance.palette,defaultPalette);
 });
 
 test('conversion keeps a coordinate path in structure and shares its line style with a connection', () => {
@@ -556,16 +539,14 @@ test('converted grid shares input definitions and preserves connections and loca
       {id: 'grid', type: 'grid', attrs: {x: 10, y: 5}, cells: [[1, null, 2]], gap: 2,
         item: {size: 20, components: [
           {id: 'panel-shell', type: 'background', source: {fill: 'white'}},
-          {id: 'power-bar', type: 'bar', tint: 'brand'},
+          {id: 'power-bar', type: 'bar', tint: 'red.base'},
           {id: 'reference-bar', type: 'bar', tint: '#003300'},
           {id: 'panel-label', type: 'text', tint: '#002244'},
         ]}},
     ]},
     {id: 'wire', type: 'relations', links: [{source: 'grid.0.0', target: 'grid.0.2', zIndex: 3}]},
   ];
-  const document = convertBlueprint(source, {
-    palette: {brand: '#ff0000'},
-  });
+  const document = convertBlueprint(source);
   const core = createDocumentCore(document);
   try {
     assert.deepEqual(core.structure.cellsOf('grid'), ['grid.0.0', 'grid.0.2']);
@@ -582,7 +563,7 @@ test('converted grid shares input definitions and preserves connections and loca
     assert.deepEqual([reference.visible ?? true,reference.fill,reference.frame.heightFraction], [true, '#003300', 1]);
     const second = core.elementValues('grid.0.2');
     const other = second['bar:power-bar'];
-    assert.deepEqual([other.visible ?? true,other.fill,other.frame.heightFraction], [true, '#ff0000', 1]);
+    assert.deepEqual([other.visible ?? true,other.fill,other.frame.heightFraction], [true, '#EF4444', 1]);
     assert.throws(() => convertBlueprint(document), /legacy blueprint/);
   } finally { core.dispose(); }
 });

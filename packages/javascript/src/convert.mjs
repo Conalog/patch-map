@@ -4,7 +4,7 @@ import {blueprintLabel} from './blueprint-label.mjs';
 import {blueprintConnectionFields, blueprintLinks, isLegacySingletonString} from './blueprint-connection.mjs';
 import {blueprintRectangleOpacity} from './blueprint-color.mjs';
 import {blueprintComponentLayout} from './blueprint-component.mjs';
-import {readColorPalette, writeColorPalette} from './color-palette.mjs';
+import {writeColorPalette} from './color-palette.mjs';
 import {
   addConversionDecimals, compareConversionDecimals, conversionDecimalText, maxConversionDecimal, multiplyConversionDecimals,
   normalizedConversionAngle, roundConversionAngle, roundConversionNumber, roundConversionNumbers,
@@ -31,7 +31,6 @@ const defaultBlueprintColors = new Map([
   ['black', '#1A1A1A'],
   ['white', '#FFFFFF'],
 ]);
-const defaultColorPaths = [...defaultBlueprintColors.keys()];
 const pixiColorPaths = new Map([
   ['gray.light', 'primary.light'],
   ['primary.default', 'primary.base'],
@@ -166,20 +165,13 @@ function omitElementDefaults(element) {
 }
 
 /** Convert a legacy PatchMap blueprint once, before creating a v1 viewer. */
-export function convertBlueprint(data, options = {}) {
+export function convertBlueprint(data) {
   const root = Array.isArray(data) ? data : (data?.children ?? data?.data?.children ?? data?.data);
   if (!Array.isArray(root)) throw new TypeError('Expected legacy blueprint children');
-  const colors = new Map(defaultBlueprintColors);
-  for (const [path, value] of readColorPalette(options.palette, 'options.palette')) {
-    if (pixiColorPaths.has(path) ||
-        defaultColorPaths.some(name => name.startsWith(path + '.') || path.startsWith(name + '.')))
-      throw new TypeError(`INVALID_PALETTE_KEY:options.palette.${path}`);
-    colors.set(path, value);
-  }
   const document = {
     schemaVersion: 1,
     structure: [],
-    appearance: { assets: {}, definitions: {}, layoutView: { scene: [] }, palette: writeColorPalette(colors) },
+    appearance: { assets: {}, definitions: {}, layoutView: { scene: [] }, palette: writeColorPalette(defaultBlueprintColors) },
   };
   const { appearance } = document;
   const authoredOrder = [], authoredParents = new Map(), cellIds = new Set();
@@ -195,10 +187,10 @@ export function convertBlueprint(data, options = {}) {
     return pixiColorPaths.get(value) ?? value;
   }
   function resolvedColor(value, token = colorToken(value)) {
-    return cssColor(colors.get(token) ?? value);
+    return cssColor(defaultBlueprintColors.get(token) ?? value);
   }
   function storedColor(value, token = colorToken(value)) {
-    return colors.has(token) ? {token} : resolvedColor(value, token);
+    return defaultBlueprintColors.has(token) ? {token} : resolvedColor(value, token);
   }
   function reserve(id) {
     if (typeof id !== 'string' || !id || ids.has(id)) fail(id, 'id', 'duplicate or invalid ID');
@@ -350,7 +342,7 @@ export function convertBlueprint(data, options = {}) {
         const fill = resolvedColor(rawFill, fillToken);
         const tint = resolvedColor(rawTint, tintToken);
         const {alpha:rectAlpha,translucent} = blueprintRectangleOpacity(componentAlpha,fill);
-        const themedFill = colors.has(fillToken), themedTint = colors.has(tintToken);
+        const themedFill = defaultBlueprintColors.has(fillToken), themedTint = defaultBlueprintColors.has(tintToken);
         let color;
         if (!translucent) {
           // A white Pixi mask can still be neutral when it names the palette's white.
