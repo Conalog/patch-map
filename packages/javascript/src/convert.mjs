@@ -3,6 +3,7 @@ import {conversionAssetHint, registerConversionAssets} from './conversion-assets
 import {blueprintLabel} from './blueprint-label.mjs';
 import {blueprintConnectionFields, blueprintLinks, isLegacySingletonString} from './blueprint-connection.mjs';
 import {blueprintRectangleOpacity} from './blueprint-color.mjs';
+import {blueprintComponentLayout} from './blueprint-component.mjs';
 import {readColorPalette, writeColorPalette} from './color-palette.mjs';
 import {
   addConversionDecimals, compareConversionDecimals, conversionDecimalText, maxConversionDecimal, multiplyConversionDecimals,
@@ -248,24 +249,29 @@ export function convertBlueprint(data, options = {}) {
     const elements = [],
       seen = new Set();
     const emittedIds = new Set();
-    let explicitElements;
     const authored = item.components ?? [];
     const roleCounts = new Map();
+    for (const {type} of authored) roleCounts.set(type, (roleCounts.get(type) ?? 0) + 1);
     const padding = spacing(item.padding);
     const standaloneText = item.type === 'text';
     const naturalSize = standaloneText && item.size === undefined;
+    function addElement(element) {
+      if (emittedIds.has(element.id)) fail(id, 'components', 'duplicate element ID');
+      emittedIds.add(element.id);
+      elements.push(element);
+    }
     for (const [index, component] of order(authored).entries()) {
       let componentId = component.id ?? component.type;
       if (seen.has(componentId))
         componentId = component.id ? componentId : `${component.type}:${index}`;
       if (seen.has(componentId)) fail(id, 'components', 'duplicate component ID');
       seen.add(componentId);
-      const count = (roleCounts.get(component.type) ?? 0) + 1;
-      roleCounts.set(component.type, count);
-      const role = count === 1 ? component.type : `${component.type}${count}`;
+      const role = item.type === 'image' || item.type === 'rect' ? item.type : component.type;
+      const elementId = roleCounts.get(component.type) > 1
+        ? `${role}:${component.id ? encodeURIComponent(component.id) : `@${index}`}`
+        : role;
       const margin = spacing(component.margin);
-      const style = options.componentStyle?.(item, component, index) ?? {};
-      const elementId = style.elementId ?? (item.type === 'image' ? 'image' : item.type === 'rect' ? 'rect' : role);
+      const style = blueprintComponentLayout(item, component) ?? {};
       const componentBounds = style.bounds ?? bounds;
       const inset = spacing(style.inset ?? (component.type === 'background' ? 0 : padding));
       const contentHeight = contentSpan(componentBounds.height,inset.top,inset.bottom);
@@ -282,18 +288,8 @@ export function convertBlueprint(data, options = {}) {
         : maxConversionDecimal(contentHeight,height);
       const frame = normalizeBlueprintFrame(blueprintFrame(
         component.type, component.placement, inset, margin, component.attrs,
-        naturalSize ? undefined : {width, height: maxHeight}, style.inset === undefined ? 0 : inset,
+        naturalSize ? undefined : {width, height: maxHeight},
       ), style.frame);
-      const imageSources = new Set();
-      function addElement(element, explicitId) {
-        if (explicitId !== undefined) {
-          if (typeof explicitId !== 'string' || !explicitId || emittedIds.has(explicitId))
-            fail(id, 'components', 'invalid or duplicate explicit element ID');
-          emittedIds.add(explicitId);
-          (explicitElements ??= new Set()).add(element);
-        }
-        elements.push(element);
-      }
       const base = {
         frame,
         ...(item.contentOrientation === 'follow-item' || component.type === 'background'
@@ -303,25 +299,21 @@ export function convertBlueprint(data, options = {}) {
       const componentAlpha = multiplyConversionDecimals(alpha,Number(component.attrs?.alpha ?? 1));
       if (!(compareConversionDecimals(componentAlpha,0) >= 0)) fail(id, 'alpha', 'invalid number');
       if (compareConversionDecimals(componentAlpha,1) > 0) fail(id, 'alpha', 'expected alpha at most 1');
-      let imageIndex = 0;
       const addImage = (source, variant) => {
         const asset = imageUrl(source);
         const dynamic = component.type === 'icon' && !variant;
         if (!asset && !dynamic) return;
-        if (asset) imageSources.add(sourceKey(source));
-        imageIndex++;
         const visible = Boolean(asset) && !variant && component.show !== false;
         const imageAlpha = roundConversionNumber(componentAlpha);
-        const explicitId = variant ? variant.elementId : style.elementId;
         addElement({
-          id: explicitId ?? (variant ? `${elementId}-image${imageIndex}` : elementId),
+          id: variant ? `${elementId}:image:${encodeURIComponent(variant.source)}` : elementId,
           ...base,
           kind: 'image',
           asset: asset ?? 'builtin:object',
           ...(imageAlpha !== 1 ? {alpha: imageAlpha} : {}),
           frame: variant?.frame ? normalizeBlueprintFrame(frame, variant.frame) : frame,
           visible,
-        }, explicitId);
+        });
         if (asset && !isBuiltinImage(asset)) {
           const hint = conversionAssetHint(owner,component,source);
           if (!imageReferences.has(asset)) imageReferences.set(asset, new Set());
@@ -335,11 +327,9 @@ export function convertBlueprint(data, options = {}) {
       ) {
         addImage(source);
       } else if (component.type === 'text') {
-        const textStyle = component.style ?? {};
-        const text = blueprintText(textStyle, style, naturalSize, false);
+        const text = blueprintText(style.textStyle ?? component.style ?? {}, naturalSize, false);
         const textAlpha = roundConversionNumber(multiplyConversionDecimals(componentAlpha,text.alpha));
-        const fitAlign = style.fitAlign ?? (standaloneText ? 'left-top' :
-          frame.anchor === 'none' ? 'left-top' : frame.anchor);
+        const fitAlign = standaloneText || frame.anchor === 'none' ? 'left-top' : frame.anchor;
         const policy = text.policy;
         addElement({
           id: elementId,
@@ -355,8 +345,8 @@ export function convertBlueprint(data, options = {}) {
             wrap: policy.wrap,
             overflow: policy.overflow,
           } : {}),
-          ...(style.fitAlign !== undefined || (fitAlign && fitAlign !== 'center') ? {fitAlign} : {}),
-        }, style.elementId);
+          ...(fitAlign && fitAlign !== 'center' ? {fitAlign} : {}),
+        });
       } else if (['bar', 'background'].includes(component.type)) {
         const rawFill = source.fill ?? (component.type === 'bar' ? 'white' : 'transparent');
         const rawTint = component.tint ?? 0xffffff;
@@ -393,17 +383,11 @@ export function convertBlueprint(data, options = {}) {
             ? roundConversionRatio(height.value,maxHeight.value)
             : roundConversionRatio(pixels(height,contentHeight),pixels(maxHeight,contentHeight));
         }
-        addElement(element, style.elementId);
+        addElement(element);
       }
       for (const variant of style.imageVariants ?? []) {
-        if (variant.elementId !== undefined || !imageSources.has(sourceKey(variant.source))) addImage(variant.source, variant);
+        if (variant.source !== sourceKey(component.source)) addImage(variant.source, variant);
       }
-    }
-    for (const element of elements) {
-      if (explicitElements?.has(element)) continue;
-      const base = element.id;
-      for (let suffix = 2; emittedIds.has(element.id); suffix++) element.id = `${base}-${suffix}`;
-      emittedIds.add(element.id);
     }
     return elements;
   }

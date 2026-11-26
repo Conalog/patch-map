@@ -5,8 +5,9 @@ and native-font provenance. JavaScript and Flutter publication artifacts are
 self-contained; consumers do not need the repository or its preparation tools.
 
 The private Three.js tarball embeds the canonical SVGs and bundles the WOFF2
-bytes into a lazy module with their SIL Open Font License. The five built-in
-icons use `builtin:` references. Hosts supply other images through the asset catalog.
+bytes into a lazy module with their SIL Open Font License. Built-in images use
+`builtin:` references. The JavaScript converter uses the canonical dashboard SVGs
+for `cloud-alert` and `inverter-frame`. Hosts supply other images through the asset catalog.
 
 ## Sources and outputs
 

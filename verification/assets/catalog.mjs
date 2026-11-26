@@ -9,6 +9,7 @@ export const ASSET_CATALOG = Object.freeze([
     name: `icons/${name}.svg`,
     targets: { javascript: null, flutter: `${ASSET_PACKAGES.flutter}/assets/icons/${name}.svg` },
   })),
+  ...['cloud-alert', 'inverter-frame'].map(name => ({name: `icons/${name}.svg`, targets: {javascript: null}})),
   { name: 'fonts/FiraCode-VF.woff2', targets: { javascript: null, flutter: `${ASSET_PACKAGES.flutter}/assets/fonts/FiraCode-VF.woff2` } },
   { name: 'fonts/LICENSE.txt', targets: {
     javascript: `${ASSET_PACKAGES.javascript}/docs/assets/fira-code-6.2-license.txt`,
@@ -29,4 +30,4 @@ export function assetConsumerPaths(path) {
   return asset ? Object.entries(ASSET_PACKAGES).filter(([name]) => Object.hasOwn(asset.targets, name)).map(([, path]) => path) : Object.values(ASSET_PACKAGES);
 }
 /** @typedef {'javascript' | 'flutter'} AssetPackage */
-/** @typedef {Readonly<{ name: string, targets: Readonly<{ flutter: string, javascript?: string | null }> }>} AssetEntry */
+/** @typedef {Readonly<{ name: string, targets: Readonly<Partial<Record<AssetPackage, string | null>>> }>} AssetEntry */

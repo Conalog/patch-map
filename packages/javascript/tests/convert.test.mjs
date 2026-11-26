@@ -17,6 +17,8 @@ function definitionOf(document, id) {
   return typeof entry.definition === 'string' ? definitions[entry.definition] : entry;
 }
 
+const isBaseElement = ({id}) => !id.includes(':image:');
+
 test('conversion preserves palette keys independently of their default RGB values', () => {
   const brand = 'primary.brand', warning = 'status.alert.warning';
   const panel = (id, tint, borderColor) => ({
@@ -216,11 +218,12 @@ test('conversion omits display defaults but retains authored content, geometry a
     {id:'hidden-status',type:'icon',source:'warning',show:false,tint:'#ff0000',attrs:{alpha:.5}},
   ]}];
   const original=structuredClone(input);
-  const document=convertBlueprint(input,{componentStyle:()=>({fitAlign:'center'})});
+  const document=convertBlueprint(input);
   assert.deepEqual(input,original);
   assert.deepEqual(document.structure[0].placement,{x:0,y:0});
   const elements=Object.fromEntries(definitionOf(document,'p').elements.map(e=>[e.id,e]));
-  for (const e of [elements.background,elements.bar,elements.text,elements.icon]) {
+  const text = elements['text:caption'], icon = elements['icon:status'];
+  for (const e of [elements.background,elements.bar,text,icon]) {
     assert.equal(Object.hasOwn(e,'visible'),false,e.id);
     assert.equal(Object.hasOwn(e,'alpha'),false,e.id);
     assert.equal(Object.hasOwn(e.frame,'x'),false,e.id);
@@ -230,23 +233,23 @@ test('conversion omits display defaults but retains authored content, geometry a
   }
   assert.equal(Object.hasOwn(elements.background,'radius'),false);
   assert.deepEqual(elements.background.fill,{token:'white'});
-  assert.equal(Object.hasOwn(elements.icon,'tint'),false);
-  assert.equal(Object.hasOwn(elements.icon.frame,'anchor'),false);
-  assert.equal(elements.text.text,'');
-  assert.deepEqual(elements.text.font,{size:14});
-  assert.deepEqual(elements.text2.font,{size:16});
-  for (const key of ['wrap','overflow','fitAlign']) assert.equal(Object.hasOwn(elements.text,key),false);
+  assert.equal(Object.hasOwn(icon,'tint'),false);
+  assert.equal(Object.hasOwn(icon.frame,'anchor'),false);
+  assert.equal(text.text,'');
+  assert.deepEqual(text.font,{size:14});
+  assert.deepEqual(elements['text:default-caption'].font,{size:16});
+  for (const key of ['wrap','overflow','fitAlign']) assert.equal(Object.hasOwn(text,key),false);
   assert.equal(elements.bar.frame.anchor,'bottom');
   assert.equal(elements.bar.frame.heightFraction,1);
-  assert.equal(elements.icon2.visible,false);
-  assert.equal(elements.icon2.alpha,.5);
-  assert.equal(Object.hasOwn(elements.icon2,'tint'),false);
+  assert.equal(elements['icon:hidden-status'].visible,false);
+  assert.equal(elements['icon:hidden-status'].alpha,.5);
+  assert.equal(Object.hasOwn(elements['icon:hidden-status'],'tint'),false);
   const core=createDocumentCore(document);
   try {
-    core.objects.update('p',{elements:[{id:'bar',frame:{heightFraction:.2}},{id:'icon',asset:'/changed.svg'}]});
-    core.objects.update('p',{elements:[{id:'bar',frame:{heightFraction:null}},{id:'icon',asset:null}]});
+    core.objects.update('p',{elements:[{id:'bar',frame:{heightFraction:.2}},{id:icon.id,asset:'/changed.svg'}]});
+    core.objects.update('p',{elements:[{id:'bar',frame:{heightFraction:null}},{id:icon.id,asset:null}]});
     assert.equal(core.elementValues('p').bar.frame.heightFraction,1);
-    assert.equal(core.elementValues('p').icon.tint,undefined);
+    assert.equal(core.elementValues('p')[icon.id].tint,undefined);
   } finally {core.dispose();}
 });
 
@@ -366,22 +369,21 @@ test('standalone images, labels and rectangles own their placement exactly once'
   } finally { core.dispose(); }
 });
 
-test('conversion emits canonical text policies and explicit host overrides without interpreting ignored legacy fields',()=>{
-  const source=[{id:'inverter',type:'item',size:{width:40,height:40},components:[
-    {id:'name',type:'text',text:'INV01',placement:'top',fontSize:99,style:{fontSize:9}},
+test('conversion applies the built-in inverter label policy and reads the remaining authored text styles',()=>{
+  const source=[{id:'inverter',type:'item',attrs:{display:'inverter'},size:{width:40,height:40},components:[
+    {id:'label',type:'text',text:'INV01',placement:'top',fontSize:99,style:{fontSize:10,autoFont:{min:8,max:14}}},
     {id:'value',type:'text',fontSize:99,text:'317 W',style:{fontSize:'auto',autoFont:{min:8,max:14},
       wordWrap:true,breakWords:false,wordWrapWidth:'auto',overflow:'hidden'}},
     {id:'omitted',type:'text',fontSize:99,text:'Default'},
   ]}];
   const before=structuredClone(source);
-  const document=convertBlueprint(source,{componentStyle:(_item,component)=>component.id==='name' ? {
-    font:{size:10},wrap:'none',overflow:'ellipsis',fitAlign:'left-top',frame:{height:14},fontSize:72,
-  } : {}});
+  const document=convertBlueprint(source);
   const [name,value,omitted]=definitionOf(document, 'inverter').elements;
-  assert.deepEqual(name.font,{size:10});
+  assert.equal(name.id,'text:label');
+  assert.deepEqual(name.font,{size:9});
   assert.deepEqual(name.overflow,'ellipsis');
-  assert.equal(name.fitAlign,'left-top');
-  assert.equal(name.frame.height,14);
+  assert.equal(name.fitAlign,'top');
+  assert.deepEqual(name.frame,{y:2,anchor:'top',width:52,height:18});
   assert.deepEqual(value.font,{size:{min:8,max:14}});
   assert.deepEqual(value.wrap,'word');
   assert.equal(omitted.font.size,16);
@@ -487,7 +489,9 @@ test('Pixi group, owner, component and text style alpha combine into v1 alpha',(
     {id:'opaque',type:'text',text:'B',style:{alpha:1}},
   ]);
   assert.equal(definitionOf(document, 'title').elements[0].alpha,0);
-  assert.deepEqual(definitionOf(document, 'item').elements.map(row=>row.alpha),[.06,.13]);
+  const [text,...images] = definitionOf(document, 'item').elements;
+  assert.equal(text.alpha,.06);
+  assert.ok(images.every(row=>row.alpha===.13));
   assert.equal(definitionOf(document, 'opaque').elements[0].alpha,undefined);
   assert.equal(definitionOf(document,'link').alpha,.13);
   assert.equal(definitionOf(document,'legacy-link').alpha,.25);
@@ -533,7 +537,7 @@ test('conversion rounds the composed authored alpha at the element and line boun
     {id:'hex',type:'rect',fill:'#ffffff7f',attrs:{alpha:.01}},
     {id:'transparent',type:'rect',fill:'transparent'},
   ]);
-  const [image,text,rgba,below,percent] = definitionOf(document,'a').elements;
+  const [image,text,rgba,below,percent] = definitionOf(document,'a').elements.filter(isBaseElement);
   assert.deepEqual([image,text,rgba,below,percent].map(element => element.alpha),[.04,.04,.04,.03,.04]);
   assert.equal(text.fill,tint);
   assert.deepEqual(rgba.border,{width:1,color:{token:'black'}});
@@ -566,15 +570,17 @@ test('converted grid shares input definitions and preserves connections and loca
     assert.deepEqual(core.structure.serialMembersOf('wire'), ['grid.0.0', 'grid.0.2']);
     assert.equal(core.structure.get('grid.0.2').placement.x, 84);
     for (const id of ['grid.0.0', 'grid.0.2']) {
-      assert.deepEqual(core.binding(id).elements.map(({id}) => id), ['background', 'bar', 'bar2', 'text']);
+      assert.deepEqual(core.binding(id).elements.map(({id}) => id), ['background', 'bar:power-bar', 'bar:reference-bar', 'text']);
     }
-    core.objects.update('grid.0.0', {elements:[{id:'bar',visible:false,fill:'#0000ff',frame:{heightFraction:.6}}]});
+    core.objects.update('grid.0.0', {elements:[{id:'bar:power-bar',visible:false,fill:'#0000ff',frame:{heightFraction:.6}}]});
     const first = core.elementValues('grid.0.0');
-    assert.deepEqual([first.bar.visible, first.bar.fill, first.bar.frame.heightFraction], [false, '#0000ff', .6]);
+    const power = first['bar:power-bar'], reference = first['bar:reference-bar'];
+    assert.deepEqual([power.visible,power.fill,power.frame.heightFraction], [false, '#0000ff', .6]);
     assert.deepEqual([first.background.visible ?? true, first.background.fill, first.text.fill], [true, '#FFFFFF', '#002244']);
-    assert.deepEqual([first.bar2.visible ?? true, first.bar2.fill, first.bar2.frame.heightFraction], [true, '#003300', 1]);
+    assert.deepEqual([reference.visible ?? true,reference.fill,reference.frame.heightFraction], [true, '#003300', 1]);
     const second = core.elementValues('grid.0.2');
-    assert.deepEqual([second.bar.visible ?? true, second.bar.fill, second.bar.frame.heightFraction], [true, '#ff0000', 1]);
+    const other = second['bar:power-bar'];
+    assert.deepEqual([other.visible ?? true,other.fill,other.frame.heightFraction], [true, '#ff0000', 1]);
     assert.throws(() => convertBlueprint(document), /legacy blueprint/);
   } finally { core.dispose(); }
 });
@@ -732,13 +738,11 @@ test('equal definitions share while keeping per-object element values independen
     device('a', 'PV'), device('b', 'PV', 12, 'other-icon', 'other-label'),
     device('c', 'ESS'), device('different', 'PV', 18),
     {id: 'empty', type: 'item', components: []},
-  ], {componentStyle: (_owner, component) => component.id === 'other-label'
-    ? {frame: {inset: {left: 0, bottom: 0, right: 0, top: 0}, anchor: 'center'}}
-    : undefined});
+  ]);
   assert.equal(definitionOf(document, 'a'), definitionOf(document, 'b'));
   assert.notEqual(definitionOf(document, 'a'), definitionOf(document, 'c'));
   assert.notEqual(definitionOf(document, 'a'), definitionOf(document, 'different'));
-  assert.deepEqual(definitionOf(document, 'a').elements.map(({id}) => id), ['icon', 'text']);
+  assert.deepEqual(definitionOf(document, 'a').elements.filter(isBaseElement).map(({id}) => id), ['icon', 'text']);
   const [asset] = Object.entries(document.appearance.assets).find(([,entry]) => entry.source === '/icon.svg');
   const core = createDocumentCore(document);
   try {
@@ -750,106 +754,66 @@ test('equal definitions share while keeping per-object element values independen
   } finally { core.dispose(); }
 });
 
-test('host frame and image variants emit v1 fields', () => {
-  const input = [{id: 'p', type: 'item', components: [{type: 'icon', source: '/icon.svg'}]}];
-  const document = convertBlueprint(input, {componentStyle: () => ({
-    frame: {inset: {x: 3, left: 2}},
-    imageVariants: [{source: '/warning.svg', frame: {inset: {y: 4, top: 7}}}],
-  })});
-  const elements = definitionOf(document, 'p').elements;
-  assert.deepEqual(elements[0].asset, '/icon.svg');
-  assert.equal(elements[1].asset, '/warning.svg');
-  assert.deepEqual(document.appearance.assets, {});
-  assert.equal(Object.hasOwn(elements[1],'tint'),false);
-  assert.deepEqual(elements.map(({id}) => id), ['icon', 'icon-image2']);
-  assert.deepEqual(elements.map(element => element.frame.inset), [
-    {left: 2, right: 3}, {top: 7, bottom: 4},
-  ]);
-  for (const {frame} of elements) {
-    assert.deepEqual(Object.keys(frame).sort(), ['height', 'inset', 'width']);
-  }
-  createDocumentCore(document).dispose();
-});
-
-test('host element IDs address independent image variants with the same source', () => {
-  const input = [{id:'device', type:'item', size:40, components:[{type:'icon', source:'/normal.svg'}]}];
-  const componentStyle = () => ({
-    elementId:'status',
-    imageVariants:[
-      {elementId:'warning', source:'/shared.svg', frame:{width:'75%'}},
-      {elementId:'loading', source:'/shared.svg', frame:{width:'50%'}},
-    ],
+test('fixed inverter image variants preserve layout and switch independently even when two aliases share an asset', () => {
+  const input = [{id:'device', type:'item', size:40, attrs:{display:'inverter'}, components:[
+    {type:'background', source:{fill:'white'}},
+    {type:'icon', source:'/normal.svg', size:12},
+  ]}];
+  const document = convertBlueprint(input, {
+    resolveImage: key => key === 'warning' || key === 'loading' ? '/shared.svg' : undefined,
   });
-  const document = convertBlueprint(input, {componentStyle});
   assert.deepEqual(Object.keys(document).sort(), ['appearance','schemaVersion','structure']);
   const core = createDocumentCore(document);
   try {
-    const authored = core.elementValues('device');
-    assert.deepEqual(Object.keys(authored), ['status','warning','loading']);
-    assert.equal(authored.warning.asset, authored.loading.asset);
-    assert.notEqual(authored.warning.frame.width, authored.loading.frame.width);
-    core.objects.update('device', {elements:[{id:'loading',visible:true}]});
-    assert.equal(core.elementValues('device').warning.visible, false);
-    assert.equal(core.elementValues('device').loading.visible, true);
+    const values = core.elementValues('device');
+    const [loading, warning] = [values['icon:image:loading'], values['icon:image:warning']];
+    assert.equal(values['background:image:inverterFrame'].asset, 'builtin:inverter-frame');
+    assert.equal(values['icon:image:cloudAlert'].asset, 'builtin:cloud-alert');
+    assert.equal(values.icon.frame.width,12);
+    assert.equal(loading.asset, warning.asset);
+    assert.equal(loading.frame.width,28);
+    assert.equal(warning.frame.width,28);
+    assert.notDeepEqual(loading.frame.inset,warning.frame.inset);
+    assert.equal(warning.visible,false);
+    core.objects.update('device', {elements:[{id:'icon:image:loading',visible:true}]});
+    assert.equal(core.elementValues('device')['icon:image:warning'].visible,false);
+    assert.equal(core.elementValues('device')['icon:image:loading'].visible,true);
   } finally { core.dispose(); }
-  assert.throws(() => convertBlueprint(input, {componentStyle: () => ({
-    elementId:'status',
-    imageVariants:[{elementId:'status',source:'/shared.svg'}],
-  })}), /duplicate explicit element ID/);
 });
 
-test('explicit element IDs take precedence over generated IDs in either paint order', () => {
-  const text = {type:'text', text:'Label'};
-  const icon = {type:'icon', source:'/status.svg'};
-  const options = {componentStyle: (_owner, component) => component.type === 'icon' ? {elementId:'text'} : undefined};
-  for (const components of [[text,icon],[icon,text]]) {
-    const document = convertBlueprint([{id:'device', type:'item', size:40, components}], options);
-    const elements = definitionOf(document,'device').elements;
-    assert.equal(elements.find(({kind}) => kind === 'image').id,'text');
-    assert.equal(elements.find(({kind}) => kind === 'text').id,'text-2');
-  }
+test('repeated roles get stable IDs for named and unnamed components in paint order', () => {
+  const icon = {type:'icon',source:'warning'};
+  const document = convertBlueprint([{id:'a',type:'item',components:[
+    {type:'text',id:'label',text:'PV',zIndex:3},
+    icon,
+    {type:'text',id:'value/@',text:'1 W',zIndex:1},
+    icon,
+  ]}]);
+  const elements = definitionOf(document,'a').elements;
+  assert.deepEqual(elements.filter(isBaseElement).map(({id}) => id),[
+    'icon:@0','icon:@1','text:value%2F%40','text:label',
+  ]);
+  assert.ok(elements.some(({id})=>id==='icon:@0:image:loading'));
+  assert.ok(elements.some(({id})=>id==='icon:@1:image:loading'));
+  assert.ok(elements.every(({id})=>!id.endsWith(':image:warning')));
 });
 
-test('conversion emits only resolvable images and accepts reserved-looking source keys', () => {
+test('conversion omits unresolved images and accepts reserved-looking alias keys', () => {
   const input = [{id:'a',type:'item',components:[
-    {id:'missing',type:'background',source:'unresolved'},
-    {id:'variant-only',type:'background',source:'unresolved'},
-    {id:'primary',type:'icon',source:'__proto__'},
+    {type:'background',source:'unresolved'},
+    {type:'icon',source:'__proto__'},
   ]}];
   const result = convertBlueprint(input, {
-    resolveImage: key => ({['__proto__']:'/primary.svg', ['constructor']:'/variant.svg'})[key],
-    componentStyle: (_item, component) => component.id === 'variant-only'
-      ? {imageVariants:[{source:'constructor'}]} : undefined,
+    resolveImage: key => ({['__proto__']:'/primary.svg', loading:'unresolved'})[key],
   });
   const core = createDocumentCore(result);
   try {
-    assert.deepEqual(core.binding('a').elements.map(({id,asset}) => [id,asset]),[
-      ['background2-image1','/variant.svg'], ['icon','/primary.svg'],
+    assert.deepEqual(core.binding('a').elements.filter(isBaseElement).map(({id,asset}) => [id,asset]),[
+      ['icon','/primary.svg'],
     ]);
-    core.objects.update('a',{elements:[{id:'background2-image1',visible:true}]});
-    assert.equal(core.elementValues('a')['background2-image1'].visible,true);
-  } finally { core.dispose(); }
-});
-
-test('emitted image variants get unique IDs even with unresolved sources', () => {
-  const input = [{id:'a',type:'item',components:[
-    {id:'base',type:'background',source:{fill:'white'}},
-    {id:'host',type:'background2'},
-    {id:'fallback',type:'background',source:'unresolved-primary'},
-  ]}];
-  const document = convertBlueprint(input, {
-    componentStyle: (_item, component) => {
-      if (component.id === 'host') return {imageVariants:[{source:'/host.svg'}]};
-      if (component.id === 'fallback') return {imageVariants:[{source:'unresolved-variant'},{source:'/fallback.svg'}]};
-    },
-  });
-  const core = createDocumentCore(document);
-  try {
-    assert.deepEqual(core.binding('a').elements.map(({id,asset})=>[id,asset]),[
-      ['background',undefined],['background2-image1','/host.svg'],['background2-image1-2','/fallback.svg'],
-    ]);
-    core.objects.update('a',{elements:[{id:'background2-image1-2',visible:true}]});
-    assert.equal(core.elementValues('a')['background2-image1'].visible,false);
+    const values = core.elementValues('a');
+    assert.equal(values['icon:image:loading'],undefined);
+    assert.equal(values['icon:image:warning'].asset,'builtin:warning');
   } finally { core.dispose(); }
 });
 
@@ -896,16 +860,12 @@ test('conversion registers only shared image sources, including authored fallbac
 
 });
 
-test('background fills the owner unless the host explicitly supplies an inset', () => {
-  const bounds = {width: 60, height: 70};
-  const input = [{id: 'inv', type: 'item', size: bounds, padding: 10,
-    components: [{type: 'background', source: {fill: 'white'}, margin: 5}]}];
-  for (const [style, expected] of [[{}, {x: 0, y: 0, width: 60, height: 70}],
-    [{inset: {left: 4, bottom: 2}}, {x: 4, y: 0, width: 56, height: 68}]]) {
-    const document = convertBlueprint(input, {componentStyle: () => style});
-    const [background] = definitionOf(document, 'inv').elements;
-    assert.deepEqual(layout(background.frame, bounds), expected);
-  }
+test('the background fills the owner independently of its padding and margin', () => {
+  const bounds = {width:60,height:70};
+  const document = convertBlueprint([{id:'inv',type:'item',size:bounds,padding:10,
+    components:[{type:'background',source:{fill:'white'},margin:5}]}]);
+  const [background] = definitionOf(document,'inv').elements;
+  assert.deepEqual(layout(background.frame,bounds),{x:0,y:0,width:60,height:70});
 });
 
 test('converted bar insets use the shortest symmetric form and retain their geometry', () => {
@@ -949,7 +909,7 @@ test('Pixi bar and icon placement uses only anchored margins, also after resize'
         core.objects.update('p', {bounds});
         const object = core.objects.get('p');
         const w = (bounds.width - 6) / 2, h = (bounds.height - 6) / 4;
-        for (const [i, element] of object.appearance.elements.entries()) {
+        for (const [i, element] of object.appearance.elements.filter(isBaseElement).entries()) {
           const p = placements[i];
           assert.equal(Object.hasOwn(element.frame, 'margin'), false);
           const x = p === 'none' ? 0 : p.startsWith('left') ? 11 : p.startsWith('right') ? bounds.width - 1 - w : (bounds.width - w)/2;
@@ -1013,7 +973,8 @@ test('legacy built-in icon names resolve to canonical references without registe
   const override = convertBlueprint(input, {resolveImage: name => `/custom/${name}.svg`});
   const custom = createDocumentCore(override);
   try {
-    assert.equal(custom.objects.get('device').appearance.elements[0].asset, '/custom/device.svg');
+    const asset = custom.objects.get('device').appearance.elements[0].asset;
+    assert.equal(override.appearance.assets[asset]?.source ?? asset,'/custom/device.svg');
   } finally {custom.dispose();}
 });
 
@@ -1023,22 +984,12 @@ test('legacy images retain source colors and ignore invalid tint names', () => {
     {id:'white',type:'icon',source:'builtin:wifi',tint:0xffffff},
     {id:'background',type:'background',source:'/background.svg',tint:0},
     {id:'bar',type:'bar',tint:'#123456'},
-  ]}], {componentStyle:()=>({imageVariants:[{source:'builtin:loading'}]})});
+  ]}]);
   const images=definitionOf(document,'p').elements.filter(e=>e.kind==='image');
   assert.ok(images.length>3);
   assert.ok(images.every(e=>!Object.hasOwn(e,'tint')));
   assert.equal(definitionOf(document,'p').elements.find(e=>e.id==='bar').fill,'#123456');
   createDocumentCore(document).dispose();
-});
-
-test('legacy image variant tint is omitted', () => {
-  const document = convertBlueprint([{id:'p',type:'item',components:[
-    {id:'status',type:'icon',source:'/status.svg'},
-  ]}], {componentStyle: () => ({imageVariants:[
-    {source:'/warning.svg',tint:0xff0000},
-    {source:'/ready.svg',tint:0xffffff},
-  ]})});
-  assert.ok(definitionOf(document,'p').elements.every(element => !Object.hasOwn(element,'tint')));
 });
 
 test('all standalone primitives retain structure identity, attributes, hierarchy and connection endpoints', () => {
@@ -1181,25 +1132,20 @@ test('percentage bar fractions use unrounded authored units', () => {
   }
 });
 
-test('authored frame sizes, overrides, offsets and insets share decimal normalization', () => {
+test('authored frame sizes, offsets and insets share decimal normalization', () => {
   const document = convertBlueprint([{id:'a',type:'item',size:1,padding:{top:.1},components:[
     {id:'title',type:'text',text:'PV',attrs:{x:.003},margin:{top:.235,left:.1,right:.144}},
-    {id:'icon',type:'icon',source:'/icon.svg',size:{width:'1.004999999999999999px',height:1},
+    {id:'icon',type:'icon',source:'/icon.svg',size:{width:'1.004999999999999999px',height:'10.075%'},
       attrs:{x:-.003},margin:{right:.022},placement:'right'},
     {id:'bar',type:'bar',size:{width:1,height:'0.024999999999999999px'}},
-  ]}], {componentStyle: (_item, component) => {
-    if (component.id === 'icon') return {frame:{height:'10.075%'},
-      imageVariants:[{source:'/variant.svg',frame:{height:'20.075%'}}]};
-    if (component.id === 'bar') return {inset:0};
-  }});
-  const [title,icon,variant,bar] = definitionOf(document,'a').elements;
+  ]}]);
+  const [title,icon,bar] = definitionOf(document,'a').elements.filter(isBaseElement);
   assert.equal(title.frame.inset.top,.34);
   assert.equal(title.frame.x,.03);
   assert.equal(icon.frame.width,1);
   assert.equal(icon.frame.height,'10.08%');
   assert.equal(icon.frame.x,-.03);
-  assert.equal(variant.frame.height,'20.08%');
-  assert.equal(bar.frame.heightFraction,.02);
+  assert.equal(bar.frame.heightFraction,.03);
   createDocumentCore(document).dispose();
 });
 
@@ -1339,7 +1285,7 @@ test('standalone image and rectangle element IDs match their primitive kinds and
   ]);
   assert.equal(definitionOf(document,'photo').elements[0].id,'image');
   assert.equal(definitionOf(document,'box').elements[0].id,'rect');
-  assert.deepEqual(definitionOf(document,'device').elements.map(e=>e.id),['icon','background']);
+  assert.deepEqual(definitionOf(document,'device').elements.filter(isBaseElement).map(e=>e.id),['icon','background']);
   const core=createDocumentCore(document);
   try{
     core.objects.update('photo',{elements:[{id:'image',asset:'/updated.png'}]});
@@ -1377,7 +1323,7 @@ test('asset/color variants share composition while effective values, and authore
     {id:'label',type:'text',text:'PV',tint:fill,style:{fontSize:12}},
   ]});
   const input=[item('a','edge','/edge.svg','#ff0000','#000000'),
-    item('b','inverter','/inverter.svg','#00ff00','#ffffff'),item('c','inverter','/inverter.svg','#00ff00','#ffffff')];
+    item('b','combiner','/combiner.svg','#00ff00','#ffffff'),item('c','combiner','/combiner.svg','#00ff00','#ffffff')];
   const original=structuredClone(input),document=convertBlueprint(input);
   const scene=new Map(document.appearance.layoutView.scene.map(row=>[row.ref,row]));
   assert.equal(scene.get('a').definition,'equipment');assert.equal(scene.get('b').definition,'equipment');
@@ -1385,7 +1331,7 @@ test('asset/color variants share composition while effective values, and authore
   const {elements}=scene.get('b').overrides;
   assert.deepEqual(elements.find(e=>e.id==='background'),{id:'background',fill:'#00ff00',border:{color:'#ffffff'}});
   const alias=elements.find(e=>e.id==='icon').asset;
-  assert.equal(document.appearance.assets[alias].source,'/inverter.svg');
+  assert.equal(document.appearance.assets[alias].source,'/combiner.svg');
   assert.equal(elements.find(e=>e.id==='icon').asset,alias);
   const core=createDocumentCore(document);
   try {
@@ -1433,7 +1379,7 @@ test('shared image templates omit every asset and use readable collision-safe na
   assert.equal(Object.hasOwn(document.appearance.definitions.edge.elements[0],'asset'),false);
   for(const [i,entry]of document.appearance.layoutView.scene.entries()){
     const expected=i<2?'edge':'edge2';
-    assert.deepEqual(entry.overrides,{elements:[{id:'icon',asset:expected}]});
+    assert.deepEqual(entry.overrides.elements.filter(isBaseElement),[{id:'icon',asset:expected}]);
   }
   createDocumentCore(document).dispose();
 });

@@ -8,7 +8,7 @@ const document = {
     palette: {primary: {base: '#bbbbbb'}},
     layoutView: {scene: [{ref: 'panel', elements: [
       {kind: 'rect', id: 'body', fill: {token:'primary.base'}},
-      ...(['device', 'loading', 'object', 'warning', 'wifi'] as const).map(name =>
+      ...(['device', 'loading', 'object', 'warning', 'wifi', 'cloud-alert', 'inverter-frame'] as const).map(name =>
         ({kind: 'image' as const, id: name, asset: `builtin:${name}`})),
       {kind: 'image', id: 'dynamic', asset: 'builtin:device'},
       {kind: 'text', id: 'label', text: '', alpha: 1,

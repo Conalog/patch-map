@@ -57,13 +57,10 @@ test('Pixi text style alpha contributes a bounded opacity multiplier',()=>{
   }
 });
 
-test('direct host text policy is validated, detached and restricted to supported fields',()=>{
-  const override={font:{size:{min:6,max:18},family:'ignored'},wrap:'char',overflow:'ellipsis',fontSize:99};
-  const result=blueprintText({},override);
+test('the converted font range is independent of the source range',()=>{
+  const style={autoFont:{min:6,max:18},wordWrap:true,breakWords:true,overflow:'ellipsis'};
+  const result=blueprintText(style);
   assert.deepEqual(result.policy,{font:{size:{min:6,max:18}},wrap:'char',overflow:'ellipsis'});
-  override.font.size.max=24;
+  style.autoFont.max=24;
   assert.equal(result.policy.font.size.max,18);
-  for(const invalid of [{font:{size:0}},{font:{size:{min:8,max:7}}},{wrap:'balance'},{overflow:'visible'}]) {
-    assert.throws(()=>blueprintText({},invalid),/Invalid componentStyle/);
-  }
 });

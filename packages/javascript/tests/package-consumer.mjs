@@ -85,7 +85,8 @@ test('installed tarball resolves declarations and runs in Node and Chromium', as
         page.waitForEvent('pageerror').then(error => { throw error; }),
       ]);
       await Promise.all([page.goto(browserUrl), result]);
-      await page.waitForFunction(() => new Set(window.patchMapImageSources).size >= 5);
+      const builtins = ['device', 'loading', 'object', 'warning', 'wifi', 'cloud-alert', 'inverter-frame'];
+      await page.waitForFunction(count => new Set(window.patchMapImageSources).size >= count, builtins.length);
       const imageDigests = await page.evaluate(async () => {
         const sources = [...new Set(window.patchMapImageSources)];
         return Promise.all(sources.map(async source => {
@@ -96,7 +97,7 @@ test('installed tarball resolves declarations and runs in Node and Chromium', as
         }));
       });
       const iconSource = new URL('../../../shared/assets/icons/', import.meta.url);
-      const expectedIcons = await Promise.all(['device', 'loading', 'object', 'warning', 'wifi'].map(async name =>
+      const expectedIcons = await Promise.all(builtins.map(async name =>
         createHash('sha256').update(await readFile(new URL(`${name}.svg`, iconSource))).digest('hex')));
       assert.deepEqual(imageDigests.sort(), expectedIcons.sort());
       assert.deepEqual(requests.filter(url => /\/icons\/|\/shared\/.*\.svg(?:[?#]|$)/.test(url)), []);

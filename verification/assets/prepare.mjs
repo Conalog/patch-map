@@ -10,6 +10,8 @@ import { ASSET_CATALOG, ASSET_PACKAGES, ASSET_SOURCE } from './catalog.mjs';
 const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url));
 const sourcePath = ASSET_SOURCE;
 const assetNames = ASSET_CATALOG.map((asset) => asset.name).sort();
+const flutterOutputs = ASSET_CATALOG.flatMap(({name, targets}) =>
+  typeof targets.flutter === 'string' ? [{name, path: targets.flutter}] : []);
 /** @param {Uint8Array} bytes */
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
@@ -115,8 +117,8 @@ export function prepareAssets({ root = repositoryRoot, packageName = 'all' } = {
     const previous = filesIn(root, target);
     /** @type {string[]} */
     const expected = [];
-    for (const asset of ASSET_CATALOG) {
-      const path = resolve(root, asset.targets.flutter);
+    for (const asset of flutterOutputs) {
+      const path = resolve(root, asset.path);
       expected.push(relative(target, path));
       writeChanged(root, path, assetBytes(assets, asset.name));
     }
@@ -126,12 +128,12 @@ export function prepareAssets({ root = repositoryRoot, packageName = 'all' } = {
 }
 
 export function verifyPreparedFlutterAssets(root = repositoryRoot) {
-  const assets = readSharedAssets(root);
+  const assets = readSharedAssets(root, 'flutter');
   const target = resolve(root, ASSET_PACKAGES.flutter, 'assets');
-  const expected = ASSET_CATALOG.map((asset) => relative(target, resolve(root, asset.targets.flutter))).sort();
+  const expected = flutterOutputs.map((asset) => relative(target, resolve(root, asset.path))).sort();
   if (JSON.stringify(filesIn(root, target)) !== JSON.stringify(expected)) throw new Error('Prepared Flutter asset inventory mismatch; run npm run assets:prepare');
-  for (const asset of ASSET_CATALOG) {
-    if (!readFileSync(resolve(root, asset.targets.flutter)).equals(assetBytes(assets, asset.name))) throw new Error(`Prepared asset drift: ${asset.name}`);
+  for (const asset of flutterOutputs) {
+    if (!readFileSync(resolve(root, asset.path)).equals(assetBytes(assets, asset.name))) throw new Error(`Prepared asset drift: ${asset.name}`);
   }
   return assets.size;
 }

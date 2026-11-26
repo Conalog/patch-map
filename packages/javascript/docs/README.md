@@ -128,18 +128,16 @@ to position its lines within the frame (see [Text elements](#text-elements)).
 The importer uses the `primary.light` palette token for connections and polylines
 whose source omits `style.color`. Set `palette.primary.light` to change that default.
 
-Hosts may supply `componentStyle(item, component, index)` to return optional sizing `bounds`, `inset`,
-partial `frame`, text options `font`, `wrap`, `overflow`, `fitAlign`, or
-`imageVariants`. The converter returns a v1 document directly. Converted element
-IDs normally use role names such as `background`, `bar`, `text` and `icon`, with
-numbered suffixes for repeated roles. Hosts can specify `elementId` on a component
-style and on each image variant. Variants accept `source` and a partial `frame`.
-The index is the component’s zero-based position in paint order. Explicit IDs
-take precedence over generated IDs and allow separate variants that share a source.
-Each object or grid cell can update its own elements using the stored IDs.
-Pixi aliases for the five built-in icons default to their `builtin:`
-references. The `resolveImage` import option can supply a custom source for
-an alias.
+Element layout, IDs and status image variants follow fixed conversion rules.
+An element ID uses its role such as `background`, `bar`, `text` or `icon`. When
+that role repeats, it uses `role:<encoded component ID>`, or `role:@<index>` for an
+unnamed component. The index starts at zero in paint order. An image variant
+appends `:image:<encoded source alias>` so two aliases can share an asset and still
+have separate frames. Each object or grid cell can update its own elements using
+the stored IDs.
+The importer applies the inverter label, bar and frame layout and prepares the
+status image variants. Pixi aliases for built-in icons default to their `builtin:`
+references. The `resolveImage` import option can supply a custom source for an alias.
 Runtime element patches take final color strings and v1 image references.
 The importer writes a source used once directly into its inline element or
 element override. When multiple serialized fields reference the same source,
@@ -166,8 +164,8 @@ viewer.objects.update('inverter-1', {elements: [
 ]});
 ```
 
-The installed package includes `builtin:object`, `builtin:device`,
-`builtin:loading`, `builtin:warning` and `builtin:wifi`. Image sources also
+The installed package includes `builtin:object`, `builtin:device`, `builtin:loading`,
+`builtin:warning`, `builtin:wifi`, `builtin:cloud-alert` and `builtin:inverter-frame`. Image sources also
 accept names in `appearance.assets`, HTTP(S) URLs, root-relative paths,
 image data URLs and blob URLs. A replacement appears once loaded.
 Images preserve their source pixel colors; image definitions and patches reject `tint`.

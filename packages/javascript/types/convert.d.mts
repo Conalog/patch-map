@@ -1,6 +1,6 @@
 import type {
-  ColorPalette, ElementFrame, FrameAlignment, FrameSize, Inset, ObjectDefinition, LineDefinition,
-  SceneEntry, StoredAppearance, StoredDocument, TextElement, TextOverflow, TextSize, TextWrap,
+  ColorPalette, FrameAlignment, Inset, ObjectDefinition, LineDefinition,
+  SceneEntry, StoredAppearance, StoredDocument,
 } from './document.mjs';
 import type {Bounds, Coordinate, StoredStructure} from './headless.mjs';
 
@@ -9,10 +9,6 @@ type BlueprintDimension = number | string | {unit: string; value: number};
 type BlueprintSize = BlueprintDimension | {width?: BlueprintDimension; height?: BlueprintDimension};
 type BlueprintSpacing = number | Inset;
 type BlueprintEndpoint = string | {id: string};
-
-export interface BlueprintImageSource {
-  src: string;
-}
 
 export interface BlueprintAttributes {
   x?: number | null;
@@ -74,27 +70,10 @@ export type BlueprintInput =
   | BlueprintChildren
   | {data: readonly BlueprintEntry[] | BlueprintChildren};
 
-export interface ComponentStyle extends Pick<TextElement, 'fitAlign'> {
-  /** Explicit ID of the element authored by this component. */
-  elementId?: string;
-  font?: {size: TextSize};
-  wrap?: TextWrap;
-  overflow?: TextOverflow;
-  bounds?: Partial<Bounds>;
-  inset?: BlueprintSpacing;
-  frame?: ElementFrame<FrameSize | 'auto'>;
-  imageVariants?: readonly {
-    source: string | BlueprintImageSource;
-    frame?: ElementFrame;
-    elementId?: string;
-  }[];
-}
-
 export interface ConvertOptions {
   /** Extends or overrides the built-in colors written to the document palette. */
   palette?: ColorPalette;
   resolveImage?: (key: string) => string | null | undefined;
-  componentStyle?: (item: BlueprintItem, component: BlueprintComponent, index: number) => ComponentStyle | null | undefined;
 }
 
 export interface ConvertedDocument extends StoredDocument {

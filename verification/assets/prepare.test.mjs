@@ -18,7 +18,7 @@ test('fresh preparation copies exact bytes, keeps canonical files intact and ski
   prepareAssets({ root });
   assert.equal(verifyPreparedFlutterAssets(root), 9);
   assert.deepEqual(readSharedAssets(root), before);
-  const generated = [...before.keys()].map((name) => join(root, 'packages/flutter/assets', name));
+  const generated = [...readSharedAssets(root, 'flutter').keys()].map((name) => join(root, 'packages/flutter/assets', name));
   generated.push(join(root, 'packages/javascript/docs/assets/fira-code-6.2-license.txt'));
   const times = generated.map((path) => statSync(path, { bigint: true }).mtimeNs);
   prepareAssets({ root });
@@ -58,9 +58,9 @@ test('JavaScript reads only consumed inputs while complete and Flutter checks re
       const root = fixture(t), path = join(root, 'shared/assets/fonts', name);
       if (missing) rmSync(path);
       else writeFileSync(path, 'corrupt');
-      assert.equal(prepareAssets({ root, packageName: 'javascript' }).assets, 7);
+      assert.equal(prepareAssets({ root, packageName: 'javascript' }).assets, 9);
       const selected = readSharedAssets(root, 'javascript');
-      assert.equal(selected.size, 7);
+      assert.equal(selected.size, 9);
       assert.equal(selected.has(`fonts/${name}`), false);
       assert.throws(() => readSharedAssets(root));
       assert.throws(() => prepareAssets({ root, packageName: 'flutter' }));
@@ -74,7 +74,7 @@ test('JavaScript validates its WOFF2 format without requiring Dart native source
   const font = readFileSync(path);
   font[font.length - 1] ^= 1;
   writeFileSync(path, font);
-  assert.equal(prepareAssets({ root, packageName: 'javascript' }).assets, 7);
+  assert.equal(prepareAssets({ root, packageName: 'javascript' }).assets, 9);
   assert.throws(() => readSharedAssets(root), /provenance drift/u);
   assert.throws(() => prepareAssets({ root, packageName: 'flutter' }), /provenance drift/u);
   for (const invalid of ['corrupt', 'wOF']) {

@@ -521,7 +521,7 @@ export async function verifyConvertedStructureObjects(page) {
 export async function verifyConvertedVariants(page) {
   const svg=color=>'data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="${color}"/></svg>`);
   const source=id=>svg(id==='edge'?'#ff0000':'#00ff00');
-  const doc=convertBlueprint(['edge','inverter','inverter'].map((display,i)=>({id:String(i),type:'item',attrs:{display,x:10+i*60,y:10},size:40,components:[
+  const doc=convertBlueprint(['edge','combiner','combiner'].map((display,i)=>({id:String(i),type:'item',attrs:{display,x:10+i*60,y:10},size:40,components:[
     {type:'background',source:{type:'rect',fill:i===0?'#ff0000':'#00ff00'}},
     {type:'icon',source:source(display),size:20},
   ]})));

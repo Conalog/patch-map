@@ -55,7 +55,7 @@
 
 ## 두 뷰의 표현
 
-`appearance` 바로 아래에 `assets`, `palette`, `definitions`, `layoutView`, `treeView`를 둘 수 있다. 표현은 구조 ID를 `ref`로 참조한다. `definition`은 공유 정의의 이름 문자열만 받는다. 공유하지 않는 객체는 `elements`를 직접 작성하고, 결선은 `kind: 'line'`과 스타일을 직접 작성한다. 객체 정의는 순서 있는 `elements`에 `rect`, `text`, `image`를 조합한다. 몸체와 값 막대 모두 `rect`를 사용한다. 외부 이미지는 직접 URL을 적거나 이름을 통해 `assets[name].source`를 참조한다. 내장 SVG는 `image.asset`에 `builtin:object`, `builtin:device`, `builtin:loading`, `builtin:warning`, `builtin:wifi`를 지정한다.
+`appearance` 바로 아래에 `assets`, `palette`, `definitions`, `layoutView`, `treeView`를 둘 수 있다. 표현은 구조 ID를 `ref`로 참조한다. `definition`은 공유 정의의 이름 문자열만 받는다. 공유하지 않는 객체는 `elements`를 직접 작성하고, 결선은 `kind: 'line'`과 스타일을 직접 작성한다. 객체 정의는 순서 있는 `elements`에 `rect`, `text`, `image`를 조합한다. 몸체와 값 막대 모두 `rect`를 사용한다. 외부 이미지는 직접 URL을 적거나 이름을 통해 `assets[name].source`를 참조한다. 내장 SVG는 `image.asset`에 `builtin:object`, `builtin:device`, `builtin:loading`, `builtin:warning`, `builtin:wifi`, `builtin:cloud-alert`, `builtin:inverter-frame`을 지정한다.
 
 ```js
 const panel = {elements: [
@@ -136,7 +136,7 @@ Pixi 변환기는 `primary.light/base/dark`, `gray.base/dark`, `red.base`, `blac
 
 변환기의 `type:'polyline'` 입력은 로컬 `points`에 항목과 부모의 이동·회전을 적용해 도면 좌표를 만든다. 순서와 표시 여부를 보존하며 결선과 같은 방법으로 인라인 선 스타일을 쓰거나 공통 정의를 참조한다.
 
-변환된 스트링 결선은 `attributes.display:'string'`을 유지하고 `attributes.color`와 `attributes.parent`를 생략한다. 선 색은 appearance에 저장하며 원본 부모 참조는 hierarchy를 생성할 때 사용한다. 결선의 일반 속성도 구조 조회에서 읽으며, 변환기는 위치·각도·alpha·label을 속성에서 제거하고 나머지 metadata를 풀어 보존한다. 독립 사각형과 텍스트의 `attributes.display`는 각각 `rect`, `text`로 저장한다. 값이 없는 `attributes`는 저장하지 않는다. 독립 이미지의 요소 ID는 `image`, 독립 사각형의 요소 ID는 `rect`이며 객체 내부의 `icon`, `background` 역할은 유지한다. 변환기는 v1 문서를 직접 반환한다. 서비스는 필요한 요소에 `componentStyle`의 `elementId`를 지정하고, 갱신 시 도면에 저장된 이 ID를 사용한다.
+변환된 스트링 결선은 `attributes.display:'string'`을 유지하고 `attributes.color`와 `attributes.parent`를 생략한다. 선 색은 appearance에 저장하며 원본 부모 참조는 hierarchy를 생성할 때 사용한다. 결선의 일반 속성도 구조 조회에서 읽으며, 변환기는 위치·각도·alpha·label을 속성에서 제거하고 나머지 metadata를 풀어 보존한다. 독립 사각형과 텍스트의 `attributes.display`는 각각 `rect`, `text`로 저장한다. 값이 없는 `attributes`는 저장하지 않는다. 독립 이미지의 요소 ID는 `image`, 독립 사각형의 요소 ID는 `rect`이며 객체 내부의 `icon`, `background` 역할은 유지한다. 변환기는 v1 문서를 직접 반환한다. 요소 ID와 인버터 배치, 상태 이미지 변형은 변환기의 고정 규칙으로 결정한다. 반복 역할은 `role:<URL 인코딩한 컴포넌트 ID>`를 쓰고, 이름이 없으면 `role:@<그리기 순서>`를 쓴다. 순서는 0부터 센다. 이미지 변형은 요소 ID 뒤에 `:image:<URL 인코딩한 원본 별칭>`을 붙인다. 서비스는 도면에 저장된 요소 ID로 갱신 대상을 찾는다.
 
 공유 객체 정의 이름은 `edge`, `combiner`, `inverter`, `panel`처럼 원본 분류를 우선하고 분류가 없으면 도형 종류를 쓴다. 같은 이름의 서로 다른 표현은 숫자 접미사로 구분한다. 서로 다른 분류가 같은 표현을 공유하면 공통 `equipment` 또는 `object` 이름을 쓰며 공유 자체는 유지한다. 정의 이름은 객체 ID가 아니다.
 
