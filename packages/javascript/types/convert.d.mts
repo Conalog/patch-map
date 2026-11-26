@@ -73,7 +73,6 @@ export type BlueprintInput =
 export interface ConvertOptions {
   /** Extends or overrides the built-in colors written to the document palette. */
   palette?: ColorPalette;
-  resolveImage?: (key: string) => string | null | undefined;
 }
 
 export interface ConvertedDocument extends StoredDocument {

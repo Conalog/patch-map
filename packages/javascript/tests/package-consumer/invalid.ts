@@ -1,6 +1,10 @@
 import type {ImageElement, TextElement, Viewer, StoredDocument} from '@conalog/patch-map';
+import {convertBlueprint} from '@conalog/patch-map/convert';
 
 declare const viewer: Viewer;
+
+// @ts-expect-error Image URLs come from the blueprint or the shared icon catalog.
+convertBlueprint([], {resolveImage: () => '/images/warning.svg'});
 
 // @ts-expect-error The v1 transparency field is alpha.
 const oldText: TextElement = {id: 'label', kind: 'text', opacity: .5};

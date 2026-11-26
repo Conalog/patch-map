@@ -16,7 +16,6 @@ import {BlueprintPercentage, blueprintFrame, blueprintRotation, normalizeBluepri
 import {blueprintText, blueprintTextColor} from './blueprint-text.mjs';
 import {inverterWiringNodes} from './blueprint-wiring.mjs';
 import {allocateHierarchyId} from './hierarchy-id.mjs';
-import {isImageSource} from './image-source.mjs';
 import {readPolylinePoints} from './structure.mjs';
 
 export {resolveBlueprintImage};
@@ -201,12 +200,6 @@ export function convertBlueprint(data, options = {}) {
   function storedColor(value, token = colorToken(value)) {
     return colors.has(token) ? {token} : resolvedColor(value, token);
   }
-  function imageUrl(source) {
-    const key = sourceKey(source);
-    if (typeof key !== 'string') return null;
-    const url = options.resolveImage?.(key) ?? resolveBlueprintImage(key);
-    return isImageSource(url) ? url : null;
-  }
   function reserve(id) {
     if (typeof id !== 'string' || !id || ids.has(id)) fail(id, 'id', 'duplicate or invalid ID');
     ids.add(id);
@@ -304,7 +297,7 @@ export function convertBlueprint(data, options = {}) {
       if (!(compareConversionDecimals(componentAlpha,0) >= 0)) fail(id, 'alpha', 'invalid number');
       if (compareConversionDecimals(componentAlpha,1) > 0) fail(id, 'alpha', 'expected alpha at most 1');
       const addImage = (source, variant) => {
-        const asset = imageUrl(source);
+        const asset = resolveBlueprintImage(sourceKey(source));
         const dynamic = component.type === 'icon' && !variant;
         if (!asset && !dynamic) return;
         const visible = Boolean(asset) && !variant && component.show !== false;

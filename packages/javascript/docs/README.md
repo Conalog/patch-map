@@ -52,7 +52,6 @@ import {createViewer} from '@conalog/patch-map';
 
 const document = convertBlueprint(blueprint, {
   palette: {primary: {base: '#1875bb'}},
-  resolveImage: key => key === 'equipment' ? '/icons/equipment.svg' : key,
 });
 const viewer = createViewer(host, {document, view: 'layoutView'});
 await viewer.ready;
@@ -138,8 +137,8 @@ the stored IDs.
 The importer applies the inverter label, bar and frame layout and prepares the
 status image variants. The converter resolves standard PlantMap aliases to the
 file-service SVG URLs and writes those URLs into the v1 document. Hosts can use
-`resolveBlueprintImage(key)` from `/convert` to look up the same URL. The
-`resolveImage` import option can supply a custom source for an alias.
+`resolveBlueprintImage(key)` from `/convert` to look up the same URL. For
+custom images, put the URL in the legacy `source` field as a string or `{src}`.
 Runtime element patches take final color strings and v1 image references.
 The importer writes a source used once directly into its inline element or
 element override. When multiple serialized fields reference the same source,

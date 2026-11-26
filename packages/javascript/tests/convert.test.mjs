@@ -759,20 +759,19 @@ test('equal definitions share while keeping per-object element values independen
 test('fixed inverter image variants preserve layout and switch independently even when two aliases share an asset', () => {
   const input = [{id:'device', type:'item', size:40, attrs:{display:'inverter'}, components:[
     {type:'background', source:{fill:'white'}},
-    {type:'icon', source:'/normal.svg', size:12},
+    {type:'icon', source:'cloud_alert', size:12},
   ]}];
-  const document = convertBlueprint(input, {
-    resolveImage: key => key === 'warning' || key === 'loading' ? '/shared.svg' : undefined,
-  });
+  const document = convertBlueprint(input);
   assert.deepEqual(Object.keys(document).sort(), ['appearance','schemaVersion','structure']);
   const core = createDocumentCore(document);
   try {
     const values = core.elementValues('device');
     const [loading, warning] = [values['icon:image:loading'], values['icon:image:warning']];
+    const cloudAlert = values['icon:image:cloudAlert'];
     assert.equal(values['background:image:inverterFrame'].asset, resolveBlueprintImage('inverter_frame'));
-    assert.equal(values['icon:image:cloudAlert'].asset, resolveBlueprintImage('cloud_alert'));
+    assert.equal(cloudAlert.asset, values.icon.asset);
+    assert.equal(document.appearance.assets[cloudAlert.asset].source, resolveBlueprintImage('cloud_alert'));
     assert.equal(values.icon.frame.width,12);
-    assert.equal(loading.asset, warning.asset);
     assert.equal(loading.frame.width,28);
     assert.equal(warning.frame.width,28);
     assert.notDeepEqual(loading.frame.inset,warning.frame.inset);
@@ -800,21 +799,20 @@ test('repeated roles get stable IDs for named and unnamed components in paint or
   assert.ok(elements.every(({id})=>!id.endsWith(':image:warning')));
 });
 
-test('conversion omits unresolved images and accepts reserved-looking alias keys', () => {
+test('conversion omits unresolved backgrounds and keeps unresolved icons hidden with status variants', () => {
   const input = [{id:'a',type:'item',components:[
     {type:'background',source:'unresolved'},
     {type:'icon',source:'__proto__'},
   ]}];
-  const result = convertBlueprint(input, {
-    resolveImage: key => ({['__proto__']:'/primary.svg', loading:'unresolved'})[key],
-  });
+  const result = convertBlueprint(input);
   const core = createDocumentCore(result);
   try {
     assert.deepEqual(core.binding('a').elements.filter(isBaseElement).map(({id,asset}) => [id,asset]),[
-      ['icon','/primary.svg'],
+      ['icon',resolveBlueprintImage('object')],
     ]);
     const values = core.elementValues('a');
-    assert.equal(values['icon:image:loading'],undefined);
+    assert.equal(values.icon.visible,false);
+    assert.equal(values['icon:image:loading'].asset,resolveBlueprintImage('loading'));
     assert.equal(values['icon:image:warning'].asset,resolveBlueprintImage('warning'));
   } finally { core.dispose(); }
 });
@@ -829,22 +827,20 @@ test('equivalent rectangle alpha shares a definition regardless of its source', 
 });
 
 test('conversion registers only shared image sources, including authored fallback references', () => {
+  const sharedUrl = '/shared.svg';
   const input = [
     {id: 'plan', type: 'image', source: 'https://example.test/plan.png'},
     {id: 'panel', type: 'grid', cells: [[1, 1]], item: {components: [
       {type: 'background', source: '/panel.png'},
-      {type: 'icon', source: 'primary'},
+      {type: 'icon', source: sharedUrl},
     ]}},
     {id: 'second-panel', type: 'grid', cells: [[1, 1]], item: {components: [
       {id: 'another-bg', type: 'background', source: '/panel.png'},
-      {id: 'another-icon', type: 'icon', source: 'primary'},
+      {id: 'another-icon', type: 'icon', source: sharedUrl},
     ]}},
-    {id: 'inverter', type: 'item', components: [{type: 'background', source: 'secondary'}]},
+    {id: 'inverter', type: 'item', components: [{type: 'background', source: {src: sharedUrl}}]},
   ];
-  const sharedUrl = '/shared.svg';
-  const document = convertBlueprint(input, {
-    resolveImage: key => ['primary', 'secondary'].includes(key) ? sharedUrl : undefined,
-  });
+  const document = convertBlueprint(input);
   const assets = new Map(Object.entries(document.appearance.assets).map(([name,{source}]) => [source,name]));
   const name = assets.get(sharedUrl), panelAsset = assets.get('/panel.png');
   assert.deepEqual(document.appearance.assets, {
@@ -986,13 +982,6 @@ test('all catalog names and legacy aliases resolve to the uploaded SVGs', () => 
     assert.equal(resolveBlueprintImage('wiringMppt'),resolveBlueprintImage('mppt'));
     assert.equal(resolveBlueprintImage('wiringString'),resolveBlueprintImage('string'));
   } finally {core.dispose();}
-
-  const override = convertBlueprint(input, {resolveImage: name => `/custom/${name}.svg`});
-  const custom = createDocumentCore(override);
-  try {
-    const asset = custom.objects.get('device').appearance.elements[0].asset;
-    assert.equal(override.appearance.assets[asset]?.source ?? asset,'/custom/device.svg');
-  } finally {custom.dispose();}
 });
 
 test('legacy images retain source colors and ignore invalid tint names', () => {
