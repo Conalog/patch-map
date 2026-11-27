@@ -76,8 +76,10 @@ async function run() {
     }
     const focus = viewer.camera.fit(selected);
     if (selected[0] !== 'panel' || focus.status !== 'applied') throw new Error('Selection fit failed');
-    const rotation = await viewer.camera.rotateTo(90, {animate: false}).finished;
-    if (rotation.status !== 'completed' || rotation.angle !== 90) throw new Error('Rotation did not complete');
+    const raw = await viewer.camera.rotateTo(710, {animate: false}).finished;
+    if (raw.status !== 'completed' || raw.angle !== 710) throw new Error('Raw rotation lost full turns');
+    const rotation = await viewer.camera.rotateTo(10, {path: 'clockwise', animate: false}).finished;
+    if (rotation.status !== 'completed' || rotation.angle !== 10) throw new Error('Directed rotation did not normalize');
   } finally {
     viewer.dispose();
   }

@@ -248,7 +248,7 @@ export function createViewport(options = {}, {bounds, request, alive}) {
     if (input.animate !== undefined && typeof input.animate !== 'boolean') throw new TypeError('INVALID_CAMERA_ANIMATION');
     return input.animate ?? animationEnabled;
   }
-  function launch(next, enabled, {durationMs = 250, normalizeOnComplete = false, resolve, anchor, fit = false} = {}) {
+  function launch(next, enabled, {durationMs = 250, normalizeRotation = false, resolve, anchor, fit = false} = {}) {
     const to = {...destination(), ...next};
     for (const key of fields) finite(to[key], 'VIEWPORT');
     validateTransform(pending, to);
@@ -278,7 +278,7 @@ export function createViewport(options = {}, {bounds, request, alive}) {
     }
     const current = {to, fromPoint, toPoint, fit, fitPath: path, fromZoom: pending.zoom, fromAngle: pending.angle,
       start: retargeting ? frameTime : null, durationMs: fit ? fitDurationMs(pending.zoom, to.zoom) : durationMs,
-      normalizeOnComplete, resolve, anchor: anchor && [...anchor], final: immediate};
+      normalizeRotation, resolve, anchor: anchor && [...anchor], final: immediate};
     animation = current;
     if (immediate) apply(to, false);
     request();
@@ -432,13 +432,13 @@ export function createViewport(options = {}, {bounds, request, alive}) {
       check(); finite(angle, 'ROTATION');
       if (!input || typeof input !== 'object') throw new TypeError('INVALID_ROTATION_ANIMATION');
       const enabled = animationChoice(input);
-      const {durationMs = 250, path = 'raw', normalizeOnComplete = false} = input;
+      const {durationMs = 250, path = 'raw'} = input;
       if (finite(durationMs, 'ROTATION_DURATION') < 0) throw new RangeError('INVALID_ROTATION_DURATION');
       if (!['raw', 'clockwise', 'counterclockwise', 'shortest'].includes(path)) throw new TypeError('INVALID_ROTATION_PATH');
-      if (typeof normalizeOnComplete !== 'boolean') throw new TypeError('INVALID_ROTATION_NORMALIZE');
+      const directed = path !== 'raw';
       let target = angle;
       const view = destination();
-      if (path !== 'raw') {
+      if (directed) {
         const clockwise = bearing(bearing(angle) - bearing(pending.angle));
         const delta = path === 'clockwise' ? clockwise : path === 'counterclockwise'
           ? (clockwise === 0 ? 0 : clockwise - 360) : (clockwise > 180 ? clockwise - 360 : clockwise);
@@ -454,7 +454,7 @@ export function createViewport(options = {}, {bounds, request, alive}) {
       const finished = new Promise(complete => { resolve = complete; });
       const rawBasis = !sized && !preserveFirstCenter && !deferredFit && !firstRawBasis ? {...pending} : null;
       const {current} = launch(centered(view, center(view), view.zoom, target), enabled,
-        {durationMs, normalizeOnComplete, resolve});
+        {durationMs, normalizeRotation: directed, resolve});
       if (rawBasis) firstRawBasis = rawBasis;
       return Object.freeze({finished, cancel() { return animation === current && stopAnimation(); }});
     },
@@ -576,7 +576,7 @@ export function createViewport(options = {}, {bounds, request, alive}) {
       if (animation?.final && fields.every(key => view[key] === animation.to[key])) {
         const complete = animation;
         animation = null;
-        if (complete.normalizeOnComplete) {
+        if (complete.normalizeRotation) {
           pending.angle = bearing(pending.angle);
           submitted.angle = bearing(submitted.angle);
         }

@@ -222,7 +222,7 @@ test('invalid values and overflow leave pending state, requests, and active anim
     () => camera.fit(undefined, {padding: -1}), () => camera.fit(undefined, {padding: [1, Infinity]}),
     () => model.resize(-1, 1), () => model.setCamera({pan: {x: 0, y: NaN}, zoom: 1}),
     () => camera.rotateBy(NaN - model.pending.angle), () => camera.rotateTo(20, {durationMs: -1}),
-    () => camera.rotateTo(20, {path: 'bad'}), () => camera.rotateTo(20, {normalizeOnComplete: 1}),
+    () => camera.rotateTo(20, {path: 'bad'}),
   ]) {
     assert.throws(action);
     assert.deepEqual(model.pending, before);
@@ -252,19 +252,20 @@ test('animation uses existing advance loop and finishes only after final submiss
   assert.equal(handle.cancel(), false);
 });
 
-test('directed paths retain turns, tie clockwise, and normalize only after submission', async t => {
+test('directed paths normalize only after submission and raw paths retain turns', async t => {
   const {model, publish, camera} = fixture(t);
-  const cases = [[350, 10, 'clockwise', 370], [10, 350, 'counterclockwise', -10],
-    [810, 0, 'shortest', 720], [0, -180, 'shortest', 180], [0, 720, 'raw', 720],
-    [360, 0, 'clockwise', 360]];
-  for (const [from, target, path, expected] of cases) {
+  const cases = [[350, 10, 'clockwise', 370, 10], [10, 350, 'counterclockwise', -10, 350],
+    [810, 0, 'shortest', 720, 0], [0, -180, 'shortest', 180, 180],
+    [360, 0, 'clockwise', 360, 0], [0, 720, 'raw', 720, 720],
+    [0, -450, undefined, -450, -450]];
+  for (const [from, target, path, submitted, completed] of cases) {
     camera.rotateBy(from - model.pending.angle);
-    const handle = camera.rotateTo(target, {path, durationMs: 0, normalizeOnComplete: true});
-    assert.equal(model.pending.angle, expected);
+    const handle = camera.rotateTo(target, {path, durationMs: 0});
+    assert.equal(model.pending.angle, submitted);
     publish();
-    const normalized = ((expected % 360) + 360) % 360;
-    assert.deepEqual(await handle.finished, {status: 'completed', angle: normalized});
-    assert.equal(model.pending.angle, normalized);
+    assert.deepEqual(await handle.finished, {status: 'completed', angle: completed});
+    assert.equal(model.pending.angle, completed);
+    assert.equal(camera.getState().rotation, completed);
   }
   camera.rotateBy(Number.MAX_VALUE - model.pending.angle);
   assert.throws(() => camera.rotateTo(0, {path: 'shortest'}), RangeError);
@@ -344,7 +345,8 @@ test('settled notifications wait for animation completion and normalize first', 
   model.resize(800, 600); publish();
   const angles = [];
   model.onSettled(() => angles.push(model.pending.angle));
-  const handle = camera.rotateTo(720, {normalizeOnComplete: true});
+  camera.rotateBy(630, {animate: false}); publish();
+  const handle = camera.rotateTo(0, {path: 'clockwise'});
   model.advance(0); model.advance(125); publish();
   t.mock.timers.tick(500); assert.deepEqual(angles, []);
   model.advance(250); publish();
@@ -370,7 +372,8 @@ test('dispose resolves outstanding animate, clears timers and rejects every publ
 
 test('failed submission cancels at current unnormalized angle with failed status', async t => {
   const {model, camera} = fixture(t);
-  const handle = camera.rotateTo(720, {durationMs: 0, normalizeOnComplete: true});
+  camera.rotateBy(630);
+  const handle = camera.rotateTo(0, {path: 'clockwise', durationMs: 0});
   model.dispose('failed');
   assert.deepEqual(await handle.finished, {status: 'failed', angle: 720});
 });
@@ -755,7 +758,8 @@ test('turning animation off finishes its destination and handle after submission
   const {model, camera, publish} = smooth(t);
   const angles = [];
   model.onSettled(() => angles.push(model.pending.angle));
-  const handle = camera.rotateTo(720, {normalizeOnComplete: true});
+  camera.rotateBy(630, {animate: false}); publish();
+  const handle = camera.rotateTo(0, {path: 'clockwise'});
   model.advance(0); model.advance(100); publish();
   camera.configure({animate: false});
   assert.equal(model.pending.angle, 720);
@@ -844,13 +848,13 @@ test('invalid animation controls reject atomically without interrupting a camera
   }
 });
 
-test('pre-size rotateTo preserves the raw camera center and finalizes its resized normalized target', async t => {
+test('pre-size raw rotation preserves its camera center and full turns on resize', async t => {
   for (const angle of [90, 720]) {
     const view = fixture(t, {initialCamera: {pan: {x: 0, y: 0}, zoom: 1}});
-    const handle = view.camera.rotateTo(angle, {animate: true, durationMs: 0, normalizeOnComplete: true});
+    const handle = view.camera.rotateTo(angle, {animate: true, durationMs: 0});
     view.model.resize(800, 600); view.publish();
     close(view.camera.getState().center[0], 400); close(view.camera.getState().center[1], 300);
-    assert.deepEqual(await handle.finished, {status: 'completed', angle: angle % 360});
+    assert.deepEqual(await handle.finished, {status: 'completed', angle});
     assert.equal(view.model.animating, false);
   }
 });
@@ -934,7 +938,7 @@ test('stopping at the already submitted pose still settles the cancelled viewpor
 
 test('pre-size rotation handle adopts initial v1 auto fit and completes on its first fitted submission', async t => {
   const view = fixture(t, {camera: {animate: true}});
-  const handle = view.camera.rotateTo(90, {normalizeOnComplete: true});
+  const handle = view.camera.rotateTo(90, {path: 'clockwise'});
   view.model.resize(800, 600); view.publish();
   assert.equal(view.model.animating, false);
   assert.deepEqual(await handle.finished, {status: 'completed', angle: 90});
@@ -946,7 +950,8 @@ test('pre-size rotation handle adopts initial v1 auto fit and completes on its f
 test('a submitted zero-host placeholder remains initialization until the first measured size', async t => {
   const view = fixture(t, {camera: {animate: true}});
   view.model.resize(0, 0); view.publish();
-  const handle = view.camera.rotateTo(450, {normalizeOnComplete: true});
+  view.camera.rotateBy(360, {animate: false}); view.publish();
+  const handle = view.camera.rotateTo(90, {path: 'clockwise'});
   assert.equal(view.model.pending.angle, 450);
   view.model.advance(0); view.model.advance(125);
   assert.equal(view.model.pending.angle, 450);

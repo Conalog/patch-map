@@ -65,6 +65,7 @@
 |D59|`convertBlueprint`는 원본 도면만 받고 기본 팔레트를 저장한다. 저장할 색은 변환 뒤 문서 팔레트에서 바꾸고 뷰별 색은 `createViewer`의 `palette`로 지정한다.|2026-11-26 사용자 요청. D56·D58의 변환 팔레트 옵션을 제거한다. [색상 팔레트 계약](STORAGE-V1.md#색상-팔레트)|
 |D60|직사각형·이미지의 `frame.heightFraction` 변경은 SDK에서 200ms quadratic ease-out으로 고정한다. `createViewer`의 지속 시간 옵션을 제거하고 `animate: false`는 갱신 행에 계속 허용한다.|2026-11-26 사용자 요청. [JavaScript 갱신 계약](../../packages/javascript/docs/README.md)|
 |D61|`createViewer`의 `selectionOutlineColor`는 직접 색이나 도면 팔레트 참조를 받는다. 참조는 같은 뷰어의 팔레트 덮어쓰기를 적용한다.|2026-11-26 사용자 요청. [JavaScript 선택 계약](../../packages/javascript/docs/README.md)|
+|D62|`rotateTo`의 방향 지정 경로는 완료 후 각도를 `[0, 360)` 범위로 정리한다. 기본 `raw` 경로는 요청한 각도를 보존한다.|2026-11-27 사용자 요청. [뷰어 인터페이스](VIEWER-API-PROPOSAL.md)|
 
 ## 중복/문맥 손실 정정
 

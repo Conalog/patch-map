@@ -87,7 +87,6 @@ export type CameraTargetResult =
 export interface RotationOptions extends AnimationOptions {
   path?: 'raw' | 'clockwise' | 'counterclockwise' | 'shortest';
   durationMs?: number;
-  normalizeOnComplete?: boolean;
 }
 
 export interface RotationHandle {
