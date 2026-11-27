@@ -62,7 +62,15 @@ async function run() {
       throw new Error('Unexpected state from installed viewer');
     }
 
-    viewer.selection.set(['panel']);
+    const listenerFailure = new Error('test listener failed');
+    const observerFailures: unknown[] = [];
+    viewer.on('listenererror', ({event, error}) => {
+      if (event === 'selectionchange') observerFailures.push(error);
+    });
+    viewer.on('selectionchange', () => { throw listenerFailure; });
+    if (!viewer.selection.set(['panel']) || observerFailures[0] !== listenerFailure) {
+      throw new Error('Expected a successful selection and a reported listener failure');
+    }
     const focus = viewer.camera.fit(selected);
     if (selected[0] !== 'panel' || focus.status !== 'applied') throw new Error('Selection fit failed');
     const rotation = await viewer.camera.rotateTo(90, {animate: false}).finished;

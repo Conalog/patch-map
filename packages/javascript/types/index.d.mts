@@ -193,4 +193,5 @@ export interface ViewerEvents {
   tooltip: PointerSample & Readonly<{phase: 'show' | 'move' | 'hide' | 'pin'; pinned: boolean}>;
   camerasettled: {camera: CameraPose; screenBounds: [left: number, top: number, right: number, bottom: number]};
   error: Error;
+  listenererror: Readonly<{event: Exclude<keyof ViewerEvents, 'listenererror'>; error: unknown}>;
 }

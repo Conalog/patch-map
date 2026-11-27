@@ -1,5 +1,5 @@
 import {createViewport} from './viewport.mjs';
-import {createViewerSignal} from './viewer-signal.mjs';
+import {createViewerListenerBoundary, createViewerSignal} from './viewer-signal.mjs';
 import {intersectsLabelWindow, labelWindow} from './camera-geometry.mjs';
 import {readElementValues, readObjectGeometry} from './geometry-reader.mjs';
 import * as THREE from 'three';
@@ -206,6 +206,7 @@ export function mountViewer(container, options = {}, diagnostics) {
   const picker = createSelectionPicker(pickOrder, () => publishedAt, heightAnimationMs);
   const clicks = createViewerSignal();
   const errors = createViewerSignal();
+  const publicListeners = createViewerListenerBoundary();
   const pointer = createSelectionPointer({interaction, selection, view: () => published, picker,
     onClick(event) { if (clicks.observed) clicks.emit(Object.freeze(event)); },
     pan(dx, dy) { viewport.dragPanBy([dx, dy]); },
@@ -284,6 +285,7 @@ export function mountViewer(container, options = {}, diagnostics) {
       if (error && stats.frames > 0) errors.emit(error);
     } finally {
       errors.clear();
+      publicListeners.clear();
     }
   }
 
@@ -1103,6 +1105,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     tooltip: pointer.api.onTooltip,
     camerasettled: viewport.onSettled,
     error: errors.subscribe,
+    listenererror: publicListeners.subscribe,
   };
   const handle = {
     objects: core.objects,
@@ -1120,7 +1123,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     on(type, listener) {
       if (stats.disposed) throw new Error('DISPOSED');
       if (typeof type !== 'string' || !Object.hasOwn(subscriptions, type) || typeof listener !== 'function') throw new TypeError('INVALID_VIEWER_SUBSCRIPTION');
-      return subscriptions[type](listener);
+      return subscriptions[type](publicListeners.wrap(type, listener));
     },
     ready,
     dispose() { dispose(); },

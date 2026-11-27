@@ -1,8 +1,82 @@
 import assert from 'node:assert/strict';
 
+export async function verifyViewerListenerFailures(page) {
+  await page.evaluate(async () => {
+    const {createViewer} = await import('/src/index.mjs');
+    const host = document.body.appendChild(document.createElement('div'));
+    host.id = 'listener-boundary';
+    host.style.cssText = 'position:fixed;top:0;left:0;width:200px;height:100px;z-index:100';
+    const structure = ['a', 'b', 'decoration'].map((id, index) => ({
+      id, kind: 'object', placement: {x: 45 * index, y: 0}, bounds: {width: 40, height: 60},
+    }));
+    const scene = structure.map(({id}) => ({ref: id, selectable: id !== 'decoration',
+      elements: [{id: 'body', kind: 'rect', fill: '#0055ff'}]}));
+    const viewer = createViewer(host, {backend: window.patchmapBackend, pixelRatio: 1,
+      document: {schemaVersion: 1, structure, appearance: {layoutView: {scene}}}});
+    window.listenerBoundary = {host, viewer};
+    await viewer.ready;
+  });
+  try {
+    const canvas = page.locator('#listener-boundary canvas');
+    const before = await canvas.screenshot();
+    const result = await page.evaluate(async () => {
+      const {viewer} = window.listenerBoundary;
+      const reports = [], deliveries = [], fatal = [], logs = [];
+      const oldLog = console.error;
+      console.error = (message, error) => {
+        logs.push([message, error.message]);
+        throw new Error('reporter unavailable');
+      };
+      try {
+        viewer.on('error', error => fatal.push(error.message));
+        viewer.on('listenererror', ({event, error}) => reports.push([event, error.message]));
+        viewer.on('listenererror', () => { throw new Error('reporter failed'); });
+        const first = ({revision}) => {
+          deliveries.push('first:' + revision);
+          if (revision !== 1) return;
+          viewer.objects.update('b', {visible: false});
+          throw new Error('object listener failed');
+        };
+        const stop = viewer.on('objectschange', first);
+        viewer.on('objectschange', first);
+        viewer.on('objectschange', ({revision}) => deliveries.push('later:' + revision));
+        const visible = () => ['a', 'b'].map(id => viewer.objects.get(id).appearance.visible);
+        let invalid;
+        try {
+          viewer.objects.updateMany([{objectId: 'a', visible: false},
+            {objectId: 'b', elements: [{id: 'missing', fill: '#000000'}]}]);
+        } catch (error) { invalid = error.message; }
+        const rejected = {visible: visible(), deliveries: deliveries.length, reports: reports.length};
+        const accepted = viewer.objects.update('a', {visible: false});
+        stop();
+        viewer.on('selectionchange', async () => { throw new Error('async selection listener failed'); });
+        const toggled = viewer.selection.toggle(['a']);
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return {invalid, rejected, accepted, visible: visible(), deliveries, reports, fatal, logs, toggled,
+          selection: viewer.selection.get()};
+      } finally { console.error = oldLog; }
+    });
+    assert.deepEqual(result, {
+      invalid: 'UNKNOWN_ELEMENT:missing', rejected: {visible: [true, true], deliveries: 0, reports: 0},
+      accepted: undefined, visible: [false, false], deliveries: ['first:1', 'later:1', 'first:2', 'later:2'],
+      reports: [['objectschange', 'object listener failed'], ['selectionchange', 'async selection listener failed']],
+      fatal: [], logs: Array(2).fill(['PatchMap viewer listener failed: listenererror', 'reporter failed']),
+      toggled: true, selection: ['a'],
+    });
+    assert.ok(!before.equals(await canvas.screenshot()), 'Committed rendering must survive public listener errors');
+  } finally {
+    await page.evaluate(() => {
+      window.listenerBoundary.viewer.dispose();
+      window.listenerBoundary.host.remove();
+      delete window.listenerBoundary;
+    });
+  }
+}
+
 // Exercise the package root as a service does. Browser coordinates and screenshots
 // independently check the saved pose and the frame that pointer selection reads.
 export async function verifyViewerInterface(page) {
+  await verifyViewerListenerFailures(page);
   const mounted = await page.evaluate(async () => {
     const {createViewer} = await import('/src/index.mjs');
     const doc = await fetch('/examples/storage-v1.json').then(r => r.json());

@@ -385,7 +385,8 @@ Element patches support the scalar and nested fields of the element's kind,
 including frame, inset, alpha, text, font, image asset and rectangle tint.
 Element IDs, kinds, membership and order are fixed for the lifetime of the view.
 Element IDs need to be unique within their definition. A missing element ID
-or invalid final field rejects the entire batch before any state changes.
+or invalid final field throws synchronously before any state changes or events
+for the batch. A successful update returns `undefined`.
 Stored definitions and unaffected objects retain their shared data. An omitted `font.size` uses 14; an omitted rectangle border width/color uses 0/white. Clearing an unauthored nested style restores those field defaults.
 A patch only changes this viewer's runtime. The host owns persistence.
 
@@ -398,7 +399,14 @@ For readable rectangles, the effective authored frame selects the rotation
 pivot for all runtime height patches, including resets.
 Input binding expressions and `inputs` updates are rejected.
 
-Subscribe with `viewer.on('objectschange', ({revision, ids}) => …)` to refresh an open inspector. Each event gives the accepted revision and distinct logical IDs. Reentrant changes are delivered in revision order. A query inside a listener reads the latest accepted state. All `viewer.on` calls return an unsubscribe function. Post-mount rendering failures raise `error` with the error object and close the view. Startup failures reject `ready`.
+Subscribe with `viewer.on('objectschange', ({revision, ids}) => …)` to refresh an open inspector. Each event gives the accepted revision and distinct logical IDs. Reentrant changes are delivered in revision order. A query inside a listener reads the latest accepted state. All `viewer.on` calls return an unsubscribe function.
+
+If a public listener throws or returns a rejected Promise, the viewer reports
+it through `viewer.on('listenererror', ({event, error}) => …)`. The accepted
+update and other listeners continue. The viewer logs the failure to the console
+if there is no `listenererror` subscriber or a handler for it fails.
+Post-mount rendering failures raise `error` with the error object and close
+the view. Startup failures reject `ready`.
 
 ### Updating an object's layout
 

@@ -33,7 +33,7 @@ Chrome WebGL2에서 기본 v1 문서를 두 뷰로 열어 확인했다. 최상�
 | `viewer.selection` | `get()`, `set(ids)`, `add(ids)`, `remove(ids)`, `toggle(ids)`, `clear()`. 각 뷰가 선택한 논리 ID 집합을 소유한다. |
 | `viewer.interaction` | `configure(policy)`, `cancelGesture()`. 툴바나 호스트 단축키가 드래그 방식, 선택 연산, 부분 교차, 후보 필터를 바꾼다. 진행 중 포인터에는 누른 시점의 정책을 적용한다. |
 | `viewer.highlight` | `set(ids, {dimMultiplier})`, `clear()`. 호스트가 고른 ID를 강조한다. 강조해도 선택 집합과 카메라는 유지된다. |
-| `viewer.on(type, listener)` | 해제 함수를 반환한다. `click`, `selectionchange`, `objectschange`, `gesture`, `hover`, `tooltip`, `camerasettled`, `error`를 이벤트별 타입으로 제공한다. |
+| `viewer.on(type, listener)` | 해제 함수를 반환한다. `click`, `selectionchange`, `objectschange`, `gesture`, `hover`, `tooltip`, `camerasettled`, `listenererror`, `error`를 이벤트별 타입으로 제공한다. |
 | `viewer.ready`, `viewer.dispose()` | 핸들은 동기로 반환한다. 첫 성공 프레임에 `ready`가 완료되고 초기화 실패나 조기 해제 시 거부된다. 마운트 중에도 입력 전달과 해제가 가능하다. 반복 해제는 안전하다. |
 
 **왜 객체 조회를 하나로 묶는가.** 선택한 한 셀을 검사할 때 어느 소유자에게 값을 물을지 호출자가 먼저 판별해야 했던 점을 고친다. `objects.get(id)`는 호출 순간의 복사본을 돌려준다. `structure.get(id)`는 그중 구조와 같은 내용을 구조 인덱스에서 직접 읽으므로, 관계 탐색에 뷰 표현이나 입력 복사 비용이 붙지 않는다. 두 호출은 같은 구조 상태를 사용한다. 전체 뷰를 읽는 `getState()`는 한 패널만 필요한 호출에서도 복사 범위가 커진다. 반대로 모든 셀을 수정 가능한 인스턴스로 반환하면 여러 셀의 변경을 원자적으로 검증하는 데 다시 별도 규칙이 필요하다.
@@ -45,6 +45,7 @@ Chrome WebGL2에서 기본 v1 문서를 두 뷰로 열어 확인했다. 최상�
 - 카메라 값은 `{center: [x, y], zoom, rotation}`이다. 중심은 도면 또는 트리 좌표, 배율은 선형 배수, 회전은 시계방향 도다. `camera.getState()`는 첫 제출 전에는 `undefined`, 이후에는 마지막 제출 프레임 값이다. `camera.initial`, `camera.setState(pose)`, `camerasettled`의 `camera`도 같은 형태다. `focus(id)`는 배율을 유지하고 `fit()`은 전체, `fit([])`은 이동할 대상이 없는 경우다. 명령의 `animate` 기본값은 true이고 휠·트랙패드·드래그는 입력을 직접 따른다. `rotateTo`의 회전 방향·시간·취소 핸들과 `fit`의 여백·필터·빈 결과를 보존한다.
 - `click`은 빈 공간에서 `objectId: null`을 보내며 같은 패널을 다시 눌러도 발생한다. `selectionchange`는 실제 집합 변경 때만 `selected, added, removed, source, gesture`를 보낸다. `gesture` 종료는 집합 변경이 없어도 최종 후보를 전달한다. 호버와 툴팁 좌표, 오른쪽 클릭 고정, 필터와 호스트 선택 해석기를 이식한다. 이벤트 통합은 기존 통지를 연결하는 일이며 포인터 이동마다 객체 상세를 만들 필요가 없다.
 - `objectschange`는 수락된 변경의 `revision`과 변경된 `ids`를 전달한다. 상세창이 열려 있을 때 해당 ID가 바뀌면 그 한 건을 다시 읽을 수 있다. 구독자가 후속 변경을 일으킨 경우 이벤트는 원래 리비전을 가리키고, `get()`은 호출한 순간의 최신 값을 읽는다. 개별 객체의 업무 상세와 이력은 서비스가 원래 ID로 조회한다.
+- 갱신 입력에 오류가 있으면 쓰기 전에 동기 예외를 던진다. 공개 구독자의 예외와 Promise 거부는 `listenererror`의 `{event, error}`로 전달하며 적용된 변경과 후속 구독자 호출을 유지한다. 구독자 오류를 처리할 리스너가 없거나 그 리스너가 실패하면 콘솔에 기록한다. 마운트 후 렌더러 실패는 `error`로 전달한다.
 
 ## 서비스 예시
 

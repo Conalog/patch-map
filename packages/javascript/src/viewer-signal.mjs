@@ -33,3 +33,33 @@ export function createViewerSignal() {
     },
   };
 }
+
+// Keep public observer failures outside the SDK commands that publish events.
+export function createViewerListenerBoundary() {
+  const failures = createViewerSignal();
+  const wrappers = new WeakMap();
+
+  function report(event, error) {
+    if (event !== 'listenererror' && failures.observed) {
+      failures.emit(Object.freeze({event, error}));
+      return;
+    }
+    try { console.error(`PatchMap viewer listener failed: ${event}`, error); } catch { /* Reporting is best effort. */ }
+  }
+
+  return {
+    subscribe: failures.subscribe,
+    clear: failures.clear,
+    wrap(event, listener) {
+      let byEvent = wrappers.get(listener);
+      if (!byEvent) wrappers.set(listener, byEvent = new Map());
+      if (!byEvent.has(event)) byEvent.set(event, value => {
+        try {
+          const result = listener(value);
+          if (typeof result?.then === 'function') Promise.resolve(result).catch(error => report(event, error));
+        } catch (error) { report(event, error); }
+      });
+      return byEvent.get(event);
+    },
+  };
+}
