@@ -111,6 +111,7 @@ export type SelectionOperation = 'replace' | 'add' | 'remove' | 'toggle';
 export type DragMode = 'pan' | 'box' | 'paint';
 
 export interface ViewerSelection {
+  canSelect(id: string): boolean;
   get(): string[];
   set(ids: readonly string[]): boolean;
   add(ids: readonly string[]): boolean;

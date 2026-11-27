@@ -444,7 +444,10 @@ release();
 
 - `selection.get()` returns a detached ID array. `set/add/remove/toggle(ids)` and
   `clear()` validate and apply the change once. IDs must refer to selectable
-  objects bound in this view. API calls can select hidden objects. Repeated tree
+  objects bound in this view. To restore selection after a document replacement,
+  keep only IDs for which the new viewer's `selection.canSelect(id)` returns
+  true. This check includes eligible hidden objects and uses the same rules as
+  `selection.set`. Pointer-only host policy applies separately. Repeated tree
   occurrences share one ID and selection outline. A membership change emits
   `{selected, added, removed, source, gesture}` through `viewer.on('selectionchange', listener)`.
   Filter on `source === 'pointer'` for pointer-only changes. `click` fires for a repeated point click

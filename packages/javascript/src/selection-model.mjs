@@ -1,5 +1,6 @@
 const operations = new Set(['replace', 'add', 'remove', 'toggle']);
 const gestures = new Set(['point', 'box', 'paint']);
+const validId = id => typeof id === 'string' && id.length > 0;
 
 // Selection membership is already committed when these independent channels run.
 export function deliverNotifications(...channels) {
@@ -82,7 +83,7 @@ export function createSelectionModel({isSelectableId, invalidate}) {
     if (!Array.isArray(ids)) throw new Error('SELECTION_IDS_ARRAY_REQUIRED');
     const unique = new Set();
     for (const id of ids) {
-      if (typeof id !== 'string' || !id.length) throw new Error('INVALID_SELECTION_ID');
+      if (!validId(id)) throw new Error('INVALID_SELECTION_ID');
       if (unique.has(id)) continue;
       if (!isSelectableId(id)) throw new Error(`INVALID_SELECTION_ID:${id}`);
       unique.add(id);
@@ -122,6 +123,7 @@ export function createSelectionModel({isSelectableId, invalidate}) {
   }
 
   const api = Object.freeze({
+    canSelect(id) { alive(); return validId(id) && Boolean(isSelectableId(id)); },
     get() { alive(); return [...selected]; },
     set(ids) { return change(ids, 'replace', null, 'api'); },
     add(ids) { return change(ids, 'add', null, 'api'); },

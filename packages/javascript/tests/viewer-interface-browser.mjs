@@ -53,7 +53,7 @@ export async function verifyViewerListenerFailures(page) {
         const toggled = viewer.selection.toggle(['a']);
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         return {invalid, rejected, accepted, visible: visible(), deliveries, reports, fatal, logs, toggled,
-          selection: viewer.selection.get()};
+          selection: viewer.selection.get(), eligible: ['a', 'decoration', 'missing'].map(viewer.selection.canSelect)};
       } finally { console.error = oldLog; }
     });
     assert.deepEqual(result, {
@@ -61,7 +61,7 @@ export async function verifyViewerListenerFailures(page) {
       accepted: undefined, visible: [false, false], deliveries: ['first:1', 'later:1', 'first:2', 'later:2'],
       reports: [['objectschange', 'object listener failed'], ['selectionchange', 'async selection listener failed']],
       fatal: [], logs: Array(2).fill(['PatchMap viewer listener failed: listenererror', 'reporter failed']),
-      toggled: true, selection: ['a'],
+      toggled: true, selection: ['a'], eligible: [true, false, false],
     });
     assert.ok(!before.equals(await canvas.screenshot()), 'Committed rendering must survive public listener errors');
   } finally {
@@ -111,6 +111,8 @@ export async function verifyViewerInterface(page) {
     window.contract = {host, treeHost, layout, tree, id, events, frame, submitted};
     await Promise.all([layout.ready, tree.ready]);
     return {before, earlyError, keys: Object.keys(layout).sort(), selectionKeys: Object.keys(layout.selection).sort(),
+      layoutSelectable: [id, 'roof.0.1', 'note'].map(layout.selection.canSelect),
+      treeSelectable: [id, 'roof.0.1', 'note'].map(tree.selection.canSelect),
       interactionKeys: Object.keys(layout.interaction).sort(), initial: layout.camera.getState(),
       canvasName: host.querySelector('canvas').getAttribute('aria-label'), accepted: layoutCell.appearance.elements.find(e=>e.id==='bar').frame.heightFraction,
       sameCoordinates: layoutCell.structure.placement.x === tree.objects.get(id).structure.placement.x,
@@ -120,7 +122,8 @@ export async function verifyViewerInterface(page) {
   try {
     assert.deepEqual(mounted, {before: undefined, earlyError: 'DISPOSED',
       keys: ['camera','dispose','highlight','interaction','objects','on','ready','selection','structure'],
-      selectionKeys: ['add','clear','get','remove','set','toggle'], interactionKeys: ['cancelGesture','configure'],
+      selectionKeys: ['add','canSelect','clear','get','remove','set','toggle'], interactionKeys: ['cancelGesture','configure'],
+      layoutSelectable: [true, false, false], treeSelectable: [true, false, false],
       initial: {center: [105, 65], zoom: 2, rotation: 0}, canvasName: 'Panel layout', accepted: 0,
       sameCoordinates: true, fill: '#e6bd67', changes: [{revision: 1, ids: []}],
       layoutLine: 'line', treeNode: 'elements'});

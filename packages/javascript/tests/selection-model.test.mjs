@@ -67,6 +67,9 @@ test('unchanged membership neither invalidates nor notifies and preserves order'
 
 test('invalid lists, IDs and operations reject atomically before mutation or publication', () => {
   const {model, selection, invalidations} = fixture();
+  assert.equal(selection.canSelect('hidden'), true);
+  assert.equal(selection.canSelect('missing'), false);
+  assert.equal(selection.canSelect(''), false);
   selection.set(['A']);
   for (const action of [
     () => selection.set(['B', 'missing']),
