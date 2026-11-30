@@ -35,8 +35,8 @@ const redundant: StoredDocument = {schemaVersion:1,structure:[],appearance:{layo
 // @ts-expect-error A decoration always declares its local element IDs.
 const implicit: StoredDocument = {schemaVersion:1,structure:[],appearance:{layoutView:{scene:[{id:'title',placement:{x:0,y:0},kind:'text',text:'A'}]}}};
 
-// @ts-expect-error Images retain their source colors and do not support tint.
-const tintedImage: ImageElement = {id: 'icon', kind: 'image', asset: '/images/warning.svg', tint: 'red'};
+// @ts-expect-error Image tint accepts an opaque color, a palette reference, or an RGB integer.
+const tintedImage: ImageElement = {id: 'icon', kind: 'image', asset: '/images/warning.svg', tint: true};
 
 // @ts-expect-error Standalone object placement belongs to structure, including text.
 const misplaced: StoredDocument = {schemaVersion:1,structure:[],appearance:{layoutView:{scene:[{id:'title',placement:{x:0,y:0},elements:[{id:'label',kind:'text'}]}]}}};

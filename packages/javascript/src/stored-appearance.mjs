@@ -22,7 +22,7 @@ function mergeFields(base, patch) {
       value = expandInset(value);
       if (Number.isFinite(old)) old = expandInset(old);
     }
-    const nested = key !== 'fill' && key !== 'color' && record(old) && record(value);
+    const nested = key !== 'fill' && key !== 'color' && key !== 'tint' && record(old) && record(value);
     Object.defineProperty(result, key, {value: nested ? mergeFields(old, value) : value,
       writable: true, configurable: true, enumerable: true});
   }
@@ -143,6 +143,8 @@ export function compileStoredAppearance(input, graph, selectedView, paletteOverr
       const frame = normalizeFrameInset(element?.frame);
       if (frame !== element?.frame) element.frame = frame;
       if (element?.kind !== 'image') continue;
+      if (record(element.tint))
+        element.tint = resolveColorToken(colors, element.tint, `${path}.elements[${element.id}].tint`);
       if (element.asset === undefined) missingAssets.add(name);
       else check(isImageReference(element.asset, assets), 'UNKNOWN_ASSET');
     }

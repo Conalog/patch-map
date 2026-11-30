@@ -3,7 +3,7 @@ const sameStyle = (left, right) =>
   left === right || (left?.token !== undefined && left.token === right?.token);
 
 function styleFields(element) {
-  return element.kind === 'image' ? ['asset'] : ['fill'];
+  return element.kind === 'image' ? ['asset', 'tint'] : ['fill'];
 }
 
 function compositionKey(elements) {

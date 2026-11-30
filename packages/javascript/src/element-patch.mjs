@@ -5,7 +5,7 @@ const common = ['id', 'frame', 'visible', 'orientation', 'extendHitArea', 'alpha
 const fields = {
   rect: new Set([...common, 'fill', 'border', 'radius', 'tint']),
   text: new Set([...common, 'text', 'fill', 'font', 'wrap', 'overflow', 'fitAlign']),
-  image: new Set([...common, 'asset']),
+  image: new Set([...common, 'asset', 'tint']),
   frame: new Set(['x', 'y', 'width', 'height', 'heightFraction', 'inset', 'anchor']),
   inset: new Set(['top', 'right', 'bottom', 'left']),
   border: new Set(['width', 'color']),

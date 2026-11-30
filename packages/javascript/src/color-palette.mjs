@@ -1,6 +1,12 @@
 const hexColor = /^#[0-9a-f]{6}$/i;
+const shortHexColor = /^#[0-9a-f]{3}$/i;
 const isGroup = value => value !== null && typeof value === 'object' &&
   [Object.prototype, null].includes(Object.getPrototypeOf(value));
+
+export function isImageTint(value) {
+  return typeof value === 'string' ? hexColor.test(value) || shortHexColor.test(value)
+    : Number.isInteger(value) && value >= 0 && value <= 0xffffff;
+}
 
 export function readColorPalette(value, path, declared) {
   const colors = new Map();

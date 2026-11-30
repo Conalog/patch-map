@@ -64,10 +64,12 @@ export interface RectangleElement<Color extends StoredColor = StoredColor> exten
   tint?: string | number;
 }
 
-export interface ImageElement extends ElementFields {
+export interface ImageElement<Color extends StoredColor = StoredColor> extends ElementFields {
   kind: 'image';
-  /** Registered asset name, built-in reference, or direct image URL. */
+  /** Registered asset name or direct image URL. */
   asset: string;
+  /** Hex RGB, RGB integer, or a stored palette reference. Defaults to white. */
+  tint?: `#${string}` | number | Extract<Color, {token: string}>;
 }
 
 export type TextSize = number | {min: number; max: number} | 'contain';
@@ -96,7 +98,7 @@ export interface ElementPatch {
   fill?: string | null;
   border?: {width?: number | null; color?: string | null} | null;
   radius?: number | null;
-  /** Rectangle elements only. */
+  /** Rectangles and images. Use null to restore the authored tint. */
   tint?: string | number | null;
   asset?: string | null;
   text?: string | null;
@@ -107,7 +109,7 @@ export interface ElementPatch {
 }
 
 export type ElementDefinition<Color extends StoredColor = StoredColor> =
-  RectangleElement<Color> | TextElement<Color> | ImageElement;
+  RectangleElement<Color> | TextElement<Color> | ImageElement<Color>;
 
 type DefinitionElement = RectangleElement | TextElement | (Omit<ImageElement, 'asset'> & {asset?: string});
 

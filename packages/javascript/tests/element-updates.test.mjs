@@ -215,25 +215,36 @@ test('repeated writes that return to accepted state preserve no-op notifications
   assert.deepEqual(core.elementValues('roof.0.0').bar.frame,{heightFraction:.4,inset:4,anchor:'bottom'});
 });
 
-test('image tint is rejected at admission and atomically during updates; rectangle tint remains supported', () => {
+test('image tint resolves authored palette colors and resets independently of the asset', () => {
   const source = fixture();
-  source.appearance.definitions.panel.elements.push({id:'icon',kind:'image',asset:'/icons/warning.svg'});
+  source.appearance.palette = {primary:{base:'#0c73bf'}};
+  source.appearance.definitions.panel.elements.push({id:'icon',kind:'image',asset:'/icons/warning.svg',tint:{token:'primary.base'}});
+  source.appearance.layoutView.scene[0].cellOverrides = [{cell:[0,1],overrides:{elements:[{id:'icon',tint:'#008000'}]}}];
   const invalid = structuredClone(source);
-  invalid.appearance.definitions.panel.elements.at(-1).tint = '#ffffff';
-  assert.throws(() => createDocumentCore(invalid), /INVALID_ELEMENT_FIELDS/);
+  invalid.appearance.definitions.panel.elements.at(-1).tint = 'not-a-color';
+  assert.throws(() => createDocumentCore(invalid), /INVALID_IMAGE_TINT/);
+  invalid.appearance.definitions.panel.elements.at(-1).tint = {token:'primary.missing'};
+  assert.throws(() => createDocumentCore(invalid), /UNKNOWN_COLOR_TOKEN/);
   const core = createDocumentCore(source);
   let publications = 0;
   core.subscribe(() => publications++);
   try {
     const before = core.objects.get('roof.0.0');
-    for (const tint of ['red', 0xffffff, null]) {
+    for (const tint of ['not-a-color', -1, 'rgba(255, 0, 0, .5)']) {
       assert.throws(() => core.objects.updateMany([
         {objectId:'roof.0.0',elements:[{id:'bar',fill:'red'}]},
         {objectId:'roof.0.1',elements:[{id:'icon',tint}]},
-      ]), /INVALID_ELEMENT_PATCH/);
+      ]), /INVALID_IMAGE_TINT/);
       assert.deepEqual(core.objects.get('roof.0.0'), before);
     }
     assert.equal(publications, 0);
+    assert.equal(core.elementValues('roof.0.0').icon.tint, '#0c73bf');
+    core.objects.updateMany(['roof.0.0','roof.0.1'], {elements:[{id:'icon',tint:0,asset:'/icons/other.svg'}]});
+    assert.equal(core.elementValues('roof.0.0').icon.tint, 0);
+    core.objects.updateMany(['roof.0.0','roof.0.1'], {elements:[{id:'icon',tint:null}]});
+    assert.equal(core.elementValues('roof.0.0').icon.tint, '#0c73bf');
+    assert.equal(core.elementValues('roof.0.1').icon.tint, '#008000');
+    assert.equal(core.elementValues('roof.0.0').icon.asset, '/icons/other.svg');
     core.objects.update('roof.0.0', {elements:[{id:'bar',tint:0}]});
     assert.equal(core.elementValues('roof.0.0').bar.tint, 0);
   } finally { core.dispose(); }

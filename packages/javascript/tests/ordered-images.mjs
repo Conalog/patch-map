@@ -22,6 +22,7 @@ export async function verifyOrderedImages(page) {
         const img = (n, toggle) => {
           assets[key(n)] = {source: sources[n]};
           return {kind: 'image', id: 'layer' + n, asset: key(n),
+            ...(index === 0 && n === 4 ? {tint: {token: 'primary.base'}} : {}),
             visible: true, frame: {width: 40, height: 36}};
         };
         definitions[id] = {elements: [
@@ -36,7 +37,8 @@ export async function verifyOrderedImages(page) {
       const host = document.body.appendChild(document.createElement('div'));
       host.style.cssText = 'position:fixed;left:0;top:0;width:320px;height:120px';
       const unit = {host, draws: 0, pending: 0};
-      unit.viewer = createDiagnosticViewer(host, {document: {schemaVersion: 1, structure: objects, appearance: {assets, layoutView: {scene}, definitions}},
+      unit.viewer = createDiagnosticViewer(host, {document: {schemaVersion: 1, structure: objects,
+        appearance: {assets, palette: {primary: {base: '#0c73bf'}}, layoutView: {scene}, definitions}},
         backend: window.patchmapBackend, capture: true, pixelRatio: 1, imageAtlas: shared,
         initialCamera: {pan: {x: 0, y: 0}, zoom: 1}, onFrame: frame => {
           unit.draws = frame.draws;
@@ -65,6 +67,9 @@ export async function verifyOrderedImages(page) {
       for (const step of [0, 1, 2, 3, 4]) {
         for (const {viewer} of units) {
           if (step === 4) viewer.camera.setState({center: [95, 34], zoom: .5, rotation: 0}, {animate: false});
+          if (step === 1 || step === 2) {
+            viewer.objects.update('o0', {elements: [{id: 'layer4', tint: step === 1 ? '#f08060' : null}]});
+          }
           viewer.objects.updateMany(objects.map(({id}, i) => ({objectId: id, elements: [{id:'layer0',visible:step === 0 || (step !== 2 && (i + step) % 2 === 0)},{id:'layer1',visible:step !== 2 && (step !== 1 || i % 2 === 0)},{id:'label',text:step === 1 ? '단자' : step === 3 ? String(i + 101) : null}]})));
           viewer.highlight.set(step === 3 ? ['o3', 'o4'] : [], {dimMultiplier: .32});
           viewer.objects.update('o5', {visible: step !== 2});
@@ -80,6 +85,13 @@ export async function verifyOrderedImages(page) {
         let maxDelta = 0;
         for (let i = 0; i < a.length; i++) maxDelta = Math.max(maxDelta, Math.abs(a[i] - b[i]));
         if (maxDelta > 2) throw new Error('Ordered image pixel delta ' + maxDelta + ' at step ' + step);
+        if (step < 3) {
+          const sample = (33 * width + 23) * 4;
+          const expected = step === 1 ? [240, 128, 96, 255] : [12, 115, 191, 255];
+          if (expected.some((channel, index) => Math.abs(a[sample + index] - channel) > 2)) {
+            throw new Error('Unexpected image tint at step ' + step + ': ' + a.slice(sample, sample + 4));
+          }
+        }
         if (step === 0 && shared.draws >= reference.draws) throw new Error('Repeated images did not reduce draw calls');
         metrics.push({step, maxDelta, sharedDraws: shared.draws, referenceDraws: reference.draws});
       }

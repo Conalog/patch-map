@@ -91,7 +91,7 @@ const definitions = {panel, wire:{kind:'line', color:'#276fa1', width:3, cap:'ro
 
 Pixi 변환기는 기본 `primary.light/base/dark`, `gray.base/dark`, `red.base`, `black`, `white`를 `appearance.palette`에 모두 저장한다. `convertBlueprint(blueprint)`는 원본 도면 하나를 받으며, 저장할 팔레트를 바꾸려면 변환 후 `appearance.palette`를 편집한다. Pixi 원본 색 이름은 가져올 때 현재 토큰 키로 옮긴다. 순백색 곱셈 항이 중립일 때는 나머지 색 토큰을 보존한다. 조합이나 원본 채움 투명도로 단일 토큰을 보존할 수 없으면 기본 팔레트로 계산한 색 문자열을 저장한다. 표현을 공유할 때 토큰 이름을 비교한다.
 
-이미지 `asset`에는 등록 자산 이름, HTTP(S) URL, 루트 상대 경로, 이미지 data URL, blob URL을 쓴다. 이미지는 원본 픽셀 색상을 유지하며 이미지 정의와 실행 중 패치의 `tint`는 허용하지 않는다. 변환기는 기존 이미지의 tint를 생략한다. 새 이미지가 준비되면 해당 요소를 표시한다.
+이미지 `asset`에는 등록 자산 이름, HTTP(S) URL, 루트 상대 경로, 이미지 data URL, blob URL을 쓴다. 새 이미지가 준비되면 해당 요소를 표시한다. 선택 필드 `tint`에는 `#RGB` 또는 `#RRGGBB` 문자열, 24비트 RGB 정수, `{token:'primary.base'}` 같은 팔레트 참조를 쓴다. 원본 픽셀의 RGB에 지정색을 곱한다. 기본 흰색은 원본 색을 유지하고 투명도는 `alpha`가 정한다. 변환기는 지원되는 Pixi 이미지 tint를 보존한다. 실행 중에는 16진수 문자열이나 RGB 정수를 전달하며 `null`은 도면의 tint를 복원한다.
 
 텍스트 `frame.width`와 `frame.height`는 각 축을 독립적으로 계산한다.
 

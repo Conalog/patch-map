@@ -205,7 +205,7 @@ Conversion rounds numeric document and target fields to two decimal places, incl
 
 The importer accepts Pixi connection endpoints as string IDs or `{id}` and writes string IDs to v1. It preserves custom connection attributes and omits empty `attributes`. For string circuits it keeps `attributes.display: 'string'` and drops `attributes.color` and `attributes.parent`. The line color is stored in appearance, and the importer uses the original parent reference to build the hierarchy. A standalone image's element ID is `image`; a standalone rectangle uses `rect`. Internal object components retain role IDs such as `icon` and `background`; runtime consumers use the returned component bindings.
 
-Shared object definition names come from their source display classification (`edge`, `combiner`, `inverter`, `panel`) or primitive kind. Only asset, fill and border-color differences are factored into the existing `overrides.elements`; element ID, kind, order, geometry, text, font, alpha and visibility must match. Field presence must match too. Shared equipment roles use `equipment`; other mixed roles use `object`. Named shared image definitions contain layout only: every scene binding supplies each image asset through `overrides.elements`, even when the asset is the same. An unresolved asset-less binding is rejected; inline images still require `asset`. Composition differences keep separate definitions with numbered suffixes. Definition names and structural IDs have separate roles.
+Shared object definition names come from their source display classification (`edge`, `combiner`, `inverter`, `panel`) or primitive kind. Asset, image tint, fill and border-color differences can use `overrides.elements` when other fields and field presence match. Shared equipment roles use `equipment`; other mixed roles use `object`. The converter omits the asset in named shared image definitions. Each scene binding supplies it through `overrides.elements`, even when the asset is the same. An unresolved asset-less binding is rejected. Inline images require `asset`. Composition differences keep separate definitions with numbered suffixes. Definition names and structural IDs have separate roles.
 
 ## Image elements
 
@@ -213,22 +213,25 @@ Shared object definition names come from their source display classification (`e
 const waiting = {id: 'waiting', kind: 'image', asset: '/images/loading.svg'};
 const plan = {id: 'plan', kind: 'image', asset: '/images/site-plan.png'};
 const status = {id: 'status', kind: 'image',
-  asset: '/images/default-device.svg'};
+  asset: '/images/default-device.svg', tint: {token: 'primary.base'}};
 viewer.objects.update('inverter-1', {elements: [
-  {id: 'status', asset: '/images/warning.svg'},
+  {id: 'status', asset: '/images/warning.svg', tint: '#ff8844'},
 ]});
 ```
 
 Image elements accept names in `appearance.assets`, HTTP(S) URLs, root-relative
 paths, image data URLs and blob URLs. Asset declarations can also use a
 page-relative path. A replacement appears once loaded.
-Images preserve their source pixel colors; image definitions and patches reject `tint`.
+An optional `tint` multiplies the image's RGB by a `#RGB` or `#RRGGBB` color,
+RGB integer or stored palette token. White preserves the source colors. Opacity
+uses `alpha`. Runtime patches take a hex string or RGB integer, and
+`tint: null` restores the authored tint. The converter preserves supported
+legacy image colors, including palette references.
 
 The viewer can batch small images through shared texture
 pages. It keeps draw order and the same asset references. While a page is
 being prepared or when an image cannot use the page safely, the viewer draws
 the original texture. Pages and pending uploads are bounded per viewer.
-Legacy non-white image tint is omitted with a conversion loss.
 An element patch with `asset: null` restores its authored image.
 
 ## Text elements
@@ -434,7 +437,7 @@ viewer.objects.update('inv', {elements: [{id: 'bar', fill: null}]});
 | `bounds` | Positive finite `width` and `height` for placed layout objects. |
 
 Element patches support the scalar and nested fields of the element's kind,
-including frame, inset, alpha, text, font, image asset and rectangle tint.
+including frame, inset, alpha, text, font, image asset and image or rectangle tint.
 Element IDs, kinds, membership and order are fixed for the lifetime of the view.
 Element IDs need to be unique within their definition. A missing element ID
 or invalid final field throws synchronously before any state changes or events

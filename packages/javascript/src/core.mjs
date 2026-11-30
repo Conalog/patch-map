@@ -2,7 +2,7 @@ import {patchElement, sameElement} from './element-patch.mjs';
 import {runtimeReaders} from './geometry-reader.mjs';
 import {isImageReference} from './image-source.mjs';
 import {createViewBounds} from './view-bounds.mjs';
-import {resolveColorToken} from './color-palette.mjs';
+import {isImageTint, resolveColorToken} from './color-palette.mjs';
 import {compileStoredAppearance, validateElementContext} from './stored-appearance.mjs';
 import {admitStoredStructure, contains, finite, readBounds, structureQueries} from './structure.mjs';
 import {frameAnchors, containsElement, layout, usesOwnerPivot} from './element-geometry.mjs';
@@ -16,7 +16,7 @@ const commonFields = ['id', 'kind', 'frame', 'visible', 'orientation', 'extendHi
 const elementFields = {
   rect: new Set([...commonFields, 'fill', 'border', 'radius', 'tint']),
   text: new Set([...commonFields, 'text', 'fill', 'font', 'wrap', 'overflow', 'fitAlign']),
-  image: new Set([...commonFields, 'asset']),
+  image: new Set([...commonFields, 'asset', 'tint']),
 };
 const frameFields = new Set(['x', 'y', 'width', 'height', 'heightFraction', 'inset', 'anchor']);
 const insetSides = new Set(['top', 'right', 'bottom', 'left']);
@@ -90,6 +90,7 @@ function validateElement(element, assets, previous, template = false) {
   }
   if (element.kind === 'image') {
     if ((!previous || element.asset !== previous.asset) && !(template && element.asset === undefined) && !isImageReference(element.asset, assets)) throw new Error('UNKNOWN_ASSET');
+    if (element.tint !== previous?.tint && element.tint !== undefined && !isImageTint(element.tint)) throw new Error('INVALID_IMAGE_TINT');
   }
 }
 

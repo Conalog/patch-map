@@ -404,14 +404,10 @@ if (process.env.PATCHMAP_KUCHINASHI_SOURCE) {
     assert.equal(graph.parentOf('C29ZwIFD7KB7VO9'),'ib4yQzD9I1HYrVN');
     assert.deepEqual(document.structure.filter(row=>['HXuYYJMgaZG2xy9','qGCkIFIKXX9z4wW'].includes(row.id)).map(row=>[row.rows,row.columns]),[[2,6],[2,18]]);
     assert.equal(document.structure.some(row=>row.attributes?.display==='mppt'),false);
-    const lostTints = source.flatMap(({id,type,item,components}) =>
-      ((type === 'grid' ? item?.components : components) ?? []).flatMap((component,index) =>
-        component.type === 'icon' && component.tint === 'primary.default' ? [{
-          id,field:`components.${index}.tint`,
-          reason:'Image tint is not supported; source image colors are preserved',
-        }] : []));
-    assert.equal(lostTints.length,29);
-    assert.deepEqual(result.losses,lostTints);
+    const themedImages = Object.values(document.appearance.definitions).flatMap(definition =>
+      (definition.elements ?? []).filter(element => element.kind === 'image' && element.tint === manifest.palette['primary.default']));
+    assert.equal(themedImages.length,29);
+    assert.deepEqual(result.losses,[]);
   });
 }
 

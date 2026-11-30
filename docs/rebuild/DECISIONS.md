@@ -67,6 +67,7 @@
 |D61|`createViewer`의 `selectionOutlineColor`는 직접 색이나 도면 팔레트 참조를 받는다. 참조는 같은 뷰어의 팔레트 덮어쓰기를 적용한다.|2026-11-26 사용자 요청. [JavaScript 선택 계약](../../packages/javascript/docs/README.md)|
 |D62|`rotateTo`의 방향 지정 경로는 완료 후 각도를 `[0, 360)` 범위로 정리한다. 기본 `raw` 경로는 요청한 각도를 보존한다.|2026-11-27 사용자 요청. [뷰어 인터페이스](VIEWER-API-PROPOSAL.md)|
 |D63|포인터를 누를 때 `resolveGesture`가 해당 입력의 드래그 방식과 기본 선택 연산을 결정한다. 클릭의 최종 선택은 `resolvePointSelection`을 사용한다.|2026-11-30 EGM 검토 후 사용자 구현 요청. [선택·입력 계약](../../packages/javascript/docs/README.md#selection-and-host-input)|
+|D64|이미지 요소의 `tint`를 저장과 실행 중 갱신에 제공한다. 픽셀의 RGB에 색을 곱하며 기본색은 흰색이다. 변환기는 기존 아이콘의 색과 팔레트 참조를 보존한다.|2026-11-30 사용자 구현 요청. 이미지 tint에 관한 D47을 대체한다. [저장 계약](STORAGE-V1.md#색상-팔레트)|
 
 ## 중복/문맥 손실 정정
 

@@ -20,7 +20,7 @@ const document = {
       {kind: 'rect', id: 'body', fill: {token:'primary.base'}},
       ...iconNames.map(name =>
         ({kind: 'image' as const, id: name, asset: imageUrl(name)})),
-      {kind: 'image', id: 'dynamic', asset: imageUrl('device')},
+      {kind: 'image', id: 'dynamic', asset: imageUrl('device'), tint: {token:'primary.base'}},
       {kind: 'text', id: 'label', text: '', alpha: 1,
         frame: {width: '75%', height: 'auto', inset: {x: 1, y: 2}}, wrap: 'word'},
     ]}]},
@@ -46,7 +46,7 @@ async function run() {
     viewer.on('selectionchange', event => { selected = event.selected; });
     viewer.objects.update('panel', {elements: [
       {id:'label',text:'ON',alpha:.5,frame:{inset:{x:null, y:3, bottom:2}}},
-      {id:'dynamic',asset:imageUrl('wifi')},
+      {id:'dynamic',asset:imageUrl('wifi'),tint:'#cc4400'},
     ]});
     viewer.objects.updateMany(['panel'], {elements:[{id:'label',alpha:0}]});
     viewer.objects.updateMany([{objectId:'panel',elements:[{id:'label',alpha:null}]}]);

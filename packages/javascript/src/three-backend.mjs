@@ -204,7 +204,7 @@ export function rectangleLayer(labelMap = null, {
       };
       sample = mix(atLevel(lower), atLevel(lower.add(1).min(4)), level.fract());
     }
-    const color = vec4(sRGBTransferOETF(sample.rgb), sample.a.mul(alpha));
+    const color = vec4(sRGBTransferOETF(sample.rgb.mul(fill.rgb)), sample.a.mul(alpha));
     // Arithmetic selection keeps implicit texture derivatives out of divergent
     // control flow. Only ready maps enter this palette; the plain shader above
     // has no image sampling when this block has no repeated image assets.

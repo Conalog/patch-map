@@ -706,8 +706,13 @@ export function mountViewer(container, options = {}, diagnostics) {
       const alignment = .5 - element.alignY;
       mesh.userData.heightMotion = gpuMotion ? {height: targetHeight, shiftY: (targetHeight - height) * alignment * heightDirection,
         start: gpuMotion.start, end: gpuMotion.start + heightAnimationMs} : null;
-      if (definition.kind === 'image') refreshImage(node, element);
-      else if (definition.kind === 'rect') {
+      if (definition.kind === 'image') {
+        if (definition.tint !== element.tintValue) {
+          element.tintValue = definition.tint;
+          mesh.material.color.set(definition.tint ?? 0xffffff);
+        }
+        refreshImage(node, element);
+      } else if (definition.kind === 'rect') {
         const value = definition.fill;
         const color = typeof value === 'string' ? value : '#ffffff';
         if (color !== element.color || definition.tint !== element.tintValue) {

@@ -219,7 +219,7 @@ test('conversion omits display defaults but retains authored content, geometry a
   }
   assert.equal(Object.hasOwn(elements.background,'radius'),false);
   assert.deepEqual(elements.background.fill,{token:'white'});
-  assert.equal(Object.hasOwn(icon,'tint'),false);
+  assert.deepEqual(icon.tint,{token:'white'});
   assert.equal(Object.hasOwn(icon.frame,'anchor'),false);
   assert.equal(text.text,'');
   assert.deepEqual(text.font,{size:14});
@@ -229,13 +229,13 @@ test('conversion omits display defaults but retains authored content, geometry a
   assert.equal(elements.bar.frame.heightFraction,1);
   assert.equal(elements['icon:hidden-status'].visible,false);
   assert.equal(elements['icon:hidden-status'].alpha,.5);
-  assert.equal(Object.hasOwn(elements['icon:hidden-status'],'tint'),false);
+  assert.equal(elements['icon:hidden-status'].tint,'#ff0000');
   const core=createDocumentCore(document);
   try {
     core.objects.update('p',{elements:[{id:'bar',frame:{heightFraction:.2}},{id:icon.id,asset:'/changed.svg'}]});
     core.objects.update('p',{elements:[{id:'bar',frame:{heightFraction:null}},{id:icon.id,asset:null}]});
     assert.equal(core.elementValues('p').bar.frame.heightFraction,1);
-    assert.equal(core.elementValues('p')[icon.id].tint,undefined);
+    assert.equal(core.elementValues('p')[icon.id].tint,'#FFFFFF');
   } finally {core.dispose();}
 });
 
@@ -966,16 +966,20 @@ test('all catalog names and legacy aliases resolve to the uploaded SVGs', () => 
   } finally {core.dispose();}
 });
 
-test('legacy images retain source colors and ignore invalid tint names', () => {
+test('legacy images retain RGB and themed tint for authored and replacement sources', () => {
   const document = convertBlueprint([{id:'p',type:'item',components:[
     {id:'status',type:'icon',source:'warning',tint:'removed.theme.color'},
     {id:'white',type:'icon',source:'wifi',tint:0xffffff},
+    {id:'edge',type:'icon',source:'plantmapEdge',tint:'primary.default'},
     {id:'background',type:'background',source:'/background.svg',tint:0},
     {id:'bar',type:'bar',tint:'#123456'},
   ]}]);
   const images=definitionOf(document,'p').elements.filter(e=>e.kind==='image');
-  assert.ok(images.length>3);
-  assert.ok(images.every(e=>!Object.hasOwn(e,'tint')));
+  assert.ok(images.some(e=>e.id==='icon:edge:image:wifi'));
+  for (const image of images) {
+    const tint = image.id === 'background' ? '#000000' : image.id.startsWith('icon:edge') ? {token:'primary.base'} : undefined;
+    assert.deepEqual(image.tint, tint, image.id);
+  }
   assert.equal(definitionOf(document,'p').elements.find(e=>e.id==='bar').fill,'#123456');
   createDocumentCore(document).dispose();
 });

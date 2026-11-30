@@ -2,7 +2,7 @@ import {shareVariantDefinitions, liftDefinitionAssets} from './conversion-defini
 import {conversionAssetHint, registerConversionAssets} from './conversion-assets.mjs';
 import {blueprintLabel} from './blueprint-label.mjs';
 import {blueprintConnectionFields, blueprintLinks, isLegacySingletonString} from './blueprint-connection.mjs';
-import {blueprintRectangleOpacity} from './blueprint-color.mjs';
+import {blueprintImageTint, blueprintRectangleOpacity} from './blueprint-color.mjs';
 import {blueprintComponentLayout} from './blueprint-component.mjs';
 import {writeColorPalette} from './color-palette.mjs';
 import {
@@ -190,6 +190,12 @@ export function convertBlueprint(data) {
   function storedColor(value, token = colorToken(value)) {
     return defaultBlueprintColors.has(token) ? {token} : resolvedColor(value, token);
   }
+  function storedImageTint(value) {
+    const token = colorToken(value);
+    if (defaultBlueprintColors.has(token)) return {token};
+    const color = blueprintImageTint(value);
+    return color === '#ffffff' ? undefined : color;
+  }
   function reserve(id) {
     if (typeof id !== 'string' || !id || ids.has(id)) fail(id, 'id', 'duplicate or invalid ID');
     ids.add(id);
@@ -286,6 +292,10 @@ export function convertBlueprint(data) {
       const componentAlpha = multiplyConversionDecimals(alpha,Number(component.attrs?.alpha ?? 1));
       if (!(compareConversionDecimals(componentAlpha,0) >= 0)) fail(id, 'alpha', 'invalid number');
       if (compareConversionDecimals(componentAlpha,1) > 0) fail(id, 'alpha', 'expected alpha at most 1');
+      const source = component.source ?? {};
+      const isImage = component.type === 'icon' ||
+        (component.type === 'background' && (typeof source === 'string' || source.src));
+      const tint = isImage || style.imageVariants ? storedImageTint(component.tint) : undefined;
       const addImage = (source, variant) => {
         const asset = resolveBlueprintImage(sourceKey(source));
         const dynamic = component.type === 'icon' && !variant;
@@ -298,6 +308,7 @@ export function convertBlueprint(data) {
           ...base,
           kind: 'image',
           asset: imageSource,
+          ...(tint !== undefined ? {tint} : {}),
           ...(imageAlpha !== 1 ? {alpha: imageAlpha} : {}),
           frame: variant?.frame ? normalizeBlueprintFrame(frame, variant.frame) : frame,
           visible,
@@ -306,11 +317,7 @@ export function convertBlueprint(data) {
         if (!imageReferences.has(imageSource)) imageReferences.set(imageSource, new Set());
         imageReferences.get(imageSource).add(hint);
       };
-      const source = component.source ?? {};
-      if (
-        component.type === 'icon' ||
-        (component.type === 'background' && (typeof source === 'string' || source.src))
-      ) {
+      if (isImage) {
         addImage(source);
       } else if (component.type === 'text') {
         const text = blueprintText(style.textStyle ?? component.style ?? {}, naturalSize, false);

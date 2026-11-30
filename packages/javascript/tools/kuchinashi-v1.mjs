@@ -5,6 +5,7 @@ import {
 } from '../src/conversion-precision.mjs';
 import chroma from 'chroma-js';
 import {createDocumentCore} from '../src/core.mjs';
+import {blueprintImageTint} from '../src/blueprint-color.mjs';
 import {connectionStrokePaths} from '../src/line-stroke.mjs';
 import {BlueprintPercentage, blueprintFrame, blueprintRotation, hasBlueprintScale, normalizeBlueprintFrame} from '../src/blueprint-frame.mjs';
 import {frameAnchors} from '../src/element-geometry.mjs';
@@ -146,10 +147,12 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
       const base = {id: elementId, frame, visible: component.show !== false,
         ...(upright && component.type !== 'background' ? {orientation:'readable'} : {})};
       if (component.type === 'icon') {
-        if (component.tint != null && (!chroma.valid(component.tint) || chroma(component.tint).hex() !== '#ffffff'))
-          loss(id,`${field}.tint`,'Image tint is not supported; source image colors are preserved');
+        const tint = blueprintImageTint(Object.hasOwn(colors, component.tint) ? colors[component.tint] : component.tint);
+        if (component.tint != null && tint === undefined)
+          loss(id,`${field}.tint`,'Unresolved image tint');
         return {...base, kind:'image',
           asset:imageAsset(component.source?.src,id,`${field}.source.src`),
+          ...(tint !== undefined && tint !== '#ffffff' ? {tint} : {}),
           ...(alpha !== 1 ? {alpha} : {})};
       }
       if (component.type === 'text') {

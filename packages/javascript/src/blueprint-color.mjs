@@ -1,4 +1,11 @@
 import chroma from 'chroma-js';
+import {isImageTint} from './color-palette.mjs';
+
+export function blueprintImageTint(value) {
+  if (typeof value === 'number' ? !isImageTint(value) : typeof value !== 'string' || !chroma.valid(value)) return undefined;
+  const color = chroma(value);
+  return color.alpha() === 1 ? color.hex('rgb') : undefined;
+}
 import {
   compareConversionDecimals, maxConversionDecimal, multiplyConversionDecimals, roundConversionRatio,
 } from './conversion-precision.mjs';
