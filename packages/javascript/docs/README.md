@@ -60,7 +60,7 @@ Read current selection with `selection.get()` and the last submitted pose with
 
 | Use | Event | When it fires |
 |---|---|---|
-| Open or refresh details for a clicked object | `click` | A click is confirmed, including a repeat click. `objectId` is `null` on blank or excluded clicks. |
+| Open or refresh details for a clicked object | `click` | A click is confirmed, including a repeat click. `objectId` is the pointer hit's ID, or `null` if there is no hit. |
 | Refresh a selection list | `selectionchange` | The logical selection changes. The selection outline updates on a subsequent frame. |
 | Preview or finish box and paint selection | `gesture` | On start, update, end or cancel. End reports candidates even when selection stays the same. |
 | Track the pointer over objects | `hover` | On entering a new target (`phase: 'hover'`), moving within it, or leaving it. |
@@ -551,9 +551,10 @@ the effective operation is `add`. The default `'single'` clears selection.
   the same. Cancelling from a host filter or throwing during candidate lookup ends
   the gesture with a single cancel and discards its candidates. Start and cancel carry an empty list. The host can preview a wire
   from paint updates and finalize it on end.
-- `isSelectable(id)` filters pointer selection candidates. If it rejects a hit,
-  the click reports `objectId: null` and follows the blank-click policy.
-  `hover` and `tooltip` still receive that hit owner's ID.
+- `isSelectable(id)` filters pointer selection candidates. A rejected hit
+  follows the blank-click policy for selection. `click`, `hover`, and `tooltip`
+  report that hit owner's ID. Pointer hit testing passes through hidden objects
+  and objects marked `selectable: false` in the appearance.
 - `resolveGesture({objectId, selected, drag, operation, modifiers})` runs once per
   accepted primary press, after the selectable target is resolved. It receives
   `objectId: null` for blank or excluded targets and a detached selection array.

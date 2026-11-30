@@ -528,6 +528,10 @@ export async function verifySelectionGestures(page) {
     await page.evaluate(() => selectionTest.viewer.interaction.configure({isSelectable: id => id !== 'top'}));
     await page.mouse.click(225, 45); state = await selected([]);
     assert.equal(state.tooltips.at(-1).objectId, 'top', 'filtered topmost owner prevents selecting through it');
+    await page.mouse.click(65, 45); state = await selected([]);
+    assert.deepEqual(state.legacy, ['top', 'roof.0.2', 'top', null], 'click reports filtered hits and distinguishes empty space');
+    assert.equal(state.pointers.length, 1);
+    event(state.pointers[0], {selected: [], added: [], removed: ['roof.0.2'], source: 'pointer', gesture: 'point'});
     await page.evaluate(() => selectionTest.viewer.interaction.configure({
       isSelectable: id => id.startsWith('roof.') && id !== 'roof.0.2' && id !== 'roof.1.1',
     }));

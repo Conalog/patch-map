@@ -284,7 +284,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     previousClick = rememberClick ? {id, p, time: event.timeStamp, pointerType: event.pointerType, selected: g.wasSelected} : null;
     const report = () => deliverNotifications(
       () => { if (!disposed && observation.hasSubscribers()) observation.point(observed(event, p, g.rect, state, hit)); },
-      () => { if (!disposed) onClick({objectId: id}); });
+      () => { if (!disposed) onClick({objectId: hit}); });
     return {ids, operation, report};
   }
   function pointerup(event) {

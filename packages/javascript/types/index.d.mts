@@ -184,7 +184,7 @@ interface PointerSample {
 }
 
 export interface ViewerEvents {
-  /** A confirmed click. Blank clicks and hits excluded by the pointer filter report null. */
+  /** A confirmed click reports the pointer hit, even if the selection filter rejects it. No hit reports null. */
   click: Readonly<{objectId: string | null}>;
   selectionchange: Readonly<{
     selected: readonly string[];
