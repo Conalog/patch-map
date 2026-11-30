@@ -36,7 +36,7 @@
    <label><input id="related-highlight" type="checkbox"> 패널 결선 설비 강조</label>
   </fieldset>
  </div>
- <p id="interaction-help">클릭으로 객체 선택 · Shift 드래그로 영역 추가 · Alt로 칠하기 · Ctrl/⌘로 선택 반전 · Esc로 취소</p>
+ <p id="interaction-help">클릭으로 선택 · Shift+클릭으로 개별 반전 · Shift+드래그로 영역 추가 · Alt로 칠하기 · Ctrl/⌘로 선택 반전 · Esc로 취소</p>
  <div class="status">
   <output id="selection" aria-live="polite">선택한 설비 없음</output>
   <output id="interaction-state" aria-live="off"></output>
@@ -65,30 +65,45 @@ async function load(path) {
 const selection = document.querySelector('#selection');
 const layoutView = document.getElementById('layoutView');
 let viewer;
-let modifiers = {shift: false, alt: false, toggle: false};
+const noModifiers = {shift: false, alt: false, ctrl: false, meta: false};
+let modifiers = noModifiers;
 let composing = false;
 let closed = false;
 
-function applyInteraction() {
+function resolveGesture({drag, operation, modifiers}) {
   const addBox = modifiers.shift && !modifiers.alt;
-  const activeOperation = modifiers.toggle ? 'toggle' : addBox ? 'add' : operation.value;
-  const interaction = {drag: modifiers.alt ? 'paint' : addBox ? 'box' : drag.value,
-    operation: activeOperation, clearOnBlankClick: activeOperation === 'add' ? 'never' : 'single'};
-  viewer?.interaction.configure(interaction);
+  return {
+    drag: modifiers.alt ? 'paint' : addBox ? 'box' : drag,
+    operation: modifiers.ctrl || modifiers.meta ? 'toggle' : addBox ? 'add' : operation,
+  };
+}
+
+function resolvePointSelection({objectId, selected, modifiers}) {
+  if (!modifiers.shift || modifiers.alt || modifiers.ctrl || modifiers.meta) return;
+  return selected.includes(objectId) ? selected.filter(id => id !== objectId) : [...selected, objectId];
+}
+
+function applyInteraction() {
+  const defaults = {drag: drag.value, operation: operation.value};
+  const interaction = resolveGesture({...defaults, modifiers});
+  viewer?.interaction.configure({...defaults,
+    resolveGesture: composing ? null : resolveGesture,
+    resolvePointSelection: composing ? null : resolvePointSelection,
+    clearOnBlankClick: interaction.operation === 'add' ? 'never' : 'single'});
   const dragLabel = {pan:'화면 이동', box:'영역 선택', paint:'칠해서 선택'}[interaction.drag];
   const operationLabel = {replace:'교체', add:'추가', remove:'제거', toggle:'반전'}[interaction.operation];
   interactionState.textContent = `현재: ${dragLabel} / ${operationLabel}`;
 }
 
 function resetModifiers() {
-  modifiers = {shift: false, alt: false, toggle: false};
+  modifiers = noModifiers;
   applyInteraction();
 }
 
 function syncModifiers(event) {
-  const shift = event.shiftKey, alt = event.altKey, toggle = event.ctrlKey || event.metaKey;
-  if (modifiers.shift === shift && modifiers.alt === alt && modifiers.toggle === toggle) return;
-  modifiers = {shift, alt, toggle};
+  const {shiftKey: shift, altKey: alt, ctrlKey: ctrl, metaKey: meta} = event;
+  if (modifiers.shift === shift && modifiers.alt === alt && modifiers.ctrl === ctrl && modifiers.meta === meta) return;
+  modifiers = {shift, alt, ctrl, meta};
   applyInteraction();
 }
 
@@ -121,8 +136,8 @@ function cleanup() {
 
 drag.addEventListener('change', applyInteraction, {signal});
 operation.addEventListener('change', applyInteraction, {signal});
-// A modifier may have been pressed while a toolbar select had keyboard focus.
-// Read the pointer's keys before the viewer captures this gesture's policy.
+// The SDK resolves the drag and operation on press. Blank-click policy and the
+// toolbar readout also use the pointer's keys, including after toolbar focus.
 layoutView.addEventListener('pointerdown', event => {
   if (!composing) syncModifiers(event);
 }, {capture: true, signal});
@@ -135,7 +150,7 @@ addEventListener('blur', () => {
 }, {signal});
 addEventListener('focusin', event => { if (editable(event.target)) resetModifiers(); }, {signal});
 addEventListener('compositionstart', () => { composing = true; resetModifiers(); }, {signal});
-addEventListener('compositionend', () => { composing = false; }, {signal});
+addEventListener('compositionend', () => { composing = false; applyInteraction(); }, {signal});
 addEventListener('pagehide', cleanup, {once:true, signal});
 applyInteraction();
 try {

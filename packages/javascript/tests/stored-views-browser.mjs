@@ -47,6 +47,7 @@ async function verifyExampleLayout() {
     // Initial scene spans x=15..242 and y=18..162 in this authored fixture.
     // Focus keeps that scale. Brush two CSS pixels into the left edge of each row.
     const zoom = Math.min((box.width - 48) / (242 - 15), (box.height - 48) / (162 - 18));
+    const centerX = box.x + box.width / 2;
     const left = box.x + box.width / 2 - 40 * zoom / 2;
     const firstY = box.y + box.height / 2;
     const secondY = firstY + (56 + 6) * zoom;
@@ -68,12 +69,15 @@ async function verifyExampleLayout() {
     assert.equal(await selection.innerText(), both, 'an empty additive box preserves selection');
     await page.mouse.click(left - 3, firstY);
     assert.equal(await selection.innerText(), both, 'a blank Shift press below drag threshold preserves selection');
+    await page.mouse.click(centerX, firstY);
+    assert.equal(await selection.innerText(), '선택 1개 · roof.1.2', 'Shift click removes the selected panel');
+    await page.mouse.click(centerX, firstY);
+    assert.equal(await selection.innerText(), '선택 2개 · roof.1.2, roof.0.2', 'Shift click adds the unselected panel');
     await page.keyboard.up('Shift');
     assert.match(await page.locator('#interaction-state').innerText(), /화면 이동 \/ 교체/);
     await page.mouse.click(left - 3, firstY);
     assert.equal(await selection.innerText(), empty);
 
-    const centerX = box.x + box.width / 2;
     await page.mouse.click(centerX, firstY);
     assert.equal(await selection.innerText(), '선택 1개 · roof.0.2');
     const clickControl = async id => {

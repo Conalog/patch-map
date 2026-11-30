@@ -25,19 +25,72 @@ See [the structure and appearance boundary](../../../docs/rebuild/STORAGE-V1.md#
 ```js
 import {createViewer} from '@conalog/patch-map';
 
-const doc = await fetch('/examples/storage-v1.json').then(response => response.json());
-const viewer = createViewer(document.getElementById('map'), {
-  document: doc, view: 'layoutView', ariaLabel: 'Panel layout',
+const host = document.getElementById('map');
+if (!host) throw new Error('Missing map container');
+
+const response = await fetch('/examples/storage-v1.json');
+if (!response.ok) throw new Error('Could not load the drawing');
+const drawing = await response.json();
+const viewer = createViewer(host, {
+  document: drawing, view: 'layoutView', ariaLabel: 'Panel layout',
 });
-const members = viewer.structure.serialMembersOf('string');
-viewer.on('click', ({objectId}) => console.log(objectId, viewer.objects.get(objectId)));
-viewer.on('error', reportError);
-viewer.objects.update(members[1], {elements: [{id: 'bar', frame: {heightFraction: 0.64}}]});
+
+const stopDetails = viewer.on('click', ({objectId}) => {
+  if (objectId === null) return;
+  console.log('Object details', viewer.objects.get(objectId));
+});
+viewer.on('selectionchange', ({selected}) => console.log('Selected IDs', selected));
+viewer.on('camerasettled', ({camera}) => {
+  localStorage.setItem('patch-map-camera', JSON.stringify(camera));
+});
 await viewer.ready;
-// When the host unmounts, call viewer.dispose().
+
+// Call stopDetails() when the inspector closes.
+// Call viewer.dispose() when the host unmounts to release remaining subscriptions.
 ```
 
 Give each host a nonzero size. Use `view: 'treeView'` for a second, independently controlled tree. Each viewer returns `objects`, `structure`, `camera`, `selection`, `interaction`, `highlight`, `on`, `ready` and `dispose`. [Interactive layout example](../examples/storage-v1.html)
+
+## Viewer events
+
+Subscribe with `viewer.on(type, listener)`. The return value is a function
+that removes that listener. Subscribe before the action you want to observe.
+Read current selection with `selection.get()` and the last submitted pose with
+`camera.getState()`.
+
+| Use | Event | When it fires |
+|---|---|---|
+| Open or refresh details for a clicked object | `click` | A click is confirmed, including a repeat click. `objectId` is `null` on blank or excluded clicks. |
+| Refresh a selection list | `selectionchange` | The logical selection changes. The selection outline updates on a subsequent frame. |
+| Preview or finish box and paint selection | `gesture` | On start, update, end or cancel. End reports candidates even when selection stays the same. |
+| Track the pointer over objects | `hover` | On entering a new target (`phase: 'hover'`), moving within it, or leaving it. |
+| Show, move, hide or pin a host tooltip | `tooltip` | The tooltip target, position or pin state changes. |
+| Refresh an inspector after a runtime update | `objectschange` | A revision is accepted. Rendering can follow in subsequent frames. |
+| Save the current camera pose | `camerasettled` | A submitted pose has been quiet for 100 ms. |
+| Handle renderer failure | `error` | The renderer fails after the first successful frame and the viewer closes. |
+| Report a failing event subscriber | `listenererror` | A `viewer.on()` listener throws or returns a rejected Promise. |
+
+### Handling errors
+
+```js
+try {
+  const viewer = createViewer(host, {document: drawing});
+  viewer.on('error', error => console.error('Renderer failed', error));
+  viewer.on('listenererror', ({event, error}) => console.error(event, error));
+  await viewer.ready;
+  // Keep the viewer for this host. Call viewer.dispose() when it unmounts.
+} catch (error) {
+  console.error('Could not open the map', error);
+}
+```
+
+Invalid setup, commands and configuration can throw synchronously. Startup
+failures after the handle is returned reject `ready`. Input policy errors in
+`isSelectable`, `resolveGesture` and `resolvePointSelection` propagate through
+the browser's pointer event handler and abort the active press.
+The `listenererror` path handles observer failures and preserves the accepted
+change and other listeners. The viewer logs the failure to the console if
+there is no `listenererror` subscriber or a handler for it fails.
 
 ## Import an existing blueprint
 
@@ -284,19 +337,17 @@ viewer.camera.fit();                    // Fit the whole view.
 viewer.camera.panBy([40, 0]);           // Canvas-local CSS pixels.
 viewer.camera.zoomBy(1.25, {anchor: [120, 80]});
 viewer.camera.rotateBy(90);             // Clockwise degrees around the view center.
-viewer.camera.setState(saved, {animate: false});
-const stop = viewer.on('camerasettled', ({camera, screenBounds}) => saveView(camera));
-stop();
+if (saved) viewer.camera.setState(saved, {animate: false});
 ```
 
 - `camera.getState()` returns `undefined` before the first successful submission. Afterward, center, zoom and rotation come from the same submitted frame, including mid-animation. Pass that pose to `camera.setState(pose)` or mount with `camera: {initial: pose}`. Without an initial pose, the first measurable mount fits once with 24 px padding. Resizes preserve center, zoom and angle.
 - Camera commands animate by default. Use `camera: {animate: false}` at mount, `viewer.camera.configure({animate: false})` while open, or `{animate: false}` on a single command. Disabling animation while moving brings the pose to its destination on the next submission. Reduced motion and direct wheel, trackpad and drag input skip interpolation.
-- `focus` and `fit` accept one logical ID or an array. Omitting targets uses the whole view. An empty list yields `{status: 'empty', changed: false}`. A successful command reports `{status: 'applied', changed}`. Unknown and unplaced targets contribute no geometry. A synchronous `filter({id, kind, visible})` can restrict either command. Fit padding defaults to 16 CSS pixels per side and also accepts an `[x, y]` pair.
+- `focus` and `fit` accept one logical ID or an array. Omitting targets uses the whole view. An empty list yields `{status: 'empty', changed: false}`. `{status: 'applied', changed}` is the synchronous result of accepting the request. The final pose becomes readable after the renderer submits the target frame, including with `animate: false`. `changed` compares the new destination to the previous destination, which can still be in progress. Unknown and unplaced targets contribute no geometry. A synchronous `filter({id, kind, visible})` can restrict either command. Fit padding defaults to 16 CSS pixels per side and also accepts an `[x, y]` pair.
 - In layout, bounds come from structure. Explicit grids include represented cells, and connections include their placed endpoint owners. In the tree, matching occurrences contribute their projected boxes. Fitting a grid uses its own tree node when present, or its represented cells otherwise. Whole-view fit includes decorations and placed line segments. Selection and data updates preserve the camera.
 - Animated fit moves the target center toward the screen center while changing zoom by equal ratios. Fit uses smoothstep over 320–400 ms depending on the zoom ratio. Other commands use a 250 ms cubic ease-out by default. Repeated relative commands accumulate their destinations.
 - `rotateTo(degrees, {path, durationMs, animate})` returns `{cancel, finished}`. The default path, `raw`, preserves the requested angle, including full turns. The `clockwise`, `counterclockwise` and `shortest` paths normalize the reported angle to `[0, 360)` after the final frame is submitted. This angle is available from `getState().rotation` and `finished.angle`. Completion reports `completed`, `cancelled` or `failed`.
 - `viewer.camera.configure({zoomLimits: [min, max], wheel: {activationModifier: 'control'}})` constrains scale and requires Ctrl or ⌘ to activate wheel zoom. The mount options under `camera` accept the same settings. The default interactive range of 0.1–8 accommodates scales established by content fitting. Wheel zoom keeps the cursor anchor fixed and leaves native scrolling available if rejected or at a limit.
-- `camerasettled` fires after 100 ms of quiet following submission. Its `screenBounds` is the visible area's enclosing world rectangle in left/top/right/bottom order.
+- `camerasettled` reports the view after 100 ms of quiet following camera submission. Each event describes the latest stable pose. Use `camera.getState()` to read the current submitted pose when subscribing. An individual `fit()` or `focus()` has no completion event. The event's `screenBounds` is the visible area's enclosing rectangle in **world coordinates**, in left/top/right/bottom order.
 
 ## Stored scene appearances
 
@@ -400,14 +451,11 @@ For readable rectangles, the effective authored frame selects the rotation
 pivot for all runtime height patches, including resets.
 Input binding expressions and `inputs` updates are rejected.
 
-Subscribe with `viewer.on('objectschange', ({revision, ids}) => …)` to refresh an open inspector. Each event gives the accepted revision and distinct logical IDs. Reentrant changes are delivered in revision order. A query inside a listener reads the latest accepted state. All `viewer.on` calls return an unsubscribe function.
-
-If a public listener throws or returns a rejected Promise, the viewer reports
-it through `viewer.on('listenererror', ({event, error}) => …)`. The accepted
-update and other listeners continue. The viewer logs the failure to the console
-if there is no `listenererror` subscriber or a handler for it fails.
-Post-mount rendering failures raise `error` with the error object and close
-the view. Startup failures reject `ready`.
+Subscribe with `viewer.on('objectschange', ({revision, ids}) => …)` to refresh
+an open inspector. The event gives the accepted revision and distinct logical
+IDs. The list can include affected connections after a geometry update and can
+be empty, for example after `updateMany([])`. Reentrant changes are delivered
+in revision order. A query inside a listener reads the latest accepted state.
 
 ### Updating an object's layout
 
@@ -433,15 +481,33 @@ The selection outline is drawn inside the object bounds. Its screen width is
 stays at 3 px from 100% zoom upward. Picking uses the same object geometry at every zoom.
 
 ```js
-// Called by the service's toolbar or shortcut handler.
-viewer.interaction.configure({drag: 'box', operation: 'add', partialIntersection: true});
-const release = viewer.on('selectionchange', ({selected, source}) => {
-  if (source === 'pointer') updateInspector(selected);
-});
-viewer.selection.set(['roof.0.0', 'roof.0.2']); // Emits selectionchange if the set changes.
-viewer.interaction.cancelGesture();                       // For example, the host handled Escape.
-release();
+// For example, a toolbar button enables additive box selection.
+viewer.interaction.configure({drag: 'box', operation: 'add', clearOnBlankClick: 'never'});
 ```
+
+### Shift shortcuts
+
+```js
+viewer.interaction.configure({
+  drag: 'pan',
+  operation: 'replace',
+  clearOnBlankClick: 'single',
+  resolveGesture: ({modifiers}) => modifiers.shift ? {drag: 'box', operation: 'add'} : undefined,
+  resolvePointSelection: ({objectId, selected, modifiers}) => {
+    if (!modifiers.shift) return undefined;
+    return selected.includes(objectId)
+      ? selected.filter(id => id !== objectId)
+      : [...selected, objectId];
+  },
+});
+```
+
+Dragging with Shift adds the box candidates. A short Shift click toggles one
+target. Pressing or releasing Shift during an active input leaves its press
+decision in effect. Blank clicks follow `clearOnBlankClick`, including when
+the effective operation is `add`. The default `'single'` clears selection.
+
+### Selection and pointer details
 
 - `selection.get()` returns a detached ID array. `set/add/remove/toggle(ids)` and
   `clear()` validate and apply the change once. IDs must refer to selectable
@@ -451,14 +517,18 @@ release();
   `selection.set`. Pointer-only host policy applies separately. Repeated tree
   occurrences share one ID and selection outline. A membership change emits
   `{selected, added, removed, source, gesture}` through `viewer.on('selectionchange', listener)`.
-  Filter on `source === 'pointer'` for pointer-only changes. `click` fires for a repeated point click
-  and carries `objectId: null` for a blank click. After a click commits, independent subscribers
-  receive their notifications even if another listener throws.
+  Filter on `source === 'pointer'` for selection committed by the viewer's
+  pointer handler. Host calls such as `selection.set()` report `source: 'api'`,
+  including when invoked by a keyboard shortcut. When a point click changes
+  selection, the viewer sends `selectionchange` before `click`. For an area
+  drag, it sends `selectionchange` before `gesture.end` if the set changes.
 - Pass `interaction` on mount or change it with `viewer.interaction.configure(policy)`.
   Primary drag defaults to `pan`. Use `box` or `paint` for region selection.
   Middle drag pans in all modes. The four operations are `replace` (default),
   `add`, `remove` and `toggle`. The active pointer keeps the policy from its
-  press. The service handles keyboard events, shortcut scope and toolbar state.
+  press. Wheel and context menu events use their current settings. The service
+  handles keyboard events, shortcut scope and toolbar state. For example, a
+  host Escape handler can call `viewer.interaction.cancelGesture()`.
 - A point click requires a press and release on the same topmost owner. Moving
   more than four CSS pixels on either axis starts a drag. Box selection includes
   intersecting footprints by default. Set `partialIntersection: false` for full
@@ -481,7 +551,9 @@ release();
   the same. Cancelling from a host filter or throwing during candidate lookup ends
   the gesture with a single cancel and discards its candidates. Start and cancel carry an empty list. The host can preview a wire
   from paint updates and finalize it on end.
-- `isSelectable(id)` filters selection candidates. A rejected click follows the blank-click policy. Hover and tooltip events still identify the hit owner.
+- `isSelectable(id)` filters pointer selection candidates. If it rejects a hit,
+  the click reports `objectId: null` and follows the blank-click policy.
+  `hover` and `tooltip` still receive that hit owner's ID.
 - `resolveGesture({objectId, selected, drag, operation, modifiers})` runs once per
   accepted primary press, after the selectable target is resolved. It receives
   `objectId: null` for blank or excluded targets and a detached selection array.
@@ -499,19 +571,22 @@ release();
   removes a target already selected before a pair of ordinary replace clicks. A result returned by the host resolver takes precedence.
 - `viewer.on('hover', fn)` emits `hover/move/leave`; `viewer.on('tooltip', fn)` emits
   `show/move/hide/pin` with `pinned`. Both include the logical `objectId`,
-  canvas-local CSS `screen`, map `world`, `pointerId`, `pointerType` and
-  `modifiers`. Set `hoverDuringPress: true` to receive hover while dragging
+  canvas-local CSS-pixel `screen`, map `world`, `pointerId`, `pointerType` and
+  `modifiers`. A leave or hide event identifies the previous target and its
+  last sampled position. Set `hoverDuringPress: true` to receive hover while dragging
   and `pinOnContextMenu: true` for right-click pinning. On mouse or pen drag release,
   hover and the unpinned tooltip reflect the release position. A different pointer
   leaving the canvas preserves those observations. A subsequent point
-  interaction releases the pin. The host renders the tooltip. Set
+  interaction releases the pin. The host renders the tooltip. A pinned event
+  carries the sampled position at the time of pinning. Set
   `wheelZoom: false` to leave wheel scrolling to the host. Each subscription
   returns a release function.
 
-In the [layout example](../examples/storage-v1.html), holding Shift adds panels
-with each box drag. Repeated hits and empty space preserve the accumulated
-selection. Releasing Shift restores the toolbar mode and operation. Alt enables
-paint, Ctrl/⌘ toggles membership, and Escape cancels the active gesture.
+In the [layout example](../examples/storage-v1.html), Shift+click toggles a
+panel and Shift+drag adds panels. The example keeps a blank click from clearing
+the accumulated selection in add mode. Releasing Shift restores the toolbar
+mode and operation. Alt enables paint, Ctrl/⌘ toggles membership, and Escape
+cancels the active gesture.
 
 ## Highlighting objects in a view
 

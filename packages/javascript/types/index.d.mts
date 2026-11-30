@@ -154,8 +154,11 @@ export interface InteractionOptions {
   pinOnContextMenu?: boolean;
   hoverDuringPress?: boolean;
   wheelZoom?: boolean;
+  /** Filters pointer selection candidates. Hover and tooltip still see an excluded hit. */
   isSelectable?: ((id: string) => boolean) | null;
+  /** Chooses the drag mode and default selection operation once on primary press. */
   resolveGesture?: ((context: GestureContext) => GestureDecision | null | undefined) | null;
+  /** Returns the entire selection for a confirmed object click, or uses the press operation if undefined. */
   resolvePointSelection?: ((context: PointSelectionContext) => readonly string[] | undefined) | null;
 }
 
@@ -172,6 +175,7 @@ export interface ViewerHighlight {
 
 interface PointerSample {
   readonly objectId: string | null;
+  /** Canvas-local CSS pixels. */
   readonly screen: Readonly<Point>;
   readonly world: Readonly<Point>;
   readonly pointerId: number;
@@ -180,14 +184,17 @@ interface PointerSample {
 }
 
 export interface ViewerEvents {
+  /** A confirmed click. Blank clicks and hits excluded by the pointer filter report null. */
   click: Readonly<{objectId: string | null}>;
   selectionchange: Readonly<{
     selected: readonly string[];
     added: readonly string[];
     removed: readonly string[];
+    /** How the SDK committed the change. Host calls to selection methods use 'api'. */
     source: 'api' | 'pointer';
     gesture: 'point' | 'box' | 'paint' | null;
   }>;
+  /** Accepted runtime revision. The ID list can be empty and rendering can follow. */
   objectschange: Readonly<{revision: number; ids: readonly string[]}>;
   gesture: PointerSample & Readonly<{
     gesture: 'box' | 'paint';
@@ -197,7 +204,11 @@ export interface ViewerEvents {
   }>;
   hover: PointerSample & Readonly<{phase: 'hover' | 'move' | 'leave'}>;
   tooltip: PointerSample & Readonly<{phase: 'show' | 'move' | 'hide' | 'pin'; pinned: boolean}>;
-  camerasettled: {camera: CameraPose; screenBounds: [left: number, top: number, right: number, bottom: number]};
+  camerasettled: {
+    camera: CameraPose;
+    /** Visible area bounds in world coordinates. */
+    screenBounds: [left: number, top: number, right: number, bottom: number];
+  };
   error: Error;
   listenererror: Readonly<{event: Exclude<keyof ViewerEvents, 'listenererror'>; error: unknown}>;
 }
