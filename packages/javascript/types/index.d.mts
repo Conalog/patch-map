@@ -133,9 +133,15 @@ interface PointSelectionContext {
   modifiers: Modifiers;
 }
 
-interface OperationContext extends Omit<PointSelectionContext, 'objectId'> {
+interface GestureContext extends Omit<PointSelectionContext, 'objectId' | 'selected'> {
   objectId: string | null;
+  selected: readonly string[];
   drag: DragMode;
+}
+
+interface GestureDecision {
+  drag?: DragMode;
+  operation?: SelectionOperation;
 }
 
 export interface InteractionOptions {
@@ -149,7 +155,7 @@ export interface InteractionOptions {
   hoverDuringPress?: boolean;
   wheelZoom?: boolean;
   isSelectable?: ((id: string) => boolean) | null;
-  resolveOperation?: ((context: OperationContext) => SelectionOperation | null | undefined) | null;
+  resolveGesture?: ((context: GestureContext) => GestureDecision | null | undefined) | null;
   resolvePointSelection?: ((context: PointSelectionContext) => readonly string[] | undefined) | null;
 }
 

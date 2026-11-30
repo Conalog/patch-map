@@ -66,6 +66,7 @@
 |D60|직사각형·이미지의 `frame.heightFraction` 변경은 SDK에서 200ms quadratic ease-out으로 고정한다. `createViewer`의 지속 시간 옵션을 제거하고 `animate: false`는 갱신 행에 계속 허용한다.|2026-11-26 사용자 요청. [JavaScript 갱신 계약](../../packages/javascript/docs/README.md)|
 |D61|`createViewer`의 `selectionOutlineColor`는 직접 색이나 도면 팔레트 참조를 받는다. 참조는 같은 뷰어의 팔레트 덮어쓰기를 적용한다.|2026-11-26 사용자 요청. [JavaScript 선택 계약](../../packages/javascript/docs/README.md)|
 |D62|`rotateTo`의 방향 지정 경로는 완료 후 각도를 `[0, 360)` 범위로 정리한다. 기본 `raw` 경로는 요청한 각도를 보존한다.|2026-11-27 사용자 요청. [뷰어 인터페이스](VIEWER-API-PROPOSAL.md)|
+|D63|포인터를 누를 때 `resolveGesture`가 해당 입력의 드래그 방식과 기본 선택 연산을 결정한다. 클릭의 최종 선택은 `resolvePointSelection`을 사용한다.|2026-11-30 EGM 검토 후 사용자 구현 요청. [선택·입력 계약](../../packages/javascript/docs/README.md#selection-and-host-input)|
 
 ## 중복/문맥 손실 정정
 

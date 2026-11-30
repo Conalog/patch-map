@@ -481,13 +481,20 @@ release();
   the same. Cancelling from a host filter or throwing during candidate lookup ends
   the gesture with a single cancel and discards its candidates. Start and cancel carry an empty list. The host can preview a wire
   from paint updates and finalize it on end.
-- `isSelectable(id)` filters selection candidates. A rejected click follows the blank-click policy. Hover and tooltip events still identify the hit owner. `resolveOperation` receives
-  `{objectId, selected, operation, drag, modifiers}` on primary press. It can
-  choose, for example, to remove panels if the first panel already belongs to
-  the string. A `resolvePointSelection({objectId, selected, operation, modifiers})`
-  callback can return the complete selection for a target click, or return
-  `undefined` for the configured operation. The host owns the relation lookup.
-  Modifier flags are `ctrl/meta/shift/alt`. `clearOnBlankClick` accepts
+- `isSelectable(id)` filters selection candidates. A rejected click follows the blank-click policy. Hover and tooltip events still identify the hit owner.
+- `resolveGesture({objectId, selected, drag, operation, modifiers})` runs once per
+  accepted primary press, after the selectable target is resolved. It receives
+  `objectId: null` for blank or excluded targets and a detached selection array.
+  Return a synchronous object with `drag`, `operation` or both. Omitted fields
+  use the configured defaults. A `null` or `undefined` result keeps both defaults.
+  Invalid results and thrown errors cancel the press. Use `configure({resolveGesture: null})`
+  to remove the callback. The active press keeps its chosen settings and
+  `ctrl/meta/shift/alt` flags. A middle-button drag always pans.
+- `resolvePointSelection({objectId, selected, operation, modifiers})` runs for
+  a confirmed target click. It receives the current selection at release, the
+  operation chosen for the press and the press modifiers. Return the complete
+  selection, including an empty array, or `undefined` to use the chosen operation.
+  The host owns the relation lookup. `clearOnBlankClick` accepts
   `single` (default), `double` or `never`. `deselectOnTargetDoubleClick: true`
   removes a target already selected before a pair of ordinary replace clicks. A result returned by the host resolver takes precedence.
 - `viewer.on('hover', fn)` emits `hover/move/leave`; `viewer.on('tooltip', fn)` emits

@@ -5,22 +5,36 @@ import {screenToWorld} from './camera-geometry.mjs';
 import {cameraAngle} from './selection-region.mjs';
 
 const operations = ['replace', 'add', 'remove', 'toggle'];
+const dragModes = ['pan', 'box', 'paint'];
 const defaults = Object.freeze({drag: 'pan', operation: 'replace', partialIntersection: true,
   paintRadius: 0, clearOnBlankClick: 'single', deselectOnTargetDoubleClick: false,
-  pinOnContextMenu: false, hoverDuringPress: false, wheelZoom: true, resolvePointSelection: null, resolveOperation: null, isSelectable: null});
+  pinOnContextMenu: false, hoverDuringPress: false, wheelZoom: true, resolvePointSelection: null, resolveGesture: null, isSelectable: null});
 
 export function selectionInteraction(patch = {}, previous = defaults) {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch) ||
       Object.keys(patch).some(key => !Object.hasOwn(defaults, key))) throw new Error('INVALID_SELECTION_INTERACTION');
   const next = {...previous, ...patch};
-  if (!['pan', 'box', 'paint'].includes(next.drag) || !operations.includes(next.operation) ||
+  if (!dragModes.includes(next.drag) || !operations.includes(next.operation) ||
       !['single', 'double', 'never'].includes(next.clearOnBlankClick) ||
       !Number.isFinite(next.paintRadius) || next.paintRadius < 0 ||
       ['partialIntersection', 'deselectOnTargetDoubleClick', 'pinOnContextMenu', 'hoverDuringPress', 'wheelZoom'].some(k => typeof next[k] !== 'boolean') ||
-      ['isSelectable', 'resolvePointSelection', 'resolveOperation'].some(k => next[k] != null && typeof next[k] !== 'function')) {
+      ['isSelectable', 'resolvePointSelection', 'resolveGesture'].some(k => next[k] != null && typeof next[k] !== 'function')) {
     throw new Error('INVALID_SELECTION_INTERACTION');
   }
   return Object.freeze(next);
+}
+
+function gestureDecision(value, policy) {
+  if (value == null) return policy;
+  if (typeof value !== 'object' || Array.isArray(value)) throw new Error('INVALID_GESTURE_DECISION');
+  const prototype = Object.getPrototypeOf(value);
+  if ((prototype !== null && Object.getPrototypeOf(prototype) !== null) ||
+      Reflect.ownKeys(value).some(key => key !== 'drag' && key !== 'operation')) {
+    throw new Error('INVALID_GESTURE_DECISION');
+  }
+  const {drag = policy.drag, operation = policy.operation} = value;
+  if (!dragModes.includes(drag) || !operations.includes(operation)) throw new Error('INVALID_GESTURE_DECISION');
+  return {drag, operation};
 }
 
 function withinSlop(a, b) { return Math.abs(a.x - b.x) <= 4 && Math.abs(a.y - b.y) <= 4; }
@@ -109,16 +123,19 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     const pressed = event.button === 0 ? picker.point(world(start, rect, state)) : null;
     const g = {pointerId: event.pointerId, pointerType: event.pointerType, button: event.button,
       policy, modifiers: modifiers(event), pressed, start, last: start, view: state, rect,
-      drag: null, operation: policy.operation};
+      drag: null, dragMode: event.button === 1 ? 'pan' : policy.drag, operation: policy.operation};
     active = g;
     try {
       g.target = eligible(pressed, policy);
       if (active !== g) return;
-      if (event.button === 0 && policy.resolveOperation) {
-        g.operation = policy.resolveOperation({objectId: g.target, selected: selection.api.get(),
-          operation: policy.operation, drag: policy.drag, modifiers: g.modifiers}) ?? policy.operation;
+      if (event.button === 0 && policy.resolveGesture) {
+        const value = policy.resolveGesture({objectId: g.target, selected: selection.api.get(),
+          operation: policy.operation, drag: policy.drag, modifiers: g.modifiers});
         if (active !== g) return;
-        if (!operations.includes(g.operation)) throw new Error('INVALID_SELECTION_OPERATION');
+        const decision = gestureDecision(value, policy);
+        if (active !== g) return;
+        g.dragMode = decision.drag;
+        g.operation = decision.operation;
       }
       g.wasSelected = g.target !== null && selection.has(g.target);
       g.filter = policy.isSelectable && (id => active === g && policy.isSelectable(id));
@@ -140,7 +157,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     const rect = canvas.getBoundingClientRect();
     const state = view();
     if (!state || !rect.width || !rect.height) { cancel(); return; }
-    const mode = g.button === 1 ? 'pan' : g.policy.drag;
+    const mode = g.dragMode;
     const surfaceChanged = !sameSurface(g.rect, rect);
     const changed = surfaceChanged || (mode !== 'pan' && !sameView(g.view, state));
     if (changed) {
@@ -204,7 +221,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     throw error;
   }
   function moveActive(g, event) {
-    if (g.policy.drag === 'paint' && g.button === 0) {
+    if (g.dragMode === 'paint') {
       for (const sample of event.getCoalescedEvents?.() ?? []) {
         if (active !== g) return;
         step(g, sample);

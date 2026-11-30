@@ -31,7 +31,7 @@ Chrome WebGL2에서 기본 v1 문서를 두 뷰로 열어 확인했다. 최상�
 | `viewer.structure` | 구조만 분석할 때 쓰는 `get(id)`, `parentOf(id)`, `childrenOf(id)`, `connectionsOf(id)`, `cellsOf(gridId)`, `serialMembersOf(connectionId)`. DOM 없이 여는 `createStructure(doc)`와 같은 조회 인터페이스다. |
 | `viewer.camera` | `getState()`, `setState(pose, options?)`, `focus(targets, options?)`, `fit(targets?, options?)`, `panBy(delta, options?)`, `zoomBy(factor, options?)`, `rotateBy(degrees, options?)`, `rotateTo(degrees, options?)`, `configure(options)`. |
 | `viewer.selection` | `get()`, `canSelect(id)`, `set(ids)`, `add(ids)`, `remove(ids)`, `toggle(ids)`, `clear()`. 각 뷰가 선택한 논리 ID 집합을 소유하고, `canSelect(id)`로 프로그램 선택에 포함할 수 있는지 확인한다. |
-| `viewer.interaction` | `configure(policy)`, `cancelGesture()`. 툴바나 호스트 단축키가 드래그 방식, 선택 연산, 부분 교차, 후보 필터를 바꾼다. 진행 중 포인터에는 누른 시점의 정책을 적용한다. |
+| `viewer.interaction` | `configure(policy)`, `cancelGesture()`. 툴바가 기본값을 설정하고, 호스트는 `resolveGesture`에서 이번 누름의 드래그 방식과 선택 연산을 함께 결정한다. 진행 중 포인터에는 누른 시점의 정책을 적용한다. |
 | `viewer.highlight` | `set(ids, {dimMultiplier})`, `clear()`. 호스트가 고른 ID를 강조한다. 강조해도 선택 집합과 카메라는 유지된다. |
 | `viewer.on(type, listener)` | 해제 함수를 반환한다. `click`, `selectionchange`, `objectschange`, `gesture`, `hover`, `tooltip`, `camerasettled`, `listenererror`, `error`를 이벤트별 타입으로 제공한다. |
 | `viewer.ready`, `viewer.dispose()` | 핸들은 동기로 반환한다. 첫 성공 프레임에 `ready`가 완료되고 초기화 실패나 조기 해제 시 거부된다. 마운트 중에도 입력 전달과 해제가 가능하다. 반복 해제는 안전하다. |

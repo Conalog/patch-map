@@ -65,6 +65,10 @@ async function run() {
     if (!viewer.selection.canSelect('panel') || viewer.selection.canSelect('missing')) {
       throw new Error('Unexpected selection eligibility from installed viewer');
     }
+    viewer.interaction.configure({
+      resolveGesture: ({modifiers, drag}) => modifiers.shift ? {drag: 'box', operation: 'add'} : {drag},
+    });
+    viewer.interaction.configure({resolveGesture: null});
     const listenerFailure = new Error('test listener failed');
     const observerFailures: unknown[] = [];
     viewer.on('listenererror', ({event, error}) => {

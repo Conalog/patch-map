@@ -203,7 +203,7 @@ export async function verifySelectionGestures(page) {
       viewer.interaction.configure({drag: 'pan', operation: 'replace', partialIntersection: false,
         paintRadius: 2, clearOnBlankClick: 'single', deselectOnTargetDoubleClick: false,
         pinOnContextMenu: false, hoverDuringPress: false, wheelZoom: true,
-        resolvePointSelection: null, resolveOperation: null, isSelectable: null, ...interaction});
+        resolvePointSelection: null, resolveGesture: null, isSelectable: null, ...interaction});
       viewer.diagnostics.setCamera({pan: {x: 0, y: 0}, zoom: 1});
       selectionTest.advance(); selectionTest.resetEvents();
     }, {ids, interaction});
@@ -538,12 +538,12 @@ export async function verifySelectionGestures(page) {
     await drag([165, 95], [25, 95]); await selected(['roof.1.3', 'roof.1.2', 'roof.1.0']);
     result.selectableFilter = true;
 
-    await reset(['roof.1.0', 'roof.1.1', 'roof.1.2', 'roof.1.3'], {drag: 'paint', operation: 'add'});
+    await reset(['roof.1.0', 'roof.1.1', 'roof.1.2', 'roof.1.3'], {drag: 'pan', operation: 'add'});
     await page.evaluate(() => {
       selectionTest.operationCalls = [];
-      selectionTest.viewer.interaction.configure({resolveOperation: query => {
+      selectionTest.viewer.interaction.configure({resolveGesture: query => {
         selectionTest.operationCalls.push(structuredClone(query));
-        return query.selected.includes(query.objectId) ? 'remove' : 'add';
+        return {drag: 'paint', operation: query.selected.includes(query.objectId) ? 'remove' : 'add'};
       }});
     });
     await drag([165, 95], [25, 95]);
@@ -554,10 +554,10 @@ export async function verifySelectionGestures(page) {
     const operationCalls = await page.evaluate(() => selectionTest.operationCalls);
     assert.equal(operationCalls.length, 2, 'operation resolver runs once per pointerdown');
     assert.equal(operationCalls[0].objectId, 'roof.1.3');
-    assert.equal(operationCalls[0].drag, 'paint'); assert.equal(operationCalls[0].operation, 'add');
+    assert.equal(operationCalls[0].drag, 'pan'); assert.equal(operationCalls[0].operation, 'add');
     assert.deepEqual(operationCalls[1].selected, []);
     assert.equal(state.gestures.at(-1).operation, 'add');
-    result.operationResolver = true;
+    result.gestureResolver = true;
 
     await reset();
     await page.mouse.move(25, 45);

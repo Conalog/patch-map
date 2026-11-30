@@ -7,7 +7,7 @@ import {createSelectionPicker} from '../src/selection-picking.mjs';
 test('invalid interaction patches leave the captured policy intact', () => {
   const policy = selectionInteraction({drag: 'paint', operation: 'add', wheelZoom: false});
   for (const patch of [{operation: 'subtract'}, {drag: 'box', paintRadius: -1}, {isSelectable: 1},
-    {key: 'Shift'}, {hoverDuringPress: true, wheelZoom: 'false'}]) {
+    {key: 'Shift'}, {hoverDuringPress: true, wheelZoom: 'false'}, {resolveGesture: 1}]) {
     assert.throws(() => selectionInteraction(patch, policy), /INVALID_SELECTION_INTERACTION/);
   }
   assert.equal(policy.drag, 'paint');
@@ -46,6 +46,94 @@ function mountedPointer({interaction = {drag: 'box'}, picker = {}, onClick = () 
   return {pointer, model, phases, fire, releaseOutside, get captured() { return captured; }, get removed() { return removed; },
     dispose() { pointer.dispose(); model.dispose(); assert.equal(listeners.size, 0); }};
 }
+
+test('the gesture decision applies to just one primary press and keeps its modifier snapshot', () => {
+  const calls = [], records = [], pans = [];
+  const fixture = mountedPointer({interaction: {resolveGesture(context) {
+    calls.push(context);
+    return {drag: 'box', operation: 'add'};
+  }}, pan: (x, y) => pans.push([x, y])});
+  fixture.pointer.api.onGesture(event => records.push(event));
+  fixture.fire('pointerdown', 5, 5, {shiftKey: true});
+  fixture.pointer.setInteraction({resolveGesture: null});
+  fixture.fire('pointerup', 50, 50); // First movement beyond the threshold, with Shift released.
+  assert.deepEqual(fixture.model.api.get(), ['A']);
+  assert.deepEqual(calls, [{objectId: null, selected: [], operation: 'replace', drag: 'pan',
+    modifiers: {ctrl: false, meta: false, shift: true, alt: false}}]);
+  assert.equal(records.at(-1).operation, 'add');
+  assert.equal(records.at(-1).modifiers.shift, true);
+  assert.deepEqual(pans, []);
+  fixture.fire('pointerdown');
+  fixture.fire('pointerup', 8, 15, {shiftKey: true});
+  assert.deepEqual(pans, [[3, 10]]);
+  fixture.pointer.setInteraction({resolveGesture: () => { assert.fail('middle and secondary pointers skip resolver'); }});
+  fixture.fire('pointerdown', 5, 5, {isPrimary: false});
+  fixture.fire('pointerdown', 5, 5, {button: 1});
+  fixture.fire('pointerup', 15, 5, {button: 1});
+  assert.deepEqual(pans.at(-1), [10, 0]);
+  fixture.dispose();
+});
+
+test('gesture overrides govern coalesced coordinates and preserve omitted defaults', () => {
+  const strokes = [], events = [], pans = [];
+  const fixture = mountedPointer({interaction: {drag: 'pan', operation: 'add',
+    resolveGesture: () => ({drag: 'paint'})},
+    picker: {stroke(a, b, radius, visited) { strokes.push(b.x); visited.add('A'); return ['A']; }},
+    pan: (x, y) => pans.push([x, y])});
+  fixture.pointer.api.onGesture(event => events.push(event));
+  const samples = [{clientX: 20, clientY: 10}, {clientX: 28, clientY: 10}];
+  fixture.fire('pointerdown');
+  fixture.fire('pointermove', 36, 10, {getCoalescedEvents: () => samples});
+  fixture.fire('pointerup', 50, 10);
+  assert.deepEqual(strokes, [20, 28, 36, 50]);
+  assert.equal(events.at(-1).operation, 'add');
+  assert.deepEqual(fixture.model.api.get(), ['A']);
+  fixture.pointer.setInteraction({drag: 'paint', resolveGesture: () => ({drag: 'pan'})});
+  fixture.fire('pointerdown');
+  fixture.fire('pointerup', 50, 10, {getCoalescedEvents: () => assert.fail('pan skips coalesced events')});
+  assert.deepEqual(strokes, [20, 28, 36, 50]);
+  assert.deepEqual(pans, [[45, 5]]);
+  fixture.dispose();
+});
+
+test('invalid gesture decisions and callbacks abort before capture and allow the next press', () => {
+  const fixture = mountedPointer();
+  for (const value of ['add', [], {unknown: true}, {drag: 'move'}, {operation: null}, Promise.resolve({})]) {
+    fixture.pointer.setInteraction({resolveGesture: () => value});
+    assert.throws(() => fixture.fire('pointerdown'), /INVALID_GESTURE_DECISION/);
+    assert.equal(fixture.captured, false);
+  }
+  const failure = new Error('policy failed');
+  fixture.pointer.setInteraction({resolveGesture: () => { throw failure; }});
+  assert.throws(() => fixture.fire('pointerdown'), error => error === failure);
+  fixture.pointer.setInteraction({resolveGesture() {
+    fixture.pointer.cancel();
+    return {get drag() { assert.fail('cancelled resolver result is unused'); }};
+  }});
+  fixture.fire('pointerdown');
+  assert.equal(fixture.captured, false);
+  fixture.pointer.setInteraction({resolveGesture: () => null});
+  fixture.fire('pointerdown');
+  fixture.fire('pointerup', 50);
+  assert.deepEqual(fixture.model.api.get(), ['A']);
+  fixture.dispose();
+});
+
+test('click resolver is latched on press and reads selection at release', () => {
+  const calls = [];
+  const fixture = mountedPointer({interaction: {
+    resolveGesture: () => ({operation: 'toggle'}),
+    resolvePointSelection: context => { calls.push(context); },
+  }, picker: {point: () => 'A'}});
+  fixture.fire('pointerdown', 5, 5, {shiftKey: true});
+  fixture.pointer.setInteraction({resolvePointSelection: () => assert.fail('new resolver is for next press')});
+  fixture.model.api.add(['A']);
+  fixture.fire('pointerup');
+  assert.deepEqual(calls, [{objectId: 'A', selected: ['A'], operation: 'toggle',
+    modifiers: {ctrl: false, meta: false, shift: true, alt: false}}]);
+  assert.deepEqual(fixture.model.api.get(), []);
+  fixture.dispose();
+});
 
 test('a failing selection subscriber still ends the committed gesture and releases capture', () => {
   const fixture = mountedPointer();
