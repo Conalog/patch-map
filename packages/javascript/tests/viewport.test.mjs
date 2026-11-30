@@ -326,7 +326,7 @@ test('settled events follow submissions, coalesce for 100ms, isolate failures an
   t.mock.timers.tick(1); assert.equal(events.length, 1);
   camera.rotateBy(90 - model.pending.angle); publish(); t.mock.timers.tick(100);
   const [x, y] = events.at(-1).camera.center;
-  events.at(-1).screenBounds.forEach((coordinate, index) => close(coordinate, [x - 50, y - 100, x + 50, y + 100][index]));
+  events.at(-1).worldBounds.forEach((coordinate, index) => close(coordinate, [x - 50, y - 100, x + 50, y + 100][index]));
   const errors = [];
   t.mock.method(console, 'error', (...args) => errors.push(args));
   model.onSettled(() => { throw new Error('host'); });
@@ -1081,8 +1081,9 @@ test('D37 target arguments, empty targets, CSS zoom anchor, and settled payload 
   t.mock.timers.tick(100); assert.equal(events.length, 0);
   view.publish(); t.mock.timers.tick(100);
   assert.equal(events.length, 1);
+  assert.deepEqual(Object.keys(events[0]).sort(), ['camera', 'worldBounds']);
   assert.deepEqual(events[0].camera, view.camera.getState());
-  assert.equal(events[0].screenBounds.length, 4);
+  assert.equal(events[0].worldBounds.length, 4);
 });
 
 
@@ -1099,7 +1100,7 @@ test('settled delivery detaches each recipient and preserves its frame through r
     reentered = true;
     event.camera.center[0] = Infinity;
     event.camera.rotation = Infinity;
-    event.screenBounds[0] = Infinity;
+    event.worldBounds[0] = Infinity;
     camera.panBy([40, -20]); publish();
     throw new Error('host');
   });
@@ -1110,7 +1111,7 @@ test('settled delivery detaches each recipient and preserves its frame through r
   assert.equal(errors.length, 1); assert.equal(errors[0][0], 'HOST_CALLBACK_FAILURE');
   assert.equal(events.length, 1);
   assert.deepEqual(events[0].camera, first);
-  assert.ok(events[0].screenBounds.every(Number.isFinite));
+  assert.ok(events[0].worldBounds.every(Number.isFinite));
   assert.notDeepEqual(camera.getState(), first);
   t.mock.timers.tick(100);
   assert.equal(events.length, 2);

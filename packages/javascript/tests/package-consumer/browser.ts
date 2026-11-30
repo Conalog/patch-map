@@ -1,5 +1,5 @@
 import {createViewer} from '@conalog/patch-map';
-import type {StoredDocument} from '@conalog/patch-map';
+import type {StoredDocument, ViewerEvents} from '@conalog/patch-map';
 import {convertBlueprint} from '@conalog/patch-map/convert';
 
 const iconNames = ['device', 'loading', 'object', 'warning', 'wifi', 'cloud_alert', 'inverter_frame'];
@@ -82,8 +82,18 @@ async function run() {
     if (selected[0] !== 'panel' || focus.status !== 'applied') throw new Error('Selection fit failed');
     const raw = await viewer.camera.rotateTo(710, {animate: false}).finished;
     if (raw.status !== 'completed' || raw.angle !== 710) throw new Error('Raw rotation lost full turns');
+    const settled = new Promise<ViewerEvents['camerasettled']>(resolve => {
+      const unsubscribe = viewer.on('camerasettled', event => {
+        if (event.camera.rotation === 10) {
+          unsubscribe();
+          resolve(event);
+        }
+      });
+    });
     const rotation = await viewer.camera.rotateTo(10, {path: 'clockwise', animate: false}).finished;
     if (rotation.status !== 'completed' || rotation.angle !== 10) throw new Error('Directed rotation did not normalize');
+    const {worldBounds} = await settled;
+    if (worldBounds.length !== 4 || !worldBounds.every(Number.isFinite)) throw new Error('Missing world-space camera bounds');
   } finally {
     viewer.dispose();
   }

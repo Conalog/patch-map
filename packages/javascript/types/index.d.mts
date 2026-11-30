@@ -206,8 +206,8 @@ export interface ViewerEvents {
   tooltip: PointerSample & Readonly<{phase: 'show' | 'move' | 'hide' | 'pin'; pinned: boolean}>;
   camerasettled: {
     camera: CameraPose;
-    /** Visible area bounds in world coordinates. */
-    screenBounds: [left: number, top: number, right: number, bottom: number];
+    /** Axis-aligned rectangle enclosing the visible area in world coordinates. */
+    worldBounds: [left: number, top: number, right: number, bottom: number];
   };
   error: Error;
   listenererror: Readonly<{event: Exclude<keyof ViewerEvents, 'listenererror'>; error: unknown}>;

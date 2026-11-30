@@ -131,7 +131,7 @@ function state(view) {
   const halfWidth = (Math.abs(view.cos) * (view.width / view.zoom) + Math.abs(view.sin) * (view.height / view.zoom)) / 2;
   const halfHeight = (Math.abs(view.sin) * (view.width / view.zoom) + Math.abs(view.cos) * (view.height / view.zoom)) / 2;
   const [x, y] = result.center;
-  return {camera: result, screenBounds: [x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight]};
+  return {camera: result, worldBounds: [x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight]};
 }
 
 /** Camera commands share the viewer's pending state and frame submission loop. */
