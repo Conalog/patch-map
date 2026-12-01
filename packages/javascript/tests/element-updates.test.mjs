@@ -219,17 +219,18 @@ test('runtime decoration style patches preserve the authored frame context const
 ],appearance:{layoutView:{scene:[
     {ref:'note', interactive:false, elements:[{id:'content', kind:'text', text:'Area'}]},
   ]}}});
-  for(const patch of [{font:{size:'contain'}},{frame:{width:'100%'}},{frame:{width:80},font:{size:{min:8,max:14}}}]) {
+  assert.throws(() => core.objects.update('note', {elements:[{id:'content',font:{size:'contain'}}]}), /INVALID_TEXT_FONT_SIZE/);
+  for(const patch of [{font:{size:{min:8,max:14}}},{frame:{width:'100%'}},{frame:{width:80},font:{size:{min:8,max:14}}}]) {
     assert.throws(()=>core.objects.update('note',{elements:[{id:'content',...patch}]}),/TEXT_FONT_FIT_REQUIRES_FRAME_SIZE|FRAME_PERCENT_REQUIRES_BOUNDS/);
     assert.equal(core.revision,0);
   }
-  core.objects.update('note',{elements:[{id:'content',frame:{width:80,height:40},font:{size:'contain'}}]});
-  assert.equal(core.objects.get('note').appearance.elements[0].font.size,'contain');
+  core.objects.update('note',{elements:[{id:'content',frame:{width:80,height:40},font:{size:{min:8,max:14}}}]});
+  assert.deepEqual(core.objects.get('note').appearance.elements[0].font.size,{min:8,max:14});
 });
 
 test('partial validation rechecks fit constraints when only a frame changes', () => {
   const core=createDocumentCore(fixture());
-  core.objects.update('roof.0.0',{elements:[{id:'value',font:{size:'contain'}}]});
+  core.objects.update('roof.0.0',{elements:[{id:'value',font:{size:{min:8,max:14}}}]});
   const before=core.objects.get('roof.0.0'),revision=core.revision;
   assert.throws(()=>core.objects.updateMany([
     {objectId:'roof.0.1',elements:[{id:'bar',fill:'#123456'}]},
@@ -296,9 +297,9 @@ test('a natural-size structural text accepts bounds and dependent font updates a
     {ref:'title',elements:[{id:'text',kind:'text',text:'Area'}]},
   ]}}});
   try {
-    core.objects.update('title',{bounds:{width:100,height:30},elements:[{id:'text',font:{size:'contain'}}]});
+    core.objects.update('title',{bounds:{width:100,height:30},elements:[{id:'text',font:{size:{min:8,max:14}}}]});
     assert.deepEqual(core.structure.get('title').bounds,{width:100,height:30});
-    assert.equal(core.elementValues('title').text.font.size,'contain');
+    assert.deepEqual(core.elementValues('title').text.font.size,{min:8,max:14});
   }finally{core.dispose();}
 });
 

@@ -13,7 +13,7 @@ export async function verifyWideLabels(page) {
       for (const {size, align, anchor, angle, pixelRatio, text} of [
         {size: 14, align: 'center', anchor: .5, angle: 0, pixelRatio: 1, text: '설비명'},
         {size: {min: 8, max: 14}, align: 'left', anchor: 0, angle: 15, pixelRatio: 2, text: '설비명'},
-        {size: 'contain', align: 'right', anchor: 1, angle: 0, pixelRatio: 1, text: '설비명'},
+        {size: {min: 1, max: 128}, align: 'right', anchor: 1, angle: 0, pixelRatio: 1, text: '설비명'},
         {size: 14, align: 'right', anchor: 1, angle: -12, pixelRatio: 1, text: '설비명'},
         {size: 14, align: 'center', anchor: .5, angle: 0, pixelRatio: 1, text: '123'},
       ]) {

@@ -21,9 +21,9 @@ export async function verifyTextLayout(page) {
       {id: 'korean', text: '가나다라', font: {size: 12}, wrap: 'char', align: 'left-top', width: 30, height: 64, expected: ['가나', '다라'], size: 12},
       {id: 'range-clip', text: '1234567890', font: {size: {min: 14, max: 20}}, width: 30, height: 20, expected: ['1234567890'], size: 14},
       {id: 'default-size', text: '12.5\nkW', width: 100, height: 64, expected: ['12.5', 'kW'], size: 14},
-      {id: 'contain', text: '12.5\nkW', font: {size: 'contain'}, width: 100, height: 64, expected: ['12.5', 'kW'], contain: true},
-      {id: 'new-breaks', text: '12.5\r\nkW', font: {size: 'contain'}, width: 100, height: 64,
-        expected: ['12.5', 'kW'], contain: true},
+      {id: 'ranged', text: '12.5\nkW', font: {size: {min: 8, max: 64}}, width: 100, height: 64, expected: ['12.5', 'kW'], fitMultiline: true},
+      {id: 'new-breaks', text: '12.5\r\nkW', font: {size: {min: 8, max: 64}}, width: 100, height: 64,
+        expected: ['12.5', 'kW'], fitMultiline: true},
       {id: 'left-clip', text: 'Pump A with a very long equipment name\nOK', font: {size: 14}, align: 'left',
         width: 80, height: 42, expected: ['Pump A with a very long equipment name', 'OK'], size: 14},
       {id: 'right-clip', text: '1234567890123456\nkW', font: {size: 14}, align: 'right',
@@ -67,10 +67,11 @@ export async function verifyTextLayout(page) {
           size = Math.max(8, Math.min(20, bounds.height / 1.25,
             bounds.width / Math.max(m.width, m.actualBoundingBoxLeft + m.actualBoundingBoxRight) * 64));
         }
-        if (item.contain) {
+        if (item.fitMultiline) {
           const measured = item.expected.map(line => context.measureText(line));
-          size = Math.min(bounds.height / item.expected.length / 1.25,
-            bounds.width / Math.max(...measured.map(m => Math.max(m.width, m.actualBoundingBoxLeft + m.actualBoundingBoxRight))) * 64);
+          size = Math.max(item.font.size.min, Math.min(item.font.size.max,
+            bounds.height / item.expected.length / 1.25,
+            bounds.width / Math.max(...measured.map(m => Math.max(m.width, m.actualBoundingBoxLeft + m.actualBoundingBoxRight))) * 64));
         }
         const scale = size / 64;
         const metrics = item.expected.map(line => context.measureText(line));
@@ -306,8 +307,8 @@ export async function verifyTextPolicyCache(page) {
     const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const policies = [
       {id: 'default', wrap: 'word'},
-      {id: 'contain-defaults', font: {size: 'contain'}, wrap: 'word', overflow: 'clip', align: 'center'},
-      {id: 'contain', font: {size: 'contain'}, wrap: 'word'},
+      {id: 'ranged-defaults', font: {size: {min: 8, max: 64}}, wrap: 'word', overflow: 'clip', align: 'center'},
+      {id: 'ranged', font: {size: {min: 8, max: 64}}, wrap: 'word'},
       {id: 'fixed-default', font: {size: 14}, wrap: 'word'},
       {id: 'range-order', font: {size: {min: 8, max: 20}}, wrap: 'word'},
       {id: 'range-reordered', font: {size: {max: 20, min: 8}}, wrap: 'word'},
@@ -342,9 +343,9 @@ export async function verifyTextPolicyCache(page) {
           }
           return Math.max(0, last - first + 1);
         }
-        return {stage, defaultMatchesFixed: equal(0, 3), containMatchesExplicitDefaults: equal(1, 2),
+        return {stage, defaultMatchesFixed: equal(0, 3), rangedMatchesExplicitDefaults: equal(1, 2),
           rangeMatchesReordered: equal(4, 5), rangeDiffers: !equal(0, 4) && !equal(1, 4),
-          policiesDiffer: !equal(0, 1), defaultInkHeight: inkHeight(0), containInkHeight: inkHeight(1),
+          policiesDiffer: !equal(0, 1), defaultInkHeight: inkHeight(0), rangedInkHeight: inkHeight(1),
           glyphLabels: viewer.diagnostics.stats.glyphLabels, textUploads: viewer.diagnostics.stats.textUploads};
       }
       const atlas = sample('atlas');
@@ -363,11 +364,11 @@ export async function verifyTextPolicyCache(page) {
   for (const stage of result.stages) {
     const description = JSON.stringify(stage);
     assert.equal(stage.defaultMatchesFixed, true, `default size must equal explicit 14: ${description}`);
-    assert.equal(stage.containMatchesExplicitDefaults, true, `equivalent contain policies must agree: ${description}`);
+    assert.equal(stage.rangedMatchesExplicitDefaults, true, `equivalent ranged policies must agree: ${description}`);
     assert.equal(stage.rangeMatchesReordered, true, `range property order must not affect pixels: ${description}`);
-    assert.equal(stage.rangeDiffers, true, `range policy must not collide with other sizes: ${description}`);
-    assert.equal(stage.policiesDiffer, true, `contain and default size must not collide: ${description}`);
-    assert.ok(stage.defaultInkHeight > 0 && stage.containInkHeight > stage.defaultInkHeight * 2, description);
+    assert.equal(stage.rangeDiffers, true, `range policy must differ with other sizes: ${description}`);
+    assert.equal(stage.policiesDiffer, true, `ranged and default size must differ: ${description}`);
+    assert.ok(stage.defaultInkHeight > 0 && stage.rangedInkHeight > stage.defaultInkHeight * 2, description);
   }
   assert.equal(result.stages[0].glyphLabels, 6, 'all six policies must exercise the numeric atlas');
   assert.equal(result.stages[1].glyphLabels, 0, 'all six policies must exercise Canvas');

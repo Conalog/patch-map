@@ -281,7 +281,7 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
   appearance.treeView.defaultNode.definition = treeDefinition;
   appearance.definitions[treeDefinition] = {elements:[
     {id:'body',kind:'rect',fill:'#e6edf5',radius:5},
-    {id:'label',kind:'text',text:'Panel',fill:'#1f2937',font:{size:'contain'},frame:{inset:5}},
+    {id:'label',kind:'text',text:'Panel',fill:'#1f2937',font:{size:{min:8,max:32}},frame:{inset:5}},
   ]};
   const treeRefs = new Set();
   for (const row of document.structure.filter(row=>row.kind === 'hierarchy')) treeRefs.add(row.source);

@@ -45,7 +45,7 @@ export async function verifyGlyphResources(page) {
         backend: window.patchmapBackend, pixelRatio: 1, onFrame: f => { pending = f.pending; },
         structure: ids.map(id => ({kind: 'object', id, placement: {x: 0, y: 0}, bounds: {width: 420, height: 100}})),
         appearance: {definitions: {panel: {elements: [
-          {id: 'text', kind: 'text', font: {size: 'contain'}, text: "", fill: '#10243b'},
+          {id: 'text', kind: 'text', font: {size: {min: 1, max: 128}}, text: "", fill: '#10243b'},
         ]}}, layoutView: {scene: ids.map(ref => ({ref, definition: 'panel'}))}},
         initialCamera: {pan: {x: 20, y: 20}, zoom: 1},
       });

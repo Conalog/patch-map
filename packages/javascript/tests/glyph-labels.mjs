@@ -169,7 +169,7 @@ export async function verifyGlyphLabels(page) {
           initialCamera: {pan: {x: 20, y: 20}, zoom: 1}};
         viewer = createDiagnosticViewer(hosts[0], {...options,
           structure, appearance: {definitions: {label: {elements: [base,
-            {id: 'title', kind: 'text', text: "", fill: color, ...(fit ? {font: {size: 'contain'}} : {}),
+            {id: 'title', kind: 'text', text: "", fill: color, ...(fit ? {font: {size: {min: .25, max: 128}}} : {}),
               ...(align ? {align} : {}), frame}, tail]}}, layoutView: {scene}}});
         viewer.on('click', event => picked.push(event.objectId));
         reference = createDiagnosticViewer(hosts[1], {...options, imageAtlas: false, structure, appearance: {assets,
@@ -204,7 +204,7 @@ export async function verifyGlyphLabels(page) {
           const comparison = sheet.getContext('2d');
           comparison.drawImage(viewer.diagnostics.frameCanvas, 0, 0, width, height);
           comparison.drawImage(reference.diagnostics.frameCanvas, width, 0, width, height);
-          return {pixelRatio, fit: 'contain-tiny', backend: viewer.diagnostics.stats.backend, tiny: true,
+          return {pixelRatio, fit: 'ranged-tiny', backend: viewer.diagnostics.stats.backend, tiny: true,
             authoredFrame: frame, zoom: .4, glyphLabels: viewer.diagnostics.stats.glyphLabels,
             differingPixels, maximumChannelDelta, cases: [], sheet: sheet.toDataURL()};
         }
@@ -239,7 +239,7 @@ export async function verifyGlyphLabels(page) {
           return Array.from(data.slice(offset, offset + 4));
         }
         Object.assign(window.glyphLabelsTest, {step, picked, viewer, reference, overlapPixel});
-        return {pixelRatio, fit: fit ? 'contain' : 'default', align, frameAnchor, backend: viewer.diagnostics.stats.backend, cases,
+        return {pixelRatio, fit: fit ? 'ranged' : 'default', align, frameAnchor, backend: viewer.diagnostics.stats.backend, cases,
           overlap: {actual: overlapPixel(viewer), expected: overlapPixel(reference)}, sheet: sheet.toDataURL()};
       } catch (error) { cleanup(); throw error; }
     }, {pixelRatio, fit, tiny, align, frameAnchor, denseNumber});
@@ -321,7 +321,7 @@ async function verifyTextAlignmentCache(page) {
         initialCamera: {pan: {x: 20, y: 20}, zoom: 1}, structure: ids.map((id, index) => ({kind: 'object', id, placement: {x: index * 150, y: 0},
             bounds: {width: 100, height: 64}})),
           appearance: {layoutView: {scene: ids.map(ref => ({ref, elements: [
-            {id: 'text', kind: 'text', font: {size: 'contain'}, text: "", fill: '#123456',
+            {id: 'text', kind: 'text', font: {size: {min: .25, max: 128}}, text: "", fill: '#123456',
               ...(ref === 'default' ? {} : {align: ref})},
           ]}))}}});
       const update = text => viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:[{id:"text",text:text}]})));

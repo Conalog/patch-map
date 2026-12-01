@@ -14,7 +14,7 @@ export async function verifySchemaGeometry(page) {
       {id:'body',kind:'rect',fill:'#31557a'},
       {id:'bar',kind:'rect',fill:'#2ee584',orientation:'readable',
         frame:{inset:{x:5,y:8},anchor:'bottom',heightFraction:0}},
-      {id:'name',kind:'text',text:'123\nW',fill:'#ff003c',font:{size:'contain'},orientation:'readable',
+      {id:'name',kind:'text',text:'123\nW',fill:'#ff003c',font:{size:{min:1,max:128}},orientation:'readable',
         frame:{x:7,y:-8,width:56,height:24,heightFraction:1}},
     ]}};
     const poses = [
@@ -42,7 +42,7 @@ export async function verifySchemaGeometry(page) {
         const cx=p.x+part.cx*c-part.cy*s, cy=p.y+part.cx*s+part.cy*c;
         expectedObjects.push({kind:'object',id,placement:{x:cx-Math.cos(a)*part.width/2+Math.sin(a)*part.height/2,
           y:cy-Math.sin(a)*part.width/2-Math.cos(a)*part.height/2,angle:part.angle},bounds:{width:part.width,height:part.height}});
-        expectedDefinitions[id]={elements:[part.text?{id:'element',kind:'text',text:part.text,fill:'#ff003c',font:{size:'contain'}}
+        expectedDefinitions[id]={elements:[part.text?{id:'element',kind:'text',text:part.text,fill:'#ff003c',font:{size:{min:1,max:128}}}
           :{id:'element',kind:'rect',fill:part.fill}]};
         expectedScene.push({ref:id,definition:id});
       }
@@ -120,7 +120,7 @@ export async function verifySchemaPublishedHit(page) {
       {kind:'connection',id:'missing',links:[{source:'P',target:'U'},{source:'U',target:'B'}]},
     ],appearance:{definitions:{p:{elements:[
       {id:'body',kind:'rect',fill:'#2563eb'},
-      {id:'name',kind:'text',text:'123',fill:'#1f2937',font:{size:'contain'},orientation:'readable',extendHitArea:true,
+      {id:'name',kind:'text',text:'123',fill:'#1f2937',font:{size:{min:1,max:128}},orientation:'readable',extendHitArea:true,
         frame:{x:50,width:40,height:20,heightFraction:1}},
     ]}},layoutView:{scene:[{ref:'P',definition:'p'},{ref:'B',definition:'p'},
       {ref:'rotated',definition:'p'},{ref:'turn',definition:'p'},

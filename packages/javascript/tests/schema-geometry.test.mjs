@@ -50,7 +50,7 @@ test('rotated structural bounds and extended element hit retain the owner ID', (
   const appearance = {definitions: {panel: {elements: [
     {id: 'body', kind: 'rect', fill: '#2563eb'},
     {id: 'name', kind: 'text', text: 'label', orientation: 'readable', extendHitArea: true,
-      font: {size:'contain'}, frame: {x: 50, width: 40, height: 20, heightFraction: 0}},
+      font: {size:{min:1,max:128}}, frame: {x: 50, width: 40, height: 20, heightFraction: 0}},
   ]}}, layoutView: {scene: [{ref: 'panel', definition: 'panel'}]}};
   const core = createDocumentCore({structure, appearance});
   try {

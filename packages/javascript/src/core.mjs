@@ -32,7 +32,7 @@ function validateTextPolicy(element, previous) {
     if (!record(font) || Object.keys(font).some(key => key !== 'size')) throw new Error('INVALID_TEXT_FONT');
     const size = font.size;
     const positive = n => Number.isFinite(n) && n > 0;
-    if (!(size === undefined || size === 'contain' || positive(size) ||
+    if (!(size === undefined || positive(size) ||
         (record(size) && positive(size.min) && positive(size.max) && size.min <= size.max &&
           Object.keys(size).every(key => key === 'min' || key === 'max')))) throw new Error('INVALID_TEXT_FONT_SIZE');
   }

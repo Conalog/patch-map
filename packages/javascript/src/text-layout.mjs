@@ -133,8 +133,7 @@ export function textLayout(text, definition, width, height, measure, heightFract
   if (typeof size === 'number') {
     fontSize = size;
   } else {
-    const min = size === 'contain' ? 0 : size.min;
-    const max = size === 'contain' ? Infinity : size.max;
+    const {min, max} = size;
     const ceiling = Math.min(max, height / hardLines.length / LINE_HEIGHT);
     const unwrappedBlock = blockMetrics(hardLines);
     const unwrapped = Math.min(ceiling, height * EM / unwrappedBlock.height,

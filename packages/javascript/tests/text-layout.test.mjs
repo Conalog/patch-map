@@ -60,7 +60,7 @@ test('the v1 reader validates auto axes against resolved object bounds and font 
   delete document.structure[0].bounds;
   assert.throws(() => createDocumentCore(document), /FRAME_PERCENT_REQUIRES_BOUNDS/);
   document.structure[0].bounds = {width:15};
-  caption.overrides.elements[0].font = {size:'contain'};
+  caption.overrides.elements[0].font = {size:{min:8,max:14}};
   assert.throws(() => createDocumentCore(document), /TEXT_FONT_FIT_REQUIRES_FRAME_SIZE/);
   caption.overrides = {elements:[{id:'caption', font:{size:{min:8,max:14}}}]};
   createDocumentCore(document).dispose();
@@ -68,7 +68,7 @@ test('the v1 reader validates auto axes against resolved object bounds and font 
   document.appearance.layoutView.scene = [{ref:'point', interactive:false, elements:[{id:'content', kind:'text', text:'AA'}]}];
   createDocumentCore(document).dispose();
   const point = document.appearance.layoutView.scene[0];
-  point.elements[0].font = {size:'contain'};
+  point.elements[0].font = {size:{min:8,max:14}};
   assert.throws(() => createDocumentCore(document), /TEXT_FONT_FIT_REQUIRES_FRAME_SIZE/);
   delete point.elements[0].font;
   point.elements[0].kind = 'rect';
@@ -123,7 +123,7 @@ test('word and grapheme wrapping preserve explicit lines, unbreakable tokens, Un
   const fitted = layout('AA BB', {min: 6, max: 14}, 15, 35, word);
   assert.equal(fitted.fontSize, 14);
   assert.deepEqual(lines(fitted), ['AA','BB']);
-  assert.equal(layout('a', 'contain', 100, 100, word).fontSize, 80);
+  assert.equal(layout('a', {min: 8, max: 14}, 100, 100, word).fontSize, 14);
 });
 
 test('overflow runs after fitting; ellipsis signals horizontal and vertical truncation', () => {
@@ -141,12 +141,10 @@ test('overflow runs after fitting; ellipsis signals horizontal and vertical trun
 
 test('automatic sizing fits tall glyphs and clipped blocks keep their vertical alignment', () => {
   const tall = line => ({...measure(line), actualBoundingBoxAscent: line ? 80 : 0});
-  for (const size of ['contain', {min: 8, max: 20}]) {
-    for (const wrap of ['none', 'word', 'char']) {
-      const result = textLayout('မြန်မာ', {font:{size}, wrap}, 200, 20, tall);
-      assert.equal(result.clipped, false);
-      assert.equal(result.fontSize, 20 * 64 / 96);
-    }
+  for (const wrap of ['none', 'word', 'char']) {
+    const result = textLayout('မြန်မာ', {font:{size:{min:8,max:20}}, wrap}, 200, 20, tall);
+    assert.equal(result.clipped, false);
+    assert.equal(result.fontSize, 20 * 64 / 96);
   }
   const y = align => layout('1\n2\n3', 20, 100, 20, {align}).lines.map(line => line.y);
   assert.deepEqual(y('top'), [15, 40, 65]);
@@ -159,12 +157,10 @@ test('a width-sized label at its measured boundary keeps every digit', () => {
     const width = text === '12.5' ? 124.5625 : measure(text).width;
     return {...measure(text), width, actualBoundingBoxLeft: width / 2, actualBoundingBoxRight: width / 2};
   };
-  for (const size of ['contain', {min: 8, max: 14}]) {
-    for (const wrap of ['none', 'word', 'char']) {
-      const result = textLayout('12.5', {font:{size}, wrap, overflow:'ellipsis'}, 21, 100, metric);
-      assert.equal(lines(result).join(''), '12.5');
-      assert.equal(result.clipped, false);
-    }
+  for (const wrap of ['none', 'word', 'char']) {
+    const result = textLayout('12.5', {font:{size:{min:8,max:14}}, wrap, overflow:'ellipsis'}, 21, 100, metric);
+    assert.equal(lines(result).join(''), '12.5');
+    assert.equal(result.clipped, false);
   }
 });
 
@@ -197,7 +193,7 @@ test('the v1 reader admits canonical text options and rejects unsupported fields
     const c = createDocumentCore(doc);
     try {return c.objects.get('p').appearance.elements[0];} finally {c.dispose();}
   }
-  for (const size of [0,-1,Infinity,'auto',{}, {min:0,max:12}, {min:12,max:9}, {min:8,max:14,unknown:1}]) {
+  for (const size of [0,-1,Infinity,'auto','contain',{}, {min:0,max:12}, {min:12,max:9}, {min:8,max:14,unknown:1}]) {
     assert.throws(()=>read({font:{size}}), /INVALID_TEXT_FONT_SIZE/);
   }
   for (const fields of [{font:null}, {font:{size:12,unknown:1}}, {overflow:'visible'}, {wrap:true}, {align:'none'}]) {
@@ -212,7 +208,7 @@ test('the v1 reader admits canonical text options and rejects unsupported fields
   }
   assert.equal(read({fill:'#ff0000'}).fill, '#ff0000');
   assert.throws(()=>read({fill:{input:'labelColor'}}),/INVALID_COLOR_TOKEN/);
-  assert.equal(read({font:{size:'contain'}}).font.size, 'contain');
+  assert.deepEqual(read({font:{size:{min:8,max:14}}}).font.size, {min:8,max:14});
 });
 
 

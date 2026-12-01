@@ -8,7 +8,7 @@ export async function verifyCamera(page) {
     const rows = [['east',16,-6,20,12], ['west',-38,-5,12,10], ['south',-6,62,12,12], ['farEast',62,-6,12,12]];
     const doc = {structure: rows.map(([id,x,y,width,height]) => ({kind:'object', id, placement:{x,y}, bounds:{width,height}})),
       appearance:{definitions:{body:{elements:[{id:'body',kind:'rect',fill:'#dd4444'}]},
-        label:{elements:[{id:'label',kind:'text',font:{size:'contain'},text:'88',fill:'#0055ff'}]}},
+        label:{elements:[{id:'label',kind:'text',font:{size:{min:1,max:128}},text:'88',fill:'#0055ff'}]}},
         layoutView:{scene:rows.map(([ref], i) => ({ref,definition:i < 2 ? 'body' : 'label'}))}}};
     const frames = [];
     const viewer = createDiagnosticViewer(host, {...doc, backend:window.patchmapBackend, capture:true, pixelRatio:1,

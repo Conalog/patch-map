@@ -111,7 +111,7 @@ test('published alpha comparison adapts the same v1 occupancy, style, IDs and do
     assert.equal(grid.item.components.find(row=>row.type==='bar').tint,'#123456');
     assert.equal(grid.item.components.find(row=>row.type==='text').text,'500\nW');
     const label=fixture.document.appearance.definitions.panel.elements.find(row=>row.id==='benchmark-text');
-    assert.deepEqual(label.font,{size:'contain'});
+    assert.deepEqual(label.font,{size:{min:6,max:48}});
     assert.equal(Object.hasOwn(label,'fit'),false);
     assert.deepEqual(records.find(row=>row.id==='S').style,{color:'#111',width:2,cap:undefined,join:undefined});
     if(factor===2) assert.deepEqual(records.find(row=>row.id==='copy2/S').links,
@@ -188,7 +188,7 @@ test('alpha comparison uses glyph fit alignment independently of the text frame 
   for(const [align,alignX,alignY] of alignments) {
     const fixture=storedFixture();
     fixture.document.structure[0].cellBounds={width:100,height:80};
-    fixture.document.appearance.definitions.panel.elements.push({id:'text',kind:'text',text:'Name',font:{size:'contain'},align,
+    fixture.document.appearance.definitions.panel.elements.push({id:'text',kind:'text',text:'Name',font:{size:{min:6,max:48}},align,
       frame:{inset:{left:10,right:20,top:5,bottom:15},width:'60%',height:'50%',anchor:'bottom',x:4,y:-2}});
     const {records}=adaptV1ToAlpha(fixture,{usesBar:true,usesText:true,formatText:String});
     const item=records[0].item;
@@ -206,7 +206,7 @@ test('alpha comparison uses glyph fit alignment independently of the text frame 
 test('alpha reverse maps v1 default font and explicit text policies',()=>{
   for(const [font,wrap,overflow,expected] of [
     [undefined,undefined,undefined,{fontSize:14,wordWrap:false,overflow:'hidden'}],
-    [{size:'contain'},'none','clip',{autoFont:{min:6,max:48},wordWrap:false,overflow:'hidden'}],
+    [{size:{min:6,max:48}},'none','clip',{autoFont:{min:6,max:48},wordWrap:false,overflow:'hidden'}],
     [{size:9},'word','ellipsis',{fontSize:9,wordWrap:true,breakWords:false,overflow:'ellipsis'}],
     [{size:{min:8,max:14}},'char','clip',{autoFont:{min:8,max:14},wordWrap:true,breakWords:true,overflow:'hidden'}],
     [{size:{min:8.2,max:14.8}},'word','clip',{autoFont:{min:9,max:14},wordWrap:true,breakWords:false,overflow:'hidden'}],

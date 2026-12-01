@@ -512,7 +512,7 @@ export async function verifyConvertedStructureObjects(page) {
       viewer.objects.updateMany([
         {objectId:'box',bounds:{width:60,height:40}},
         {objectId:'image',bounds:{width:30,height:30}},
-        {objectId:'title',bounds:{width:120,height:30},elements:[{id:elementIds.title,text:'Changed',font:{size:'contain'}}]},
+        {objectId:'title',bounds:{width:120,height:30},elements:[{id:elementIds.title,text:'Changed',font:{size:{min:1,max:128}}}]},
       ]);
       await wait(()=>pixel(65,20)[0]===255&&pixel(65,20)[1]===0&&pixel(103,20)[2]===255);
       for(const id of ['box','image','title'])assert(viewer.objects.get(id).structure?.kind==='object',id+' structure identity');

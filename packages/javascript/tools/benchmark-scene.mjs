@@ -86,7 +86,7 @@ export function prepareBenchmarkScene(fixture, mode, {fitPanelLabels = false} = 
     }
     const label = {
       id: 'benchmark-text', kind: 'text', text: formatText(500), fill: '#10243b',
-      ...(fitPanelLabels ? {font: {size:'contain'}, frame: {inset: 2}} : {frame: {height: 20}}),
+      ...(fitPanelLabels ? {font: {size:{min:6,max:48}}, frame: {inset: 2}} : {frame: {height: 20}}),
     };
     for (const id of definitions) {
       const definition = typeof id === 'string' ? appearance.definitions[id] : id;

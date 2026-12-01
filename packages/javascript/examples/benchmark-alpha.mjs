@@ -56,10 +56,10 @@ export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}) {
         const vertical = (reference.height - rectangle.height) / 2;
         const textAnchor = element.align ?? 'center';
         const size = element.font?.size ?? 14;
-        // Alpha requires bounded autoFont, so unrestricted v1 contain is
-        // approximated by this comparison range. Omitted size is v1's 14px.
-        let font = typeof size === 'number' ? {fontSize:size} : {autoFont:{min:6,max:48}};
-        if (typeof size === 'object') {
+        let font;
+        if (typeof size === 'number') {
+          font = {fontSize:size};
+        } else {
           // Alpha only admits safe-integer automatic bounds. Keep candidates inside
           // a fractional v1 range; a subpixel-only range uses its upper bound.
           const min = Math.ceil(size.min), max = Math.floor(size.max);

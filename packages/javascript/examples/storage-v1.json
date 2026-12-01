@@ -150,7 +150,10 @@
             "kind": "text",
             "text": "Panel",
             "font": {
-              "size": "contain"
+              "size": {
+                "min": 8,
+                "max": 32
+              }
             },
             "frame": {
               "inset": 4
