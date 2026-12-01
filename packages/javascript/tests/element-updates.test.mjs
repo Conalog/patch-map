@@ -111,6 +111,47 @@ test('repeated rows merge partial fields and immediate control follows the final
 
 });
 
+test('height rows override only the affected elements’ authored animation policies', () => {
+  const source = fixture();
+  const {elements} = source.appearance.definitions.panel;
+  elements.find(element => element.id === 'bar').animate = false;
+  source.appearance.layoutView.scene[0].cellOverrides = [
+    {cell: [0, 1], overrides: {elements: [{id: 'bar', animate: true}]}},
+  ];
+  const core = createDocumentCore(source), events = [];
+  core.subscribe(event => events.push(event));
+  const [left, right] = ['roof.0.0', 'roof.0.1'];
+  const bar = {id: 'bar', frame: {heightFraction: .6}};
+  const background = {id: 'background', frame: {heightFraction: .6}};
+  core.objects.updateMany([left, right], {elements: [bar]});
+  assert.deepEqual(events[0].heightActions, new Map([[left, new Map([['bar', false]])], [right, 'bar']]));
+  core.objects.updateMany([
+    {objectId: left, animate: false, elements: [bar, background]},
+    {objectId: left, animate: true, elements: [{id: 'bar', frame: null}]},
+  ]);
+  assert.deepEqual(events[1].heightActions.get(left), new Map([['bar', true], ['background', false]]));
+  core.objects.update(left, {elements: [bar, {id: 'background', frame: {heightFraction: .8}}]});
+  assert.deepEqual(events[2].heightActions.get(left), new Map([['bar', false], ['background', true]]));
+  assert.throws(() => core.objects.update(left, {elements: [{id: 'bar', animate: true}]}), /INVALID_ELEMENT_PATCH/);
+  assert.equal(core.revision, 3);
+});
+
+test('stored height animation policy accepts only booleans on rectangles and images', () => {
+  const source = fixture();
+  const [background, bar, value] = source.appearance.definitions.panel.elements;
+  bar.animate = null;
+  assert.throws(() => createDocumentCore(source), /INVALID_ELEMENT_ANIMATE/);
+  bar.animate = true;
+  Object.assign(background, {kind: 'image', asset: '/panel.svg', animate: 'false'});
+  delete background.fill;
+  assert.throws(() => createDocumentCore(source), /INVALID_ELEMENT_ANIMATE/);
+  background.animate = false;
+  value.animate = false;
+  assert.throws(() => createDocumentCore(source), /INVALID_ELEMENT_FIELDS/);
+  delete value.animate;
+  assert.equal(createDocumentCore(source).elementValues('roof.0.0').background.animate, false);
+});
+
 test('GPU timer rejects intervals that Float32 shader timestamps cannot represent', () => {
   assert.equal(canInterpolateHeightOnGpu(0, .0005), false);
   assert.equal(canInterpolateHeightOnGpu(2 ** 27, 5), false);

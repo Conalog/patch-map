@@ -12,8 +12,8 @@ async function verifyHeightActions(page) {
         {kind: 'object', id: 'other', placement: {x: 200, y: 0}, bounds: {width: 20, height: 20}},
       ], appearance: {layoutView: {scene: [{ref: 'bars', elements: [
         {kind: 'rect', id: 'bar', frame: {width: 35, heightFraction: .2, anchor: 'left-bottom'}},
-        {kind: 'rect', id: 'implicit', frame: {x: 50, width: 35, anchor: 'left-bottom'}},
-        {kind: 'image', id: 'image', asset: 'data:image/svg+xml,' + encodeURIComponent(
+        {kind: 'rect', id: 'implicit', animate: false, frame: {x: 50, width: 35, anchor: 'left-bottom'}},
+        {kind: 'image', id: 'image', animate: false, asset: 'data:image/svg+xml,' + encodeURIComponent(
           '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="orange"/></svg>'),
         frame: {x: 100, width: 35, anchor: 'left-bottom'}},
       ]}, {ref: 'other', elements: [{kind: 'rect', id: 'bar', frame: {heightFraction: .2}}]}]}}}});
@@ -54,11 +54,11 @@ async function verifyHeightActions(page) {
       const snapSameTarget = await submit(() => update('bar', .4, false));
       const shrink = await submit(() => {
         update('implicit', .5);
-        update('image', .5);
+        update('image', .5, true);
       });
       await wait(() => sample().slice(1).every(height => height === 30));
       const reset = await submit(() => {
-        update('implicit', null);
+        update('implicit', null, true);
         update('image', null);
       });
       await wait(() => {
@@ -89,7 +89,7 @@ async function verifyHeightActions(page) {
     } finally { viewer.dispose(); host.remove(); }
   });
   assert.deepEqual(result, {immediate: [48, 60, 60], animateSameTarget: [48, 60, 60], snapSameTarget: [24, 60, 60],
-    shrink: [24, 60, 60], reset: [24, 30, 30], accepted: .4, displayed: .4,
+    shrink: [24, 30, 60], reset: [24, 30, 60], accepted: .4, displayed: .4,
     mixedStart: [24, 30, 60, 4], mixedEnd: [48, 30, 60, 10]});
 }
 

@@ -69,6 +69,7 @@
 |D63|포인터를 누를 때 `resolveGesture`가 해당 입력의 드래그 방식과 기본 선택 연산을 결정한다. 클릭의 최종 선택은 `resolvePointSelection`을 사용한다.|2026-11-30 EGM 검토 후 사용자 구현 요청. [선택·입력 계약](../../packages/javascript/docs/README.md#selection-and-host-input)|
 |D64|이미지 요소의 `tint`를 저장과 실행 중 갱신에 제공한다. 픽셀의 RGB에 색을 곱하며 기본색은 흰색이다. 변환기는 기존 아이콘의 색과 팔레트 참조를 보존한다.|2026-11-30 사용자 구현 요청. 이미지 tint에 관한 D47을 대체한다. [저장 계약](STORAGE-V1.md#색상-팔레트)|
 |D65|v1 객체 표현의 포인터 대상 여부는 `interactive`로 지정한다. 변환기는 레거시 `locked: true`와 자식의 상속 잠금을 `interactive: false`로 옮긴다.|2026-12-01 사용자 구현 요청. [저장 계약](STORAGE-V1.md#두-뷰의-표현)|
+|D66|직사각형·이미지 요소의 `animate`는 `frame.heightFraction` 갱신의 기본값이며 생략하면 `true`다. 갱신 행에 명시한 `animate`는 해당 행이 쓰는 높이에 우선한다.|2026-12-01 사용자 구현 요청. [저장 계약](STORAGE-V1.md#두-뷰의-표현)|
 
 ## 중복/문맥 손실 정정
 

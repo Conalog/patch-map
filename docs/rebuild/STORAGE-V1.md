@@ -116,6 +116,8 @@ Pixi 변환기는 기본 `primary.light/base/dark`, `gray.base/dark`, `red.base`
 
 지원하지 않는 요소 필드나 프레임 필드는 문서 검증 시 거절한다.
 
+직사각형과 이미지 요소의 `animate`는 `frame.heightFraction` 변경 시 애니메이션을 적용할지 결정한다. 기본값은 `true`다. 요소 또는 적용되는 `overrides.elements`에 `animate: false`를 지정하면 높이가 다음 적용 프레임에 즉시 바뀐다. 갱신 행의 `animate: true` 또는 `animate: false`는 그 행에서 갱신하는 높이에 한해 저장값보다 우선한다.
+
 `scene`과 `elements`는 뒤 항목이 앞 항목 위에 그려진다. `overrides`는 필요한 객체 필드만 병합하며, `elements`는 기존 element ID로 찾아 순서와 나머지 필드를 보존한다. 정의와 요소의 `kind`는 overrides에 지정하지 않는다. 같은 종류를 다시 쓰는 것도 거절한다. 요소 추가·삭제·재정렬·종류 교체는 새 정의로 표현한다. 격자에서 순서나 표시 대상을 직접 정하려면 공통 정의 대신 `{ref:'roof', children:[{ref:'roof.0.2',definition:'panel'}]}`를 쓴다.
 
 객체 참조의 `visible`과 `interactive`는 scene 항목 → 적용할 정의 → `true` 순서로 결정한다. `interactive: false`인 객체는 포인터가 건너뛴다. 클릭·호버·툴팁·우클릭 고정과 선택의 대상에서 제외하며 화면 표시와 값 갱신은 지원한다. 변환기는 레거시 `locked: true`인 객체, 잠긴 그룹의 자식, 잠긴 격자 또는 격자 템플릿과 독립 장식에 `interactive: false`를 기록한다. 기본값인 `true`는 생략한다.

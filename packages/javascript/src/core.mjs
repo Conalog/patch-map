@@ -14,9 +14,9 @@ function record(value) {
 
 const commonFields = ['id', 'kind', 'frame', 'visible', 'orientation', 'extendHitArea', 'alpha'];
 const elementFields = {
-  rect: new Set([...commonFields, 'fill', 'border', 'radius', 'tint']),
+  rect: new Set([...commonFields, 'fill', 'border', 'radius', 'tint', 'animate']),
   text: new Set([...commonFields, 'text', 'fill', 'font', 'wrap', 'overflow', 'fitAlign']),
-  image: new Set([...commonFields, 'asset', 'tint']),
+  image: new Set([...commonFields, 'asset', 'tint', 'animate']),
 };
 const frameFields = new Set(['x', 'y', 'width', 'height', 'heightFraction', 'inset', 'anchor']);
 const insetSides = new Set(['top', 'right', 'bottom', 'left']);
@@ -72,6 +72,7 @@ function validateElement(element, assets, previous, template = false) {
     if (!record(element) || typeof element.id !== 'string' || !element.id) throw new Error('INVALID_ELEMENT_ID');
     if (typeof element.kind !== 'string' || !Object.hasOwn(elementFields, element.kind)) throw new Error('UNSUPPORTED_ELEMENT');
     if (Object.keys(element).some(key => !elementFields[element.kind].has(key))) throw new Error('INVALID_ELEMENT_FIELDS');
+    if (element.animate !== undefined && typeof element.animate !== 'boolean') throw new Error('INVALID_ELEMENT_ANIMATE');
   }
   if (element.orientation !== previous?.orientation && element.orientation !== undefined && !['follow', 'readable'].includes(element.orientation)) throw new Error('INVALID_ORIENTATION');
   if (element.extendHitArea !== previous?.extendHitArea && element.extendHitArea !== undefined && typeof element.extendHitArea !== 'boolean') throw new Error('INVALID_EXTENDED_HIT');
@@ -303,9 +304,10 @@ function runtimeCore(admitted, projection, view, measureText) {
       if (!record(patch) || typeof patch.id !== 'string') throw new Error('INVALID_ELEMENT_PATCH');
       const index = binding.elementIndex.get(patch.id);
       if (index === undefined) throw new Error('UNKNOWN_ELEMENT:' + patch.id);
+      const authored = binding.authored[index];
       const pendingValue = next.get(patch.id);
       const current = pendingValue ?? binding.elements[index];
-      const element = patchElement(current, patch, binding.authored[index]);
+      const element = patchElement(current, patch, authored);
       if (element !== current) {
         validateElement(element, assets, current);
         if (binding.contentSized) validateElementContext(element, context ?? object(id));
@@ -316,11 +318,12 @@ function runtimeCore(admitted, projection, view, measureText) {
           (patch.frame === null || Object.hasOwn(patch.frame, 'heightFraction'))) {
         // Most owners write one animated height. Store its ID inline and
         // allocate a policy map only for immediate or mixed actions.
-        if (animate && (actions === undefined || actions === patch.id)) {
+        const shouldAnimate = animate ?? authored.animate ?? true;
+        if (shouldAnimate && (actions === undefined || actions === patch.id)) {
           actions = patch.id;
         } else {
           if (typeof actions === 'string') actions = new Map([[actions, true]]);
-          (actions ??= new Map()).set(patch.id, animate);
+          (actions ??= new Map()).set(patch.id, shouldAnimate);
         }
       }
     }
@@ -459,7 +462,7 @@ function runtimeCore(admitted, projection, view, measureText) {
       }
       if (Object.hasOwn(change, 'elements')) {
         prepareElements(pendingElements, owner, change.elements, rewritten, pendingGeometry?.get(owner),
-          heightActions, change.animate !== false);
+          heightActions, change.animate);
         publishValues = true;
       }
       if (Object.hasOwn(change, 'visible')) {

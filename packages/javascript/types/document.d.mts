@@ -2,6 +2,7 @@ import type {Bounds, CellCoordinate, Placement, StructureDocument} from './headl
 
 export interface ObjectPatch {
   elements?: readonly ElementPatch[];
+  /** Overrides the authored animation policy for height changes in this patch. */
   animate?: boolean;
   visible?: boolean;
   placement?: {x?: number; y?: number; angle?: number};
@@ -58,6 +59,8 @@ interface ElementFields<Size extends FrameSize | 'auto' = FrameSize> {
 
 export interface RectangleElement<Color extends StoredColor = StoredColor> extends ElementFields {
   kind: 'rect';
+  /** Animate changes to frame.heightFraction by default. Defaults to true. */
+  animate?: boolean;
   fill?: Color;
   border?: {width?: number; color?: Color};
   radius?: number;
@@ -66,6 +69,8 @@ export interface RectangleElement<Color extends StoredColor = StoredColor> exten
 
 export interface ImageElement<Color extends StoredColor = StoredColor> extends ElementFields {
   kind: 'image';
+  /** Animate changes to frame.heightFraction by default. Defaults to true. */
+  animate?: boolean;
   /** Registered asset name or direct image URL. */
   asset: string;
   /** Hex RGB, RGB integer, or a stored palette reference. Defaults to white. */
