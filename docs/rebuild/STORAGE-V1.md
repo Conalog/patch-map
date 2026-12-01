@@ -75,7 +75,7 @@ const layoutView = {scene: [
 const definitions = {panel, wire:{kind:'line', color:'#276fa1', width:3, cap:'round', join:'round'}};
 ```
 
-요소의 `frame.inset`은 소유 객체의 로컬 단위로 표시 영역을 정한다. 숫자는 네 변에 공통이다. `inset: {x:3, y:4}`는 좌우 각각 3, 상하 각각 4를 지정한다. 같은 객체의 `top/right/bottom/left` 값은 그 변의 축 값보다 우선한다. 기준 표현에서 축과 변을 모두 생략한 변은 0이다. 음수는 해당 변 밖으로 확장한다. `width`와 `height`의 퍼센트는 이 영역에 대한 비율이고 `frame.x/y`는 정렬 후 이동량이다. `anchor`는 기본 `center`이며 `top/bottom/left/right`와 `left-top/right-top/left-bottom/right-bottom`으로 변이나 모서리를 지정한다. `none`은 크기 계산에 inset을 쓰고 위치는 객체 원점에서 시작한다. 텍스트의 `fitAlign`은 프레임 안에서 각 줄을 가로로 정렬하고 줄 전체를 한 블록으로 세로 정렬한다. 기본은 중앙이며 변·모서리도 지정할 수 있다. 예를 들어 `left-top`이면 모든 줄이 왼쪽에서 시작하고 첫 줄이 위에 놓인다. 긴 줄이 잘려도 짧은 줄은 같은 왼쪽 가장자리에 남는다.
+요소의 `frame.inset`은 소유 객체의 로컬 단위로 표시 영역을 정한다. 숫자는 네 변에 공통이다. `inset: {x:3, y:4}`는 좌우 각각 3, 상하 각각 4를 지정한다. 같은 객체의 `top/right/bottom/left` 값은 그 변의 축 값보다 우선한다. 기준 표현에서 축과 변을 모두 생략한 변은 0이다. 음수는 해당 변 밖으로 확장한다. `width`와 `height`의 퍼센트는 이 영역에 대한 비율이고 `frame.x/y`는 정렬 후 이동량이다. `anchor`는 기본 `center`이며 `top/bottom/left/right`와 `left-top/right-top/left-bottom/right-bottom`으로 변이나 모서리를 지정한다. `none`은 크기 계산에 inset을 쓰고 위치는 객체 원점에서 시작한다. 텍스트의 `align`은 프레임 안에서 각 줄을 가로로 정렬하고 줄 전체를 한 블록으로 세로 정렬한다. 기본은 중앙이며 변·모서리도 지정할 수 있다. 예를 들어 `left-top`이면 모든 줄이 왼쪽에서 시작하고 첫 줄이 위에 놓인다. 긴 줄이 잘려도 짧은 줄은 같은 왼쪽 가장자리에 남는다.
 
 장면·셀·트리의 요소 override는 inset 객체가 지정하는 변만 덮어쓴다. 축 값은 병합 전에 두 변으로 해석한다. 숫자 inset은 네 변을 모두 덮어쓴다.
 
@@ -124,7 +124,7 @@ Pixi 변환기는 기본 `primary.light/base/dark`, `gray.base/dark`, `red.base`
 
 격자의 `cellOverrides`에서 가시성을 생략하면 셀은 격자 공통 표현에 적용된 `visible`을 상속한다. 셀의 `visible`, `overrides.visible`, 셀에서 지정한 공유 정의의 `visible` 순서로 가시성을 지정할 수 있다. 격자 scene의 `visible:false`는 모든 셀을 숨긴다.
 
-변환기는 완성된 요소에서 기본 동작과 같은 `visible:true`, `alpha:1`, 0 오프셋·여백, 중심 anchor, `radius:0`, 기본 wrap/overflow/fitAlign을 생략한다. 네 변의 여백이 같으면 숫자 하나로 저장하고, 같은 값을 가진 반대편 두 변은 `x` 또는 `y`를 사용한다. 0도 placement 각도와 불투명 선의 `alpha:1`도 생략한다. 색·문구·글자 크기·명시된 크기(100% 포함)와 막대의 `heightFraction`은 도면 데이터로 유지한다. `overrides`의 명시값은 기본값과 같아도 상속값을 바꾸는 의미가 있으므로 생략하지 않는다.
+변환기는 완성된 요소에서 기본 동작과 같은 `visible:true`, `alpha:1`, 0 오프셋·여백, 중심 anchor, `radius:0`, 기본 wrap/overflow/align을 생략한다. 네 변의 여백이 같으면 숫자 하나로 저장하고, 같은 값을 가진 반대편 두 변은 `x` 또는 `y`를 사용한다. 0도 placement 각도와 불투명 선의 `alpha:1`도 생략한다. 색·문구·글자 크기·명시된 크기(100% 포함)와 막대의 `heightFraction`은 도면 데이터로 유지한다. `overrides`의 명시값은 기본값과 같아도 상속값을 바꾸는 의미가 있으므로 생략하지 않는다.
 
 공유하지 않는 객체는 scene의 `elements`에 직접 저장한다. `definition`과 `elements`는 함께 지정할 수 없고 인라인 표현에는 `overrides`를 붙일 수 없다. 격자 셀과 트리 노드는 상위 기본 표현을 상속해 `definition` 없이 `overrides`만 지정할 수 있다. 변환기는 한 번 쓰는 정의를 인라인으로 옮기고 여러 객체나 셀에 쓰는 정의만 `definitions`에 남긴다. 이때 객체·요소 ID는 유지한다.
 

@@ -71,6 +71,7 @@
 |D65|v1 객체 표현의 포인터 대상 여부는 `interactive`로 지정한다. 변환기는 레거시 `locked: true`와 자식의 상속 잠금을 `interactive: false`로 옮긴다.|2026-12-01 사용자 구현 요청. [저장 계약](STORAGE-V1.md#두-뷰의-표현)|
 |D66|직사각형·이미지 요소의 `animate`는 `frame.heightFraction` 갱신의 기본값이며 생략하면 `true`다. 갱신 행에 명시한 `animate`는 해당 행이 쓰는 높이에 우선한다.|2026-12-01 사용자 구현 요청. [저장 계약](STORAGE-V1.md#두-뷰의-표현)|
 |D67|`createViewer`는 `schemaVersion`, `structure`, `appearance`를 options 최상위에서 받는다. 도면과 실행 옵션을 한 객체로 전달한다.|2026-12-01 사용자 구현 요청. [뷰어 인터페이스](VIEWER-API-PROPOSAL.md)|
+|D68|텍스트 프레임 내부 정렬은 `align`으로 지정한다. 기존 정렬 값과 기본값 `center`를 유지한다.|2026-12-01 사용자 구현 요청. [저장 계약](STORAGE-V1.md#두-뷰의-표현)|
 
 ## 중복/문맥 손실 정정
 

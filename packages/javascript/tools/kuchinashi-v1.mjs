@@ -164,7 +164,7 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
         return {...base,kind:'text',text:component.text ?? '',fill:cssColor(blueprintTextColor(component),colors,id,`${field}.style.fill`),
           ...(textAlpha !== 1 ? {alpha: textAlpha} : {}),
           ...text.policy,
-          ...(frame.anchor && frame.anchor !== 'center' ? {fitAlign:frame.anchor === 'none' ? 'left-top' : frame.anchor} : {})};
+          ...(frame.anchor && frame.anchor !== 'center' ? {align:frame.anchor === 'none' ? 'left-top' : frame.anchor} : {})};
       }
       if (!['background','bar'].includes(component.type) || ![undefined,'rect'].includes(component.source?.type)) fail(id,field,'unsupported legacy component');
       const source = component.source ?? {};

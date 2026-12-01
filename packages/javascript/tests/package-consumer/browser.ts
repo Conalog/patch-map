@@ -21,7 +21,7 @@ const document = {
       ...iconNames.map(name =>
         ({kind: 'image' as const, id: name, asset: imageUrl(name)})),
       {kind: 'image', id: 'dynamic', asset: imageUrl('device'), tint: {token:'primary.base'}},
-      {kind: 'text', id: 'label', text: '', alpha: 1,
+      {kind: 'text', id: 'label', text: '', alpha: 1, align: 'left-top',
         frame: {width: '75%', height: 'auto', inset: {x: 1, y: 2}}, wrap: 'word'},
     ]}]},
   },
@@ -45,7 +45,7 @@ async function run() {
     const stop = viewer.on('objectschange', event => { revision = event.revision; });
     viewer.on('selectionchange', event => { selected = event.selected; });
     viewer.objects.update('panel', {elements: [
-      {id:'label',text:'ON',alpha:.5,frame:{inset:{x:null, y:3, bottom:2}}},
+      {id:'label',text:'ON',alpha:.5,align:'right-bottom',frame:{inset:{x:null, y:3, bottom:2}}},
       {id:'dynamic',asset:imageUrl('wifi'),tint:'#cc4400'},
     ]});
     viewer.objects.updateMany(['panel'], {elements:[{id:'label',alpha:0}]});
@@ -57,8 +57,10 @@ async function run() {
     const pose = viewer.camera.getState();
     const appearance = viewer.objects.get('panel')?.appearance;
     const body = appearance?.kind === 'elements' ? appearance.elements[0] : undefined;
+    const label = appearance?.kind === 'elements' ? appearance.elements.find(element => element.id === 'label') : undefined;
     if (!pose || !host.querySelector('canvas[aria-label="Test map"]') ||
-        revision !== 3 || body?.kind !== 'rect' || body.fill !== '#228833') {
+        revision !== 3 || body?.kind !== 'rect' || body.fill !== '#228833' ||
+        label?.kind !== 'text' || label.align !== 'right-bottom') {
       throw new Error('Unexpected state from installed viewer');
     }
 

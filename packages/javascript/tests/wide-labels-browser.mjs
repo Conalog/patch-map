@@ -10,19 +10,19 @@ export async function verifyWideLabels(page) {
     host.style.cssText = 'position:fixed;top:0;left:0;width:220px;height:352px';
     const results = [];
     try {
-      for (const {size, fitAlign, anchor, angle, pixelRatio, text} of [
-        {size: 14, fitAlign: 'center', anchor: .5, angle: 0, pixelRatio: 1, text: '설비명'},
-        {size: {min: 8, max: 14}, fitAlign: 'left', anchor: 0, angle: 15, pixelRatio: 2, text: '설비명'},
-        {size: 'contain', fitAlign: 'right', anchor: 1, angle: 0, pixelRatio: 1, text: '설비명'},
-        {size: 14, fitAlign: 'right', anchor: 1, angle: -12, pixelRatio: 1, text: '설비명'},
-        {size: 14, fitAlign: 'center', anchor: .5, angle: 0, pixelRatio: 1, text: '123'},
+      for (const {size, align, anchor, angle, pixelRatio, text} of [
+        {size: 14, align: 'center', anchor: .5, angle: 0, pixelRatio: 1, text: '설비명'},
+        {size: {min: 8, max: 14}, align: 'left', anchor: 0, angle: 15, pixelRatio: 2, text: '설비명'},
+        {size: 'contain', align: 'right', anchor: 1, angle: 0, pixelRatio: 1, text: '설비명'},
+        {size: 14, align: 'right', anchor: 1, angle: -12, pixelRatio: 1, text: '설비명'},
+        {size: 14, align: 'center', anchor: .5, angle: 0, pixelRatio: 1, text: '123'},
       ]) {
         const radians = angle * Math.PI / 180;
         const structure = widths.map((width, i) => ({id: String(i), kind: 'object', bounds: {width, height: 24},
           placement: {angle, x: 110 - anchor * width * Math.cos(radians) + 12 * Math.sin(radians),
             y: i * 48 + 24 - anchor * width * Math.sin(radians) - 12 * Math.cos(radians)}}));
         const doc = {schemaVersion: 1, structure, appearance: {definitions: {title: {elements: [
-          {id: 'label', kind: 'text', text, font: {size}, fitAlign, fill: '#000000'},
+          {id: 'label', kind: 'text', text, font: {size}, align, fill: '#000000'},
         ]}}, layoutView: {scene: structure.map(({id}) => ({ref: id, definition: 'title'}))}}};
         const viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, ...doc, pixelRatio,
           capture: true, camera: {initial: {center: [110, 176], zoom: 1, rotation: 0}}});
@@ -48,7 +48,7 @@ export async function verifyWideLabels(page) {
           const {glyphLabels, textUploads} = viewer.diagnostics.stats;
           viewer.camera.zoomBy(1.1, {animate: false});
           await new Promise(requestAnimationFrame);
-          results.push({text, fitAlign, pixelRatio, rows, glyphLabels, textUploads, zoom: viewer.camera.getState().zoom,
+          results.push({text, align, pixelRatio, rows, glyphLabels, textUploads, zoom: viewer.camera.getState().zoom,
             zoomUploads: viewer.diagnostics.stats.textUploads - textUploads});
         } finally { viewer.dispose(); }
       }

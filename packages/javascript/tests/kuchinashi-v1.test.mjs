@@ -100,7 +100,7 @@ test('alpha spacing preserves padding-based component sizes, anchor margins and 
         {x:24,y:textY,width:64,height:44},
       ]);
       assert.ok(elements.every(element => !Object.hasOwn(element.frame,'margin')));
-      assert.equal(elements[3].fitAlign,anchor === 'center' ? undefined : anchor);
+      assert.equal(elements[3].align,anchor === 'center' ? undefined : anchor);
     }
   } finally {core.dispose();}
 });
@@ -113,7 +113,7 @@ test('legacy text corner and unanchored placement retains fitted glyph alignment
   for(const anchor of anchors) {
     const element=document.appearance.definitions[anchor].elements[0];
     assert.equal(element.frame.anchor,anchor);
-    assert.equal(element.fitAlign,anchor==='none' ? 'left-top' : anchor);
+    assert.equal(element.align,anchor==='none' ? 'left-top' : anchor);
   }
 });
 

@@ -15,7 +15,7 @@ function record(value) {
 const commonFields = ['id', 'kind', 'frame', 'visible', 'orientation', 'extendHitArea', 'alpha'];
 const elementFields = {
   rect: new Set([...commonFields, 'fill', 'border', 'radius', 'tint', 'animate']),
-  text: new Set([...commonFields, 'text', 'fill', 'font', 'wrap', 'overflow', 'fitAlign']),
+  text: new Set([...commonFields, 'text', 'fill', 'font', 'wrap', 'overflow', 'align']),
   image: new Set([...commonFields, 'asset', 'tint', 'animate']),
 };
 const frameFields = new Set(['x', 'y', 'width', 'height', 'heightFraction', 'inset', 'anchor']);
@@ -26,7 +26,7 @@ function nonnegative(value) {
 }
 
 function validateTextPolicy(element, previous) {
-  const {text, font, fitAlign, wrap, overflow} = element;
+  const {text, font, align, wrap, overflow} = element;
   if (text !== previous?.text && text !== undefined && typeof text !== 'string') throw new Error('INVALID_TEXT_VALUE');
   if (font !== previous?.font && font !== undefined) {
     if (!record(font) || Object.keys(font).some(key => key !== 'size')) throw new Error('INVALID_TEXT_FONT');
@@ -44,8 +44,8 @@ function validateTextPolicy(element, previous) {
   }
   if (wrap !== previous?.wrap && wrap !== undefined && !['none', 'word', 'char'].includes(wrap)) throw new Error('INVALID_TEXT_WRAP');
   if (overflow !== previous?.overflow && overflow !== undefined && !['clip', 'ellipsis'].includes(overflow)) throw new Error('INVALID_TEXT_OVERFLOW');
-  if (fitAlign !== previous?.fitAlign && fitAlign !== undefined && (typeof fitAlign !== 'string' ||
-      fitAlign === 'none' || !Object.hasOwn(frameAnchors, fitAlign))) throw new Error('INVALID_TEXT_FIT_ALIGN');
+  if (align !== previous?.align && align !== undefined && (typeof align !== 'string' ||
+      align === 'none' || !Object.hasOwn(frameAnchors, align))) throw new Error('INVALID_TEXT_ALIGN');
 }
 
 function validateFrame(frame, kind, previous) {

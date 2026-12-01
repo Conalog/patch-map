@@ -180,7 +180,7 @@ for an equal pair of opposite sides.
 The importer handles Pixi padding and margins
 by component: a background fills the owner, bars and icons retain their padded
 size and only anchored edges shift, and all four text margins affect fitting.
-Fitted text preserves the padded center on each unanchored axis. Use `fitAlign`
+Fitted text preserves the padded center on each unanchored axis. Use `align`
 to position its lines within the frame (see [Text elements](#text-elements)).
 
 The importer uses the `primary.light` palette token for connections and polylines
@@ -248,12 +248,12 @@ const powerLabel = {
 };
 const equipmentName = {
   id: 'name', kind: 'text', text: 'INV 01', orientation: 'readable',
-  font: {size: 9}, wrap: 'word', overflow: 'ellipsis', fitAlign: 'top',
+  font: {size: 9}, wrap: 'word', overflow: 'ellipsis', align: 'top',
 };
 const note = {
   id: 'note', kind: 'text', text: 'Note',
   frame: {width: '75%', height: 'auto', anchor: 'left-top'},
-  wrap: 'word', fitAlign: 'left-top',
+  wrap: 'word', align: 'left-top',
 };
 // Structure owns placement; the referenced scene owns the text element.
 const zoneObject = {kind:'object',id:'zone-a',placement:{x:20,y:16}};
@@ -269,7 +269,7 @@ const zoneName = {ref:'zone-a',elements:[{id:'label',kind:'text',text:'A 구역'
 | `font.size` | A positive number fixes the size in diagram units. `{min, max}` selects the largest size that fits both frame dimensions, bounded by the positive limits. `'contain'` fits the block without a size limit. Both fit modes require two frame dimensions that can be resolved before measuring the text. Update `font.size` through an element patch. |
 | `wrap` | `'none'` (default) keeps authored lines. `'word'` adds breaks at breakable spaces and keeps unbroken tokens together. `'char'` allows breaks between grapheme clusters, including combined emoji. All three honor explicit line breaks. |
 | `overflow` | `'clip'` (default) crops excess ink at the frame. `'ellipsis'` shortens a line that exceeds its width and marks the last visible line when additional lines exceed the height. A frame narrower than the ellipsis leaves that line blank. |
-| `fitAlign` | Aligns each line horizontally within the inset frame and the whole block vertically. Defaults to `'center'` and accepts the same edges and corners as `frame.anchor`. With `'left-top'`, a long equipment name and a short status on the next line both start at the left edge, even if the name is clipped. |
+| `align` | Aligns each line horizontally within the inset frame and the whole block vertically. Defaults to `'center'` and accepts the same edges and corners as `frame.anchor`. With `'left-top'`, a long equipment name and a short status on the next line both start at the left edge, even if the name is clipped. |
 
 Text style fields can be updated through an element patch.
 

@@ -659,7 +659,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     element.geometryPending = false;
     if (definition !== element.definition) {
       const previous = element.definition;
-      if (definition.frame !== previous.frame || definition.fitAlign !== previous.fitAlign) {
+      if (definition.frame !== previous.frame || definition.align !== previous.align) {
         element.rect = undefined;
         element.autoLabel = undefined;
       }

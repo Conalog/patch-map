@@ -13,20 +13,20 @@ export async function verifyTextLayout(page) {
     const cases = [
       {id: 'fixed', text: '12.5', font: {size: 10}, width: 100, height: 64, expected: ['12.5'], size: 10},
       {id: 'range', text: '123456', font: {size: {min: 8, max: 20}}, width: 100, height: 40, expected: ['123456'], range: true},
-      {id: 'word', text: '12 34 56', font: {size: 12}, wrap: 'word', fitAlign: 'right', width: 40, height: 64, expected: ['12 34', '56'], size: 12},
+      {id: 'word', text: '12 34 56', font: {size: 12}, wrap: 'word', align: 'right', width: 40, height: 64, expected: ['12 34', '56'], size: 12},
       {id: 'char', text: '123456', font: {size: 12}, wrap: 'char', width: 20, height: 64, expected: ['12', '34', '56'], size: 12},
       {id: 'ellipsis', text: '1234567890', font: {size: 12}, overflow: 'ellipsis', width: 30, height: 30, expected: ['123…'], size: 12},
       {id: 'row-ellipsis', text: '12\n34\n56', font: {size: 12}, overflow: 'ellipsis', width: 40, height: 30, expected: ['12', '34…'], size: 12},
       {id: 'clip', text: '1234567890', font: {size: 18}, width: 30, height: 20, expected: ['1234567890'], size: 18},
-      {id: 'korean', text: '가나다라', font: {size: 12}, wrap: 'char', fitAlign: 'left-top', width: 30, height: 64, expected: ['가나', '다라'], size: 12},
+      {id: 'korean', text: '가나다라', font: {size: 12}, wrap: 'char', align: 'left-top', width: 30, height: 64, expected: ['가나', '다라'], size: 12},
       {id: 'range-clip', text: '1234567890', font: {size: {min: 14, max: 20}}, width: 30, height: 20, expected: ['1234567890'], size: 14},
       {id: 'default-size', text: '12.5\nkW', width: 100, height: 64, expected: ['12.5', 'kW'], size: 14},
       {id: 'contain', text: '12.5\nkW', font: {size: 'contain'}, width: 100, height: 64, expected: ['12.5', 'kW'], contain: true},
       {id: 'new-breaks', text: '12.5\r\nkW', font: {size: 'contain'}, width: 100, height: 64,
         expected: ['12.5', 'kW'], contain: true},
-      {id: 'left-clip', text: 'Pump A with a very long equipment name\nOK', font: {size: 14}, fitAlign: 'left',
+      {id: 'left-clip', text: 'Pump A with a very long equipment name\nOK', font: {size: 14}, align: 'left',
         width: 80, height: 42, expected: ['Pump A with a very long equipment name', 'OK'], size: 14},
-      {id: 'right-clip', text: '1234567890123456\nkW', font: {size: 14}, fitAlign: 'right',
+      {id: 'right-clip', text: '1234567890123456\nkW', font: {size: 14}, align: 'right',
         width: 38, height: 40, expected: ['1234567890123456', 'kW'], size: 14},
       {id: 'ligatures', text: '12--3 4//5 6...7', font: {size: 12},
         width: 124, height: 28, expected: ['12--3 4//5 6...7'], size: 12},
@@ -45,7 +45,7 @@ export async function verifyTextLayout(page) {
         const definition = reference ? {kind: 'image', id: 'label', asset: item.id} : {kind: 'text', id: 'label',
           text: item.text, fill: '#10243b', ...(item.font ? {font: item.font} : {}),
           ...(item.wrap ? {wrap: item.wrap} : {}),
-          ...(item.overflow ? {overflow: item.overflow} : {}), ...(item.fitAlign ? {fitAlign: item.fitAlign} : {})};
+          ...(item.overflow ? {overflow: item.overflow} : {}), ...(item.align ? {align: item.align} : {})};
         if (reference) assets[item.id] = {source: png(item, structure[index].bounds)};
         return {ref: item.id, elements: [definition]};
       });
@@ -77,13 +77,13 @@ export async function verifyTextLayout(page) {
         const ascent = Math.max(...metrics.map(m => m.actualBoundingBoxAscent)) * scale;
         const descent = Math.max(...metrics.map(m => m.actualBoundingBoxDescent)) * scale;
         const inkHeight = ascent + descent + (item.expected.length - 1) * size * 1.25;
-        const top = item.fitAlign === 'left-top' ? 0 : Math.max(0, bounds.height - inkHeight) / 2;
+        const top = item.align === 'left-top' ? 0 : Math.max(0, bounds.height - inkHeight) / 2;
         context.scale(canvas.width / bounds.width * scale, canvas.height / bounds.height * scale);
         item.expected.forEach((line, i) => {
           const {actualBoundingBoxLeft: left, actualBoundingBoxRight: right} = metrics[i];
           let x = (bounds.width / scale + left - right) / 2;
-          if (item.fitAlign?.startsWith('left')) x = left;
-          if (item.fitAlign === 'right') x = bounds.width / scale - right;
+          if (item.align?.startsWith('left')) x = left;
+          if (item.align === 'right') x = bounds.width / scale - right;
           context.fillText(line, x, (top + ascent + i * size * 1.25) / scale);
         });
       return canvas.toDataURL();
@@ -213,7 +213,7 @@ export async function verifyAutoTextFrames(page) {
         {ref:'offscreen', elements:[{...label, frame:{width:'auto',anchor:'right'}}]},
         {ref:'title', interactive:false, elements:[{...label, id:'content', text:'Area'}]},
         {ref:'note', interactive:false, elements:[{...label, id:'content', frame:{width:37,height:'auto',anchor:'left-top'},
-          wrap:'word', overflow:'ellipsis', fitAlign:'left-top'}]},
+          wrap:'word', overflow:'ellipsis', align:'left-top'}]},
       ]}},
     };
     const viewer = createDiagnosticViewer(host, {...documentInput, backend:window.patchmapBackend,
@@ -307,7 +307,7 @@ export async function verifyTextPolicyCache(page) {
     const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const policies = [
       {id: 'default', wrap: 'word'},
-      {id: 'contain-defaults', font: {size: 'contain'}, wrap: 'word', overflow: 'clip', fitAlign: 'center'},
+      {id: 'contain-defaults', font: {size: 'contain'}, wrap: 'word', overflow: 'clip', align: 'center'},
       {id: 'contain', font: {size: 'contain'}, wrap: 'word'},
       {id: 'fixed-default', font: {size: 14}, wrap: 'word'},
       {id: 'range-order', font: {size: {min: 8, max: 20}}, wrap: 'word'},

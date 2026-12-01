@@ -185,15 +185,15 @@ test('alpha comparison exactly projects canonical inset at every bar level',()=>
 test('alpha comparison uses glyph fit alignment independently of the text frame anchor',()=>{
   const alignments=[['left-top',0,0],['top',.5,0],['right-top',1,0],['left',0,.5],
     ['center',.5,.5],['right',1,.5],['left-bottom',0,1],['bottom',.5,1],['right-bottom',1,1],[undefined,.5,.5]];
-  for(const [fitAlign,alignX,alignY] of alignments) {
+  for(const [align,alignX,alignY] of alignments) {
     const fixture=storedFixture();
     fixture.document.structure[0].cellBounds={width:100,height:80};
-    fixture.document.appearance.definitions.panel.elements.push({id:'text',kind:'text',text:'Name',font:{size:'contain'},fitAlign,
+    fixture.document.appearance.definitions.panel.elements.push({id:'text',kind:'text',text:'Name',font:{size:'contain'},align,
       frame:{inset:{left:10,right:20,top:5,bottom:15},width:'60%',height:'50%',anchor:'bottom',x:4,y:-2}});
     const {records}=adaptV1ToAlpha(fixture,{usesBar:true,usesText:true,formatText:String});
     const item=records[0].item;
     const component=item.components.find(row=>row.id==='text');
-    assert.equal(component.placement,fitAlign ?? 'center');
+    assert.equal(component.placement,align ?? 'center');
     // The native font may occupy less than its fit box. Anchor that measured
     // glyph rectangle inside the v1 box, rather than anchoring the box twice.
     const glyphs=alphaRectangle(item,{...component,size:{width:18,height:8}});

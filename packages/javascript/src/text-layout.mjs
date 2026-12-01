@@ -30,10 +30,10 @@ export function resolveTextPolicy(definition, previous) {
   const size = definition.font?.size ?? 14;
   const wrap = definition.wrap ?? 'none';
   const overflow = definition.overflow ?? 'clip';
-  const fitAlign = definition.fitAlign ?? 'center';
-  if (previous?.size === size && previous.wrap === wrap && previous.overflow === overflow && previous.fitAlign === fitAlign) return previous;
-  return {size, wrap, overflow, fitAlign,
-    key: JSON.stringify([typeof size === 'object' ? [size.min, size.max] : size, wrap, overflow, fitAlign])};
+  const align = definition.align ?? 'center';
+  if (previous?.size === size && previous.wrap === wrap && previous.overflow === overflow && previous.align === align) return previous;
+  return {size, wrap, overflow, align,
+    key: JSON.stringify([typeof size === 'object' ? [size.min, size.max] : size, wrap, overflow, align])};
 }
 
 // A width-fitted line can round one ulp past its frame when converted back to em.
@@ -72,8 +72,8 @@ export function layoutTextFrame(text, definition, object, measure, policy) {
 }
 
 export function textLayout(text, definition, width, height, measure, heightFraction = 1, policy = resolveTextPolicy(definition)) {
-  const {size, wrap, overflow, fitAlign} = policy;
-  const align = frameAnchors[fitAlign];
+  const {size, wrap, overflow, align} = policy;
+  const [horizontal, vertical] = frameAnchors[align];
   const hardLines = text.split(/\r\n|[\n\r\u2028\u2029]/u);
   const metrics = new Map();
   function metric(line) {
@@ -189,14 +189,14 @@ export function textLayout(text, definition, width, height, measure, heightFract
   }
   const block = !ellipsis && naturalBlock ? naturalBlock : blockMetrics(lines);
   const inkWidth = block.inkWidth * scale, inkHeight = block.inkHeight * scale;
-  const inkTop = (height - inkHeight) * align[1];
+  const inkTop = (height - inkHeight) * vertical;
   const baseline = inkTop + block.ascent * scale;
   const positioned = lines.map((line, index) => {
     const m = metric(line);
     const lineInkWidth = (m.actualBoundingBoxLeft + m.actualBoundingBoxRight) * scale;
-    const x = (width - lineInkWidth) * align[0] + m.actualBoundingBoxLeft * scale;
+    const x = (width - lineInkWidth) * horizontal + m.actualBoundingBoxLeft * scale;
     return {text: line, x, y: baseline + advance * index};
   });
-  return {width, height, fontSize, lines: positioned, inkLeft: (width - inkWidth) * align[0], inkTop, inkWidth, inkHeight,
+  return {width, height, fontSize, lines: positioned, inkLeft: (width - inkWidth) * horizontal, inkTop, inkWidth, inkHeight,
     clipped: !within(inkWidth, width) || !within(inkHeight, height)};
 }

@@ -261,7 +261,7 @@ test('conversion omits display defaults but retains authored content, geometry a
   assert.equal(text.text,'');
   assert.deepEqual(text.font,{size:14});
   assert.deepEqual(elements['text:default-caption'].font,{size:16});
-  for (const key of ['wrap','overflow','fitAlign']) assert.equal(Object.hasOwn(text,key),false);
+  for (const key of ['wrap','overflow','align']) assert.equal(Object.hasOwn(text,key),false);
   assert.equal(elements.bar.frame.anchor,'bottom');
   assert.equal(elements.bar.frame.heightFraction,1);
   assert.equal(elements['icon:hidden-status'].visible,false);
@@ -380,8 +380,8 @@ test('standalone images, labels and rectangles own their placement exactly once'
     }
     const label = core.objects.get('label');
     assert.deepEqual(Object.keys(label.appearance.elements[0]).sort(),
-      ['alpha', 'fill', 'fitAlign', 'font', 'frame', 'id', 'kind', 'text', 'wrap']);
-    assert.equal(label.appearance.elements[0].fitAlign, 'left-top');
+      ['align', 'alpha', 'fill', 'font', 'frame', 'id', 'kind', 'text', 'wrap']);
+    assert.equal(label.appearance.elements[0].align, 'left-top');
     assert.deepEqual(label.appearance.elements[0].font,{size:12});
     assert.equal(label.appearance.elements[0].wrap,'word');
     assert.equal(label.appearance.elements[0].fill, '#334455');
@@ -405,7 +405,7 @@ test('conversion applies the built-in inverter label policy and reads the remain
   assert.equal(name.id,'text:label');
   assert.deepEqual(name.font,{size:9});
   assert.deepEqual(name.overflow,'ellipsis');
-  assert.equal(name.fitAlign,'top');
+  assert.equal(name.align,'top');
   assert.deepEqual(name.frame,{y:2,anchor:'top',width:52,height:18});
   assert.deepEqual(value.font,{size:{min:8,max:14}});
   assert.deepEqual(value.wrap,'word');
@@ -476,7 +476,7 @@ test('standalone text keeps structure identity with bounded or natural content f
     assert.equal(label.frame?.width, undefined);
     assert.equal(label.frame?.height, undefined);
     assert.equal(label.font.size, 12);
-    assert.equal(label.fitAlign, 'left-top');
+    assert.equal(label.align, 'left-top');
     assert.equal(label.text, 'A title wider than the default frame');
     assert.equal(label.fill, '#000000');
   } finally { core.dispose(); }

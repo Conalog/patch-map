@@ -151,7 +151,7 @@ function omitElementDefaults(element) {
   if (element.radius === 0) delete element.radius;
   if (element.wrap === 'none') delete element.wrap;
   if (element.overflow === 'clip') delete element.overflow;
-  if (element.fitAlign === 'center') delete element.fitAlign;
+  if (element.align === 'center') delete element.align;
   const frame = element.frame;
   if (!frame) return;
   if (frame.x === 0) delete frame.x;
@@ -323,7 +323,7 @@ export function convertBlueprint(data) {
       } else if (component.type === 'text') {
         const text = blueprintText(style.textStyle ?? component.style ?? {}, naturalSize, false);
         const textAlpha = roundConversionNumber(multiplyConversionDecimals(componentAlpha,text.alpha));
-        const fitAlign = standaloneText || frame.anchor === 'none' ? 'left-top' : frame.anchor;
+        const align = standaloneText || frame.anchor === 'none' ? 'left-top' : frame.anchor;
         const policy = text.policy;
         addElement({
           id: elementId,
@@ -339,7 +339,7 @@ export function convertBlueprint(data) {
             wrap: policy.wrap,
             overflow: policy.overflow,
           } : {}),
-          ...(fitAlign && fitAlign !== 'center' ? {fitAlign} : {}),
+          ...(align && align !== 'center' ? {align} : {}),
         });
       } else if (['bar', 'background'].includes(component.type)) {
         const rawFill = source.fill ?? (component.type === 'bar' ? 'white' : 'transparent');

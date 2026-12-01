@@ -148,7 +148,7 @@ test('automatic sizing fits tall glyphs and clipped blocks keep their vertical a
       assert.equal(result.fontSize, 20 * 64 / 96);
     }
   }
-  const y = fitAlign => layout('1\n2\n3', 20, 100, 20, {fitAlign}).lines.map(line => line.y);
+  const y = align => layout('1\n2\n3', 20, 100, 20, {align}).lines.map(line => line.y);
   assert.deepEqual(y('top'), [15, 40, 65]);
   assert.deepEqual(y('center'), [-10, 15, 40]);
   assert.deepEqual(y('bottom'), [-35, -10, 15]);
@@ -174,17 +174,17 @@ test('each line aligns its own ink to the frame even when another line is clippe
     const m = measure(line);
     return {...m, actualBoundingBoxLeft: m.width / 2 - 8, actualBoundingBoxRight: m.width / 2 + 8};
   };
-  for (const [fitAlign, expectedEdges] of [
+  for (const [align, expectedEdges] of [
     ['left', [[0, 48], [0, 16]]], ['left-bottom', [[0, 48], [0, 16]]],
     ['right', [[-16, 32], [16, 32]]], ['right-top', [[-16, 32], [16, 32]]],
     ['center', [[-8, 40], [8, 24]]],
   ]) {
-    const result = textLayout('123456\nOK', {font: {size: 16}, fitAlign}, 32, 40, offset);
+    const result = textLayout('123456\nOK', {font: {size: 16}, align}, 32, 40, offset);
     const edges = result.lines.map(({text, x}) => {
       const m = offset(text);
       return [x - m.actualBoundingBoxLeft / 4, x + m.actualBoundingBoxRight / 4];
     });
-    assert.deepEqual(edges, expectedEdges, fitAlign);
+    assert.deepEqual(edges, expectedEdges, align);
     assert.equal(result.clipped, true);
   }
 });
@@ -200,18 +200,18 @@ test('the v1 reader admits canonical text options and rejects unsupported fields
   for (const size of [0,-1,Infinity,'auto',{}, {min:0,max:12}, {min:12,max:9}, {min:8,max:14,unknown:1}]) {
     assert.throws(()=>read({font:{size}}), /INVALID_TEXT_FONT_SIZE/);
   }
-  for (const fields of [{font:null}, {font:{size:12,unknown:1}}, {overflow:'visible'}, {wrap:true}]) {
+  for (const fields of [{font:null}, {font:{size:12,unknown:1}}, {overflow:'visible'}, {wrap:true}, {align:'none'}]) {
     assert.throws(()=>read(fields), /INVALID_TEXT_/);
   }
-  for (const fields of [{fit:'contain'}, {font:{size:9},fit:'contain'}, {fontSize:29}, {wordWrap:true},
+  for (const fields of [{fit:'contain'}, {font:{size:9},fit:'contain'}, {fontSize:29}, {wordWrap:true}, {fitAlign:'left'},
     {tint:'#ff0000'}, {fill:'#fff', tint:'#ff0000'}]) {
     assert.throws(()=>read(fields), /INVALID_ELEMENT_FIELDS/);
   }
-  for (const fields of [{}, {wrap:'word'}, {overflow:'ellipsis'}, {fitAlign:'left-bottom'}]) {
+  for (const fields of [{}, {wrap:'word'}, {overflow:'ellipsis'}, {align:'left-bottom'}]) {
     assert.equal(textLayout('abc', read(fields), 100, 40, measure).fontSize, 14);
   }
   assert.equal(read({fill:'#ff0000'}).fill, '#ff0000');
-  assert.throws(()=>read({fill:{input:'labelColor'}}),/INVALID_ELEMENT_FILL/);
+  assert.throws(()=>read({fill:{input:'labelColor'}}),/INVALID_COLOR_TOKEN/);
   assert.equal(read({font:{size:'contain'}}).font.size, 'contain');
 });
 

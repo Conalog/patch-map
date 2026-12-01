@@ -14,11 +14,11 @@ export async function verifyGlyphLabels(page) {
     ...[1, 2].flatMap(pixelRatio => [false, true].map(fit => ({pixelRatio, fit}))),
     {pixelRatio: 1, fit: true, tiny: true},
     ...['center', 'top', 'bottom', 'left', 'right', 'left-top', 'right-top', 'left-bottom', 'right-bottom']
-      .map(fitAlign => ({pixelRatio: 1, fit: true, fitAlign})),
+      .map(align => ({pixelRatio: 1, fit: true, align})),
     ...['top', 'bottom'].map(frameAnchor => ({pixelRatio: 1, fit: true, frameAnchor})),
   ];
-  for (const {pixelRatio, fit, tiny = false, fitAlign, frameAnchor} of configurations) {
-    const result = await page.evaluate(async ({pixelRatio, fit, tiny, fitAlign, frameAnchor, denseNumber}) => {
+  for (const {pixelRatio, fit, tiny = false, align, frameAnchor} of configurations) {
+    const result = await page.evaluate(async ({pixelRatio, fit, tiny, align, frameAnchor, denseNumber}) => {
       const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
       const request = window.requestAnimationFrame;
       const cancel = window.cancelAnimationFrame;
@@ -57,8 +57,8 @@ export async function verifyGlyphLabels(page) {
         const ascent = Math.max(0, ...metrics.map(m => m.actualBoundingBoxAscent)) * scale;
         const descent = Math.max(0, ...metrics.map(m => m.actualBoundingBoxDescent)) * scale;
         const inkHeight = ascent + descent + (lines.length - 1) * fontSize * 1.25;
-        const horizontal = fitAlign?.startsWith('left') ? 0 : fitAlign?.startsWith('right') ? 1 : .5;
-        const vertical = fitAlign?.endsWith('top') ? 0 : fitAlign?.endsWith('bottom') ? 1 : .5;
+        const horizontal = align?.startsWith('left') ? 0 : align?.startsWith('right') ? 1 : .5;
+        const vertical = align?.endsWith('top') ? 0 : align?.endsWith('bottom') ? 1 : .5;
         const top = Math.max(0, frame.height - inkHeight) * vertical;
         context.scale(canvas.width / frame.width * scale, canvas.height / frame.height * scale);
         lines.forEach((line, index) => {
@@ -154,7 +154,7 @@ export async function verifyGlyphLabels(page) {
       }
       function camera(zoom, clipped = false) {
         for (const unit of [viewer, reference]) unit.diagnostics.setCamera({animation: false, zoom,
-          pan: {x: clipped ? width - (fitAlign?.startsWith('right') ? 90 : 50) * zoom : width / 2 - 50 * zoom,
+          pan: {x: clipped ? width - (align?.startsWith('right') ? 90 : 50) * zoom : width / 2 - 50 * zoom,
             y: clipped ? -32 * zoom : height / 2 - 32 * zoom}});
       }
       function cleanup() {
@@ -170,7 +170,7 @@ export async function verifyGlyphLabels(page) {
         viewer = createDiagnosticViewer(hosts[0], {...options,
           schemaVersion: 1, structure, appearance: {definitions: {label: {elements: [base,
             {id: 'title', kind: 'text', text: "", fill: color, ...(fit ? {font: {size: 'contain'}} : {}),
-              ...(fitAlign ? {fitAlign} : {}), frame}, tail]}}, layoutView: {scene}}});
+              ...(align ? {align} : {}), frame}, tail]}}, layoutView: {scene}}});
         viewer.on('click', event => picked.push(event.objectId));
         reference = createDiagnosticViewer(hosts[1], {...options, imageAtlas: false, schemaVersion: 1, structure, appearance: {assets,
           definitions: {label: {elements: [base, ...words.map((_, i) => ({id: `image${i}`, kind: 'image',
@@ -239,15 +239,15 @@ export async function verifyGlyphLabels(page) {
           return Array.from(data.slice(offset, offset + 4));
         }
         Object.assign(window.glyphLabelsTest, {step, picked, viewer, reference, overlapPixel});
-        return {pixelRatio, fit: fit ? 'contain' : 'default', fitAlign, frameAnchor, backend: viewer.diagnostics.stats.backend, cases,
+        return {pixelRatio, fit: fit ? 'contain' : 'default', align, frameAnchor, backend: viewer.diagnostics.stats.backend, cases,
           overlap: {actual: overlapPixel(viewer), expected: overlapPixel(reference)}, sheet: sheet.toDataURL()};
       } catch (error) { cleanup(); throw error; }
-    }, {pixelRatio, fit, tiny, fitAlign, frameAnchor, denseNumber});
+    }, {pixelRatio, fit, tiny, align, frameAnchor, denseNumber});
     try {
       const artifactDir = process.env.PATCHMAP_TEST_ARTIFACT_DIR ?? 'artifacts';
       const directory = path.join(artifactDir, 'glyph-labels');
       await fs.mkdir(directory, {recursive: true});
-      const prefix = `${result.backend}-dpr${pixelRatio}-${result.fit}${fitAlign ? `-${fitAlign}` : ''}${frameAnchor ? `-frame-${frameAnchor}` : ''}`;
+      const prefix = `${result.backend}-dpr${pixelRatio}-${result.fit}${align ? `-${align}` : ''}${frameAnchor ? `-frame-${frameAnchor}` : ''}`;
       await fs.writeFile(path.join(directory, `${prefix}.png`), Buffer.from(result.sheet.split(',')[1], 'base64'));
       delete result.sheet;
       await fs.writeFile(path.join(directory, `${prefix}.json`), JSON.stringify(result, null, 2));
@@ -267,11 +267,11 @@ export async function verifyGlyphLabels(page) {
         assert.ok(observed.missingPixels <= Math.max(2, observed.expectedInk * .02), `glyph clipping/missing ink: ${description}`);
         // WebGPU image/label materials can differ by one color channel after
         // sampling; WebGL2 permits the stronger whole-frame PNG equality check.
-        if (result.backend === 'webgl2' && fit && observed.text !== denseNumber && (!fitAlign || fitAlign === 'center') && observed.zoom === 4) {
+        if (result.backend === 'webgl2' && fit && observed.text !== denseNumber && (!align || align === 'center') && observed.zoom === 4) {
           assert.equal(observed.meanChannelDelta, 0, `centered Canvas pixels changed: ${description}`);
         }
       }
-      if (fitAlign || frameAnchor) {
+      if (align || frameAnchor) {
         assert.ok(result.cases.some(observed => observed.glyphLabels > 0), `${prefix}: atlas path was never exercised`);
         assert.ok(result.cases.some(observed => observed.text === '1' && observed.glyphLabels === 0), `${prefix}: magnified Canvas fallback was never exercised`);
         // The original cases below own fixed-coordinate overlap/selection checks.
@@ -323,7 +323,7 @@ async function verifyTextAlignmentCache(page) {
             bounds: {width: 100, height: 64}})),
           appearance: {layoutView: {scene: ids.map(ref => ({ref, elements: [
             {id: 'text', kind: 'text', font: {size: 'contain'}, text: "", fill: '#123456',
-              ...(ref === 'default' ? {} : {fitAlign: ref})},
+              ...(ref === 'default' ? {} : {align: ref})},
           ]}))}}});
       const update = text => viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:[{id:"text",text:text}]})));
       update('한국어');

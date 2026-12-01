@@ -54,7 +54,7 @@ export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}) {
         // box and glyph alignment still follow the same v1 element rectangle.
         const horizontal = (reference.width - rectangle.width) / 2;
         const vertical = (reference.height - rectangle.height) / 2;
-        const textAnchor = element.fitAlign ?? 'center';
+        const textAnchor = element.align ?? 'center';
         const size = element.font?.size ?? 14;
         // Alpha requires bounded autoFont, so unrestricted v1 contain is
         // approximated by this comparison range. Omitted size is v1's 14px.

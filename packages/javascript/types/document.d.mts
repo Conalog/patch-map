@@ -88,7 +88,7 @@ export interface TextElement<Color extends StoredColor = StoredColor> extends El
   font?: {size?: TextSize};
   wrap?: TextWrap;
   overflow?: TextOverflow;
-  fitAlign?: FrameAlignment;
+  align?: FrameAlignment;
 }
 
 export interface ElementPatch {
@@ -110,7 +110,7 @@ export interface ElementPatch {
   font?: {size?: number | 'contain' | {min?: number | null; max?: number | null} | null} | null;
   wrap?: TextWrap | null;
   overflow?: TextOverflow | null;
-  fitAlign?: FrameAlignment | null;
+  align?: FrameAlignment | null;
 }
 
 export type ElementDefinition<Color extends StoredColor = StoredColor> =
