@@ -170,6 +170,12 @@ test('image assets are resolved for applied bindings in both stored views', () =
   treeView.nodes.push(...['wire','a','b'].map(ref => ({ref,overrides:override('site')})));
   for (const view of ['layoutView','treeView']) createDocumentCore(document,view).dispose();
 
+  document.appearance.definitions.unused = {elements:[{id:'icon',kind:'image',asset:'unregistered'}]};
+  for (const view of ['layoutView','treeView']) {
+    assert.throws(() => createDocumentCore(document,view), /UNKNOWN_ASSET/);
+  }
+  delete document.appearance.definitions.unused;
+
   delete layoutView.scene[0].overrides;
   assert.throws(() => createDocumentCore(document,'treeView'),/IMAGE_ASSET_REQUIRED/);
   layoutView.scene[0].overrides = override('site');

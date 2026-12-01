@@ -1,6 +1,6 @@
 import {projectTree, visitTreeRefs} from './tree-view.mjs';
 import {expandInset, normalizeFrameInset} from './frame-inset.mjs';
-import {isImageReference, isImageSource} from './image-source.mjs';
+import {isImageSource} from './image-source.mjs';
 import {readColorPalette, resolveColorToken} from './color-palette.mjs';
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -145,7 +145,6 @@ export function compileStoredAppearance(input, graph, selectedView, paletteOverr
       if (record(element.tint))
         element.tint = resolveColorToken(colors, element.tint, `${path}.elements[${element.id}].tint`);
       if (element.asset === undefined) missingAssets.add(name);
-      else check(isImageReference(element.asset, assets), 'UNKNOWN_ASSET');
     }
     registered[name] = def;
     byValue.set(def, name);
