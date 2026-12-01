@@ -158,9 +158,9 @@ Child components retain their local offsets. Child-local rotations are omitted. 
 default. The importer maps both source color fields to v1 text `fill`.
 A valid legacy `autoFont: {min, max}` becomes a size range,
 and a positive numeric `style.fontSize` becomes a fixed size. An omitted font size
-uses Pixi's default of 16. `wordWrap: true` enables word wrapping,
-or character wrapping with `breakWords: true`. Legacy ellipsis maps to v1
-ellipsis. Text wraps within its v1 frame and uses the v1 font and line metrics.
+uses Pixi's default of 16. `wordWrap: true` maps to `wrap: 'word'`, including
+when Pixi sets `breakWords: true`. Legacy ellipsis maps to v1 ellipsis.
+Text wraps within its v1 frame and uses the v1 font and line metrics.
 Legacy visible overflow is clipped. Standalone Pixi text with
 no authored size becomes a content-sized structural object and a legacy auto-font
 range uses its minimum size, as it does in Pixi without a content frame.
@@ -267,7 +267,7 @@ const zoneName = {ref:'zone-a',elements:[{id:'label',kind:'text',text:'A 구역'
 | `alpha` | A number from 0 to 1. The same field applies to rectangles and images. See [Element alpha](#element-alpha). |
 | `frame.width`, `frame.height` | Set each axis independently. Omit it to use the inset-adjusted outer size, or the content size if the outer size is absent. Use `'auto'` to size to content even inside an owner. A number sets a size in diagram units. A percentage requires an outer size on that axis. |
 | `font.size` | A positive number fixes the size in diagram units. `{min, max}` selects the largest size that fits both frame dimensions within the positive limits. Range fitting requires both frame dimensions to be resolved before measuring the text. Update `font.size` through an element patch. |
-| `wrap` | `'none'` (default) keeps authored lines. `'word'` adds breaks at breakable spaces and keeps unbroken tokens together. `'char'` allows breaks between grapheme clusters, including combined emoji. All three honor explicit line breaks. |
+| `wrap` | `'none'` (default) keeps authored lines. `'word'` adds breaks at breakable spaces and keeps unbroken tokens together. Both honor explicit line breaks. |
 | `overflow` | `'clip'` (default) crops excess ink at the frame. `'ellipsis'` shortens a line that exceeds its width and marks the last visible line when additional lines exceed the height. A frame narrower than the ellipsis leaves that line blank. |
 | `align` | Aligns each line horizontally within the inset frame and the whole block vertically. Defaults to `'center'` and accepts the same edges and corners as `frame.anchor`. With `'left-top'`, a long equipment name and a short status on the next line both start at the left edge, even if the name is clipped. |
 

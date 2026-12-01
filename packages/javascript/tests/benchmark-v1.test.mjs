@@ -208,7 +208,6 @@ test('alpha reverse maps v1 default font and explicit text policies',()=>{
     [undefined,undefined,undefined,{fontSize:14,wordWrap:false,overflow:'hidden'}],
     [{size:{min:6,max:48}},'none','clip',{autoFont:{min:6,max:48},wordWrap:false,overflow:'hidden'}],
     [{size:9},'word','ellipsis',{fontSize:9,wordWrap:true,breakWords:false,overflow:'ellipsis'}],
-    [{size:{min:8,max:14}},'char','clip',{autoFont:{min:8,max:14},wordWrap:true,breakWords:true,overflow:'hidden'}],
     [{size:{min:8.2,max:14.8}},'word','clip',{autoFont:{min:9,max:14},wordWrap:true,breakWords:false,overflow:'hidden'}],
     [{size:{min:8.2,max:8.8}},'none','ellipsis',{fontSize:8.8,wordWrap:false,overflow:'ellipsis'}],
   ]) {

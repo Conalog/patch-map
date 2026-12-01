@@ -80,6 +80,7 @@ test('batch validation is atomic across objects, nested fields and geometry', ()
     {id: 'bar', frame: {inset: {y: undefined}}},
     {id: 'bar', frame: {inset: {x: 3, z: 4}}},
     {id: 'bar', fill: {input: 'color'}},
+    {id: 'value', wrap: 'char'},
   ]) {
     const core = createDocumentCore(fixture()), before = core.objects.get('roof.0.0');
     assert.throws(() => core.objects.updateMany([

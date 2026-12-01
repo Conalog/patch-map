@@ -42,7 +42,7 @@ function validateTextPolicy(element, previous) {
     if (size !== undefined && typeof size !== 'number' &&
         (element.frame?.width === 'auto' || element.frame?.height === 'auto')) throw new Error('TEXT_FONT_FIT_REQUIRES_FRAME_SIZE');
   }
-  if (wrap !== previous?.wrap && wrap !== undefined && !['none', 'word', 'char'].includes(wrap)) throw new Error('INVALID_TEXT_WRAP');
+  if (wrap !== previous?.wrap && wrap !== undefined && wrap !== 'none' && wrap !== 'word') throw new Error('INVALID_TEXT_WRAP');
   if (overflow !== previous?.overflow && overflow !== undefined && !['clip', 'ellipsis'].includes(overflow)) throw new Error('INVALID_TEXT_OVERFLOW');
   if (align !== previous?.align && align !== undefined && (typeof align !== 'string' ||
       align === 'none' || !Object.hasOwn(frameAnchors, align))) throw new Error('INVALID_TEXT_ALIGN');

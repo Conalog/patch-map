@@ -14,16 +14,8 @@ function graphemes(text) {
 // NBSP, figure space and narrow NBSP keep their neighbours on the same line.
 const wordPattern = /[^ \t\u1680\u2000-\u2006\u2008-\u200a\u200b\u205f\u3000]+/gu;
 
-function breakSpans(text, wrap) {
-  if (wrap === 'word') {
-    return Array.from(text.matchAll(wordPattern), m => [m.index, m.index + m[0].length]);
-  }
-  let index = 0;
-  return graphemes(text).map(cluster => {
-    const start = index;
-    index += cluster.length;
-    return [start, index];
-  });
+function wordSpans(text) {
+  return Array.from(text.matchAll(wordPattern), m => [m.index, m.index + m[0].length]);
 }
 
 export function resolveTextPolicy(definition, previous) {
@@ -117,7 +109,7 @@ export function textLayout(text, definition, width, height, measure, heightFract
         lines.push(paragraph.line);
         continue;
       }
-      const spans = paragraph.spans ??= breakSpans(paragraph.line, wrap);
+      const spans = paragraph.spans ??= wordSpans(paragraph.line);
       if (!spans.length) lines.push('');
       for (let start = 0; start < spans.length;) {
         const slice = count => paragraph.line.slice(spans[start][0], spans[start + count - 1][1]);
@@ -140,7 +132,7 @@ export function textLayout(text, definition, width, height, measure, heightFract
       unwrappedBlock.width ? width * EM / unwrappedBlock.width : Infinity);
     fontSize = Math.max(min, unwrapped);
     if (wrap !== 'none' && ceiling > fontSize && paragraphs.some(paragraph => {
-      const spans = paragraph.spans ??= breakSpans(paragraph.line, wrap);
+      const spans = paragraph.spans ??= wordSpans(paragraph.line);
       return spans.length > 1 || (spans.length && paragraph.line.length !== spans[0][1] - spans[0][0]);
     })) {
       // A larger size can fit once a paragraph is split across multiple lines.

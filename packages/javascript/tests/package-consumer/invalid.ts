@@ -32,6 +32,11 @@ viewer.on('click', ({objectId}) => objectId.toUpperCase());
 // @ts-expect-error Font fitting requires numeric minimum and maximum sizes.
 viewer.objects.update('p', {elements:[{id:'label',font:{size:'contain'}}]});
 
+// @ts-expect-error Text wrapping supports explicit lines and word breaks.
+const charWrapped: TextElement = {id: 'label', kind: 'text', wrap: 'char'};
+// @ts-expect-error Runtime updates use the same text wrapping values.
+viewer.objects.update('p', {elements:[{id:'label',wrap:'char'}]});
+
 // @ts-expect-error Definitions are string references, never inline wrappers.
 const wrapped: StoredDocument = {structure:[],appearance:{layoutView:{scene:[{ref:'p',definition:{elements:[]}}]}}};
 // @ts-expect-error Shared references and inline elements are mutually exclusive.

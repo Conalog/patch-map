@@ -29,8 +29,9 @@ test('actual service auto-font, automatic wrap width and overflow map without di
   assert.ok(!losses.some(row=>['fontSize','autoFont','wordWrapWidth','overflow'].includes(row.field)));
   assert.ok(losses.some(row=>row.field==='fontFamily'));
   assert.ok(losses.some(row=>row.field==='metrics'));
-  assert.equal(blueprintText({fontSize:12,wordWrap:true,breakWords:true,overflow:'ellipsis'}).policy.wrap,'char');
-  assert.equal(blueprintText({fontSize:12,wordWrap:true,breakWords:true,overflow:'ellipsis'}).policy.overflow,'ellipsis');
+  const splitWords=blueprintText({fontSize:12,wordWrap:true,breakWords:true,overflow:'ellipsis'});
+  assert.deepEqual(splitWords.policy,{font:{size:12},wrap:'word',overflow:'ellipsis'});
+  assert.ok(splitWords.losses.some(row=>row.field==='breakWords'));
   assert.equal(blueprintText({fontSize:12,wordWrap:false,breakWords:true}).policy.wrap,'none');
   // The dashboard inverter and ESS styles omit wordWrap. Alpha ignores both
   // breakWords and its automatic width until wordWrap is explicitly true.
@@ -60,7 +61,7 @@ test('Pixi text style alpha contributes a bounded opacity multiplier',()=>{
 test('the converted font range is independent of the source range',()=>{
   const style={autoFont:{min:6,max:18},wordWrap:true,breakWords:true,overflow:'ellipsis'};
   const result=blueprintText(style);
-  assert.deepEqual(result.policy,{font:{size:{min:6,max:18}},wrap:'char',overflow:'ellipsis'});
+  assert.deepEqual(result.policy,{font:{size:{min:6,max:18}},wrap:'word',overflow:'ellipsis'});
   style.autoFont.max=24;
   assert.equal(result.policy.font.size.max,18);
 });

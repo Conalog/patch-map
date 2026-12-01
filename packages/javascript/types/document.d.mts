@@ -78,7 +78,7 @@ export interface ImageElement<Color extends StoredColor = StoredColor> extends E
 }
 
 export type TextSize = number | {min: number; max: number};
-export type TextWrap = 'none' | 'word' | 'char';
+export type TextWrap = 'none' | 'word';
 export type TextOverflow = 'clip' | 'ellipsis';
 
 export interface TextElement<Color extends StoredColor = StoredColor> extends ElementFields<FrameSize | 'auto'> {

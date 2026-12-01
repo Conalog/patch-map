@@ -396,7 +396,7 @@ test('conversion applies the built-in inverter label policy and reads the remain
   const source=[{id:'inverter',type:'item',attrs:{display:'inverter'},size:{width:40,height:40},components:[
     {id:'label',type:'text',text:'INV01',placement:'top',fontSize:99,style:{fontSize:10,autoFont:{min:8,max:14}}},
     {id:'value',type:'text',fontSize:99,text:'317 W',style:{fontSize:'auto',autoFont:{min:8,max:14},
-      wordWrap:true,breakWords:false,wordWrapWidth:'auto',overflow:'hidden'}},
+      wordWrap:true,breakWords:true,wordWrapWidth:'auto',overflow:'hidden'}},
     {id:'omitted',type:'text',fontSize:99,text:'Default'},
   ]}];
   const before=structuredClone(source);

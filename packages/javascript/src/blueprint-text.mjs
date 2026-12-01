@@ -14,7 +14,7 @@ export function blueprintText(style = {}, naturalSize = false, collectDiagnostic
   // Pixi's fit probe requires a content frame, so unsized primitives use the minimum.
   const size = validRange ? (naturalSize ? range.min : {min:range.min,max:range.max})
     : positive(style.fontSize) ? style.fontSize : 16;
-  const wrap = style.wordWrap === true ? (style.breakWords === true ? 'char' : 'word') : 'none';
+  const wrap = style.wordWrap === true ? 'word' : 'none';
   const overflow = style.overflow === 'ellipsis' ? 'ellipsis' : 'clip';
   const alpha = Number.isFinite(style.alpha) ? Math.max(0, Math.min(1, style.alpha)) : 1;
   const losses = collectDiagnostics ? [] : undefined;
@@ -28,7 +28,8 @@ export function blueprintText(style = {}, naturalSize = false, collectDiagnostic
       loss('overflow','Alpha visible overflow is clipped to the v1 text frame');
     if (style.wordWrap === true && style.wordWrapWidth !== undefined && style.wordWrapWidth !== 'auto')
       loss('wordWrapWidth','V1 wraps at its frame width; a separate alpha wrap width is not preserved');
-    if (wrap === 'char') loss('breakWords','V1 char wrapping may break at any grapheme; alpha breakWords only splits overflowing words');
+    if (wrap === 'word' && style.breakWords === true)
+      loss('breakWords','V1 preserves unbroken words; alpha breakWords can split overflowing words');
     if (style.alpha !== undefined && !Number.isFinite(style.alpha)) loss('alpha','Invalid text style alpha was ignored');
     for (const field of ['fontFamily','fontWeight','fontStyle','lineHeight','letterSpacing','align','whiteSpace','leading',
       'stroke','strokeWidth','dropShadow','padding','trim','textBaseline','fontVariant','tagStyles','filters']) {

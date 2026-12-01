@@ -66,14 +66,14 @@ export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}) {
           font = min <= max && Number.isSafeInteger(min) && Number.isSafeInteger(max)
             ? {autoFont:{min,max}} : {fontSize:size.max};
         }
-        const wrap = element.wrap ?? 'none';
+        const wordWrap = element.wrap === 'word';
         components.push({
           id: element.id, type: 'text', show: usesText, text: formatText(500), placement: textAnchor,
           tint: element.fill, margin: {left: horizontal, right: horizontal, top: vertical, bottom: vertical},
           attrs: {...attrs, x: rectangle.x - reference.x - horizontal,
             y: rectangle.y - reference.y - vertical}, style: {
             fontFamily: 'FiraCode', fontWeight: 600, align: 'center',
-            wordWrap: wrap !== 'none', ...(wrap === 'none' ? {} : {breakWords:wrap === 'char'}),
+            wordWrap, ...(wordWrap ? {breakWords:false} : {}),
             ...font, overflow: element.overflow === 'ellipsis' ? 'ellipsis' : 'hidden',
           },
         });

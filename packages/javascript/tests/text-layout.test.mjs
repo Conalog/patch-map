@@ -43,7 +43,7 @@ test('text frame axes inherit, resolve percentages, or fit content independently
     owner, {wrap:'word', overflow:'ellipsis'}, {level:.5});
   assert.deepEqual(fraction.rect, {x:72.5, y:27.5, width:15, height:12.5});
   assert.deepEqual(lines(fraction.positioned), ['AA…']);
-  const standalone = frameFor('WIDE\n\nAB', undefined, {}, {wrap:'char', overflow:'ellipsis'});
+  const standalone = frameFor('WIDE\n\nAB', undefined, {}, {wrap:'word', overflow:'ellipsis'});
   assert.deepEqual(standalone.rect, {x:0, y:0, width:20, height:37.5});
   assert.deepEqual(lines(standalone.positioned), ['WIDE','','AB']);
   assert.equal(frameFor('', {width:'auto', height:'auto'}).rect.width, 0);
@@ -110,7 +110,7 @@ test('fixed size follows diagram units; ranged text chooses the largest fit with
   assert.equal(layout('317', {min: 9.5, max: 9.5}, 100, 80).fontSize, 9.5);
 });
 
-test('word and grapheme wrapping preserve explicit lines, unbreakable tokens, Unicode and spaces', () => {
+test('word wrapping preserves explicit lines, unbreakable tokens, Unicode and spaces', () => {
   const word = {wrap:'word'};
   assert.deepEqual(lines(layout('AA BB', 10, 17, 100, word)), ['AA','BB']);
   assert.deepEqual(lines(layout('AA\u3000BB', 10, 17, 100, word)), ['AA','BB']);
@@ -119,7 +119,7 @@ test('word and grapheme wrapping preserve explicit lines, unbreakable tokens, Un
   assert.deepEqual(lines(layout('abcdef', 10, 17, 100, word)), ['abcdef']);
   assert.deepEqual(lines(layout('a\r\nb\rc\u2028\u2029d', 10, 80, 100)), ['a','b','c','','d']);
   const joined = '👩🏽‍🔬e\u0301한';
-  assert.deepEqual(lines(layout(joined, 10, 6, 100, {wrap:'char'})), ['👩🏽‍🔬','e\u0301','한']);
+  assert.deepEqual(lines(layout(joined, 10, 6, 100, word)), [joined]);
   const fitted = layout('AA BB', {min: 6, max: 14}, 15, 35, word);
   assert.equal(fitted.fontSize, 14);
   assert.deepEqual(lines(fitted), ['AA','BB']);
@@ -141,7 +141,7 @@ test('overflow runs after fitting; ellipsis signals horizontal and vertical trun
 
 test('automatic sizing fits tall glyphs and clipped blocks keep their vertical alignment', () => {
   const tall = line => ({...measure(line), actualBoundingBoxAscent: line ? 80 : 0});
-  for (const wrap of ['none', 'word', 'char']) {
+  for (const wrap of ['none', 'word']) {
     const result = textLayout('မြန်မာ', {font:{size:{min:8,max:20}}, wrap}, 200, 20, tall);
     assert.equal(result.clipped, false);
     assert.equal(result.fontSize, 20 * 64 / 96);
@@ -157,7 +157,7 @@ test('a width-sized label at its measured boundary keeps every digit', () => {
     const width = text === '12.5' ? 124.5625 : measure(text).width;
     return {...measure(text), width, actualBoundingBoxLeft: width / 2, actualBoundingBoxRight: width / 2};
   };
-  for (const wrap of ['none', 'word', 'char']) {
+  for (const wrap of ['none', 'word']) {
     const result = textLayout('12.5', {font:{size:{min:8,max:14}}, wrap, overflow:'ellipsis'}, 21, 100, metric);
     assert.equal(lines(result).join(''), '12.5');
     assert.equal(result.clipped, false);
@@ -199,6 +199,7 @@ test('the v1 reader admits canonical text options and rejects unsupported fields
   for (const fields of [{font:null}, {font:{size:12,unknown:1}}, {overflow:'visible'}, {wrap:true}, {align:'none'}]) {
     assert.throws(()=>read(fields), /INVALID_TEXT_/);
   }
+  assert.throws(()=>read({wrap:'char'}), /INVALID_TEXT_WRAP/);
   for (const fields of [{fit:'contain'}, {font:{size:9},fit:'contain'}, {fontSize:29}, {wordWrap:true}, {fitAlign:'left'},
     {tint:'#ff0000'}, {fill:'#fff', tint:'#ff0000'}]) {
     assert.throws(()=>read(fields), /INVALID_ELEMENT_FIELDS/);
