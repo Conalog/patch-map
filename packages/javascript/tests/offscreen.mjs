@@ -31,10 +31,10 @@ export async function verifyOffscreenRetention(page) {
     try {
       viewer = createDiagnosticViewer(host, {
         backend: window.patchmapBackend, pixelRatio: 1,
-        document: {schemaVersion: 1, structure: ['a', 'b'].map((id, i) =>
+        schemaVersion: 1, structure: ['a', 'b'].map((id, i) =>
           ({kind: 'object', id, placement: {x: i * 50, y: 0}, bounds: {width: 40, height: 40}})),
         appearance: {definitions: {label: {elements: [{id: 'title', kind: 'text', text: ''}]}},
-          layoutView: {scene: ['a', 'b'].map(ref => ({ref, definition: 'label'}))}}},
+          layoutView: {scene: ['a', 'b'].map(ref => ({ref, definition: 'label'}))}},
         initialCamera: {pan: {x: 20, y: 20}, zoom: 1},
         onFrame(frame) { logical = frame.logical; },
       });

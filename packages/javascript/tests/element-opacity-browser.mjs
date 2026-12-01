@@ -32,7 +32,7 @@ export async function verifyElementOpacity(page) {
         {ref: 'owner', elements},
         {ref: 'line', kind: 'line', width: 6, color: '#000', alpha: .5},
       ]}}};
-    const viewer = createDiagnosticViewer(host, {document: documentInput, backend: window.patchmapBackend,
+    const viewer = createDiagnosticViewer(host, {...documentInput, backend: window.patchmapBackend,
       capture: true, pixelRatio: 1, initialCamera: {pan: {x: 0, y: 0}, zoom: 1}});
     const reader = document.createElement('canvas');
     reader.width = width;

@@ -157,7 +157,7 @@ try {
   const doc = await load(real ? '/artifacts/kuchinashi/full-v1.json' : './storage-v1.json');
   const initialUpdates = real ? await load('/artifacts/kuchinashi/full-v1-initial.json') : [{objectId:panel,elements:[{id:'bar',frame:{heightFraction:.64}}]}];
   signal.throwIfAborted();
-  viewer = createViewer(layoutView, {document: doc, view: 'layoutView', ariaLabel: '설비 배치도'});
+  viewer = createViewer(layoutView, {...doc, view: 'layoutView', ariaLabel: '설비 배치도'});
   viewer.on('error', error => {
     cleanup();
     selection.textContent = error.message;

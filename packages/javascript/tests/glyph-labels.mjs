@@ -168,13 +168,13 @@ export async function verifyGlyphLabels(page) {
         const options = {backend: window.patchmapBackend, capture: true, pixelRatio,
           initialCamera: {pan: {x: 20, y: 20}, zoom: 1}};
         viewer = createDiagnosticViewer(hosts[0], {...options,
-          document: {schemaVersion: 1, structure, appearance: {definitions: {label: {elements: [base,
+          schemaVersion: 1, structure, appearance: {definitions: {label: {elements: [base,
             {id: 'title', kind: 'text', text: "", fill: color, ...(fit ? {font: {size: 'contain'}} : {}),
-              ...(fitAlign ? {fitAlign} : {}), frame}, tail]}}, layoutView: {scene}}}});
+              ...(fitAlign ? {fitAlign} : {}), frame}, tail]}}, layoutView: {scene}}});
         viewer.on('click', event => picked.push(event.objectId));
-        reference = createDiagnosticViewer(hosts[1], {...options, imageAtlas: false, document: {schemaVersion: 1, structure, appearance: {assets,
+        reference = createDiagnosticViewer(hosts[1], {...options, imageAtlas: false, schemaVersion: 1, structure, appearance: {assets,
           definitions: {label: {elements: [base, ...words.map((_, i) => ({id: `image${i}`, kind: 'image',
-            asset: String(i), frame, visible:false})), tail]}}, layoutView: {scene}}}});
+            asset: String(i), frame, visible:false})), tail]}}, layoutView: {scene}}});
         for (const unit of [viewer, reference]) unit.objects.update('B', {visible: false});
         update(0); camera(1);
         await Promise.all([window.waitForCanvas(viewer), window.waitForCanvas(reference)]);
@@ -318,13 +318,13 @@ async function verifyTextAlignmentCache(page) {
     let viewer;
     try {
       viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, capture: true, pixelRatio: 1,
-        initialCamera: {pan: {x: 20, y: 20}, zoom: 1}, document: {schemaVersion: 1,
+        initialCamera: {pan: {x: 20, y: 20}, zoom: 1}, schemaVersion: 1,
           structure: ids.map((id, index) => ({kind: 'object', id, placement: {x: index * 150, y: 0},
             bounds: {width: 100, height: 64}})),
           appearance: {layoutView: {scene: ids.map(ref => ({ref, elements: [
             {id: 'text', kind: 'text', font: {size: 'contain'}, text: "", fill: '#123456',
               ...(ref === 'default' ? {} : {fitAlign: ref})},
-          ]}))}}}});
+          ]}))}}});
       const update = text => viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:[{id:"text",text:text}]})));
       update('한국어');
       await viewer.ready;

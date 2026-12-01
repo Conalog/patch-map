@@ -32,7 +32,7 @@ const response = await fetch('/examples/storage-v1.json');
 if (!response.ok) throw new Error('Could not load the drawing');
 const drawing = await response.json();
 const viewer = createViewer(host, {
-  document: drawing, view: 'layoutView', ariaLabel: 'Panel layout',
+  ...drawing, view: 'layoutView', ariaLabel: 'Panel layout',
 });
 
 const stopDetails = viewer.on('click', ({objectId}) => {
@@ -48,6 +48,8 @@ await viewer.ready;
 // Call stopDetails() when the inspector closes.
 // Call viewer.dispose() when the host unmounts to release remaining subscriptions.
 ```
+
+Pass the required `schemaVersion`, `structure` and `appearance` fields at the top level of the options. Optional document `metadata` can be passed at the same level. The viewer validates the storage fields before mounting and keeps its runtime state independent of the caller’s object.
 
 Give each host a nonzero size. Use `view: 'treeView'` for a second, independently controlled tree. Each viewer returns `objects`, `structure`, `camera`, `selection`, `interaction`, `highlight`, `on`, `ready` and `dispose`. [Interactive layout example](../examples/storage-v1.html)
 
@@ -74,7 +76,7 @@ Read current selection with `selection.get()` and the last submitted pose with
 
 ```js
 try {
-  const viewer = createViewer(host, {document: drawing});
+  const viewer = createViewer(host, {...drawing});
   viewer.on('error', error => console.error('Renderer failed', error));
   viewer.on('listenererror', ({event, error}) => console.error(event, error));
   await viewer.ready;
@@ -105,7 +107,7 @@ import {createViewer} from '@conalog/patch-map';
 
 const document = convertBlueprint(blueprint);
 const viewer = createViewer(host, {
-  document,
+  ...document,
   view: 'layoutView',
   palette: {primary: {base: '#1875bb'}},
 });

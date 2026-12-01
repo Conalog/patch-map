@@ -47,9 +47,9 @@ export async function verifySchemaGeometry(page) {
         expectedScene.push({ref:id,definition:id});
       }
     }
-    const actual=createDiagnosticViewer(hosts[0],{document:actualDoc,backend:window.patchmapBackend,pixelRatio:1,capture:true,
+    const actual=createDiagnosticViewer(hosts[0],{...actualDoc,backend:window.patchmapBackend,pixelRatio:1,capture:true,
       initialCamera:{pan:{x:0,y:0},zoom:1}});
-    const expected=createDiagnosticViewer(hosts[1],{document:{schemaVersion:1,structure:expectedObjects,appearance:{definitions:expectedDefinitions,layoutView:{scene:expectedScene}}},
+    const expected=createDiagnosticViewer(hosts[1],{schemaVersion:1,structure:expectedObjects,appearance:{definitions:expectedDefinitions,layoutView:{scene:expectedScene}},
       backend:window.patchmapBackend,pixelRatio:1,capture:true,initialCamera:{pan:{x:0,y:0},zoom:1}});
     expected.diagnostics.setCamera({pan:{x:0,y:0},zoom:1});
     function nextFrame(viewer) {
@@ -126,7 +126,7 @@ export async function verifySchemaPublishedHit(page) {
       {ref:'rotated',definition:'p'},{ref:'turn',definition:'p'},
       {ref:'missing',kind:'line', width:8, color:'#ff0000', cap:'round', join:'round'}]}}};
     const picks=[];
-    const viewer=createDiagnosticViewer(host,{document:doc,backend:window.patchmapBackend,pixelRatio:1,capture:true,
+    const viewer=createDiagnosticViewer(host,{...doc,backend:window.patchmapBackend,pixelRatio:1,capture:true,
       initialCamera:{pan:{x:0,y:0},zoom:1}});
     viewer.on('click', e=>picks.push(e.objectId));
     await viewer.ready;
@@ -170,7 +170,7 @@ export async function verifySchemaImageOrientation(page) {
     const doc={schemaVersion:1,structure:poses.map(({orientation,...placement},i)=>({kind:'object',id:'image'+i,placement,bounds:{width:60,height:60}})),
       appearance:{definitions:{},layoutView:{scene:poses.map(({orientation},i)=>({ref:'image'+i,
         elements:[{id:'icon',kind:'image',asset:source,orientation}]}))}}};
-    const viewer=createDiagnosticViewer(host,{document:doc,backend:window.patchmapBackend,capture:true,pixelRatio:1,
+    const viewer=createDiagnosticViewer(host,{...doc,backend:window.patchmapBackend,capture:true,pixelRatio:1,
       initialCamera:{pan:{x:0,y:0},zoom:1}});
     try {
       await viewer.ready;

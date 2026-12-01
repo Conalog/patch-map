@@ -24,7 +24,7 @@ export async function verifyWideLabels(page) {
         const doc = {schemaVersion: 1, structure, appearance: {definitions: {title: {elements: [
           {id: 'label', kind: 'text', text, font: {size}, fitAlign, fill: '#000000'},
         ]}}, layoutView: {scene: structure.map(({id}) => ({ref: id, definition: 'title'}))}}};
-        const viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, document: doc, pixelRatio,
+        const viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, ...doc, pixelRatio,
           capture: true, camera: {initial: {center: [110, 176], zoom: 1, rotation: 0}}});
         try {
           await viewer.ready;
@@ -65,7 +65,7 @@ export async function verifyWideLabels(page) {
       };
       let stressViewer;
       try {
-        stressViewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, document: doc,
+        stressViewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, ...doc,
           camera: {initial: {center: [3000, 900], zoom: 1, rotation: 0}}});
         await stressViewer.ready;
       } finally { CanvasRenderingContext2D.prototype.fillText = fillText; stressViewer?.dispose(); }

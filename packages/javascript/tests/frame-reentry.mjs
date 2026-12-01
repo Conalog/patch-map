@@ -33,7 +33,7 @@ export async function verifyFrameReentry(page) {
       frame: {height: 18, anchor: 'top', heightFraction:0}};
     const viewer = createDiagnosticViewer(host, {
       backend: window.patchmapBackend, capture: true, pixelRatio: 1,
-      document: {schemaVersion: 1, structure: ids.map((id, i) => ({
+      schemaVersion: 1, structure: ids.map((id, i) => ({
         kind: 'object', id, placement: {x: i * 40, y: 0}, bounds: {width: 40, height: 40},
       })),
       appearance: {
@@ -43,7 +43,7 @@ export async function verifyFrameReentry(page) {
         },
         layoutView: {scene: ids.map(ref => ({ref, definition: ref === 'A' ? 'labeledBar' : 'panel'}))},
       },
-      }, initialCamera: {pan: {x: 20, y: 20}, zoom: 1},
+      initialCamera: {pan: {x: 20, y: 20}, zoom: 1},
       onFrame: frame => frames.push(frame.applied.map(([id]) => id)),
     });
     const context = document.createElement('canvas').getContext('2d', {willReadFrequently: true});

@@ -17,7 +17,7 @@ export async function verifyBackendLifetime(page) {
         host.style.cssText = 'position:fixed;left:0;top:0;width:80px;height:80px;z-index:10000';
         if (!capture) host.style.pointerEvents = 'none';
         document.body.append(host);
-        const viewer = createDiagnosticViewer(host, {backend, document: {schemaVersion: 1, structure, appearance}, capture, pixelRatio: 1,
+        const viewer = createDiagnosticViewer(host, {backend, schemaVersion: 1, structure, appearance, capture, pixelRatio: 1,
           initialCamera: {pan: {x: 20, y: 20}, zoom: 1}});
         viewer.on('click', event => state.hits.push(event.objectId));
         state.units.push({host, viewer});

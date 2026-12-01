@@ -12,7 +12,7 @@ export async function verifyViewerListenerFailures(page) {
     const scene = structure.map(({id}) => ({ref: id, interactive: id !== 'decoration',
       elements: [{id: 'body', kind: 'rect', fill: '#0055ff'}]}));
     const viewer = createViewer(host, {backend: window.patchmapBackend, pixelRatio: 1,
-      document: {schemaVersion: 1, structure, appearance: {layoutView: {scene}}}});
+      schemaVersion: 1, structure, appearance: {layoutView: {scene}}});
     window.listenerBoundary = {host, viewer};
     await viewer.ready;
   });
@@ -89,7 +89,7 @@ export async function verifyViewerInterface(page) {
     treeHost.id = 'd37-tree';
     treeHost.style.left = '380px';
     document.body.append(treeHost);
-    const options = {document: doc, backend, pixelRatio: 1};
+    const options = {...doc, backend, pixelRatio: 1};
     const early = createViewer(host, options);
     early.dispose(); early.dispose();
     const earlyError = await early.ready.then(() => null, e => e.message);

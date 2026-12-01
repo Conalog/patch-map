@@ -95,7 +95,7 @@ async function measure(page, fixture, mode) {
     }
 
     const viewer = createDiagnosticViewer(host, {
-      document: fixture.document, backend: requestedBackend, pixelRatio: protocol.dpr,
+      ...fixture.document, backend: requestedBackend, pixelRatio: protocol.dpr,
       // The protocol supplies an absolute camera sample for each scheduled frame.
       camera: {animate: false},
       onFrame(frame) {

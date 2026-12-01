@@ -7,7 +7,7 @@ async function verifyHeightActions(page) {
     const host = document.body.appendChild(document.createElement('div'));
     host.style.cssText = 'position:fixed;left:0;top:0;width:180px;height:110px;z-index:60000';
     const viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, pixelRatio: 1,
-      initialCamera: {pan: {x: 10, y: 10}, zoom: 1}, document: {schemaVersion: 1, structure: [
+      initialCamera: {pan: {x: 10, y: 10}, zoom: 1}, schemaVersion: 1, structure: [
         {kind: 'object', id: 'bars', placement: {x: 0, y: 0}, bounds: {width: 150, height: 60}},
         {kind: 'object', id: 'other', placement: {x: 200, y: 0}, bounds: {width: 20, height: 20}},
       ], appearance: {layoutView: {scene: [{ref: 'bars', elements: [
@@ -16,7 +16,7 @@ async function verifyHeightActions(page) {
         {kind: 'image', id: 'image', animate: false, asset: 'data:image/svg+xml,' + encodeURIComponent(
           '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="orange"/></svg>'),
         frame: {x: 100, width: 35, anchor: 'left-bottom'}},
-      ]}, {ref: 'other', elements: [{kind: 'rect', id: 'bar', frame: {heightFraction: .2}}]}]}}}});
+      ]}, {ref: 'other', elements: [{kind: 'rect', id: 'bar', frame: {heightFraction: .2}}]}]}}});
     const sample = () => viewer.diagnostics.snapshot().objects[0].elements.map(element => element.height);
     const update = (id, heightFraction, animate) => viewer.objects.update('bars', {
       elements: [{id, frame: {heightFraction}}], ...(animate === undefined ? {} : {animate}),
@@ -100,10 +100,10 @@ async function verifyContentSelection(page) {
     host.style.cssText = 'position:fixed;left:0;top:0;width:160px;height:100px;z-index:60000';
     const viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, pixelRatio: 1,
       initialCamera: {pan: {x: 0, y: 0}, zoom: 1}, interaction: {drag: 'box', partialIntersection: false},
-      document: {schemaVersion: 1, structure: [{kind: 'object', id: 'title', placement: {x: 20, y: 20}}],
+      schemaVersion: 1, structure: [{kind: 'object', id: 'title', placement: {x: 20, y: 20}}],
         appearance: {layoutView: {scene: [{ref: 'title', elements: [
           {kind: 'text', id: 'text', text: 'Zone', extendHitArea: true},
-        ]}]}}}});
+        ]}]}}});
     window.contentSelection = {host, viewer};
     await viewer.ready;
   });
@@ -127,12 +127,12 @@ async function verifyFractionalTextPlacement(page) {
     const host = document.body.appendChild(document.createElement('div'));
     host.style.cssText = 'position:fixed;left:0;top:0;width:100px;height:70px;z-index:60000';
     const viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, pixelRatio: 1, capture: true,
-      initialCamera: {pan: {x: 0, y: 0}, zoom: 1}, document: {schemaVersion: 1, structure: [
+      initialCamera: {pan: {x: 0, y: 0}, zoom: 1}, schemaVersion: 1, structure: [
         {kind: 'object', id: 'title', placement: {x: 20, y: 15}, bounds: {width: 40}},
       ], appearance: {layoutView: {scene: [{ref: 'title', elements: [
         {kind: 'text', id: 'text', text: 'MMMM', fill: '#ff00ff', font: {size: 7}, extendHitArea: true,
           frame: {height: 40, heightFraction: .25, anchor: 'bottom', inset: {top: 3}, y: 2}},
-      ]}]}}}});
+      ]}]}}});
     const picks = [];
     viewer.on('click', event => picks.push(event.objectId));
     const context = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
@@ -176,11 +176,11 @@ async function verifyLongLivedHeightClock(page) {
     const frames = [], changes = [];
     const viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, pixelRatio: 1, capture: true,
       onFrame: frame => frames.push(frame), initialCamera: {pan: {x: 0, y: 0}, zoom: 1},
-      document: {schemaVersion: 1, structure: [
+      schemaVersion: 1, structure: [
         {kind: 'object', id: 'panel', placement: {x: 10, y: 10}, bounds: {width: 30, height: 40}},
       ], appearance: {layoutView: {scene: [{ref: 'panel', elements: [
         {id: 'bar', kind: 'rect', fill: '#00ff00', frame: {heightFraction: 0, anchor: 'bottom'}},
-      ]}]}}}});
+      ]}]}}});
     viewer.on('objectschange', change => changes.push(change));
     const request = window.requestAnimationFrame, cancel = window.cancelAnimationFrame;
     const callbacks = new Map();
@@ -219,11 +219,11 @@ async function verifyQuantizedHeightClock(page) {
     const frames = [], picks = [], revisions = [];
     const viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, pixelRatio: 1, capture: true,
       onFrame: frame => frames.push(frame), initialCamera: {pan: {x: 0, y: 0}, zoom: 1},
-      document: {schemaVersion: 1, structure: [
+      schemaVersion: 1, structure: [
         {kind: 'object', id: 'panel', placement: {x: 10, y: 10}, bounds: {width: 30, height: 40}},
       ], appearance: {layoutView: {scene: [{ref: 'panel', elements: [
         {id: 'bar', kind: 'rect', fill: '#00ff00', extendHitArea: true, frame: {x: 34, width: 10, heightFraction: 0, anchor: 'left-bottom'}},
-      ]}]}}}});
+      ]}]}}});
     viewer.on('click', event => picks.push(event.objectId));
     viewer.on('objectschange', change => revisions.push(change.revision));
     await viewer.ready;
@@ -279,9 +279,9 @@ async function verifySparseImmediateHeights(page) {
     const host = document.body.appendChild(document.createElement('div'));
     host.style.cssText = 'position:fixed;left:0;top:0;width:300px;height:200px;z-index:60000';
     const viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, pixelRatio: 1,
-      document: {schemaVersion: 1, structure: [
+      schemaVersion: 1, structure: [
         {kind: 'grid', id: 'grid', placement: {x: 0, y: 0}, rows: 16, columns: 16, cellBounds: {width: 8, height: 8}, gap: {x: 0, y: 0}},
-      ], appearance: {layoutView: {scene: [{ref: 'grid', elements: [{id: 'bar', kind: 'rect', frame: {heightFraction: 0}}]}]}}}});
+      ], appearance: {layoutView: {scene: [{ref: 'grid', elements: [{id: 'bar', kind: 'rect', frame: {heightFraction: 0}}]}]}}});
     const get = Map.prototype.get;
     let ownerLookups = 0;
     try {
@@ -309,12 +309,12 @@ async function verifyReadableRectangleHeight(page) {
     const host = document.body.appendChild(document.createElement('div'));
     host.style.cssText = 'position:fixed;left:0;top:0;width:100px;height:80px;z-index:60000';
     const viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, pixelRatio: 1, capture: true,
-      initialCamera: {pan: {x: 0, y: 0}, zoom: 1}, document: {schemaVersion: 1, structure: [
+      initialCamera: {pan: {x: 0, y: 0}, zoom: 1}, schemaVersion: 1, structure: [
         {kind: 'object', id: 'panel', placement: {x: 60, y: 50, angle: 180}, bounds: {width: 30, height: 30}},
       ], appearance: {layoutView: {scene: [{ref: 'panel', elements: [
         {id: 'rect', kind: 'rect', fill: '#00ff00', orientation: 'readable', extendHitArea: true,
           frame: {anchor: 'left-top', x: -25, width: 10, height: 25}},
-      ]}]}}}});
+      ]}]}}});
     const points = [[80, 45], [80, 30], [10, 42]];
     const canvas = document.createElement('canvas');
     canvas.width = 100;
@@ -391,13 +391,13 @@ export async function verifyDirectElements(page) {
     const host = document.body.appendChild(document.createElement('div'));
     host.style.cssText = 'position:fixed;left:0;top:0;width:300px;height:180px;z-index:60000';
     const viewer = createDiagnosticViewer(host, {backend:window.patchmapBackend, capture:true, pixelRatio:1,
-      initialCamera:{pan:{x:20,y:20},zoom:1}, document:{schemaVersion:1,structure:[
+      initialCamera:{pan:{x:20,y:20},zoom:1}, schemaVersion:1,structure:[
         {kind:'grid',id:'roof',placement:{x:0,y:0},rows:1,columns:2,cellBounds:{width:40,height:60},gap:{x:20,y:0}},
       ],appearance:{definitions:{panel:{elements:[
         {id:'body',kind:'rect',fill:'#ffffff'},
         {id:'bar',kind:'rect',fill:'#00ff00',frame:{heightFraction:.2,anchor:'bottom'}},
         {id:'label',kind:'text',text:'20%'},
-      ]}},layoutView:{scene:[{ref:'roof',definition:'panel'}]}}}});
+      ]}},layoutView:{scene:[{ref:'roof',definition:'panel'}]}}});
     const picks=[];
     viewer.on('click',e=>picks.push(e.objectId));
     const submit=async patch=>{
@@ -456,7 +456,7 @@ export async function verifyConvertedDefaults(page) {
     const {createDiagnosticViewer}=await import('/src/diagnostics.mjs');
     const host=document.body.appendChild(document.createElement('div'));
     host.style.cssText='position:fixed;left:0;top:0;width:100px;height:100px;z-index:65000';
-    const viewer=createDiagnosticViewer(host,{document:doc,backend:window.patchmapBackend,capture:true,pixelRatio:1,
+    const viewer=createDiagnosticViewer(host,{...doc,backend:window.patchmapBackend,capture:true,pixelRatio:1,
       initialCamera:{pan:{x:20,y:20},zoom:1}});
     try{
       await viewer.ready;
@@ -496,7 +496,7 @@ export async function verifyConvertedStructureObjects(page) {
     const {createDiagnosticViewer}=await import('/src/diagnostics.mjs');
     const host=document.body.appendChild(document.createElement('div'));
     host.style.cssText='position:fixed;left:0;top:0;width:180px;height:130px;z-index:65000';
-    const viewer=createDiagnosticViewer(host,{document:doc,backend:window.patchmapBackend,capture:true,pixelRatio:1,
+    const viewer=createDiagnosticViewer(host,{...doc,backend:window.patchmapBackend,capture:true,pixelRatio:1,
       initialCamera:{pan:{x:0,y:0},zoom:1}});
     const canvas=document.createElement('canvas');canvas.width=180;canvas.height=130;
     const ctx=canvas.getContext('2d');
@@ -536,7 +536,7 @@ export async function verifyConvertedVariants(page) {
     const {createDiagnosticViewer}=await import('/src/diagnostics.mjs');
     const host=document.body.appendChild(document.createElement('div'));
     host.style.cssText='position:fixed;left:0;top:0;width:200px;height:80px;z-index:65000';
-    const viewer=createDiagnosticViewer(host,{document:doc,backend:window.patchmapBackend,capture:true,pixelRatio:1,initialCamera:{pan:{x:0,y:0},zoom:1}});
+    const viewer=createDiagnosticViewer(host,{...doc,backend:window.patchmapBackend,capture:true,pixelRatio:1,initialCamera:{pan:{x:0,y:0},zoom:1}});
     const canvas=document.createElement('canvas');canvas.width=200;canvas.height=80;const ctx=canvas.getContext('2d');
     const sample=()=>{ctx.drawImage(viewer.diagnostics.frameCanvas,0,0);return [30,90,150].map(x=>Array.from(ctx.getImageData(x,30,1,1).data).slice(0,3));};
     const wait=async check=>{const deadline=performance.now()+5000;do{await new Promise(requestAnimationFrame);if(check())return;}while(performance.now()<deadline);throw Error('Converted variant pixels did not publish');};

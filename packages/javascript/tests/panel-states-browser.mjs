@@ -34,7 +34,7 @@ try {
       const centerWorld = [grid.placement.x + grid.cellBounds.width / 2, grid.placement.y + grid.cellBounds.height / 2];
       const events = [];
       let pending = Infinity;
-      const viewer = createDiagnosticViewer(document.querySelector('#map'), {document: doc, backend, pixelRatio: 1, capture: true,
+      const viewer = createDiagnosticViewer(document.querySelector('#map'), {...doc, backend, pixelRatio: 1, capture: true,
         camera: {initial: {center: centerWorld, zoom: 2, rotation: 0}, animate: false},
         onFrame: frame => { pending = frame.pending; }});
       const camera = () => JSON.stringify(viewer.camera.getState());

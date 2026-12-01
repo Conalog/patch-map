@@ -22,7 +22,7 @@ async function verifyViewerOwnership(page) {
   const result = await page.evaluate(async () => {
     const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const host = document.body.appendChild(document.createElement('div'));
-    const viewer = createDiagnosticViewer(host, {document: window.fixture, backend: window.patchmapBackend});
+    const viewer = createDiagnosticViewer(host, {...window.fixture, backend: window.patchmapBackend});
     try {
       await viewer.ready;
       const stats = viewer.diagnostics.stats;
@@ -87,7 +87,7 @@ async function verifyFramePublication(page) {
     const selected = [];
     const setup = input => {
       const viewer = createDiagnosticViewer(host, {
-        document: {schemaVersion: 1, structure, appearance: input}, backend: window.patchmapBackend, capture: true, pixelRatio: 1,
+        schemaVersion: 1, structure, appearance: input, backend: window.patchmapBackend, capture: true, pixelRatio: 1,
         initialCamera: {pan: {x: 20, y: 20}, zoom: 1}, camera: {animate: false},
       });
       viewer.on('click', result => selected.push(result.objectId));
@@ -381,7 +381,7 @@ async function verifyLifecycle(page) {
         definitions: {a: {elements: [{id: 'icon', kind: 'image', asset: direct ? source : 'icon'}, {id: 'square', kind: 'rect'}]}},
         layoutView: {scene: [{ref: 'A', definition: 'a'}]},
       };
-      return {host, viewer: createDiagnosticViewer(host, {document: {schemaVersion: 1, structure, appearance}, backend: window.patchmapBackend})};
+      return {host, viewer: createDiagnosticViewer(host, {schemaVersion: 1, structure, appearance, backend: window.patchmapBackend})};
     };
     const {host, viewer} = create('/late-patchmap.svg', true);
     window.lifecycleTest = {host, viewer, create};
@@ -483,7 +483,7 @@ async function verifyConvertedSample(page, url) {
     host.style.cssText = 'position:fixed;left:0;top:0;width:960px;height:660px;z-index:1000';
     document.body.append(host);
     const selected = [];
-    const viewer = createDiagnosticViewer(host, {document: data, backend: window.patchmapBackend, capture: true, pixelRatio: 1});
+    const viewer = createDiagnosticViewer(host, {...data, backend: window.patchmapBackend, capture: true, pixelRatio: 1});
     viewer.on('click', event => selected.push(event.objectId));
     const grid = data.structure.find(row => row.kind === 'grid');
     const ids = [...viewer.structure.cellsOf(grid.id),
@@ -579,7 +579,7 @@ async function verifyValueQueue(page) {
     const ids = ['A', 'B', 'C'];
     const frames = [];
     const viewer = createDiagnosticViewer(host, {
-      document: {schemaVersion: 1, structure: ids.map((id, index) => ({kind: 'object', id, placement: {x: index * 44, y: 0}, bounds: {width: 40, height: 40}})),
+      schemaVersion: 1, structure: ids.map((id, index) => ({kind: 'object', id, placement: {x: index * 44, y: 0}, bounds: {width: 40, height: 40}})),
       appearance: {
         definitions: {panel: {elements: [
           {id: 'base', kind: 'rect'},
@@ -588,7 +588,7 @@ async function verifyValueQueue(page) {
         ]}},
         layoutView: {scene: ids.map(ref => ({ref, definition: 'panel'}))},
       },
-      }, initialCamera: {pan: {x: 20, y: 20}, zoom: 1}, backend: window.patchmapBackend,
+      initialCamera: {pan: {x: 20, y: 20}, zoom: 1}, backend: window.patchmapBackend,
       onFrame: frame => frames.push(frame.applied.map(([id]) => id)),
     });
     function step() {
@@ -651,9 +651,9 @@ async function verifyBackendFailures(page) {
       host.style.cssText = 'width:80px;height:80px';
       document.body.append(host);
       const viewer = createDiagnosticViewer(host, {
-        backend, document: {schemaVersion: 1, structure: [{kind: 'object', id: 'A', placement: {x: 0, y: 0}, bounds: {width: 20, height: 20}}],
+        backend, schemaVersion: 1, structure: [{kind: 'object', id: 'A', placement: {x: 0, y: 0}, bounds: {width: 20, height: 20}}],
         appearance: {definitions: {a: {elements: [{id: 'solid', kind: 'rect'}]}},
-          layoutView: {scene: [{ref: 'A', definition: 'a'}]}}},
+          layoutView: {scene: [{ref: 'A', definition: 'a'}]}},
       });
       return {host, viewer};
     };
@@ -766,8 +766,8 @@ try{
  await page.mouse.click(box.x+inverterPoint.x,box.y+inverterPoint.y);await page.waitForTimeout(100);assert.equal((await page.evaluate(()=>viewer.diagnostics.snapshot())).selected,'I1');
  await page.mouse.move(box.x+500,box.y+250);await page.mouse.down();await page.mouse.move(box.x+540,box.y+280,{steps:5});await page.mouse.up();await page.mouse.wheel(0,-200);await page.waitForTimeout(200);state=await page.evaluate(()=>viewer.diagnostics.snapshot());assert.ok(state.camera.zoom>initial.camera.zoom);assert.notEqual(state.camera.pan.x,initial.camera.pan.x);
  // A solid red owner then semitransparent blue owner must composite in array order.
- const pixel=await page.evaluate(async()=>{const {createDiagnosticViewer}=await import('/src/diagnostics.mjs');const host=document.createElement('div');host.style='width:100px;height:100px';document.body.append(host);const v=createDiagnosticViewer(host,{backend:window.patchmapBackend,capture:true,pixelRatio:1,initialCamera:{pan:{x:20,y:20},zoom:1},document:{schemaVersion:1,structure:[{kind:'object',id:'A',placement:{x:0,y:0},bounds:{width:40,height:40}},{kind:'object',id:'B',placement:{x:0,y:0},bounds:{width:40,height:40}}],appearance:{definitions:{a:{elements:[{id:'bg',kind:'rect',fill:'#ff0000'}]},b:{elements:[{id:'bg',kind:'rect',fill:'#0000ff',alpha:.5}]}},layoutView:{scene:[{ref:'A',definition:'a'},{ref:'B',definition:'b'}]}}}});await v.ready;const c=document.createElement('canvas');c.width=100;c.height=100;const ctx=c.getContext('2d');ctx.drawImage(v.diagnostics.frameCanvas,0,0);const rgba=[...ctx.getImageData(35,35,1,1).data];const hit=v.diagnostics.core.hit(15,15);v.dispose();host.remove();return{rgba,hit};});
- const colorPixel=await page.evaluate(async()=>{const {createDiagnosticViewer}=await import('/src/diagnostics.mjs');const h=document.createElement('div');h.style='width:100px;height:100px';document.body.append(h);const v=createDiagnosticViewer(h,{backend:window.patchmapBackend,capture:true,pixelRatio:1,initialCamera:{pan:{x:20,y:20},zoom:1},document:{schemaVersion:1,structure:[{kind:'object',id:'C',placement:{x:0,y:0},bounds:{width:40,height:40}}],appearance:{definitions:{c:{elements:[{id:'bg',kind:'rect',fill:'#377ad6'}]}},layoutView:{scene:[{ref:'C',definition:'c'}]}}}});await v.ready;const c=document.createElement('canvas');c.width=c.height=100;const ctx=c.getContext('2d');ctx.drawImage(v.diagnostics.frameCanvas,0,0);const rgba=[...ctx.getImageData(35,35,1,1).data];v.dispose();h.remove();return rgba;});
+ const pixel=await page.evaluate(async()=>{const {createDiagnosticViewer}=await import('/src/diagnostics.mjs');const host=document.createElement('div');host.style='width:100px;height:100px';document.body.append(host);const v=createDiagnosticViewer(host,{backend:window.patchmapBackend,capture:true,pixelRatio:1,initialCamera:{pan:{x:20,y:20},zoom:1},schemaVersion:1,structure:[{kind:'object',id:'A',placement:{x:0,y:0},bounds:{width:40,height:40}},{kind:'object',id:'B',placement:{x:0,y:0},bounds:{width:40,height:40}}],appearance:{definitions:{a:{elements:[{id:'bg',kind:'rect',fill:'#ff0000'}]},b:{elements:[{id:'bg',kind:'rect',fill:'#0000ff',alpha:.5}]}},layoutView:{scene:[{ref:'A',definition:'a'},{ref:'B',definition:'b'}]}}});await v.ready;const c=document.createElement('canvas');c.width=100;c.height=100;const ctx=c.getContext('2d');ctx.drawImage(v.diagnostics.frameCanvas,0,0);const rgba=[...ctx.getImageData(35,35,1,1).data];const hit=v.diagnostics.core.hit(15,15);v.dispose();host.remove();return{rgba,hit};});
+ const colorPixel=await page.evaluate(async()=>{const {createDiagnosticViewer}=await import('/src/diagnostics.mjs');const h=document.createElement('div');h.style='width:100px;height:100px';document.body.append(h);const v=createDiagnosticViewer(h,{backend:window.patchmapBackend,capture:true,pixelRatio:1,initialCamera:{pan:{x:20,y:20},zoom:1},schemaVersion:1,structure:[{kind:'object',id:'C',placement:{x:0,y:0},bounds:{width:40,height:40}}],appearance:{definitions:{c:{elements:[{id:'bg',kind:'rect',fill:'#377ad6'}]}},layoutView:{scene:[{ref:'C',definition:'c'}]}}});await v.ready;const c=document.createElement('canvas');c.width=c.height=100;const ctx=c.getContext('2d');ctx.drawImage(v.diagnostics.frameCanvas,0,0);const rgba=[...ctx.getImageData(35,35,1,1).data];v.dispose();h.remove();return rgba;});
  assert.ok(Math.abs(colorPixel[0]-55)<=1&&Math.abs(colorPixel[1]-122)<=1&&Math.abs(colorPixel[2]-214)<=1,JSON.stringify(colorPixel));
  assert.equal(pixel.hit,'B');assert.ok(pixel.rgba[0]>70&&pixel.rgba[0]<200&&pixel.rgba[2]>70&&pixel.rgba[2]<200&&pixel.rgba[1]<20,JSON.stringify(pixel));
  const frames=state.stats.frames;await page.click('#dispose');await page.waitForTimeout(150);assert.equal(await page.locator('#map canvas').count(),0);assert.equal(await page.evaluate(()=>viewer.diagnostics.stats.disposed),true);const after=await page.evaluate(()=>viewer.diagnostics.stats.frames);await page.waitForTimeout(100);assert.equal(await page.evaluate(()=>viewer.diagnostics.stats.frames),after);assert.deepEqual(errors,[]);

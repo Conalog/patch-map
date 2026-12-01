@@ -94,7 +94,7 @@ export async function verifyTextLayout(page) {
     const stages = [];
     async function referenceFor(resized) {
       reference?.dispose();
-      reference = createDiagnosticViewer(hosts[1], {...options, document: documentFor(true, resized)});
+      reference = createDiagnosticViewer(hosts[1], {...options, ...documentFor(true, resized)});
       await reference.ready;
       const deadline = Date.now() + 10000;
       while (!reference.diagnostics.snapshot().assets.every(asset => asset.ready)) {
@@ -140,7 +140,7 @@ export async function verifyTextLayout(page) {
       return {actualInk: a.count, expectedInk: b.count, extra: outside(a.mask, b.mask), missing: outside(b.mask, a.mask)};
     }
     try {
-      viewer = createDiagnosticViewer(hosts[0], {...options, document: documentFor(false, false)});
+      viewer = createDiagnosticViewer(hosts[0], {...options, ...documentFor(false, false)});
       viewer.objects.updateMany(cases.map(item => ({objectId: item.id, elements:[{id:"label",fill:color}]})));
       await viewer.ready;
       await referenceFor(false);
@@ -216,7 +216,7 @@ export async function verifyAutoTextFrames(page) {
           wrap:'word', overflow:'ellipsis', fitAlign:'left-top'}]},
       ]}},
     };
-    const viewer = createDiagnosticViewer(host, {document:documentInput, backend:window.patchmapBackend,
+    const viewer = createDiagnosticViewer(host, {...documentInput, backend:window.patchmapBackend,
       capture:true, pixelRatio:1, initialCamera:{pan:{x:0,y:0},zoom:1}, camera:{animate:false}});
     const picks = [];
     viewer.on('click', event => picks.push(event.objectId));
@@ -318,12 +318,12 @@ export async function verifyTextPolicyCache(page) {
     let viewer;
     try {
       viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, capture: true, pixelRatio: 1,
-        initialCamera: {pan: {x: 20, y: 20}, zoom: 1}, document: {schemaVersion: 1,
+        initialCamera: {pan: {x: 20, y: 20}, zoom: 1}, schemaVersion: 1,
           structure: policies.map((policy, index) => ({kind: 'object', id: policy.id,
             placement: {x: index * 120, y: 0}, bounds: {width: 100, height: 64}})),
           appearance: {layoutView: {scene: policies.map(({id, ...policy}) => ({ref: id, elements: [
             {id: 'label', kind: 'text', text: '12 34', fill: '#10243b', ...policy},
-          ]}))}}}});
+          ]}))}}});
       const update = color => viewer.objects.updateMany(policies.map(({id}) => ({objectId: id, elements:[{id:"label",fill:color}]})));
       update('#123456');
       await viewer.ready;

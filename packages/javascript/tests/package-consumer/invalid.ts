@@ -8,8 +8,11 @@ declare const viewer: Viewer;
 declare const host: HTMLElement;
 declare const document: StoredDocument;
 
+// @ts-expect-error Viewer storage fields are supplied at the top level.
+createViewer(host, {document});
+
 // @ts-expect-error The viewer uses a fixed height animation duration.
-createViewer(host, {document, animationMs: 100});
+createViewer(host, {...document, animationMs: 100});
 
 // @ts-expect-error The converter takes only the legacy blueprint.
 convertBlueprint([], {palette: {black: '#112233'}});

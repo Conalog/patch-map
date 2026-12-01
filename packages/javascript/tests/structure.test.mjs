@@ -72,7 +72,7 @@ test('viewer and headless package entries expose their v1 factories', async () =
   const host = {appendChild: () => assert.fail('a rejected document mounted a canvas')};
   const unversioned = {structure: {objects: []}, appearance: {scene: []}};
   const document = fixture();
-  for (const options of [document, unversioned, {document: unversioned}, {document: {...unversioned, schemaVersion: 2}}]) {
+  for (const options of [unversioned, {document}, {...unversioned, schemaVersion: 2}]) {
     assert.throws(() => root.createViewer(host, {...options, pixelRatio: 1}), /UNSUPPORTED_SCHEMA_VERSION/);
   }
   for (const invalid of [

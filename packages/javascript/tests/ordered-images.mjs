@@ -37,8 +37,8 @@ export async function verifyOrderedImages(page) {
       const host = document.body.appendChild(document.createElement('div'));
       host.style.cssText = 'position:fixed;left:0;top:0;width:320px;height:120px';
       const unit = {host, draws: 0, pending: 0};
-      unit.viewer = createDiagnosticViewer(host, {document: {schemaVersion: 1, structure: objects,
-        appearance: {assets, palette: {primary: {base: '#0c73bf'}}, layoutView: {scene}, definitions}},
+      unit.viewer = createDiagnosticViewer(host, {schemaVersion: 1, structure: objects,
+        appearance: {assets, palette: {primary: {base: '#0c73bf'}}, layoutView: {scene}, definitions},
         backend: window.patchmapBackend, capture: true, pixelRatio: 1, imageAtlas: shared,
         camera: {zoomLimits: [.1, 2]},
         initialCamera: {pan: {x: 0, y: 0}, zoom: 1}, onFrame: frame => {
@@ -161,7 +161,7 @@ export async function verifySvgDensity(page) {
     function mount(imageAtlas) {
       const host = document.body.appendChild(document.createElement('div'));
       host.style.cssText = 'width:320px;height:320px';
-      const viewer = createDiagnosticViewer(host, {document: map, backend: window.patchmapBackend,
+      const viewer = createDiagnosticViewer(host, {...map, backend: window.patchmapBackend,
         capture: true, imageAtlas, pixelRatio: 2, camera: {zoomLimits: [.1, 8],
           initial: {center: [16, 16], zoom: 8, rotation: 0}}});
       mounts.push({host, viewer});

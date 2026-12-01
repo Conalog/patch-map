@@ -16,7 +16,7 @@ export async function verifyTreeSelectionOutlines(page) {
       layoutView: {scene: []}, treeView: {roots: ['first', 'second'],
         defaultNode: {definition: 'node', size: {width: 24, height: 14}}}}};
     const pan = {x: 4, y: 4};
-    const viewer = createDiagnosticViewer(host, {document: documentV1, view: 'treeView',
+    const viewer = createDiagnosticViewer(host, {...documentV1, view: 'treeView',
       palette: {primary: {base: '#2563eb'}}, selectionOutlineColor: {token: 'primary.base'}, backend: window.patchmapBackend,
       capture: true, pixelRatio: 1, initialCamera: {pan, zoom: 1}});
     try {
@@ -67,7 +67,7 @@ export async function verifySelectionStroke(page) {
     const samples = [];
     try {
       for (const pixelRatio of [1, 2]) {
-        const viewer = createDiagnosticViewer(host, {document: documentV1, backend: window.patchmapBackend,
+        const viewer = createDiagnosticViewer(host, {...documentV1, backend: window.patchmapBackend,
           capture: true, pixelRatio, initialCamera: {pan, zoom: 1}});
         try {
           await viewer.ready;
@@ -166,7 +166,7 @@ export async function verifySelectionGestures(page) {
     }
     window.selectionTest = state;
     try {
-      viewer = state.viewer = createDiagnosticViewer(host, {document: documentV1, backend: window.patchmapBackend, camera: {animate: false},
+      viewer = state.viewer = createDiagnosticViewer(host, {...documentV1, backend: window.patchmapBackend, camera: {animate: false},
         capture: true, pixelRatio: 1, initialCamera: {pan: {x: 0, y: 0}, zoom: 1}});
       viewer.on('click', event => legacy.push(event.objectId));
       state.disposeChange = viewer.on('selectionchange', event => changes.push(structuredClone(event)));

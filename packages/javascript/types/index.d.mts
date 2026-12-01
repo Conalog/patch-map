@@ -10,8 +10,7 @@ export type {
 export type Backend = 'auto' | 'webgl2' | 'webgpu';
 export type View = 'layoutView' | 'treeView';
 
-export interface ViewerOptions {
-  document: StoredDocument;
+export interface ViewerOptions extends StoredDocument {
   /** Overrides the defaults of declared tokens for this viewer. */
   palette?: ColorPalette;
   view?: View;

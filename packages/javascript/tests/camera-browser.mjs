@@ -12,7 +12,7 @@ export async function verifyCamera(page) {
         label:{elements:[{id:'label',kind:'text',font:{size:'contain'},text:'88',fill:'#0055ff'}]}},
         layoutView:{scene:rows.map(([ref], i) => ({ref,definition:i < 2 ? 'body' : 'label'}))}}};
     const frames = [];
-    const viewer = createDiagnosticViewer(host, {document:doc, backend:window.patchmapBackend, capture:true, pixelRatio:1,
+    const viewer = createDiagnosticViewer(host, {...doc, backend:window.patchmapBackend, capture:true, pixelRatio:1,
       onFrame: ({view}) => frames.push(view),
       camera:{initial:{center:[0,0],zoom:2,rotation:0}, wheel:{activationModifier:'control'}, zoomLimits:[.2,4]}});
     await viewer.ready;

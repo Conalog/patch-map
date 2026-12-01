@@ -119,7 +119,7 @@ try {
         if (!response.ok) throw new Error('Missing input ' + specimen.path);
         const doc = await response.json();
         const picks = [];
-        const v = createDiagnosticViewer(document.getElementById('host'),{document:doc,view,backend,capture:true,pixelRatio:1});
+        const v = createDiagnosticViewer(document.getElementById('host'),{...doc,view,backend,capture:true,pixelRatio:1});
         v.on('click', event=>picks.push(event.objectId));
         const source = v.structure.get(specimen.panel);
         const shape = v.diagnostics.core.object(specimen.panel);

@@ -97,6 +97,7 @@ export function createViewer(container, options) {
 
 export function mountViewer(container, options = {}, diagnostics) {
   const {
+    schemaVersion, structure, appearance, metadata,
     ariaLabel, selectionOutlineColor = '#ef6c00',
     pixelRatio = Math.min(devicePixelRatio, 2), backend = 'auto',
   } = options;
@@ -106,7 +107,10 @@ export function mountViewer(container, options = {}, diagnostics) {
     throw new Error('INVALID_VIEWER_OPTIONS');
   }
   const interaction = selectionInteraction(options.interaction);
-  const core = createDocumentCore(options.document, options.view ?? 'layoutView', measureText, options.palette);
+  const core = createDocumentCore({
+    schemaVersion, structure, appearance,
+    ...(metadata === undefined ? {} : {metadata}),
+  }, options.view ?? 'layoutView', measureText, options.palette);
   let viewDirty = true;
   let viewport, outlineColor;
   try {

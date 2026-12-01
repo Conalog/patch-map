@@ -43,10 +43,10 @@ export async function verifyGlyphResources(page) {
     try {
       viewer = createDiagnosticViewer(host, {
         backend: window.patchmapBackend, pixelRatio: 1, onFrame: f => { pending = f.pending; },
-        document: {schemaVersion: 1, structure: ids.map(id => ({kind: 'object', id, placement: {x: 0, y: 0}, bounds: {width: 420, height: 100}})),
+        schemaVersion: 1, structure: ids.map(id => ({kind: 'object', id, placement: {x: 0, y: 0}, bounds: {width: 420, height: 100}})),
         appearance: {definitions: {panel: {elements: [
           {id: 'text', kind: 'text', font: {size: 'contain'}, text: "", fill: '#10243b'},
-        ]}}, layoutView: {scene: ids.map(ref => ({ref, definition: 'panel'}))}}},
+        ]}}, layoutView: {scene: ids.map(ref => ({ref, definition: 'panel'}))}},
         initialCamera: {pan: {x: 20, y: 20}, zoom: 1},
       });
       const camera = zoom => viewer.diagnostics.setCamera({animation: false, zoom, pan: {x: 10, y: 10}});

@@ -126,16 +126,16 @@ export async function verifyOrderedLabels(page) {
     try {
       viewer = createDiagnosticViewer(host, {
         backend: window.patchmapBackend, capture: true, pixelRatio: 1, initialCamera: {pan: {x: 20, y: 20}, zoom: 1},
-        document: {schemaVersion: 1, structure, appearance: {definitions: {panel: {elements: [base,
-          {id: 'title', kind: 'text', text: "", fill, frame}, trailing]}}, layoutView: {scene}}},
+        schemaVersion: 1, structure, appearance: {definitions: {panel: {elements: [base,
+          {id: 'title', kind: 'text', text: "", fill, frame}, trailing]}}, layoutView: {scene}},
       });
       viewer.on('click', event => picked.push(event.objectId));
       reference = createDiagnosticViewer(referenceHost, {
         backend: window.patchmapBackend, capture: true, pixelRatio: 1, imageAtlas: false,
         initialCamera: {pan: {x: 20, y: 20}, zoom: 1},
-        document: {schemaVersion: 1, structure, appearance: {assets, definitions: {panel: {elements: [base,
+        schemaVersion: 1, structure, appearance: {assets, definitions: {panel: {elements: [base,
           ...words.map(word => ({id: `title${word}`, kind: 'image', asset: word, frame,
-            visible:false})), trailing]}}, layoutView: {scene}}},
+            visible:false})), trailing]}}, layoutView: {scene}},
       });
       const colors = ['#d12d38', '#2244cc', '#188843'];
       for (const unit of [viewer, reference]) unit.objects.updateMany(ids.map((objectId, i) =>

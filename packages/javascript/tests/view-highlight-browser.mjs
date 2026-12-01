@@ -102,11 +102,11 @@ export async function verifyViewHighlight(page) {
           {ref: 'decoration', kind: 'line', color: '#ff00ff', width: 4}]}});
       const changes = ids.map(objectId => ({objectId, elements:[{id:"bar",frame:{heightFraction:1},fill:'#ff0000'},{id:"number",text:'12.5'},{id:"korean",text:'발전량'}]}));
       const selections = [], hovers = [];
-      const viewer = mount({document: {schemaVersion: 1, structure, appearance: appearance({})}});
+      const viewer = mount({schemaVersion: 1, structure, appearance: appearance({})});
       viewer.on('click', event => selections.push(event.objectId));
       viewer.on('hover', event => hovers.push(event.objectId));
       viewer.on('selectionchange', event => selections.push(event.source));
-      const reference = mount({document: {schemaVersion: 1, structure, appearance: appearance({B: .32, C: .32, D: .32})}});
+      const reference = mount({schemaVersion: 1, structure, appearance: appearance({B: .32, C: .32, D: .32})});
       for (const v of [viewer, reference]) v.objects.updateMany(changes);
       const input = ['A'];
       viewer.highlight.set(input, {dimMultiplier: .32});
@@ -192,7 +192,7 @@ export async function verifyViewHighlight(page) {
       reference.objects.updateMany(latest); advance();
       compare(viewer, reference, 'visibility and LOD reentry must retain current alpha');
       viewer.highlight.clear();
-      const undimmed = mount({document: {schemaVersion: 1, structure, appearance: appearance({})}});
+      const undimmed = mount({schemaVersion: 1, structure, appearance: appearance({})});
       undimmed.objects.updateMany([...changes, ...latest]);
       await initialize(undimmed); advance();
       // All instances use the already resolved image source, but await its independent load.
@@ -226,8 +226,8 @@ export async function verifyViewHighlight(page) {
         layoutView: {scene: [{ref: 'grid', definition: 'node'},
           {ref:'note', interactive:false, elements:[{id:'content', kind: 'rect', fill: '#000000'}]}]},
         treeView: {roots: ['first', 'second'], defaultNode: {definition: 'node', size: {width: 24, height: 14}}}}};
-      const layout = mount({document: documentV1, view: 'layoutView'});
-      const tree = mount({document: documentV1, view: 'treeView'});
+      const layout = mount({...documentV1, view: 'layoutView'});
+      const tree = mount({...documentV1, view: 'treeView'});
       await initialize(layout, tree);
       const occurrences = tree.diagnostics.snapshot().objects.filter(node => tree.diagnostics.core.selectionId(node.id) === shared)
         .map(node => tree.diagnostics.core.object(node.id));
@@ -273,9 +273,9 @@ export async function verifyLateHighlightImage(page) {
       host.style.cssText = 'position:fixed;left:0;top:0;width:80px;height:80px';
       const viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, capture: true, pixelRatio: 1,
         initialCamera: {pan: {x: 0, y: 0}, zoom: 1},
-        document: {schemaVersion: 1, structure: [{kind: 'object', id: 'image', placement: {x: 20, y: 20}, bounds: {width: 30, height: 30}}],
+        schemaVersion: 1, structure: [{kind: 'object', id: 'image', placement: {x: 20, y: 20}, bounds: {width: 30, height: 30}}],
         appearance: {assets: {icon: {source: url}}, definitions: {icon: {elements: [{id: 'image', kind: 'image', asset: 'icon'}]}},
-          layoutView: {scene: [{ref: 'image', definition: 'icon'}]}}}});
+          layoutView: {scene: [{ref: 'image', definition: 'icon'}]}}});
       window.lateHighlight = {viewer, host};
       await viewer.ready;
       const before = viewer.diagnostics.stats.frames;
@@ -320,7 +320,7 @@ export async function verifyKuchinashiHighlight(page, fixture) {
       const host = document.body.appendChild(document.createElement('div'));
       host.style.cssText = 'position:fixed;left:0;top:0;width:600px;height:400px;z-index:10000';
       const picks = [];
-      const viewer = createDiagnosticViewer(host, {document: documentV1, view, backend: window.patchmapBackend,
+      const viewer = createDiagnosticViewer(host, {...documentV1, view, backend: window.patchmapBackend,
         capture: true, pixelRatio: 1, camera: {animate: false}});
       viewer.on('click', event => picks.push(event.objectId));
       try {

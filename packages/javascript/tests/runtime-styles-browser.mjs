@@ -22,9 +22,9 @@ export async function verifyRuntimeStyles(page) {
     const viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, capture: true, pixelRatio: 1,
       palette: {primary:{default:'#4488cc'}},
       initialCamera: {pan: {x: 0, y: 0}, zoom: 1},
-      document: {schemaVersion: 1, structure, appearance: {
+      schemaVersion: 1, structure, appearance: {
         palette:{primary:{default:'#112233'}},definitions,layoutView:{scene},
-      }}});
+      }});
     const ctx = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
     ctx.canvas.width = 200;
     ctx.canvas.height = 90;

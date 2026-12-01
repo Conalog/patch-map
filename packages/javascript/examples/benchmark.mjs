@@ -191,7 +191,7 @@ async function mount(start, {allPanels = false} = {}) {
       viewer = await createAlphaBenchmarkViewer(stage, {fixture, data, backend, protocol, camera});
     } else {
       viewer = createDiagnosticViewer(stage, {
-        document: fixture.document, backend,
+        ...fixture.document, backend,
         pixelRatio: protocol.dpr, onFrame: recordFrame,
       });
       viewer.objects.updateMany(data.initial);

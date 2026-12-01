@@ -1,6 +1,6 @@
 # createViewer 반환 인터페이스
 
-2026-11-21 · D37에서 `createViewer(host, options)`라는 이름과 아래 반환 인터페이스를 확정했다. 각 호출은 컨테이너에 배치도 또는 트리 하나를 만들고 독립적인 핸들을 반환한다. 검토 기준은 `dc9224d97`의 Three.js PoC이며, 2026-11-24 D45에서 입력 바인딩을 요소 ID 직접 갱신으로 교체했으며, 현재 구현된 호출은 [패키지 사용 문서](../../packages/javascript/docs/README.md)에 있다.
+2026-11-21 · D37에서 `createViewer(host, options)`라는 이름과 아래 반환 인터페이스를 확정했다. `options` 최상위에 `schemaVersion`, `structure`, `appearance`를 전달한다. 각 호출은 컨테이너에 배치도 또는 트리 하나를 만들고 독립적인 핸들을 반환한다. 검토 기준은 `dc9224d97`의 Three.js PoC이며, 2026-11-24 D45에서 입력 바인딩을 요소 ID 직접 갱신으로 교체했으며, 현재 구현된 호출은 [패키지 사용 문서](../../packages/javascript/docs/README.md)에 있다.
 
 ## 결정 당시의 문제와 채택한 변경
 
@@ -57,7 +57,7 @@ Chrome WebGL2에서 기본 v1 문서를 두 뷰로 열어 확인했다. 최상�
 import {createViewer} from '@conalog/patch-map';
 
 export function mountLayout(host, doc, fitButton, showDetails, reportError) {
-  const viewer = createViewer(host, {document: doc, view: 'layoutView'});
+  const viewer = createViewer(host, {...doc, view: 'layoutView'});
   const id = 'roof.0.2';
   viewer.objects.update(id, {elements: [{id: 'bar', frame: {heightFraction: 0}}]});
 
