@@ -9,7 +9,7 @@ export async function verifyViewerListenerFailures(page) {
     const structure = ['a', 'b', 'decoration'].map((id, index) => ({
       id, kind: 'object', placement: {x: 45 * index, y: 0}, bounds: {width: 40, height: 60},
     }));
-    const scene = structure.map(({id}) => ({ref: id, selectable: id !== 'decoration',
+    const scene = structure.map(({id}) => ({ref: id, interactive: id !== 'decoration',
       elements: [{id: 'body', kind: 'rect', fill: '#0055ff'}]}));
     const viewer = createViewer(host, {backend: window.patchmapBackend, pixelRatio: 1,
       document: {schemaVersion: 1, structure, appearance: {layoutView: {scene}}}});

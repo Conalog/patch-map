@@ -527,7 +527,7 @@ function runtimeCore(admitted, projection, view, measureText) {
         const {type, id} = sequence[index];
         if (type !== 'object') continue;
         const binding = bindings.get(id);
-        if (!isVisible(id, binding) || binding.selectable === false) continue;
+        if (!isVisible(id, binding) || binding.interactive === false) continue;
         const object = objects.get(id);
         if (contains(object, x, y)) return selectedRef(id);
         if (object.placement === null) continue;

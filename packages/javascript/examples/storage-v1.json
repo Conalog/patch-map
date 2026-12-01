@@ -216,7 +216,7 @@
             }
           ],
           "ref": "note",
-          "selectable": false
+          "interactive": false
         }
       ]
     },

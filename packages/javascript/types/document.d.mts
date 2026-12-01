@@ -118,7 +118,7 @@ export interface ObjectDefinition {
   /** Shared image layout may leave asset to each bound override. */
   elements: readonly DefinitionElement[];
   visible?: boolean;
-  selectable?: boolean;
+  interactive?: boolean;
 }
 
 export interface LineStyle<Color extends StoredColor = StoredColor> {
@@ -151,19 +151,19 @@ type ObjectPresentation =
 
 type ObjectBinding = (ObjectPresentation | {
   definition?: never; elements?: never; overrides?: ObjectOverrides;
-}) & {visible?: boolean; selectable?: boolean};
+}) & {visible?: boolean; interactive?: boolean};
 
 type ObjectSceneEntry = ObjectPresentation & {
   ref: string;
   visible?: boolean;
-  selectable?: boolean;
+  interactive?: boolean;
   cellOverrides?: readonly (ObjectBinding & {cell: CellCoordinate})[];
 };
 
 interface GridChildrenEntry {
   ref: string;
   visible?: boolean;
-  children: readonly (ObjectPresentation & {ref: string; visible?: boolean; selectable?: boolean})[];
+  children: readonly (ObjectPresentation & {ref: string; visible?: boolean; interactive?: boolean})[];
 }
 
 type LineReference = {
@@ -187,7 +187,7 @@ export interface LayoutView {
 export interface TreeView {
   direction?: 'left-to-right' | 'top-to-bottom';
   roots?: readonly string[];
-  defaultNode: ObjectPresentation & {size: Bounds; visible?: boolean; selectable?: boolean};
+  defaultNode: ObjectPresentation & {size: Bounds; visible?: boolean; interactive?: boolean};
   nodes?: readonly (ObjectBinding & {ref: string; size?: Partial<Bounds>})[];
 }
 

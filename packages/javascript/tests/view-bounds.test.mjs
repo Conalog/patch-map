@@ -117,8 +117,8 @@ test('whole-scene relations retain their rendered center-line bounds while expli
 test('filters classify image backgrounds and independent definition/line decorations consistently', () => {
   const source = document([rectangle('a', 0, 0, 10, 20),rectangle('background',-100,-200,500,600),rectangle('title',30,40,10,20)], [
     {ref: 'a', definition: 'body'},
-    {ref: 'background', selectable:false, elements:[{id:'content', kind: 'image', asset: 'map'}]},
-    {ref: 'title', selectable:false, definition: 'body'},
+    {ref: 'background', interactive:false, elements:[{id:'content', kind: 'image', asset: 'map'}]},
+    {ref: 'title', interactive:false, definition: 'body'},
     {ref: 'guide', kind: 'line', visible: false},
   ]);
   source.structure.push({id: 'guide', kind: 'polyline', points: [[-400, -500], [800, 900]]});
@@ -138,9 +138,9 @@ test('filters classify image backgrounds and independent definition/line decorat
   core.dispose();
 });
 
-test('filter receives current logical visibility without depending on selectable state or element inputs', () => {
+test('filter receives current logical visibility without depending on interactive state or element inputs', () => {
   const source = fixture();
-  source.appearance.layoutView.scene[2].selectable = false;
+  source.appearance.layoutView.scene[2].interactive = false;
   const core = createDocumentCore(source), candidates = [];
   const filter = candidate => { candidates.push(candidate); return candidate.visible; };
   assert.ok(core.viewBounds({targets: ['inv', 'inv'], filter}));

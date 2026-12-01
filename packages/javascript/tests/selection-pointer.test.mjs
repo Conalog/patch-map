@@ -219,7 +219,7 @@ test('an invalid host click resolution is rejected before click notifications', 
 
 const camera = angle => ({x: 50, y: 10, zoom: 2, width: 100, height: 100, angle,
   cos: Math.cos((angle % 360) * Math.PI / 180), sin: Math.sin((angle % 360) * Math.PI / 180)});
-const realPicker = () => createSelectionPicker([{selectionId: 'A', visible: true, selectable: true,
+const realPicker = () => createSelectionPicker([{selectionId: 'A', visible: true, interactive: true,
   placement: {x: 5, y: 5, width: 10, height: 10}}], () => 0, 200);
 
 test('rotated click, hover, tooltip and pin use the published camera inverse under CSS anisotropy', () => {

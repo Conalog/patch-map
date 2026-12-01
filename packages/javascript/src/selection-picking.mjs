@@ -177,7 +177,7 @@ export function createSelectionPicker(order, frameTime, duration) {
     point({x, y}) {
       for (let i = order.length - 1; i >= 0; i--) {
         const node = order[i];
-        if (!node.visible || !node.selectable) continue;
+        if (!node.visible || !node.interactive) continue;
         const hit = contains(node.placement, x, y) || (node.hitElements &&
           extensions(node, pose => containsProjection(node.placement, pose, x, y)));
         if (hit) return node.selectionId;
@@ -190,7 +190,7 @@ export function createSelectionPicker(order, frameTime, duration) {
         maxX: Math.max(a.x, b.x), maxY: Math.max(a.y, b.y)};
       const ids = new Set();
       function visit(node, contained = false) {
-        if (!node || !node.visible || !node.selectable || ids.has(node.selectionId)) return;
+        if (!node || !node.visible || !node.interactive || ids.has(node.selectionId)) return;
         if (contained && !node.hitElements) {
           if (!filter || filter(node.selectionId)) ids.add(node.selectionId);
           return;
@@ -236,7 +236,7 @@ export function createSelectionPicker(order, frameTime, duration) {
       const hits = [];
       // Stable sort retains the topmost occurrence for simultaneous contacts.
       function visit(node) {
-        if (!node || !node.visible || !node.selectable || visited.has(node.selectionId)) return;
+        if (!node || !node.visible || !node.interactive || visited.has(node.selectionId)) return;
         const region = body(node, camera);
         let t = region ? rectangleSegmentEntry(region, a, b, radius, yScale) : Infinity;
         if (t !== 0 && node.hitElements) extensions(node, pose => {

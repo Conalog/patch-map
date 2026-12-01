@@ -176,7 +176,7 @@ test('runtime decoration style patches preserve the authored frame context const
   const core=createDocumentCore({schemaVersion:1,structure:[
 {kind:'object', id:'note', placement:{x:0,y:0}}
 ],appearance:{layoutView:{scene:[
-    {ref:'note', selectable:false, elements:[{id:'content', kind:'text', text:'Area'}]},
+    {ref:'note', interactive:false, elements:[{id:'content', kind:'text', text:'Area'}]},
   ]}}});
   for(const patch of [{font:{size:'contain'}},{frame:{width:'100%'}},{frame:{width:80},font:{size:{min:8,max:14}}}]) {
     assert.throws(()=>core.objects.update('note',{elements:[{id:'content',...patch}]}),/TEXT_FONT_FIT_REQUIRES_FRAME_SIZE|FRAME_PERCENT_REQUIRES_BOUNDS/);

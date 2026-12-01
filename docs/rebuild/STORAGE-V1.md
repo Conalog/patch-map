@@ -118,7 +118,7 @@ Pixi 변환기는 기본 `primary.light/base/dark`, `gray.base/dark`, `red.base`
 
 `scene`과 `elements`는 뒤 항목이 앞 항목 위에 그려진다. `overrides`는 필요한 객체 필드만 병합하며, `elements`는 기존 element ID로 찾아 순서와 나머지 필드를 보존한다. 정의와 요소의 `kind`는 overrides에 지정하지 않는다. 같은 종류를 다시 쓰는 것도 거절한다. 요소 추가·삭제·재정렬·종류 교체는 새 정의로 표현한다. 격자에서 순서나 표시 대상을 직접 정하려면 공통 정의 대신 `{ref:'roof', children:[{ref:'roof.0.2',definition:'panel'}]}`를 쓴다.
 
-객체 참조의 `visible`과 `selectable`은 scene 항목 → 선택한 정의 → `true` 순서로 결정한다. 변환기는 기본값인 `true`를 생략하고 숨김·선택 제외에 필요한 `false`를 기록한다. 변환된 독립 도형에는 `selectable:false`를 지정한다.
+객체 참조의 `visible`과 `interactive`는 scene 항목 → 적용할 정의 → `true` 순서로 결정한다. `interactive: false`인 객체는 포인터가 건너뛴다. 클릭·호버·툴팁·우클릭 고정과 선택의 대상에서 제외하며 화면 표시와 값 갱신은 지원한다. 변환기는 레거시 `locked: true`인 객체, 잠긴 그룹의 자식, 잠긴 격자 또는 격자 템플릿과 독립 장식에 `interactive: false`를 기록한다. 기본값인 `true`는 생략한다.
 
 격자의 `cellOverrides`에서 가시성을 생략하면 셀은 격자 공통 표현에 적용된 `visible`을 상속한다. 셀의 `visible`, `overrides.visible`, 셀에서 지정한 공유 정의의 `visible` 순서로 가시성을 지정할 수 있다. 격자 scene의 `visible:false`는 모든 셀을 숨긴다.
 

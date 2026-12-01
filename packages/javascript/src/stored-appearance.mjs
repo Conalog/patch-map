@@ -93,10 +93,9 @@ function validateLine(line) {
     (line.join === undefined || ['round', 'miter', 'bevel'].includes(line.join)), 'INVALID_LINE_DEFINITION');
 }
 
-function checkVisibility(style) {
-  for (const key of ['visible','selectable']) {
-    check(style[key] === undefined || typeof style[key] === 'boolean', 'INVALID_VIEW_VISIBILITY');
-  }
+function checkViewFlags(style) {
+  check(style.visible === undefined || typeof style.visible === 'boolean', 'INVALID_VIEW_VISIBILITY');
+  check(style.interactive === undefined || typeof style.interactive === 'boolean', 'INVALID_VIEW_INTERACTIVITY');
 }
 
 export function compileStoredAppearance(input, graph, selectedView, paletteOverrides) {
@@ -120,14 +119,14 @@ export function compileStoredAppearance(input, graph, selectedView, paletteOverr
   let generated = 0;
   function register(def, name, path) {
     check(record(def), 'INVALID_DEFINITION');
-    checkVisibility(def);
+    checkViewFlags(def);
     if (def.kind === 'line') {
       allowed(def, ['kind','color','width','cap','join','alpha','visible'], 'INVALID_LINE_DEFINITION');
       if (record(def.color)) def.color = resolveColorToken(colors, def.color, `${path}.color`);
       validateLine(def);
       return;
     }
-    allowed(def, ['elements','visible','selectable','kind'], 'INVALID_OBJECT_DEFINITION');
+    allowed(def, ['elements','visible','interactive','kind'], 'INVALID_OBJECT_DEFINITION');
     check(def.kind === undefined || def.kind === 'object', 'INVALID_OBJECT_DEFINITION');
     check(Array.isArray(def.elements), 'INVALID_OBJECT_DEFINITION');
     if (byValue.has(def)) return byValue.get(def);
@@ -182,9 +181,9 @@ export function compileStoredAppearance(input, graph, selectedView, paletteOverr
     check(!inline || (!Object.hasOwn(entry, 'definition') && !Object.hasOwn(entry, 'overrides')), 'MIXED_INLINE_APPEARANCE');
     const reference = inline ? {elements: entry.elements} : entry.definition ?? defaultReference;
     const def = definition(reference, entry.overrides, false, path);
-    checkVisibility(entry);
+    checkViewFlags(entry);
     const style = {definition: byValue.get(def), visible: entry.visible ?? def.visible ?? true,
-      selectable: entry.selectable ?? def.selectable ?? true};
+      interactive: entry.interactive ?? def.interactive ?? true};
     if (inline) requireAssets(style);
     return style;
   }
@@ -226,12 +225,12 @@ export function compileStoredAppearance(input, graph, selectedView, paletteOverr
         ...(object.width === undefined || object.height === undefined ? {contentSized:true} : {})});
     }
   }
-  const cellStyleFields = ['definition','elements','overrides','visible','selectable'];
+  const cellStyleFields = ['definition','elements','overrides','visible','interactive'];
   function gridNode(entry, grid, path) {
     reserve(entry.ref);
     if (Object.hasOwn(entry, 'children')) {
       allowed(entry, ['ref','children','visible'], 'MIXED_GRID_APPEARANCE');
-      checkVisibility(entry);
+      checkViewFlags(entry);
       for (const child of array(entry.children, 'INVALID_GRID_CHILDREN')) {
         allowed(child, ['ref', ...cellStyleFields], 'INVALID_GRID_CHILD');
         check(graph.objects.get(child.ref)?.group === grid.id, 'GRID_MEMBERSHIP_MISMATCH');
@@ -252,7 +251,7 @@ export function compileStoredAppearance(input, graph, selectedView, paletteOverr
       const ref = grid.cells[r]?.[c];
       check(ref != null && !exceptions.has(ref), 'INVALID_CELL_OVERRIDE_TARGET');
       const style = binding(exception, `${path}.cellOverrides[${r},${c}]`, registered[common.definition]);
-      if (exception.selectable === undefined && entry.selectable !== undefined) style.selectable = entry.selectable;
+      if (exception.interactive === undefined && entry.interactive !== undefined) style.interactive = entry.interactive;
       const replacementVisibility = exception.definition === undefined ? undefined : registered[style.definition].visible;
       style.visible = entry.visible !== false &&
         (exception.visible ?? exception.overrides?.visible ?? replacementVisibility ?? common.visible);
@@ -273,7 +272,7 @@ export function compileStoredAppearance(input, graph, selectedView, paletteOverr
         allowed(entry, ['ref','definition','overrides','kind','visible',...lineFields], 'INVALID_SCENE_BINDING');
         reserve(ref);
         const line = lineBinding(entry, path);
-        checkVisibility(entry);
+        checkViewFlags(entry);
         const geometry = polyline ? {kind:'polyline', id:ref, points:polyline.points} : {relationId:ref};
         layoutScene.push({...line, ...geometry, visible:entry.visible ?? line.visible});
       } else {
@@ -289,7 +288,7 @@ export function compileStoredAppearance(input, graph, selectedView, paletteOverr
     const tree = appearance.treeView;
     allowed(tree, ['direction','roots','nodes','defaultNode'], 'INVALID_TREE_VIEW');
     check(['left-to-right','top-to-bottom'].includes(tree.direction ?? 'left-to-right'), 'INVALID_TREE_DIRECTION');
-    allowed(tree.defaultNode, ['definition','elements','size','overrides','selectable','visible'], 'INVALID_DEFAULT_NODE');
+    allowed(tree.defaultNode, ['definition','elements','size','overrides','interactive','visible'], 'INVALID_DEFAULT_NODE');
     function nodeSize(size) {
       check(record(size) && ['width','height'].every(k=>Number.isFinite(size[k]) && size[k]>0), 'INVALID_TREE_SIZE');
       return size;
@@ -308,7 +307,7 @@ export function compileStoredAppearance(input, graph, selectedView, paletteOverr
       if (node.size !== undefined) allowed(node.size,['width','height'],'INVALID_TREE_SIZE');
       const style = binding(node, `appearance.treeView.nodes[${node.ref}]`, registered[base.binding.definition]);
       const def = registered[style.definition];
-      for (const key of ['visible','selectable']) {
+      for (const key of ['visible','interactive']) {
         const specific = node.overrides?.[key] ?? (node.definition !== undefined ? def[key] : undefined);
         style[key] = node[key] ?? specific ?? base.binding[key];
       }

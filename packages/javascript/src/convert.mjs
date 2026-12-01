@@ -164,7 +164,8 @@ function omitElementDefaults(element) {
 
 /** Convert a legacy PatchMap blueprint once, before creating a v1 viewer. */
 export function convertBlueprint(data) {
-  const root = Array.isArray(data) ? data : (data?.children ?? data?.data?.children ?? data?.data);
+  const rootSource = Array.isArray(data) || data?.children != null ? data : data?.data;
+  const root = Array.isArray(rootSource) ? rootSource : rootSource?.children;
   if (!Array.isArray(root)) throw new TypeError('Expected legacy blueprint children');
   const document = {
     schemaVersion: 1,
@@ -393,6 +394,7 @@ export function convertBlueprint(data) {
     parentPlacement = {x: 0, y: 0, angle: 0},
     visible = true,
     alpha = 1,
+    ancestorInteractive = rootSource.locked !== true,
   ) {
     for (const original of order(items)) {
       const item = original.props ? { ...original, ...original.props } : original;
@@ -401,9 +403,10 @@ export function convertBlueprint(data) {
       authoredOrder.push(id);
       const transform = composePlacement(parentPlacement, item.attrs);
       const shown = visible && item.show !== false;
+      const interactive = ancestorInteractive && item.locked !== true;
       const ownerAlpha = multiplyConversionDecimals(alpha,Number(item.attrs?.alpha ?? 1));
       if (['group', 'layer', 'canvas'].includes(item.type)) {
-        visit(item.children ?? [], transform, shown, ownerAlpha);
+        visit(item.children ?? [], transform, shown, ownerAlpha, interactive);
         continue;
       }
       if (item.type === 'relations') {
@@ -549,6 +552,7 @@ export function convertBlueprint(data) {
           ref: id,
           definition,
           ...(shown ? {} : {visible: false}),
+          ...(interactive && template.locked !== true ? {} : {interactive: false}),
           ...(hidden.length ? { cellOverrides: hidden } : {}),
         });
       } else {
@@ -558,7 +562,7 @@ export function convertBlueprint(data) {
           ref: id,
           definition,
           ...(shown ? {} : {visible: false}),
-          ...(item.type === 'item' ? {} : {selectable: false}),
+          ...(interactive && item.type === 'item' ? {} : {interactive: false}),
         });
       }
     }

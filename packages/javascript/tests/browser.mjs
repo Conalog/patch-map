@@ -302,7 +302,7 @@ async function verifyFramePublication(page) {
   await page.evaluate(async () => {
     frameTest.viewer.dispose();
     const input = structuredClone(frameTest.appearance);
-    input.layoutView.scene.find(n => n.ref === 'B').selectable = false;
+    input.layoutView.scene.find(n => n.ref === 'B').interactive = false;
     frameTest.viewer = frameTest.setup(input);
     await window.waitForCanvas(frameTest.viewer);
     frameTest.advance();

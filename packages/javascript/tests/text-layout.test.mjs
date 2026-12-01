@@ -54,7 +54,7 @@ test('the v1 reader validates auto axes against resolved object bounds and font 
 {kind:'object', id:'caption', placement:{x:0,y:0}, bounds:{width:15}}
 ], appearance:{definitions:{labels:{elements:[
     {kind:'text', id:'caption', text:'AA BB', wrap:'word', frame:{width:'100%', height:20}},
-  ]}}, layoutView:{scene:[{ref:'caption', selectable:false, definition:'labels', overrides:{elements:[{id:'caption', frame:{height:'auto'}}]}}]}}};
+  ]}}, layoutView:{scene:[{ref:'caption', interactive:false, definition:'labels', overrides:{elements:[{id:'caption', frame:{height:'auto'}}]}}]}}};
   createDocumentCore(document).dispose();
   const [caption] = document.appearance.layoutView.scene;
   delete document.structure[0].bounds;
@@ -65,7 +65,7 @@ test('the v1 reader validates auto axes against resolved object bounds and font 
   caption.overrides = {elements:[{id:'caption', font:{size:{min:8,max:14}}}]};
   createDocumentCore(document).dispose();
   document.structure = [{kind:'object',id:'point',placement:{x:20,y:16}}];
-  document.appearance.layoutView.scene = [{ref:'point', selectable:false, elements:[{id:'content', kind:'text', text:'AA'}]}];
+  document.appearance.layoutView.scene = [{ref:'point', interactive:false, elements:[{id:'content', kind:'text', text:'AA'}]}];
   createDocumentCore(document).dispose();
   const point = document.appearance.layoutView.scene[0];
   point.elements[0].font = {size:'contain'};
@@ -85,7 +85,7 @@ test('auto frame extents update diagnostic hit and fit without changing structur
 ],
     appearance:{layoutView:{scene:[{ref:'panel', elements:[{kind:'text', id:'label',
       text:"", extendHitArea:true, frame:{width:'auto', height:'auto', anchor:'left-top'}, font:{size:10}}]},
-      {ref:'note', selectable:false, elements:[{id:'content', kind:'text', text:"", font:{size:10}}]}]}}};
+      {ref:'note', interactive:false, elements:[{id:'content', kind:'text', text:"", font:{size:10}}]}]}}};
   const core = createDocumentCore(document, 'layoutView', measure);
   try {
     core.objects.updateMany([{objectId:'panel',elements:[{id:'label',text:'A'}]},{objectId:'note',elements:[{id:'content',text:'A'}]}]);

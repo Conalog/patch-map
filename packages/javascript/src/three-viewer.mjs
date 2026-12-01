@@ -168,10 +168,10 @@ export function mountViewer(container, options = {}, diagnostics) {
   const aliases = new Map();
   function setSelectionOutline(id, selected) {
     const node = nodes.get(id);
-    if (node?.selectable && node.selectionId === id) batches.setSelectionOutlineVisible(node.selectionOutline, selected);
+    if (node?.interactive && node.selectionId === id) batches.setSelectionOutlineVisible(node.selectionOutline, selected);
     const others = aliases.get(id);
     if (others) for (const alias of others) {
-      if (alias.selectable) batches.setSelectionOutlineVisible(alias.selectionOutline, selected);
+      if (alias.interactive) batches.setSelectionOutlineVisible(alias.selectionOutline, selected);
     }
   }
   function applyPendingSelectionOutlines() {
@@ -184,7 +184,7 @@ export function mountViewer(container, options = {}, diagnostics) {
   const selection = createSelectionModel({
     isSelectableId(id) {
       const node = nodes.get(id);
-      return (node?.selectable && node.selectionId === id) || aliases.get(id)?.some(alias => alias.selectable);
+      return (node?.interactive && node.selectionId === id) || aliases.get(id)?.some(alias => alias.interactive);
     },
     invalidate(added, removed) {
       // Keep one delta until the draw. If callers edit selection again before
@@ -377,7 +377,7 @@ export function mountViewer(container, options = {}, diagnostics) {
           heightInputs = animatedHeightInputs(binding);
           heightsByDefinition.set(binding.elements, heightInputs);
         }
-        const node = {...entry, group, elements, selectionOutline, selectable: binding.selectable !== false,
+        const node = {...entry, group, elements, selectionOutline, interactive: binding.interactive !== false,
           selectionId: core.selectionId?.(entry.id) ?? entry.id,
           dependencies: binding.elementIndices, heightInputs, visible: false, placement: null,
           display: {...readElementValues(core, entry.id)}, target: readElementValues(core, entry.id), tweens: new Map(), dirtyElements: new Set()};
@@ -763,7 +763,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     }
     placeMesh(node.selectionOutline, {x: 0, y: 0, width: object.width ?? 0, height: object.height ?? 0});
     orientMesh(node.selectionOutline, object, {});
-    node.selectionOutline.visible = node.selectable && selection.has(node.selectionId);
+    node.selectionOutline.visible = node.interactive && selection.has(node.selectionId);
     batches.invalidate(node.selectionOutline);
   }
 

@@ -164,7 +164,7 @@ test('conversion keeps a coordinate path in structure and shares its line style 
   } finally {core.dispose();}
 });
 
-test('scene omits true defaults while preserving hidden content and selection exclusions', () => {
+test('scene omits true defaults while preserving hidden and noninteractive content', () => {
   const item = id => ({id, type:'item', size:{width:40,height:60}, components:[]});
   const grid = id => ({id, type:'grid', cells:[[1]], item:{size:{width:40,height:60},components:[]}});
   const text = id => ({id, type:'text', text:'Area', style:{fontSize:12}});
@@ -177,20 +177,57 @@ test('scene omits true defaults while preserving hidden content and selection ex
   const document = convertBlueprint(source);
   const entries = new Map(document.appearance.layoutView.scene.map(row=>[row.ref??row.id,row]));
   for (const id of ['a','b','g','title','wire','background']) assert.equal(Object.hasOwn(entries.get(id),'visible'),false,id);
-  for (const id of ['a','b','g','hidden-item','hidden-grid']) assert.equal(Object.hasOwn(entries.get(id),'selectable'),false,id);
+  for (const id of ['a','b','g','hidden-item','hidden-grid']) assert.equal(Object.hasOwn(entries.get(id),'interactive'),false,id);
   for (const id of ['hidden-item','hidden-grid','hidden-title','hidden-wire']) assert.equal(entries.get(id).visible,false,id);
-  assert.equal(entries.get('background').selectable,false);
+  assert.equal(entries.get('background').interactive,false);
   const core = createDocumentCore(document);
   try {
     assert.equal(core.visible('a'),true);
-    assert.equal(core.binding('a').selectable,true);
+    assert.equal(core.binding('a').interactive,true);
     assert.equal(core.visible('g.0.0'),true);
-    assert.equal(core.binding('g.0.0').selectable,true);
+    assert.equal(core.binding('g.0.0').interactive,true);
     assert.equal(core.visible('hidden-item'),false);
     assert.equal(core.visible('hidden-grid.0.0'),false);
-    assert.equal(core.binding('background').selectable,false);
+    assert.equal(core.binding('background').interactive,false);
   } finally { core.dispose(); }
   assert.deepEqual(source,original);
+});
+
+test('legacy locks leave objects and grid cells visible while removing them from hit testing', () => {
+  const item = (id, x) => ({id, type:'item', attrs:{x, y:0}, size:{width:20,height:20}, components:[]});
+  const grid = (id, x, templateLocked = false) => ({id, type:'grid', attrs:{x, y:0}, cells:[[1]],
+    item:{size:{width:20,height:20}, locked:templateLocked, components:[]}});
+  const document = convertBlueprint([
+    {props:{...item('locked', 0), locked:true}},
+    {id:'group', type:'group', locked:true, children:[
+      {id:'nested', type:'group', locked:false, children:[{...item('child', 30), locked:false}]},
+      grid('child-grid', 60),
+    ]},
+    {...grid('locked-grid', 90), locked:true},
+    grid('locked-template', 120, true),
+    {...item('unlocked', 150), locked:false},
+  ]);
+  const entries = new Map(document.appearance.layoutView.scene.map(entry => [entry.ref, entry]));
+  for (const id of ['locked', 'child', 'child-grid', 'locked-grid', 'locked-template']) {
+    assert.equal(entries.get(id).interactive, false, id);
+    assert.equal(entries.get(id).visible, undefined, id);
+  }
+  assert.equal(Object.hasOwn(entries.get('unlocked'), 'interactive'), false);
+  const core = createDocumentCore(document);
+  try {
+    for (const [x, id] of [[5, 'locked'], [35, 'child'], [65, 'child-grid.0.0'],
+      [95, 'locked-grid.0.0'], [125, 'locked-template.0.0']]) {
+      assert.equal(core.visible(id), true, id);
+      assert.equal(core.binding(id).interactive, false, id);
+      assert.equal(core.hit(x, 5), null, id);
+    }
+    assert.equal(core.hit(155, 5), 'unlocked');
+  } finally { core.dispose(); }
+  const lockedCanvas = {type:'canvas', locked:true, children:[item('canvas-child', 0)]};
+  for (const input of [lockedCanvas, {data:lockedCanvas}]) {
+    const [entry] = convertBlueprint(input).appearance.layoutView.scene;
+    assert.equal(entry.interactive, false);
+  }
 });
 
 
@@ -430,7 +467,7 @@ test('standalone text keeps structure identity with bounded or natural content f
   assert.deepEqual(document.structure.map(row=>row.id), ['natural','bounded']);
   assert.deepEqual(document.structure[1].bounds,{width:160,height:20});
   assert.deepEqual(document.appearance.layoutView.scene[0],
-    {ref:'natural',selectable:false,elements:definitionOf(document,'natural').elements});
+    {ref:'natural',interactive:false,elements:definitionOf(document,'natural').elements});
   assert.equal(Object.hasOwn(document.appearance.layoutView.scene[0],'definition'),false);
   const core = createDocumentCore(document);
   try {
@@ -997,7 +1034,7 @@ test('all standalone primitives retain structure identity, attributes, hierarchy
   try {
     for(const id of ['title','backdrop','box']) {
       assert.equal(core.structure.get(id).kind,'object');
-      assert.equal(core.binding(id).selectable,false);
+      assert.equal(core.binding(id).interactive,false);
       assert.equal(core.objects.get(id).appearance.elements[0].id, {title:'text',backdrop:'image',box:'rect'}[id]);
       assert.equal(document.appearance.layoutView.scene.some(e=>e.id===id),false);
     }

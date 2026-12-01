@@ -125,7 +125,7 @@ export async function verifySelectionGestures(page) {
       layoutView: {scene: [
         {ref: 'roof', definition: 'panel'}, {ref: 'bottom', definition: 'panel'},
         {ref: 'top', definition: 'panel'},
-        {ref: 'cover', definition: 'panel', selectable: false},
+        {ref: 'cover', definition: 'panel', interactive: false},
         {ref: 'hidden', definition: 'panel', visible: false},
         {ref: 'distant', definition: 'panel'}, {ref: 'moving', definition: 'panel'},
       ]}}};
@@ -306,10 +306,11 @@ export async function verifySelectionGestures(page) {
     assert.deepEqual(state.tooltips.map(({objectId, phase}) => [objectId, phase]), [
       ['roof.0.0', 'show'], ['roof.0.0', 'move'], ['roof.0.2', 'show'],
     ]);
-    await page.mouse.click(105, 45, {button: 'right'});
+    await page.mouse.click(25, 45, {button: 'right'});
     state = await selected([]);
     assert.deepEqual(state.changes, []); assert.deepEqual(state.legacy, []);
     assert.equal(state.tooltips.at(-1).phase, 'pin'); assert.equal(state.tooltips.at(-1).pinned, true);
+    assert.equal(state.tooltips.at(-1).objectId, 'roof.0.0');
     const pinnedCount = state.tooltips.length;
     await page.mouse.move(225, 45); await page.mouse.move(350, 150);
     state = await read(); assert.equal(state.tooltips.length, pinnedCount, 'hover and leave must preserve pinned tooltip');

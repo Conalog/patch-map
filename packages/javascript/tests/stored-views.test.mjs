@@ -304,8 +304,8 @@ test('shared definitions, stable element order, nested partial overrides and ind
   scene[0].cellOverrides[0].overrides={elements:[
     {id:'name',frame:{width:19}},{id:'bar',frame:{inset:4}}]};
   d.structure.push({kind:'object',id:'tile',placement:{x:300,y:300},bounds:{width:12,height:12}}, {kind:'object',id:'image',placement:{x:320,y:300},bounds:{width:8,height:8}});
-  scene.push({ref:'tile', selectable:false, elements:[{id:'content', kind:'rect', fill:'#888888'}]});
-  scene.push({ref:'image', selectable:false, elements:[{id:'content', kind:'image', asset:'icon'}]});
+  scene.push({ref:'tile', interactive:false, elements:[{id:'content', kind:'rect', fill:'#888888'}]});
+  scene.push({ref:'image', interactive:false, elements:[{id:'content', kind:'image', asset:'icon'}]});
   d.appearance.assets.icon={source:'./warning.svg'};
   d.structure.push({id:'guide',kind:'polyline',points:[[20,20],[20,30],[45,30]]});
   scene.push({ref:'guide',definition:'wire'});
@@ -354,9 +354,9 @@ test('independent decorations reuse named definitions and compile inline element
 ],appearance:{
     definitions:{zoneTitle:title},
     layoutView:{scene:[
-      {ref:'zone-title', selectable:false, definition:'zoneTitle'},
-      {ref:'inline-title', selectable:false, elements:title.elements},
-      {ref:'legend', selectable:false, definition:'zoneTitle', overrides:{
+      {ref:'zone-title', interactive:false, definition:'zoneTitle'},
+      {ref:'inline-title', interactive:false, elements:title.elements},
+      {ref:'legend', interactive:false, definition:'zoneTitle', overrides:{
         elements:[{id:'label',text:'범례',frame:{width:70}}],
       }},
     ]},
@@ -372,7 +372,7 @@ test('independent decorations reuse named definitions and compile inline element
       title.elements[0], {...title.elements[1],text:'범례',frame:{width:70,height:16}},
     ]);
     for (const id of ids(core)) {
-      assert.equal(core.binding(id).selectable, false);
+      assert.equal(core.binding(id).interactive, false);
       assert.equal(core.structure.get(id).kind, 'object');
     }
     assert.equal(core.hit(30,22), null);
@@ -429,15 +429,25 @@ test('branch connections remain nodes, directed members preserve original IDs ac
 
 test('tree node flags follow its chosen definition and node-specific overrides', () => {
   const d = fixture(), tree = d.appearance.treeView;
-  d.appearance.definitions.hidden = {...d.appearance.definitions.node, visible:false, selectable:false};
+  d.appearance.definitions.hidden = {...d.appearance.definitions.node, visible:false, interactive:false};
   tree.nodes = [{ref:'mppt', definition:'hidden'}, {ref:'inv', overrides:{visible:false}},
     {ref:'meter', definition:'hidden', visible:true}];
   const c = createDocumentCore(d, 'treeView');
   assert.equal(c.visible('mppt'),false);
   assert.equal(c.visible('inv'),false);
   assert.equal(c.visible('meter'),true);
-  assert.equal(c.binding('meter').selectable,false);
+  assert.equal(c.binding('meter').interactive,false);
   c.dispose();
+});
+
+test('object appearance requires a boolean interactive flag', () => {
+  const document = fixture();
+  const entry = document.appearance.layoutView.scene.find(({ref}) => ref === 'inv');
+  entry.selectable = false;
+  assert.throws(() => createDocumentCore(document), /INVALID_SCENE_BINDING/);
+  delete entry.selectable;
+  entry.interactive = 'false';
+  assert.throws(() => createDocumentCore(document), /INVALID_VIEW_INTERACTIVITY/);
 });
 
 test('an accepted layout move updates flat and stored coordinate queries', () => {
@@ -648,7 +658,7 @@ test('stored decoration placement rejects unsupported fields', () => {
 {kind:'object', id:'decoration', placement:{x:0,y:0,[field]:value}, bounds:{width:10,height:10}}
 ], appearance: {
         definitions: {body: {elements: [{id:'body',kind:'rect',fill:'#123456'}]}},
-        layoutView: {scene: [{ref:'decoration', selectable:false, definition:'body'}]},
+        layoutView: {scene: [{ref:'decoration', interactive:false, definition:'body'}]},
       }};
       assert.throws(() => createDocumentCore(document), /INVALID_PLACEMENT_FIELDS/);
     }

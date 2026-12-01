@@ -135,9 +135,11 @@ IDs. The legacy scoped parent path resolves to a hierarchy edge from the MPPT to
 the original connection. Distinct nodes whose IDs collide in the v1 namespace
 get numeric suffixes.
 Other inverter specification fields are preserved.
-For scene object references, `visible` and `selectable` fall back to the chosen
-definition and then to `true`. The converter omits redundant `true` flags and
-keeps explicit `false` for hidden or nonselectable content.
+For scene object references, `visible` and `interactive` fall back to the chosen
+definition and then to `true`. The converter omits redundant `true` flags.
+An authored `locked: true` disables interaction for the imported object or grid.
+Group, layer and canvas locks apply to all their descendants. A locked grid item
+template also disables interaction for its cells.
 Complete converted elements omit neutral defaults such as `visible: true`,
 zero frame offsets/insets, center anchoring, square corners,
 `wrap: 'none'` and `overflow: 'clip'`. Opaque lines omit `alpha: 1`.
@@ -199,7 +201,7 @@ element override. When multiple serialized fields reference the same source,
 it registers the source once under a readable role name such as `edge` or
 `inverter` in `appearance.assets`. Name collisions use numbered suffixes. An `asset: null` patch restores each object's effective authored source.
 
-Standalone images, rectangles and text are structural objects. The importer sets `attributes.display` to `'rect'` for standalone rectangles and `'text'` for standalone text. Their scene entries use `ref` to link to the structural object's placement and bounds. Natural-size text can omit either structural bounds axis. It remains addressable by the same object and element APIs, including bounds updates. The converter keeps standalone shapes non-selectable with `selectable: false`.
+Standalone images, rectangles and text are structural objects. The importer sets `attributes.display` to `'rect'` for standalone rectangles and `'text'` for standalone text. Their scene entries use `ref` to link to the structural object's placement and bounds. Natural-size text can omit either structural bounds axis. It remains addressable by the same object and element APIs, including bounds updates. The converter marks standalone shapes `interactive: false`.
 
 Conversion rounds numeric document and target fields to two decimal places, including opaque attribute values; decimal ties round away from zero (`10.075 → 10.08`, `-10.075 → -10.08`). It preserves strings and runtime update precision. Positive bounds or font sizes that round to zero are rejected. Only actual numeric values are rounded; text, IDs and URLs are unchanged.
 
@@ -513,7 +515,7 @@ the effective operation is `add`. The default `'single'` clears selection.
 ### Selection and pointer details
 
 - `selection.get()` returns a detached ID array. `set/add/remove/toggle(ids)` and
-  `clear()` validate and apply the change once. IDs must refer to selectable
+  `clear()` validate and apply the change once. IDs must refer to interactive
   objects bound in this view. To restore selection after a document replacement,
   keep only IDs for which the new viewer's `selection.canSelect(id)` returns
   true. This check includes eligible hidden objects and uses the same rules as
@@ -557,7 +559,8 @@ the effective operation is `add`. The default `'single'` clears selection.
 - `isSelectable(id)` filters pointer selection candidates. A rejected hit
   follows the blank-click policy for selection. `click`, `hover`, and `tooltip`
   report that hit owner's ID. Pointer hit testing passes through hidden objects
-  and objects marked `selectable: false` in the appearance.
+  and objects marked `interactive: false` in the appearance. Noninteractive
+  objects remain visible and support ordinary object and element updates.
 - `resolveGesture({objectId, selected, drag, operation, modifiers})` runs once per
   accepted primary press, after the selectable target is resolved. It receives
   `objectId: null` for blank or excluded targets and a detached selection array.
@@ -653,7 +656,7 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
 - The viewer requires the selected appearance view. Grids generate IDs from zero-based positions. Hidden cells retain their IDs, connections and input state.
 - `scene`/grid `children`/definition `elements` array order is hierarchical;
   numeric `order`/`zIndex` input is rejected rather than silently ignored.
-- One logical object is a paint unit. Only bound, visible, selectable objects
+- One logical object is a paint unit. Only bound, visible, interactive objects
   participate in pointer selection. The owner bounds supply the default area.
   A visible element with `extendHitArea: true` can extend its owner’s area.
   Pointer selection uses the placement, visibility, order and camera submitted

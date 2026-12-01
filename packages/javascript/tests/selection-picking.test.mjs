@@ -8,7 +8,7 @@ import {worldRectangle, rectangleContainedByBox, rectangleIntersectsBox, rectang
 const point = (x, y) => ({x, y});
 function node(id, placement = {}, extra = {}) {
   return {selectionId: id, placement: {x: 0, y: 0, width: 10, height: 10, ...placement},
-    visible: true, selectable: true, hitElements: null, ...extra};
+    visible: true, interactive: true, hitElements: null, ...extra};
 }
 function meshFor(pose, extra = {}) {
   return {visible: true, position: {x: pose.x, y: pose.y}, rotation: {z: pose.angle},
@@ -69,7 +69,7 @@ function linearPicker(order, frameTime = () => 0, duration = 200) {
         maxX: Math.max(a.x, b.x), maxY: Math.max(a.y, b.y)};
       const ids = new Set();
       for (const target of order) {
-        if (!target.visible || !target.selectable || ids.has(target.selectionId)) continue;
+        if (!target.visible || !target.interactive || ids.has(target.selectionId)) continue;
         const footprints = regions(target);
         const matches = partial ? footprints.some(region => rectangleIntersectsBox(region, box))
           : footprints.every(region => rectangleContainedByBox(region, box));
@@ -81,7 +81,7 @@ function linearPicker(order, frameTime = () => 0, duration = 200) {
       const hits = [];
       for (let i = order.length - 1; i >= 0; i--) {
         const target = order[i];
-        if (!target.visible || !target.selectable || visited.has(target.selectionId)) continue;
+        if (!target.visible || !target.interactive || visited.has(target.selectionId)) continue;
         const t = Math.min(...regions(target).map(region => rectangleSegmentEntry(region, a, b, radius, yScale)));
         if (Number.isFinite(t) && (!filter || filter(target.selectionId))) hits.push({t, id: target.selectionId});
       }
@@ -98,7 +98,7 @@ function indexedScene() {
   const order = Array.from({length: 256}, (_, i) => {
     const target = node(`owner${i % 117}`, {x: (i % 16) * 30, y: Math.floor(i / 16) * 20,
       width: 8 + i % 5, height: 5 + i % 3, angle: [0, 45, 135, -15][i % 4]},
-    {visible: i % 13 !== 0, selectable: i % 17 !== 0});
+    {visible: i % 13 !== 0, interactive: i % 17 !== 0});
     if (i % 19 === 0) { target.visible = false; target.placement = {placement: null}; }
     else if (i % 7 === 0) {
       target.hitElements = [{mesh: meshFor({x: 60, y: -20, angle: .2, width: 12, height: 6})}];
@@ -197,7 +197,7 @@ test('animated extensions use the published timestamp, signed height and anchor 
 
 test('point projects the raw owner and region selection filters matching owners', () => {
   const order = [node('base'), node('hidden', {}, {visible: false}),
-    node('locked', {}, {selectable: false}), node('filtered')];
+    node('locked', {}, {interactive: false}), node('filtered')];
   const picker = createSelectionPicker(order, () => 0, 200);
   const allow = id => id !== 'filtered';
   assert.equal(picker.point(point(5, 5)), 'filtered');

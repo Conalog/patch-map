@@ -97,7 +97,7 @@ export async function verifyViewHighlight(page) {
           } else copy.asset = 'icon' + id;
           return copy;
         })}])),
-        layoutView: {scene: [...ids.map(ref => ({ref, definition: ref, selectable: ref !== 'D'})),
+        layoutView: {scene: [...ids.map(ref => ({ref, definition: ref, interactive: ref !== 'D'})),
           {ref: 'wire', kind: 'line', color: '#0000ff', width: 3},
           {ref: 'decoration', kind: 'line', color: '#ff00ff', width: 4}]}});
       const changes = ids.map(objectId => ({objectId, elements:[{id:"bar",frame:{heightFraction:1},fill:'#ff0000'},{id:"number",text:'12.5'},{id:"korean",text:'발전량'}]}));
@@ -160,7 +160,7 @@ export async function verifyViewHighlight(page) {
       for (const type of ['pointermove', 'pointerdown', 'pointerup']) viewer.diagnostics.canvas.dispatchEvent(new PointerEvent(type,
         {bubbles: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX: 22, clientY: 90,
           button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerdown' ? 1 : 0}));
-      equal(viewer.selection.get(), ['A'], 'zero-opacity owner remains pointer selectable');
+      equal(viewer.selection.get(), ['A'], 'zero-opacity owner remains a pointer target');
       check(hovers.includes('A'), 'zero-opacity owner remains hoverable', hovers);
       advance();
       const selectedStroke = pixel(viewer, 11, 75);
@@ -224,7 +224,7 @@ export async function verifyViewHighlight(page) {
 {kind:'object', id:'note', placement:{x: 8, y: 60}, bounds:{width: 24, height: 14}}
 ], appearance: {definitions: {node: {elements: [{id: 'body', kind: 'rect', fill: '#000000'}]}},
         layoutView: {scene: [{ref: 'grid', definition: 'node'},
-          {ref:'note', selectable:false, elements:[{id:'content', kind: 'rect', fill: '#000000'}]}]},
+          {ref:'note', interactive:false, elements:[{id:'content', kind: 'rect', fill: '#000000'}]}]},
         treeView: {roots: ['first', 'second'], defaultNode: {definition: 'node', size: {width: 24, height: 14}}}}};
       const layout = mount({document: documentV1, view: 'layoutView'});
       const tree = mount({document: documentV1, view: 'treeView'});
@@ -380,7 +380,7 @@ export async function verifyKuchinashiHighlight(page, fixture) {
         for (const type of ['pointerdown', 'pointerup']) viewer.diagnostics.canvas.dispatchEvent(new PointerEvent(type,
           {bubbles: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX: 300, clientY: 200,
             button: 0, buttons: type === 'pointerdown' ? 1 : 0}));
-        if (picks.at(-1) !== dimmed || viewer.selection.get().length !== 1) throw new Error('Dimmed real panel did not retain original selectable ID');
+        if (picks.at(-1) !== dimmed || viewer.selection.get().length !== 1) throw new Error('Dimmed real panel did not retain its original target ID');
         await nextFrame(() => viewer.highlight.clear());
         if (sample().every((value, i) => Math.abs(value - dimmedPixel[i]) <= 5)) throw new Error('Nonmember real panel did not actually dim');
         if (JSON.stringify(viewer.diagnostics.snapshot().camera) !== JSON.stringify(beforeCamera)) throw new Error('Highlight moved the real-map camera');

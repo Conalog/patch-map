@@ -11,7 +11,7 @@ test('rectangle, text and image alpha accept fixed numeric alpha', () => {
 {kind:'object', id:'labels', placement:{x: 0, y: 0}, bounds:{width: 20, height: 20}}
 ], appearance: {
       assets: {icon: {source: '/icon.svg'}},
-      layoutView: {scene: [{ref:'labels', selectable:false, elements}]},
+      layoutView: {scene: [{ref:'labels', interactive:false, elements}]},
     }};
     const core = createDocumentCore(source);
     try {
@@ -79,7 +79,7 @@ assert.equal(o.height,70);
 });
 test('bad endpoints, duplicate IDs, numeric order, grid mismatch fail admission; dispose idempotent',()=>{for(const mutate of [f=>f.structure.find(row=>row.kind==='connection').links[0].target='absent',f=>f.structure[1].id='I1',f=>f.appearance.layoutView.scene[2].order=1,f=>f.appearance.layoutView.scene[1].children[0].ref='I1']){const f=fixture();mutate(f);assert.throws(()=>createDocumentCore(f));}const f=fixture(),c=createDocumentCore(f);c.dispose();c.dispose();assert.throws(()=>c.elementValues('I1'),/DISPOSED/);});
 
-test('placement cannot alter IDs or shape; selectable=false is respected',()=>{const f=fixture();f.appearance.layoutView.scene[2].selectable=false;const c=createDocumentCore(f);assert.throws(()=>c.objects.update('I1', {placement: {id:'renamed'}}),/PLACEMENT_FIELD/);assert.equal(c.object('I1').id,'I1');assert.equal(c.hit(190,30),null);});
+test('placement cannot alter IDs or shape; interactive=false is respected',()=>{const f=fixture();f.appearance.layoutView.scene[2].interactive=false;const c=createDocumentCore(f);assert.throws(()=>c.objects.update('I1', {placement: {id:'renamed'}}),/PLACEMENT_FIELD/);assert.equal(c.object('I1').id,'I1');assert.equal(c.hit(190,30),null);});
 
 test("valid element batches publish once while rejected batches leave values, revision and notifications intact", () => {
 
@@ -358,7 +358,7 @@ test('direct image URLs are admitted and retired image references are rejected',
   const source = asset => ({schemaVersion: 1, structure: [
 {kind:'object', id:'icons', placement:{x: 0, y: 0}, bounds:{width: 20, height: 20}}
 ], appearance: {
-    layoutView: {scene: [{ref:'icons', selectable:false, elements: [{id: 'icon', kind: 'image', asset}]}]},
+    layoutView: {scene: [{ref:'icons', interactive:false, elements: [{id: 'icon', kind: 'image', asset}]}]},
   }});
   const ref = 'https://example.test/icons/warning.svg';
   const core = createDocumentCore(source('/icons/object.svg'));

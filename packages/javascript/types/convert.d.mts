@@ -45,6 +45,7 @@ interface BlueprintItem {
   type?: string;
   attrs?: BlueprintAttributes;
   show?: boolean;
+  locked?: boolean;
   label?: string;
   size?: BlueprintSize;
   padding?: BlueprintSpacing;
@@ -64,7 +65,7 @@ export interface BlueprintRecord extends BlueprintItem {
 }
 
 type BlueprintEntry = BlueprintRecord | {props: BlueprintRecord; [key: string]: unknown};
-type BlueprintChildren = {children: readonly BlueprintEntry[]};
+type BlueprintChildren = {children: readonly BlueprintEntry[]; locked?: boolean};
 export type BlueprintInput =
   | readonly BlueprintEntry[]
   | BlueprintChildren

@@ -211,8 +211,8 @@ export async function verifyAutoTextFrames(page) {
         {ref:'panel', elements:[{...label, extendHitArea:true,
           frame:{width:'auto',height:'auto',anchor:'left-top'}}]},
         {ref:'offscreen', elements:[{...label, frame:{width:'auto',anchor:'right'}}]},
-        {ref:'title', selectable:false, elements:[{...label, id:'content', text:'Area'}]},
-        {ref:'note', selectable:false, elements:[{...label, id:'content', frame:{width:37,height:'auto',anchor:'left-top'},
+        {ref:'title', interactive:false, elements:[{...label, id:'content', text:'Area'}]},
+        {ref:'note', interactive:false, elements:[{...label, id:'content', frame:{width:37,height:'auto',anchor:'left-top'},
           wrap:'word', overflow:'ellipsis', fitAlign:'left-top'}]},
       ]}},
     };
