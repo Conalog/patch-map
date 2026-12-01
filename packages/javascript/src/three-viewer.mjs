@@ -11,7 +11,7 @@ import {createGlyphAtlas} from './glyph-atlas.mjs';
 import {createImageAtlas} from './image-atlas.mjs';
 import {defaultTextFont, loadDefaultFont} from './default-font.mjs';
 import {layoutTextFrame, resolveTextPolicy, textLayout, usesAutoTextFrame} from './text-layout.mjs';
-import {isImageReference, isSvgSource} from './image-source.mjs';
+import {isSvgSource} from './image-source.mjs';
 import {drawBackend, openBackend, uploadAtlasTexture} from './three-backend.mjs';
 import {createSelectionModel} from './selection-model.mjs';
 import {createSelectionPicker} from './selection-picking.mjs';
