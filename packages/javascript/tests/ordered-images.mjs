@@ -40,6 +40,7 @@ export async function verifyOrderedImages(page) {
       unit.viewer = createDiagnosticViewer(host, {document: {schemaVersion: 1, structure: objects,
         appearance: {assets, palette: {primary: {base: '#0c73bf'}}, layoutView: {scene}, definitions}},
         backend: window.patchmapBackend, capture: true, pixelRatio: 1, imageAtlas: shared,
+        camera: {zoomLimits: [.1, 2]},
         initialCamera: {pan: {x: 0, y: 0}, zoom: 1}, onFrame: frame => {
           unit.draws = frame.draws;
           unit.pending = frame.pending;
@@ -96,7 +97,9 @@ export async function verifyOrderedImages(page) {
         metrics.push({step, maxDelta, sharedDraws: shared.draws, referenceDraws: reference.draws});
       }
       const atlas = shared.viewer.diagnostics.imageAtlas();
-      if (atlas.pages !== 1 || atlas.regions !== sources.length) throw new Error('Expected one shared page for all five images');
+      if (atlas.pages !== 1 || atlas.regions !== sources.length || atlas.svgRasters !== 0) {
+        throw new Error('Expected one shared page with original resolution for all five images');
+      }
       for (const fault of ['upload', 'copy']) {
         const replacement = uri(fault === 'upload' ? '#e93988' : '#edeac4');
         const prototype = fault === 'upload' ? WebGPURenderer.prototype : CanvasRenderingContext2D.prototype;
@@ -137,6 +140,75 @@ export async function verifyOrderedImages(page) {
       return metrics;
     } finally {
       for (const {viewer, host} of units) { viewer.dispose(); host.remove(); }
+    }
+  });
+}
+
+export async function verifySvgDensity(page) {
+  return page.evaluate(async () => {
+    const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
+    const svg = 'data:image/svg+xml,' + encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">' +
+      '<path d="M12.3 8h19v32h-19z" fill="#1077bd"/></svg>');
+    const structure = [0, 1].map(index => ({kind: 'object', id: `icon-${index}`,
+      placement: {x: index * 48, y: 0}, bounds: {width: 32, height: 32}}));
+    const map = {schemaVersion: 1, structure, appearance: {
+      definitions: {icon: {elements: [{id: 'icon', kind: 'image', asset: svg}]}},
+      layoutView: {scene: structure.map(({id}) => ({ref: id, definition: 'icon'}))},
+    }};
+    const next = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const mounts = [];
+    function mount(imageAtlas) {
+      const host = document.body.appendChild(document.createElement('div'));
+      host.style.cssText = 'width:320px;height:320px';
+      const viewer = createDiagnosticViewer(host, {document: map, backend: window.patchmapBackend,
+        capture: true, imageAtlas, pixelRatio: 2, camera: {zoomLimits: [.1, 8],
+          initial: {center: [16, 16], zoom: 8, rotation: 0}}});
+      mounts.push({host, viewer});
+      return viewer;
+    }
+    function edgeWidth(viewer) {
+      const frame = viewer.diagnostics.frameCanvas;
+      const canvas = document.createElement('canvas');
+      canvas.width = frame.width;
+      canvas.height = frame.height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(frame, 0, 0);
+      const line = ctx.getImageData(0, canvas.height / 2, canvas.width, 1).data;
+      const background = line[0], foreground = line[canvas.width * 2];
+      if (background - foreground < 100) throw new Error('Expected a blue icon on the background');
+      let width = 0;
+      for (let i = 0; i < line.length; i += 4) if (line[i] > foreground + 16 && line[i] < background - 16) width++;
+      return width;
+    }
+    try {
+      const shared = mount(true), original = mount(false);
+      await Promise.all([shared.ready, original.ready]);
+      const limit = performance.now() + 5000;
+      while (!shared.diagnostics.imageAtlas().regions || !original.diagnostics.snapshot().assets[0]?.ready) {
+        if (performance.now() >= limit) throw new Error('SVG density test did not load images');
+        await next();
+      }
+      await next();
+      const before = shared.diagnostics.imageAtlas();
+      const nativeWidth = edgeWidth(original), enlargedWidth = edgeWidth(shared);
+      if (before.pages !== 1 || before.regions !== 1 || before.svgRasters !== 1 ||
+          !(nativeWidth > enlargedWidth && enlargedWidth > 0)) {
+        throw new Error('Expected one shared raster with a sharper edge: ' + JSON.stringify({before, nativeWidth, enlargedWidth}));
+      }
+      for (const zoom of [.1, 8, .1, 8]) {
+        shared.camera.setState({center: [16, 16], zoom, rotation: 0}, {animate: false});
+        await next();
+        const current = shared.diagnostics.imageAtlas();
+        if (current.uploads !== before.uploads || current.svgRasters !== before.svgRasters ||
+            shared.camera.getState().zoom !== zoom) throw new Error('Camera motion changed the SVG raster');
+      }
+      return {nativeWidth, enlargedWidth, atlasUploads: before.uploads};
+    } finally {
+      for (const {host, viewer} of mounts) {
+        viewer.dispose();
+        host.remove();
+      }
     }
   });
 }

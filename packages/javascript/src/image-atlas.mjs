@@ -7,11 +7,35 @@ const maxPending = 32;
 const maxCopiesPerFrame = 8;
 // Tile origins and gutters protect bilinear samples through mip level 4.
 const gutter = 16;
+const maxSvgRasterSize = 144;
+const targetScreenPixelsPerTexel = 4;
 const pageBytes = pageSize * pageSize * 4;
 const mipmappedPageBytes = (pageBytes - 1) / 3 * 4;
 
 function alignedTileSize(size) {
   return Math.ceil(size / gutter) * gutter + gutter * 2;
+}
+
+function greatestCommonDivisor(a, b) {
+  while (b) [a, b] = [b, a % b];
+  return a;
+}
+
+export function svgRasterSize(width, height, frame, pixelRatio, [minZoom, maxZoom]) {
+  if (Math.max(width, height) >= maxSvgRasterSize) return;
+  const units = greatestCommonDivisor(width, height);
+  const unitWidth = width / units, unitHeight = height / units;
+  const frameWidth = frame.width / unitWidth, frameHeight = frame.height / unitHeight;
+  const desired = Math.max(frameWidth, frameHeight) * pixelRatio * maxZoom / targetScreenPixelsPerTexel;
+  if (desired <= units) return;
+  const limit = maxSvgRasterSize / Math.max(unitWidth, unitHeight);
+  const smallest = Math.min(frameWidth, frameHeight) * pixelRatio * minZoom;
+  // Keep the exact SVG aspect ratio and use dimensions aligned to a safe mip level.
+  for (let mip = gutter; mip >= 1; mip /= 2) {
+    const maximum = Math.floor(Math.min(smallest * mip, limit) / mip) * mip;
+    const count = Math.min(maximum, Math.ceil(desired / mip) * mip);
+    if (count > units) return {width: unitWidth * count, height: unitHeight * count};
+  }
 }
 
 function createPage() {
@@ -101,26 +125,36 @@ function stageImage(canvas, image, width, height, tileWidth, tileHeight) {
   }
 }
 
-export function createImageAtlas(upload, request) {
+export function createImageAtlas(upload, request, pixelRatio, zoomRange) {
   const pages = [];
   const regions = new Map();
-  const queue = new Set();
+  const queue = new Map();
+  const svgSources = new WeakSet();
   const unavailable = new WeakSet();
   const fullAt = new WeakMap();
   const retired = [];
   let capacityVersion = 0;
-  let scratch;
+  let scratch, svgScratch;
   let closed = false;
-  let uploads = 0;
+  let uploads = 0, svgRasters = 0;
   let staged;
 
-  function enqueue(source) {
-    if (closed || !source || regions.has(source) || queue.has(source) ||
-        unavailable.has(source) || fullAt.get(source) === capacityVersion || queue.size === maxPending) return;
+  function enqueue(source, scale) {
+    if (closed || !source || regions.has(source) || unavailable.has(source) ||
+        fullAt.get(source) === capacityVersion) return;
     if (staged?.additions.has(source)) {
       staged.active.add(source);
       return;
     }
+    const frame = queue.get(source);
+    if (frame !== undefined) {
+      if (frame) {
+        frame.width = Math.min(frame.width, scale.x);
+        frame.height = Math.min(frame.height, Math.abs(scale.y));
+      }
+      return;
+    }
+    if (queue.size === maxPending) return;
     const image = source.image;
     const width = image?.naturalWidth;
     const height = image?.naturalHeight;
@@ -128,7 +162,7 @@ export function createImageAtlas(upload, request) {
         width < 1 || height < 1 || width !== image.width || height !== image.height ||
         width > maxImageSize || height > maxImageSize || source.colorSpace !== SRGBColorSpace ||
         !source.flipY || source.premultiplyAlpha) return;
-    queue.add(source);
+    queue.set(source, svgSources.has(source) ? {width: scale.x, height: Math.abs(scale.y)} : null);
   }
 
   function finishUpload() {
@@ -169,11 +203,16 @@ export function createImageAtlas(upload, request) {
     let changedPage;
     const additions = new Map();
     let attempts = 0;
-    for (const source of queue) {
+    const range = zoomRange();
+    for (const [source, frame] of queue) {
       if (attempts === maxCopiesPerFrame) break;
       const image = source.image;
-      const width = image.naturalWidth;
-      const height = image.naturalHeight;
+      let width = image.naturalWidth, height = image.naturalHeight;
+      let raster = frame && svgRasterSize(width, height, frame, pixelRatio, range);
+      if (raster && pages.length && !pages.some(page =>
+        findFit(page, alignedTileSize(raster.width), alignedTileSize(raster.height)) >= 0) &&
+        pages.some(page => findFit(page, alignedTileSize(width), alignedTileSize(height)) >= 0)) raster = undefined;
+      if (raster) ({width, height} = raster);
       const tileWidth = alignedTileSize(width);
       const tileHeight = alignedTileSize(height);
       let page = changedPage ?? pages.find(candidate => findFit(candidate, tileWidth, tileHeight) >= 0);
@@ -191,10 +230,20 @@ export function createImageAtlas(upload, request) {
       attempts++;
       queue.delete(source);
       scratch ??= document.createElement('canvas');
-      if (!stageImage(scratch, image, width, height, tileWidth, tileHeight)) {
+      if (raster && !stageSvg(image, width, height)) {
+        // Retry the original image through the same bounded queue.
+        queue.set(source, null);
+        continue;
+      }
+      if (!stageImage(scratch, raster ? svgScratch : image, width, height, tileWidth, tileHeight)) {
+        if (raster) {
+          queue.set(source, null);
+          continue;
+        }
         unavailable.add(source);
         continue;
       }
+      if (raster) svgRasters++;
       if (!page) {
         page = createPage();
         if (!page) {
@@ -251,8 +300,23 @@ export function createImageAtlas(upload, request) {
     return [];
   }
 
+  function stageSvg(image, width, height) {
+    svgScratch ??= document.createElement('canvas');
+    svgScratch.width = width;
+    svgScratch.height = height;
+    try {
+      const context = svgScratch.getContext('2d', {colorSpace: 'srgb'});
+      if (!context) return false;
+      context.drawImage(image, 0, 0, width, height);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   return {
     enqueue, prepare,
+    markSvg(source) { svgSources.add(source); },
     get(source) { return regions.get(source)?.uv; },
     get pending() { return staged ? staged.valid !== undefined : queue.size > 0; },
     releaseRetired() {
@@ -277,7 +341,7 @@ export function createImageAtlas(upload, request) {
     },
     stats() {
       const textures = pages.filter(page => page.texture).length + retired.length + (staged ? 1 : 0);
-      return {pages: pages.length, regions: regions.size, pending: queue.size + (staged?.active.size ?? 0), uploads,
+      return {pages: pages.length, regions: regions.size, pending: queue.size + (staged?.active.size ?? 0), uploads, svgRasters,
         gpuBytes: textures * mipmappedPageBytes, uploadBytes: uploads * pageBytes};
     },
     dispose() {
@@ -292,7 +356,8 @@ export function createImageAtlas(upload, request) {
       for (const page of pages) closePage(page);
       pages.length = 0;
       if (scratch) scratch.width = scratch.height = 0;
-      scratch = undefined;
+      if (svgScratch) svgScratch.width = svgScratch.height = 0;
+      scratch = svgScratch = undefined;
     },
   };
 }

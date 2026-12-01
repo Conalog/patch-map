@@ -498,6 +498,7 @@ export function createViewport(options = {}, {bounds, request, alive}) {
 
   return {
     pending, camera, onSettled,
+    zoomRange: () => [minZoom, maxZoom],
     get wheelActivationModifier() { check(); return activationModifier; },
     dragPanBy: delta => panBy(delta, undefined, true),
     wheelZoomBy: (factor, anchor) => zoomBy(factor, anchor, undefined, true),

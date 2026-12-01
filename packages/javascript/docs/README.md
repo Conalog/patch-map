@@ -684,6 +684,12 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
   by multiple elements. Each instance keeps its original paint position, source colors, alpha and highlight.
   Toggling a repeated icon updates its instance slot. Other visible images
   and labels with separate textures interrupt the run at their paint position.
+  The atlas can rasterize small SVG URL and SVG data URL sources at a higher
+  resolution once per resident image. It uses the visible image frames at
+  admission, the viewer pixel ratio and the camera range to choose a size with
+  enough room for safe minification. The existing page and copy limits apply.
+  Zooming reuses the uploaded raster. Images outside the atlas use their
+  ordinary source texture.
   Blocks using the same label texture share one mixed material. Each run stores
   its five instance attributes in one interleaved buffer and uploads the changed
   range once. Offscreen labels release their references and

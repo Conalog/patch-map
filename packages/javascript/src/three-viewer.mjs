@@ -11,7 +11,7 @@ import {createGlyphAtlas} from './glyph-atlas.mjs';
 import {createImageAtlas} from './image-atlas.mjs';
 import {defaultTextFont, loadDefaultFont} from './default-font.mjs';
 import {layoutTextFrame, resolveTextPolicy, textLayout, usesAutoTextFrame} from './text-layout.mjs';
-import {isImageReference} from './image-source.mjs';
+import {isImageReference, isSvgSource} from './image-source.mjs';
 import {drawBackend, openBackend, uploadAtlasTexture} from './three-backend.mjs';
 import {createSelectionModel} from './selection-model.mjs';
 import {createSelectionPicker} from './selection-picking.mjs';
@@ -133,7 +133,9 @@ export function mountViewer(container, options = {}, diagnostics) {
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera(0, 1, 0, 1, -100, 100);
   const plane = new THREE.PlaneGeometry(1, 1);
-  const imageAtlas = useImageAtlas ? createImageAtlas(texture => uploadAtlasTexture(renderer, texture), request) : undefined;
+  const imageAtlas = useImageAtlas
+    ? createImageAtlas(texture => uploadAtlasTexture(renderer, texture), request, pixelRatio, viewport.zoomRange)
+    : undefined;
   const batches = createOrderedBatches(plane, imageAtlas, pixelRatio);
   const assets = core.assets();
   const images = new Map();
@@ -313,6 +315,7 @@ export function mountViewer(container, options = {}, diagnostics) {
       }
       image.texture = new THREE.TextureLoader().load(source, () => complete(false), undefined, () => complete(true));
       image.texture.colorSpace = THREE.SRGBColorSpace;
+      if (imageAtlas && isSvgSource(source)) imageAtlas.markSvg(image.texture);
       images.set(key, image);
     }
     const image = images.get(key);

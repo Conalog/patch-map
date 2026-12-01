@@ -247,7 +247,7 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
       const map = source.material.map ?? null;
       const visible = Boolean(map && isVisible(source));
       if (imageAtlas) {
-        if (visible) imageAtlas.enqueue(map);
+        if (visible) imageAtlas.enqueue(map, source.scale);
         const previous = entry.visibleImage;
         entry.visibleImage = visible ? map : null;
         if (previous !== entry.visibleImage) {
