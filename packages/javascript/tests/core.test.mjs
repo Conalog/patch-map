@@ -7,7 +7,7 @@ test('rectangle, text and image alpha accept fixed numeric alpha', () => {
   const kinds = ['rect', 'text', 'image'];
   function read(fields) {
     const elements = kinds.map(kind => ({id: kind, kind, ...fields, ...(kind === 'image' ? {asset: 'icon'} : {})}));
-    const source = {schemaVersion: 1, structure: [
+    const source = {structure: [
 {kind:'object', id:'labels', placement:{x: 0, y: 0}, bounds:{width: 20, height: 20}}
 ], appearance: {
       assets: {icon: {source: '/icon.svg'}},
@@ -326,7 +326,7 @@ test('a renderer plus service observer accepts 9336 element patches once without
 });
 
 test('inset sides merge across named, scene, cell and tree overrides', () => {
-  const doc = {schemaVersion: 1, structure: [
+  const doc = {structure: [
     {kind: 'grid', id: 'g', placement: {x: 0, y: 0}, cellBounds: {width: 40, height: 80},
       rows: 1, columns: 3, gap: {x: 0, y: 0}},
   ], appearance: {
@@ -355,7 +355,7 @@ test('inset sides merge across named, scene, cell and tree overrides', () => {
 });
 
 test('direct image URLs are admitted and retired image references are rejected', () => {
-  const source = asset => ({schemaVersion: 1, structure: [
+  const source = asset => ({structure: [
 {kind:'object', id:'icons', placement:{x: 0, y: 0}, bounds:{width: 20, height: 20}}
 ], appearance: {
     layoutView: {scene: [{ref:'icons', interactive:false, elements: [{id: 'icon', kind: 'image', asset}]}]},

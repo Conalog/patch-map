@@ -97,7 +97,7 @@ export function createViewer(container, options) {
 
 export function mountViewer(container, options = {}, diagnostics) {
   const {
-    schemaVersion, structure, appearance, metadata,
+    structure, appearance, metadata,
     ariaLabel, selectionOutlineColor = '#ef6c00',
     pixelRatio = Math.min(devicePixelRatio, 2), backend = 'auto',
   } = options;
@@ -108,7 +108,7 @@ export function mountViewer(container, options = {}, diagnostics) {
   }
   const interaction = selectionInteraction(options.interaction);
   const core = createDocumentCore({
-    schemaVersion, structure, appearance,
+    structure, appearance,
     ...(metadata === undefined ? {} : {metadata}),
   }, options.view ?? 'layoutView', measureText, options.palette);
   let viewDirty = true;

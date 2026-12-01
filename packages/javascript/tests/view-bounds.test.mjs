@@ -8,7 +8,7 @@ const fixture = () => JSON.parse(readFileSync(new URL('../examples/storage-v1.js
 const body = {elements: [{id: 'body', kind: 'rect', fill: '#123456'}]};
 const rectangle = (id, x, y, width, height, extra = {}) => ({kind: 'object', id,
   placement: {x, y, ...extra}, bounds: {width, height}});
-const document = (structure, scene) => ({schemaVersion: 1, structure,
+const document = (structure, scene) => ({structure,
   appearance: {definitions: {body, wire: {kind: 'line'}}, layoutView: {scene}}});
 function close(actual, expected) {
   assert.ok(actual);

@@ -31,7 +31,7 @@ export async function verifyOffscreenRetention(page) {
     try {
       viewer = createDiagnosticViewer(host, {
         backend: window.patchmapBackend, pixelRatio: 1,
-        schemaVersion: 1, structure: ['a', 'b'].map((id, i) =>
+        structure: ['a', 'b'].map((id, i) =>
           ({kind: 'object', id, placement: {x: i * 50, y: 0}, bounds: {width: 40, height: 40}})),
         appearance: {definitions: {label: {elements: [{id: 'title', kind: 'text', text: ''}]}},
           layoutView: {scene: ['a', 'b'].map(ref => ({ref, definition: 'label'}))}},

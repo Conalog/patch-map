@@ -30,7 +30,7 @@ export async function verifyLineStrokes(page) {
     structure.push({id:'marker',kind:'object',placement:{x:325,y:42},bounds:{width:10,height:10}});
     scene.push({ref:'marker',elements:[{id:'body',kind:'rect',fill:'#1ac378'}]});
     const viewer = createDiagnosticViewer(host, {
-      schemaVersion:1,structure,appearance:{layoutView:{scene}},
+      structure,appearance:{layoutView:{scene}},
       backend:window.patchmapBackend, capture:true, pixelRatio:1, initialCamera:{pan:{x:0,y:0},zoom:1},
     });
     const canvas = document.createElement('canvas');

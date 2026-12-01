@@ -12,7 +12,7 @@ export async function verifyViewerListenerFailures(page) {
     const scene = structure.map(({id}) => ({ref: id, interactive: id !== 'decoration',
       elements: [{id: 'body', kind: 'rect', fill: '#0055ff'}]}));
     const viewer = createViewer(host, {backend: window.patchmapBackend, pixelRatio: 1,
-      schemaVersion: 1, structure, appearance: {layoutView: {scene}}});
+      structure, appearance: {layoutView: {scene}}});
     window.listenerBoundary = {host, viewer};
     await viewer.ready;
   });

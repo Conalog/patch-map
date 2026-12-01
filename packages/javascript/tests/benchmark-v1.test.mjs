@@ -14,7 +14,7 @@ import {layout} from '../src/element-geometry.mjs';
 import {preparePanelStates} from '../tools/benchmark-panel-states.mjs';
 
 function storedFixture() {
-  return {document:{schemaVersion:1,structure:[
+  return {document:{structure:[
     {kind:'grid',id:'G',rows:2,columns:3,filledCells:[[0,0],[1,2]],placement:{x:10,y:20},cellBounds:{width:40,height:80},gap:{x:4,y:4}},
     {kind:'object',id:'I',placement:null},
     {kind:'connection',id:'S',links:[{source:'G.0.0',target:'G.1.2'}]},

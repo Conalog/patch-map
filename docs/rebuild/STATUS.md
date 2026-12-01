@@ -34,7 +34,7 @@ D46에서 인라인 `definition` 래퍼를 제거했다. 공유 참조는 문자
 
 ## 뷰어 인터페이스 구현
 
-D67에 따라 `createViewer(host, {schemaVersion, structure, appearance, ...options})`로 연다. 조회에서 받은 세 필드를 같은 수준으로 전달하며 실행 옵션을 함께 지정한다. [현재 호출](../../packages/javascript/docs/README.md#open-a-stored-document)
+D67·D70에 따라 `createViewer(host, {structure, appearance, ...options})`로 연다. 조회에서 받은 두 필드를 같은 수준으로 전달하며 실행 옵션을 함께 지정한다. [현재 호출](../../packages/javascript/docs/README.md#open-a-stored-document)
 
 D39에서 공개 진입점을 정리했다. 패키지 루트는 `createViewer`, `/headless`는 읽기 전용 `createStructure`를 제공한다. 기존 blueprint는 `/convert`의 `convertBlueprint`로 초기값을 포함하는 v1 문서를 만든 뒤 뷰어에 전달한다. 열린 뷰에서 위치·크기·가시성·요소 속성을 바꾸려면 `viewer.objects`를 사용한다. [헤드리스 조회 예제](../../packages/javascript/docs/README.md#headless-structure-queries)
 

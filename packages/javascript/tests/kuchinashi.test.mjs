@@ -84,7 +84,7 @@ test('CLI emits only v1 documents, external inputs and a reproducible asset mani
     assert.deepEqual((await readdir(output)).sort(),['assets','full-v1-initial.json','full-v1.json','manifest-v1.json','sample-v1-initial.json','sample-v1.json']);
     const document=JSON.parse(await readFile(path.join(output,'full-v1.json'),'utf8'));
     const manifest=JSON.parse(await readFile(path.join(output,'manifest-v1.json'),'utf8'));
-    assert.equal(document.schemaVersion,1);
+    assert.deepEqual(Object.keys(document).sort(), ['appearance', 'structure']);
     assert.equal(Object.hasOwn(document,'initial'),false);
     assert.deepEqual(manifest.palette,resources.colors);
     assert.equal(manifest.assets[0].url,image);

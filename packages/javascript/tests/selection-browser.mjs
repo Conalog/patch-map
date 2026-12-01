@@ -6,7 +6,7 @@ export async function verifyTreeSelectionOutlines(page) {
     const host = document.body.appendChild(document.createElement('div'));
     host.style.cssText = 'width:140px;height:150px';
     const shared = 'grid.0.0';
-    const documentV1 = {schemaVersion: 1, structure: [
+    const documentV1 = {structure: [
       {kind: 'grid', id: 'grid', rows: 1, columns: 3, placement: {x: 0, y: 0},
         cellBounds: {width: 24, height: 14}, gap: {x: 0, y: 0}},
       {kind: 'connection', id: 'first', links: [{source: shared, target: 'grid.0.1'}]},
@@ -54,7 +54,7 @@ export async function verifySelectionStroke(page) {
     const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const host = document.body.appendChild(document.createElement('div'));
     host.style.cssText = 'width:160px;height:120px';
-    const documentV1 = {schemaVersion: 1, structure: [
+    const documentV1 = {structure: [
       {kind: 'grid', id: 'grid', rows: 1, columns: 2, placement: {x: 0, y: 0},
         cellBounds: {width: 80, height: 40}, gap: {x: 4, y: 0}},
     ], appearance: {definitions: {panel: {elements: [
@@ -112,7 +112,7 @@ export async function verifySelectionGestures(page) {
     const host = document.body.appendChild(document.createElement('div'));
     host.style.cssText = 'position:fixed;left:0;top:0;width:320px;height:190px;z-index:100000';
     host.tabIndex = 0;
-    const documentV1 = {schemaVersion: 1, structure: [
+    const documentV1 = {structure: [
       {kind: 'grid', id: 'roof', rows: 2, columns: 4, emptyCells: [[0, 1]],
         placement: {x: 20, y: 30}, cellBounds: {width: 30, height: 30}, gap: {x: 10, y: 20}},
       ...['bottom', 'top', 'cover', 'hidden'].map(id => ({kind: 'object', id,

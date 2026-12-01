@@ -26,7 +26,7 @@ const protocol = JSON.parse(protocolBytes);
 const parsedInput = JSON.parse(inputBytes);
 const initialBytes = await readFile(args.initial);
 const initial = JSON.parse(initialBytes);
-if (parsedInput?.schemaVersion !== 1 || !Array.isArray(parsedInput.structure) || !Array.isArray(initial)) {
+if (!Array.isArray(parsedInput?.structure) || !Array.isArray(initial)) {
   throw new Error('Benchmark requires a storage v1 document and --initial FILE with an external update array');
 }
 const input = {document: parsedInput, initial};

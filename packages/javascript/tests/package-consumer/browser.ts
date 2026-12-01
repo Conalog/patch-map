@@ -12,7 +12,6 @@ function imageUrl(name: string) {
 }
 
 const document = {
-  schemaVersion: 1,
   structure: [{kind: 'object', id: 'panel', placement: {x: 0, y: 0}, bounds: {width: 12, height: 24}}],
   appearance: {
     palette: {primary: {base: '#bbbbbb'}},

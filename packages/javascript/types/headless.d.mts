@@ -71,7 +71,6 @@ export interface StoredPolyline extends StructureIdentity {
 export type StoredStructure = StoredObject | StoredGrid | StoredConnection | StoredHierarchy | StoredPolyline;
 
 export interface StructureDocument {
-  schemaVersion: 1;
   structure: readonly StoredStructure[];
   metadata?: Record<string, unknown>;
 }

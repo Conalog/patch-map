@@ -37,7 +37,7 @@ export async function verifyOrderedImages(page) {
       const host = document.body.appendChild(document.createElement('div'));
       host.style.cssText = 'position:fixed;left:0;top:0;width:320px;height:120px';
       const unit = {host, draws: 0, pending: 0};
-      unit.viewer = createDiagnosticViewer(host, {schemaVersion: 1, structure: objects,
+      unit.viewer = createDiagnosticViewer(host, {structure: objects,
         appearance: {assets, palette: {primary: {base: '#0c73bf'}}, layoutView: {scene}, definitions},
         backend: window.patchmapBackend, capture: true, pixelRatio: 1, imageAtlas: shared,
         camera: {zoomLimits: [.1, 2]},
@@ -152,7 +152,7 @@ export async function verifySvgDensity(page) {
       '<path d="M12.3 8h19v32h-19z" fill="#1077bd"/></svg>');
     const structure = [0, 1].map(index => ({kind: 'object', id: `icon-${index}`,
       placement: {x: index * 48, y: 0}, bounds: {width: 32, height: 32}}));
-    const map = {schemaVersion: 1, structure, appearance: {
+    const map = {structure, appearance: {
       definitions: {icon: {elements: [{id: 'icon', kind: 'image', asset: svg}]}},
       layoutView: {scene: structure.map(({id}) => ({ref: id, definition: 'icon'}))},
     }};

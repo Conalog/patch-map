@@ -168,11 +168,11 @@ export async function verifyGlyphLabels(page) {
         const options = {backend: window.patchmapBackend, capture: true, pixelRatio,
           initialCamera: {pan: {x: 20, y: 20}, zoom: 1}};
         viewer = createDiagnosticViewer(hosts[0], {...options,
-          schemaVersion: 1, structure, appearance: {definitions: {label: {elements: [base,
+          structure, appearance: {definitions: {label: {elements: [base,
             {id: 'title', kind: 'text', text: "", fill: color, ...(fit ? {font: {size: 'contain'}} : {}),
               ...(align ? {align} : {}), frame}, tail]}}, layoutView: {scene}}});
         viewer.on('click', event => picked.push(event.objectId));
-        reference = createDiagnosticViewer(hosts[1], {...options, imageAtlas: false, schemaVersion: 1, structure, appearance: {assets,
+        reference = createDiagnosticViewer(hosts[1], {...options, imageAtlas: false, structure, appearance: {assets,
           definitions: {label: {elements: [base, ...words.map((_, i) => ({id: `image${i}`, kind: 'image',
             asset: String(i), frame, visible:false})), tail]}}, layoutView: {scene}}});
         for (const unit of [viewer, reference]) unit.objects.update('B', {visible: false});
@@ -318,8 +318,7 @@ async function verifyTextAlignmentCache(page) {
     let viewer;
     try {
       viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, capture: true, pixelRatio: 1,
-        initialCamera: {pan: {x: 20, y: 20}, zoom: 1}, schemaVersion: 1,
-          structure: ids.map((id, index) => ({kind: 'object', id, placement: {x: index * 150, y: 0},
+        initialCamera: {pan: {x: 20, y: 20}, zoom: 1}, structure: ids.map((id, index) => ({kind: 'object', id, placement: {x: index * 150, y: 0},
             bounds: {width: 100, height: 64}})),
           appearance: {layoutView: {scene: ids.map(ref => ({ref, elements: [
             {id: 'text', kind: 'text', font: {size: 'contain'}, text: "", fill: '#123456',

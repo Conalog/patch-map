@@ -23,8 +23,7 @@ export async function verifyElementOpacity(page) {
     ];
     const elements = entries.map((entry, index) => ({...entry, alpha: 1,
       frame: {width: 50, height: 56, x: index * 55 + 2, anchor: 'none'}}));
-    const documentInput = {schemaVersion: 1,
-      structure: [
+    const documentInput = {structure: [
         {id: 'owner', kind: 'object', placement: {x: 0, y: 0}, bounds: {width, height: 56}},
         {id: 'line', kind: 'polyline', points: [[4, 65], [496, 65]]},
       ],

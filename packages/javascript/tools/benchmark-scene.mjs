@@ -1,5 +1,5 @@
 function requireFixture(fixture) {
-  if (fixture?.document?.schemaVersion !== 1 || !Array.isArray(fixture.document.structure) || !Array.isArray(fixture.initial)) {
+  if (!Array.isArray(fixture?.document?.structure) || !Array.isArray(fixture.initial)) {
     throw new Error('Benchmark requires a storage v1 document and external initial update array');
   }
 }

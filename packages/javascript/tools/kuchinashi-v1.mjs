@@ -58,7 +58,7 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
   const source = records.filter(record => !subset || subset.has(record.id));
   const colors = resources.colors ?? {};
   const images = resources.images ?? {};
-  const document = {schemaVersion: 1, structure: [], appearance: {
+  const document = {structure: [], appearance: {
     assets: Object.create(null), definitions: Object.create(null), layoutView: {scene: []},
     treeView: {direction: 'left-to-right', defaultNode: {definition: 'treeNode', size: {width: 112, height: 48}}, roots: [], nodes: []},
   }};

@@ -102,11 +102,11 @@ export async function verifyViewHighlight(page) {
           {ref: 'decoration', kind: 'line', color: '#ff00ff', width: 4}]}});
       const changes = ids.map(objectId => ({objectId, elements:[{id:"bar",frame:{heightFraction:1},fill:'#ff0000'},{id:"number",text:'12.5'},{id:"korean",text:'발전량'}]}));
       const selections = [], hovers = [];
-      const viewer = mount({schemaVersion: 1, structure, appearance: appearance({})});
+      const viewer = mount({structure, appearance: appearance({})});
       viewer.on('click', event => selections.push(event.objectId));
       viewer.on('hover', event => hovers.push(event.objectId));
       viewer.on('selectionchange', event => selections.push(event.source));
-      const reference = mount({schemaVersion: 1, structure, appearance: appearance({B: .32, C: .32, D: .32})});
+      const reference = mount({structure, appearance: appearance({B: .32, C: .32, D: .32})});
       for (const v of [viewer, reference]) v.objects.updateMany(changes);
       const input = ['A'];
       viewer.highlight.set(input, {dimMultiplier: .32});
@@ -192,7 +192,7 @@ export async function verifyViewHighlight(page) {
       reference.objects.updateMany(latest); advance();
       compare(viewer, reference, 'visibility and LOD reentry must retain current alpha');
       viewer.highlight.clear();
-      const undimmed = mount({schemaVersion: 1, structure, appearance: appearance({})});
+      const undimmed = mount({structure, appearance: appearance({})});
       undimmed.objects.updateMany([...changes, ...latest]);
       await initialize(undimmed); advance();
       // All instances use the already resolved image source, but await its independent load.
@@ -215,7 +215,7 @@ export async function verifyViewHighlight(page) {
         selectionStroke: true, linesAndDecorations: true, visibilityAndLod: true, latestInputsAndClear: true};
 
       const shared = 'grid.0.0';
-      const documentV1 = {schemaVersion: 1, structure: [
+      const documentV1 = {structure: [
         {kind: 'grid', id: 'grid', rows: 1, columns: 3, placement: {x: 8, y: 8},
           cellBounds: {width: 24, height: 14}, gap: {x: 6, y: 0}},
         {kind: 'connection', id: 'first', links: [{source: shared, target: 'grid.0.1'}]},
@@ -273,7 +273,7 @@ export async function verifyLateHighlightImage(page) {
       host.style.cssText = 'position:fixed;left:0;top:0;width:80px;height:80px';
       const viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, capture: true, pixelRatio: 1,
         initialCamera: {pan: {x: 0, y: 0}, zoom: 1},
-        schemaVersion: 1, structure: [{kind: 'object', id: 'image', placement: {x: 20, y: 20}, bounds: {width: 30, height: 30}}],
+        structure: [{kind: 'object', id: 'image', placement: {x: 20, y: 20}, bounds: {width: 30, height: 30}}],
         appearance: {assets: {icon: {source: url}}, definitions: {icon: {elements: [{id: 'image', kind: 'image', asset: 'icon'}]}},
           layoutView: {scene: [{ref: 'image', definition: 'icon'}]}}});
       window.lateHighlight = {viewer, host};

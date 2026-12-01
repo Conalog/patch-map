@@ -4,7 +4,7 @@ import {createDocumentCore} from '../src/core.mjs';
 import {canInterpolateHeightOnGpu, gpuHeightProgress} from '../src/height-motion.mjs';
 
 function fixture() {
-  return {schemaVersion: 1, structure: [
+  return {structure: [
     {kind: 'grid', id: 'roof', placement: {x: 0, y: 0}, rows: 1, columns: 2,
       cellBounds: {width: 40, height: 80}},
   ], appearance: {
@@ -214,7 +214,7 @@ test('clearing an unauthored nested style restores its field default', () => {
 
 
 test('runtime decoration style patches preserve the authored frame context constraints', () => {
-  const core=createDocumentCore({schemaVersion:1,structure:[
+  const core=createDocumentCore({structure:[
 {kind:'object', id:'note', placement:{x:0,y:0}}
 ],appearance:{layoutView:{scene:[
     {ref:'note', interactive:false, elements:[{id:'content', kind:'text', text:'Area'}]},
@@ -292,7 +292,7 @@ test('image tint resolves authored palette colors and resets independently of th
 });
 
 test('a natural-size structural text accepts bounds and dependent font updates atomically', () => {
-  const core=createDocumentCore({schemaVersion:1,structure:[{kind:'object',id:'title',placement:{x:0,y:0}}],appearance:{layoutView:{scene:[
+  const core=createDocumentCore({structure:[{kind:'object',id:'title',placement:{x:0,y:0}}],appearance:{layoutView:{scene:[
     {ref:'title',elements:[{id:'text',kind:'text',text:'Area'}]},
   ]}}});
   try {
@@ -303,7 +303,7 @@ test('a natural-size structural text accepts bounds and dependent font updates a
 });
 
 test('asset-less shared image layouts require a source on every bound image and retain per-object null resets', () => {
-  const doc={schemaVersion:1,structure:[{kind:'object',id:'a',placement:{x:0,y:0},bounds:{width:20,height:20}}],appearance:{
+  const doc={structure:[{kind:'object',id:'a',placement:{x:0,y:0},bounds:{width:20,height:20}}],appearance:{
     definitions:{equipment:{elements:[{id:'icon',kind:'image'}]}},layoutView:{scene:[
       {ref:'a',definition:'equipment',overrides:{elements:[{id:'icon',asset:'/authored.svg'}]}},
     ]},

@@ -43,7 +43,7 @@ export async function verifyGlyphResources(page) {
     try {
       viewer = createDiagnosticViewer(host, {
         backend: window.patchmapBackend, pixelRatio: 1, onFrame: f => { pending = f.pending; },
-        schemaVersion: 1, structure: ids.map(id => ({kind: 'object', id, placement: {x: 0, y: 0}, bounds: {width: 420, height: 100}})),
+        structure: ids.map(id => ({kind: 'object', id, placement: {x: 0, y: 0}, bounds: {width: 420, height: 100}})),
         appearance: {definitions: {panel: {elements: [
           {id: 'text', kind: 'text', font: {size: 'contain'}, text: "", fill: '#10243b'},
         ]}}, layoutView: {scene: ids.map(ref => ({ref, definition: 'panel'}))}},

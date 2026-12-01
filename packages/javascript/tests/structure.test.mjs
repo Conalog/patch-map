@@ -70,18 +70,18 @@ test('viewer and headless package entries expose their v1 factories', async () =
   assert.deepEqual(Object.keys(headless), ['createStructure']);
   await assert.rejects(import('@conalog/patch-map/core'), {code: 'ERR_PACKAGE_PATH_NOT_EXPORTED'});
   const host = {appendChild: () => assert.fail('a rejected document mounted a canvas')};
-  const unversioned = {structure: {objects: []}, appearance: {scene: []}};
+  const invalidStorage = {structure: {objects: []}, appearance: {scene: []}};
   const document = fixture();
-  for (const options of [unversioned, {document}, {...unversioned, schemaVersion: 2}]) {
-    assert.throws(() => root.createViewer(host, {...options, pixelRatio: 1}), /UNSUPPORTED_SCHEMA_VERSION/);
+  for (const options of [invalidStorage, {document}, {}]) {
+    assert.throws(() => root.createViewer(host, {...options, pixelRatio: 1}), /STRUCTURE_ARRAY_REQUIRED/);
   }
-  for (const invalid of [
-    undefined, null, {}, {structure: []}, {schemaVersion: 0, structure: []},
-    {schemaVersion: 2, structure: []}, {schemaVersion: '1', structure: []},
-    {schemaVersion: 1.5, structure: []}, document.structure,
-  ]) {
-    assert.throws(() => createStructure(invalid), /UNSUPPORTED_SCHEMA_VERSION/);
+  for (const invalid of [undefined, null, document.structure]) {
+    assert.throws(() => createStructure(invalid), /STRUCTURE_OBJECT_REQUIRED/);
   }
+  for (const invalid of [{}, {structure: {objects: []}}]) {
+    assert.throws(() => createStructure(invalid), /STRUCTURE_ARRAY_REQUIRED/);
+  }
+  assert.equal(createStructure({structure: []}).get('missing'), undefined);
 });
 
 test('headless reads structure without DOM, Three.js, a view runtime or appearance', () => {
@@ -97,7 +97,7 @@ test('headless reads structure without DOM, Three.js, a view runtime or appearan
     }});
     assert.equal(typeof document, 'undefined');
     const {createStructure} = await import('@conalog/patch-map/headless');
-    const stored = {schemaVersion: 1, structure: [{kind: 'object', id: 'P',
+    const stored = {structure: [{kind: 'object', id: 'P',
       placement: {x: 3, y: 4}, bounds: {width: 10, height: 20}}]};
     assert.equal(createStructure(stored).get('P').placement.x, 3);
     const structure = createStructure({...stored, get appearance() { assert.fail('appearance was read'); }});

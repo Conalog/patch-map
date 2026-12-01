@@ -50,7 +50,7 @@ test('text frame axes inherit, resolve percentages, or fit content independently
 });
 
 test('the v1 reader validates auto axes against resolved object bounds and font policy', () => {
-  const document = {schemaVersion:1, structure:[
+  const document = {structure:[
 {kind:'object', id:'caption', placement:{x:0,y:0}, bounds:{width:15}}
 ], appearance:{definitions:{labels:{elements:[
     {kind:'text', id:'caption', text:'AA BB', wrap:'word', frame:{width:'100%', height:20}},
@@ -80,7 +80,7 @@ test('the v1 reader validates auto axes against resolved object bounds and font 
 });
 
 test('auto frame extents update diagnostic hit and fit without changing structure bounds', () => {
-  const document = {schemaVersion:1, structure:[{kind:'object', id:'panel', placement:{x:0,y:0}, bounds:{width:5,height:5}},
+  const document = {structure:[{kind:'object', id:'panel', placement:{x:0,y:0}, bounds:{width:5,height:5}},
 {kind:'object', id:'note', placement:{x:20,y:16,angle:90}}
 ],
     appearance:{layoutView:{scene:[{ref:'panel', elements:[{kind:'text', id:'label',
@@ -191,7 +191,7 @@ test('each line aligns its own ink to the frame even when another line is clippe
 
 test('the v1 reader admits canonical text options and rejects unsupported fields', () => {
   function read(fields) {
-    const doc = {schemaVersion:1, structure:[{kind:'object',id:'p',placement:{x:0,y:0},bounds:{width:40,height:80}}],
+    const doc = {structure:[{kind:'object',id:'p',placement:{x:0,y:0},bounds:{width:40,height:80}}],
       appearance:{definitions:{d:{elements:[{id:'label',kind:'text',text:'A',...fields}]}},
         layoutView:{scene:[{ref:'p',definition:'d'}]}}};
     const c = createDocumentCore(doc);
@@ -217,7 +217,7 @@ test('the v1 reader admits canonical text options and rejects unsupported fields
 
 
 test('the v1 reader validates stored text literals and input bindings', () => {
-  const doc = {schemaVersion:1, structure:[{kind:'object',id:'p',placement:{x:0,y:0},bounds:{width:40,height:80}}],
+  const doc = {structure:[{kind:'object',id:'p',placement:{x:0,y:0},bounds:{width:40,height:80}}],
     appearance:{definitions:{d:{elements:[{id:'label',kind:'text'}]}},
       layoutView:{scene:[{ref:'p',definition:'d'}]}}};
   const element = doc.appearance.definitions.d.elements[0];

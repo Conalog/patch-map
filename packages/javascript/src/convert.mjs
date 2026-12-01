@@ -168,7 +168,6 @@ export function convertBlueprint(data) {
   const root = Array.isArray(rootSource) ? rootSource : rootSource?.children;
   if (!Array.isArray(root)) throw new TypeError('Expected legacy blueprint children');
   const document = {
-    schemaVersion: 1,
     structure: [],
     appearance: { assets: {}, definitions: {}, layoutView: { scene: [] }, palette: writeColorPalette(defaultBlueprintColors) },
   };

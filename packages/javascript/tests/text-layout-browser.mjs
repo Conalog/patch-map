@@ -49,7 +49,7 @@ export async function verifyTextLayout(page) {
         if (reference) assets[item.id] = {source: png(item, structure[index].bounds)};
         return {ref: item.id, elements: [definition]};
       });
-      return {schemaVersion: 1, structure, appearance: {...(reference ? {assets} : {}), layoutView: {scene}}};
+      return {structure, appearance: {...(reference ? {assets} : {}), layoutView: {scene}}};
     };
     function png(item, bounds) {
       const canvas = document.createElement('canvas');
@@ -199,7 +199,6 @@ export async function verifyAutoTextFrames(page) {
     host.style.cssText = 'position:fixed;left:0;top:0;width:440px;height:200px;z-index:50000';
     const label = {kind:'text', id:'label', text:'', font:{size:16}, fill:'#172331'};
     const documentInput = {
-      schemaVersion:1,
       structure:[
         {id:'panel', kind:'object', placement:{x:20,y:25}, bounds:{width:15,height:10}},
         {id:'offscreen', kind:'object', placement:{x:480,y:25}, bounds:{width:10,height:20}},
@@ -318,8 +317,7 @@ export async function verifyTextPolicyCache(page) {
     let viewer;
     try {
       viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, capture: true, pixelRatio: 1,
-        initialCamera: {pan: {x: 20, y: 20}, zoom: 1}, schemaVersion: 1,
-          structure: policies.map((policy, index) => ({kind: 'object', id: policy.id,
+        initialCamera: {pan: {x: 20, y: 20}, zoom: 1}, structure: policies.map((policy, index) => ({kind: 'object', id: policy.id,
             placement: {x: index * 120, y: 0}, bounds: {width: 100, height: 64}})),
           appearance: {layoutView: {scene: policies.map(({id, ...policy}) => ({ref: id, elements: [
             {id: 'label', kind: 'text', text: '12 34', fill: '#10243b', ...policy},

@@ -49,7 +49,7 @@ await viewer.ready;
 // Call viewer.dispose() when the host unmounts to release remaining subscriptions.
 ```
 
-Pass the required `schemaVersion`, `structure` and `appearance` fields at the top level of the options. Optional document `metadata` can be passed at the same level. The viewer validates the storage fields before mounting and keeps its runtime state independent of the caller’s object.
+Pass the required `structure` and `appearance` fields at the top level of the options. Optional document `metadata` can be passed at the same level. The viewer validates the storage fields before mounting and keeps its runtime state independent of the caller’s object.
 
 Give each host a nonzero size. Use `view: 'treeView'` for a second, independently controlled tree. Each viewer returns `objects`, `structure`, `camera`, `selection`, `interaction`, `highlight`, `on`, `ready` and `dispose`. [Interactive layout example](../examples/storage-v1.html)
 
@@ -305,12 +305,12 @@ viewer.objects.update('inverter-1', {elements: [{id: 'body', alpha: 0.5}]});
 
 ## Headless structure queries
 
-`createStructure(doc)` validates the v1 structure once and returns a read-only query object. Pass a full document or just its `schemaVersion` and `structure`. It reads no appearance and loads no renderer.
+`createStructure(doc)` validates the v1 structure once and returns a read-only query object. Pass a full document or just its `structure`. It reads no appearance and loads no renderer.
 
 ```js
 import {createStructure} from '@conalog/patch-map/headless';
 
-const structure = createStructure({schemaVersion: 1, structure: rows});
+const structure = createStructure({structure: rows});
 const panel = structure.get(panelId);
 const orderedPanelIds = structure.serialMembersOf(stringId);
 ```

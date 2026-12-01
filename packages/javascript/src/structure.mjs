@@ -96,7 +96,7 @@ export function structureQueries({objects, grids, relations, reverseRelations, p
 }
 
 export function createStructure(document) {
-  if (document?.schemaVersion !== 1) throw new Error('UNSUPPORTED_SCHEMA_VERSION');
+  if (!record(document)) throw new Error('STRUCTURE_OBJECT_REQUIRED');
   return structureQueries(admitStoredStructure(document.structure));
 }
 

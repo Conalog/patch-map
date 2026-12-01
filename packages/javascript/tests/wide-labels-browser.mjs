@@ -21,7 +21,7 @@ export async function verifyWideLabels(page) {
         const structure = widths.map((width, i) => ({id: String(i), kind: 'object', bounds: {width, height: 24},
           placement: {angle, x: 110 - anchor * width * Math.cos(radians) + 12 * Math.sin(radians),
             y: i * 48 + 24 - anchor * width * Math.sin(radians) - 12 * Math.cos(radians)}}));
-        const doc = {schemaVersion: 1, structure, appearance: {definitions: {title: {elements: [
+        const doc = {structure, appearance: {definitions: {title: {elements: [
           {id: 'label', kind: 'text', text, font: {size}, align, fill: '#000000'},
         ]}}, layoutView: {scene: structure.map(({id}) => ({ref: id, definition: 'title'}))}}};
         const viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, ...doc, pixelRatio,
@@ -55,7 +55,7 @@ export async function verifyWideLabels(page) {
       // Sample the Canvas actually used to rasterize dense ink on both axes.
       const longLine = '설'.repeat(400);
       const text = Array(100).fill(longLine).join('\n');
-      const doc = {schemaVersion: 1, structure: [{id: 'large', kind: 'object', placement: {x: 0, y: 0},
+      const doc = {structure: [{id: 'large', kind: 'object', placement: {x: 0, y: 0},
         bounds: {width: 6000, height: 1800}}], appearance: {layoutView: {scene: [{ref: 'large', elements: [{id: 'title', kind: 'text', text, font: {size: 14}}]}]}}};
       let stressRaster;
       const fillText = CanvasRenderingContext2D.prototype.fillText;

@@ -54,11 +54,11 @@ if (!label || label.kind !== 'text' || label.id !== 'text' || label.alpha !== .5
     typeof primary !== 'object' || primary.base !== '#0c73bf' ||
     typeof gray !== 'object' || gray.base !== '#D9D9D9' || typeof red !== 'object' || red.base !== '#EF4444' ||
     black !== '#1A1A1A' || white !== '#FFFFFF' ||
-    Object.keys(converted).sort().join(',') !== 'appearance,schemaVersion,structure') {
+    Object.keys(converted).sort().join(',') !== 'appearance,structure') {
   throw new Error('Unexpected text or document from installed converter');
 }
 
-const namedKinds: StructureDocument = {schemaVersion:1,structure:[
+const namedKinds: StructureDocument = {structure:[
   {id:'object',kind:'object',label:'Device',placement:null},
   {id:'grid',kind:'grid',label:'Array',placement:{x:0,y:0},rows:1,columns:1,cellBounds:{width:20,height:40}},
   {id:'connection',kind:'connection',label:'Circuit',links:[{source:'object',target:'grid.0.0'}]},
@@ -67,7 +67,7 @@ const namedKinds: StructureDocument = {schemaVersion:1,structure:[
 if(createStructure(namedKinds).get('hierarchy')?.label!=='Membership')throw Error('Installed structural label missing');
 
 const imageTemplate: ConvertedDocument = {
-  schemaVersion:1,structure:[{id:'device',kind:'object',placement:{x:0,y:0},bounds:{width:40,height:40}}],
+  structure:[{id:'device',kind:'object',placement:{x:0,y:0},bounds:{width:40,height:40}}],
   appearance:{assets:{},palette:converted.appearance.palette,definitions:{equipment:{elements:[{id:'icon',kind:'image'}]}},layoutView:{scene:[
     {ref:'device',definition:'equipment',overrides:{elements:[{id:'icon',asset:'/images/device.svg'}]}},
   ]}},

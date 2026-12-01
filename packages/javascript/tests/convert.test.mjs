@@ -781,7 +781,7 @@ test('fixed inverter image variants preserve layout and switch independently eve
     {type:'icon', source:'cloud_alert', size:12},
   ]}];
   const document = convertBlueprint(input);
-  assert.deepEqual(Object.keys(document).sort(), ['appearance','schemaVersion','structure']);
+  assert.deepEqual(Object.keys(document).sort(), ['appearance','structure']);
   const core = createDocumentCore(document);
   try {
     const values = core.elementValues('device');

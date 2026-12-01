@@ -34,8 +34,6 @@
 import {createViewer} from '@conalog/patch-map';
 
 const viewer = createViewer(document.querySelector('#map'), {
-  document: {
-    schemaVersion: 1,
     structure: [{kind:'grid', id:'roof', rows:1, columns:3, emptyCells:[[0,1]],
       placement:{x:16,y:16}, cellBounds:{width:48,height:80}, gap:{x:8,y:8}}],
     appearance: {
@@ -44,7 +42,6 @@ const viewer = createViewer(document.querySelector('#map'), {
         {cell:[0,2],overrides:{elements:[{id:'body',fill:'#e6bd67'}]}},
       ]}]},
     },
-  },
 });
 viewer.on('click', ({objectId}) => console.log(objectId));
 await viewer.ready;

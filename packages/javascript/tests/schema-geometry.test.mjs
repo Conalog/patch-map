@@ -52,7 +52,7 @@ test('rotated structural bounds and extended element hit retain the owner ID', (
     {id: 'name', kind: 'text', text: 'label', orientation: 'readable', extendHitArea: true,
       font: {size:'contain'}, frame: {x: 50, width: 40, height: 20, heightFraction: 0}},
   ]}}, layoutView: {scene: [{ref: 'panel', definition: 'panel'}]}};
-  const core = createDocumentCore({schemaVersion: 1, structure, appearance});
+  const core = createDocumentCore({structure, appearance});
   try {
     const object = core.object('panel');
     const inside = transformPoint(object, 10, 15);
@@ -80,7 +80,7 @@ test('rotated rectangles keep the pivot of their authored height policy through 
     const appearance = {layoutView: {scene: [{ref: 'panel', elements: [
       {id: 'rect', kind: 'rect', orientation: 'readable', extendHitArea: true, frame},
     ]}]}};
-    const core = createDocumentCore({schemaVersion: 1, structure, appearance});
+    const core = createDocumentCore({structure, appearance});
     try {
       const x = authoredBar ? 10 : 80;
       const originalBounds = core.viewBounds({targets: 'panel'});
@@ -108,7 +108,7 @@ test('missing and cleared bar values leave the body and name independently avail
 });
 
 test('public object reads detach nested attributes and placement from live geometry', () => {
-  const document = {schemaVersion: 1, structure: [{kind: 'object', id: 'P',
+  const document = {structure: [{kind: 'object', id: 'P',
     placement: {x: 20, y: 30}, bounds: {width: 40, height: 50}, attributes: {model: {label: 'original'}}}],
     appearance: {definitions: {panel: {elements: [{id: 'body', kind: 'rect', fill: '#2563eb'}]}},
       layoutView: {scene: [{ref: 'P', definition: 'panel'}]}}};

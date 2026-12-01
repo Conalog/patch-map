@@ -27,7 +27,7 @@ test('v1 import preserves occupancy, source paint order, rotated placement, per-
   const original=structuredClone(source);
   const {document,initial,inventory,losses}=convertKuchinashiV1(source);
   assert.deepEqual(source,original);
-  assert.equal(document.schemaVersion,1);
+  assert.deepEqual(Object.keys(document).sort(), ['appearance', 'structure']);
   assert.deepEqual(document.structure.map(row=>row.kind),['grid','object','connection','hierarchy']);
   const grid=document.structure[0];
   assert.deepEqual([grid.rows,grid.columns,grid.emptyCells],[1,3,[[0,1]]]);

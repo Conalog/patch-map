@@ -25,7 +25,7 @@ export async function verifySchemaGeometry(page) {
       {x:430,y:325,angle:180},
     ];
     const structure=poses.map((placement,i)=>({kind:'object',id:'P'+i,placement,bounds:{width:80,height:100}}));
-    const actualDoc={schemaVersion:1,structure,appearance:{definitions,layoutView:{scene:structure.map(o=>({ref:o.id,definition:'panel'}))}}};
+    const actualDoc={structure,appearance:{definitions,layoutView:{scene:structure.map(o=>({ref:o.id,definition:'panel'}))}}};
     // Explicit expected quads follow alpha.12's readable basis and owner-anchor rule.
     const expectedObjects=[], expectedScene=[], expectedDefinitions={};
     for(const [i,p] of poses.entries()) {
@@ -49,7 +49,7 @@ export async function verifySchemaGeometry(page) {
     }
     const actual=createDiagnosticViewer(hosts[0],{...actualDoc,backend:window.patchmapBackend,pixelRatio:1,capture:true,
       initialCamera:{pan:{x:0,y:0},zoom:1}});
-    const expected=createDiagnosticViewer(hosts[1],{schemaVersion:1,structure:expectedObjects,appearance:{definitions:expectedDefinitions,layoutView:{scene:expectedScene}},
+    const expected=createDiagnosticViewer(hosts[1],{structure:expectedObjects,appearance:{definitions:expectedDefinitions,layoutView:{scene:expectedScene}},
       backend:window.patchmapBackend,pixelRatio:1,capture:true,initialCamera:{pan:{x:0,y:0},zoom:1}});
     expected.diagnostics.setCamera({pan:{x:0,y:0},zoom:1});
     function nextFrame(viewer) {
@@ -111,7 +111,7 @@ export async function verifySchemaPublishedHit(page) {
     const {createDiagnosticViewer}=await import('/src/diagnostics.mjs');
     const host=document.createElement('div');host.id='schema-hit';
     host.style.cssText='position:fixed;left:0;top:0;width:300px;height:150px;z-index:50000';document.body.append(host);
-    const doc={schemaVersion:1,structure:[
+    const doc={structure:[
       {kind:'object',id:'P',placement:{x:20,y:30},bounds:{width:20,height:20}},
       {kind:'object',id:'U',placement:null,bounds:{width:20,height:20}},
       {kind:'object',id:'B',placement:{x:180,y:30},bounds:{width:20,height:20}},
@@ -167,7 +167,7 @@ export async function verifySchemaImageOrientation(page) {
       {x:350,y:110,angle:135,orientation:'readable'},
       {x:480,y:230,angle:45,orientation:'readable'},
     ];
-    const doc={schemaVersion:1,structure:poses.map(({orientation,...placement},i)=>({kind:'object',id:'image'+i,placement,bounds:{width:60,height:60}})),
+    const doc={structure:poses.map(({orientation,...placement},i)=>({kind:'object',id:'image'+i,placement,bounds:{width:60,height:60}})),
       appearance:{definitions:{},layoutView:{scene:poses.map(({orientation},i)=>({ref:'image'+i,
         elements:[{id:'icon',kind:'image',asset:source,orientation}]}))}}};
     const viewer=createDiagnosticViewer(host,{...doc,backend:window.patchmapBackend,capture:true,pixelRatio:1,

@@ -7,7 +7,6 @@ import {createStructure} from '../src/structure.mjs';
 test('view palettes override individual nested colors and preserve the effective colors on reset', () => {
   const token = token => ({token});
   const doc = {
-    schemaVersion:1,
     structure:[
       {kind:'grid',id:'g',placement:{x:0,y:0},rows:1,columns:2,cellBounds:{width:10,height:10}},
       {kind:'connection',id:'wire',links:[{source:'g.0.0',target:'g.0.1'}]},
@@ -67,7 +66,6 @@ test('view palettes override individual nested colors and preserve the effective
 
 test('palettes reject unknown tokens and invalid declared colors with their location', () => {
   const doc = {
-    schemaVersion:1,
     structure:[{kind:'object',id:'box',placement:{x:0,y:0},bounds:{width:10,height:10}}],
     appearance:{
       palette:{primary:{accent:'#112233'}},
@@ -98,7 +96,6 @@ test('palettes reject unknown tokens and invalid declared colors with their loca
 
 test('cell overrides inherit grid scene visibility unless they specify visibility', () => {
   const document = {
-    schemaVersion: 1,
     structure: [{kind:'grid',id:'grid',placement:{x:0,y:0},rows:1,columns:6,cellBounds:{width:10,height:10}}],
     appearance: {
       definitions: {
@@ -133,7 +130,7 @@ const grid = d => d.appearance.layoutView.scene[0];
 const ids = core => core.sequence().filter(e=>e.type==='object').map(e=>e.id);
 
 test('equal authored overrides share resolved definitions without sharing later object updates', () => {
-  const doc = {schemaVersion:1,structure:[],appearance:{definitions:{equipment:{elements:[
+  const doc = {structure:[],appearance:{definitions:{equipment:{elements:[
     {id:'body',kind:'rect',fill:'#ffffff'}, {id:'icon',kind:'image',frame:{width:20,height:20}},
   ]}},layoutView:{scene:[]}}};
   for (let i=0;i<1000;i++) {
@@ -158,7 +155,7 @@ test('equal authored overrides share resolved definitions without sharing later 
 });
 
 test('image assets are resolved for applied bindings in both stored views', () => {
-  const document = {schemaVersion:1,structure:['a','b'].map((id,index) => ({
+  const document = {structure:['a','b'].map((id,index) => ({
     kind:'object',id,placement:{x:index*20,y:0},bounds:{width:20,height:20},
   })),appearance:{
     definitions:{equipment:{elements:[{id:'icon',kind:'image'}]}},
@@ -183,7 +180,7 @@ test('image assets are resolved for applied bindings in both stored views', () =
 });
 
 test('inline grid images require an asset before cell overrides are applied', () => {
-  const document = {schemaVersion:1,structure:[{
+  const document = {structure:[{
     kind:'grid',id:'grid',placement:{x:0,y:0},rows:1,columns:1,cellBounds:{width:20,height:20},
   }],appearance:{layoutView:{scene:[{
     ref:'grid',elements:[{id:'icon',kind:'image'}],
@@ -197,7 +194,7 @@ test('inline grid images require an asset before cell overrides are applied', ()
 });
 
 test('override caching keeps base definitions and invalid fields distinct', () => {
-  const make = () => ({schemaVersion:1,structure:['a','b','c'].map((id,i)=>({kind:'object',id,
+  const make = () => ({structure:['a','b','c'].map((id,i)=>({kind:'object',id,
     placement:{x:i*40,y:0},bounds:{width:40,height:40}})),appearance:{definitions:{
     red:{elements:[{id:'body',kind:'rect',fill:'#ff0000'}]},
     green:{elements:[{id:'body',kind:'rect',fill:'#00ff00'}]},
@@ -283,9 +280,9 @@ test('stored axis insets expand before merging scene, cell and tree overrides', 
   }
 });
 
-test('document version and retired fields fail at the storage boundary', () => {
+test('invalid structure and retired fields fail at the storage boundary', () => {
   for (const mutate of [
-    d=>delete d.schemaVersion, d=>d.schemaVersion='1', d=>d.schemaVersion=2, d=>d.initial=[],
+    d=>d.initial=[],
     d=>d.structure={}, d=>d.appearance.views={}, d=>d.appearance.scene=[],
     d=>d.appearance.treeView.connectionMembers=[], d=>grid(d).gridId='roof', d=>grid(d).elementOverrides={},
     d=>d.appearance.treeView.nodes[0].label='old', d=>d.appearance.treeView.nodes[0].size={width:0},
@@ -347,7 +344,7 @@ test('independent decorations reuse named definitions and compile inline element
     {id:'bg',kind:'rect',fill:'#ccc'},
     {id:'label',kind:'text',text:'A 구역',frame:{width:80,height:16}},
   ]};
-  const doc = {schemaVersion:1,structure:[
+  const doc = {structure:[
 {kind:'object', id:'zone-title', placement:placement, bounds:bounds},
 {kind:'object', id:'inline-title', placement:placement, bounds:bounds},
 {kind:'object', id:'legend', placement:placement, bounds:bounds}
@@ -654,7 +651,7 @@ test('authored logical IDs with the private display prefix remain publicly reada
 test('stored decoration placement rejects unsupported fields', () => {
   for (const field of ['scaleX', 'scaleY', 'other']) {
     for (const value of [1, -1, 0]) {
-      const document = {schemaVersion: 1, structure: [
+      const document = {structure: [
 {kind:'object', id:'decoration', placement:{x:0,y:0,[field]:value}, bounds:{width:10,height:10}}
 ], appearance: {
         definitions: {body: {elements: [{id:'body',kind:'rect',fill:'#123456'}]}},
@@ -668,7 +665,7 @@ test('stored decoration placement rejects unsupported fields', () => {
 test('object presentations require structural IDs instead of appearance-owned placement', () => {
   for(const kind of ['rect','image','text']) {
     const element={id:'element',kind,...(kind==='image'?{asset:'/icons/warning.svg'}:{})};
-    const source={schemaVersion:1,structure:[],appearance:{layoutView:{scene:[
+    const source={structure:[],appearance:{layoutView:{scene:[
       {id:'old-object',placement:{x:0,y:0},bounds:{width:40,height:60},elements:[element]},
     ]}}};
     assert.throws(()=>createDocumentCore(source),/SCENE_OBJECT_REF_REQUIRED/);

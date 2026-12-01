@@ -14,7 +14,7 @@ async function loadAlphaPackage() {
 // Three.js and alpha both start from the same storage v1 document and element patches.
 export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}) {
   const {document} = fixture;
-  if (document?.schemaVersion !== 1 || !Array.isArray(fixture.initial)) {
+  if (!Array.isArray(document?.structure) || !Array.isArray(fixture.initial)) {
     throw new Error('alpha comparison requires storage v1 and external initial updates');
   }
   const {structure, appearance} = document;

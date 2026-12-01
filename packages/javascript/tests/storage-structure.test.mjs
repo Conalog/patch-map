@@ -12,14 +12,15 @@ const grid = (fields = {}) => ({
 const connection = (id, links) => ({kind: 'connection', id,
   links: links.map(([source, target]) => ({source, target}))});
 const hierarchy = (id, source, target) => ({kind: 'hierarchy', id, source, target});
-const document = structure => ({schemaVersion: 1, structure});
+const document = structure => ({structure});
 
-test('document version is required for flat storage and unknown versions fail before fallback', () => {
-  for (const input of [
-    [], {structure: []}, {schemaVersion: '1', structure: []},
-    {schemaVersion: 2, structure: []}, {schemaVersion: 1.1, structure: []},
-  ]) assert.throws(() => createStructure(input), /SCHEMA_VERSION|STRUCTURE_OBJECT_REQUIRED/);
-  assert.throws(() => createStructure({schemaVersion: 1, structure: {objects: []}}), /STRUCTURE_ARRAY_REQUIRED/);
+test('flat storage requires an object and a structure array', () => {
+  for (const input of [undefined, null, [], 1, 'structure']) {
+    assert.throws(() => createStructure(input), /STRUCTURE_OBJECT_REQUIRED/);
+  }
+  for (const input of [{}, {structure: null}, {structure: {objects: []}}]) {
+    assert.throws(() => createStructure(input), /STRUCTURE_ARRAY_REQUIRED/);
+  }
   assert.equal(createStructure(document([])).get('missing'), undefined);
 });
 
