@@ -114,4 +114,3 @@ export function decodeBenchmarkInputs(updates, {panelIds, usesBar, usesText, for
   }
   return changes;
 }
-
