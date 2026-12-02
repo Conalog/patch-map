@@ -111,11 +111,11 @@ test('single height actions expand only when an owner has multiple or immediate 
   core.objects.updateMany([
     {objectId: 'I1', elements: [height('fill', .4)]},
     {objectId: 'E1', elements: [height('fill', .2)]},
-    {objectId: 'I1', animate: false, elements: [height('fill', .4), height('status', .5)]},
-    {objectId: 'I1', elements: [height('fill', .4), {id: 'status', alpha: .5}]},
+    {objectId: 'I1', animate: false, elements: [height('fill', .4), height('frame', .5)]},
+    {objectId: 'I1', elements: [height('fill', .4), {id: 'frame', alpha: .5}]},
   ]);
-  assert.deepEqual(changes[1].heightActions, new Map([['I1', new Map([['fill', true], ['status', false]])], ['E1', 'fill']]));
-  assert.deepEqual(changes[1].keys, new Map([['I1', ['status']], ['E1', ['fill']]]));
+  assert.deepEqual(changes[1].heightActions, new Map([['I1', new Map([['fill', true], ['frame', false]])], ['E1', 'fill']]));
+  assert.deepEqual(changes[1].keys, new Map([['I1', ['frame']], ['E1', ['fill']]]));
 });
 
 test('same-height writes retain their policy in a batch with unrelated geometry or visibility', () => {
