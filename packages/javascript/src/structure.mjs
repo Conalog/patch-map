@@ -113,10 +113,10 @@ const storedFields = {
 };
 
 export function readPolylinePoints(points) {
-  if (!Array.isArray(points) || points.length < 2) throw new Error('INVALID_POLYLINE_POINTS');
+  if (!Array.isArray(points) || points.length < 2) throw new TypeError('INVALID_POLYLINE_POINTS');
   return Array.from(points, point => {
     if (!Array.isArray(point) || point.length !== 2 || !Number.isFinite(point[0]) || !Number.isFinite(point[1])) {
-      throw new Error('INVALID_POLYLINE_POINTS');
+      throw new TypeError('INVALID_POLYLINE_POINTS');
     }
     return [point[0], point[1]];
   });

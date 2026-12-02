@@ -72,7 +72,7 @@ function centeredOffset(offset, start, end) {
 // edges. Text also uses all margins for fitting, but still centers on the padded box.
 export function blueprintFrame(type, placement, padding, margin, attrs = {}, size, backgroundInset = 0) {
   const anchor = placement ?? (type === 'bar' ? 'bottom' : 'center');
-  if (!Object.hasOwn(frameAnchors, anchor)) throw new Error(`Unsupported blueprint placement: ${anchor}`);
+  if (!Object.hasOwn(frameAnchors, anchor)) throw new TypeError(`Unsupported blueprint placement: ${anchor}`);
   const [ax, ay] = frameAnchors[anchor];
   let x = attrs.x ?? 0, y = attrs.y ?? 0;
   if (type === 'background') return {x, y, ...size, inset: backgroundInset};
