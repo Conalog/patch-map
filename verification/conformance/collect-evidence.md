@@ -34,6 +34,10 @@ actual contracts and prepared bytes still invalidate them. Pair qualification
 always rechecks current contracts and both exact installed artifacts. Markdown
 under `conformance/` does not change the executable contract digest.
 
+The npm stamp uses the standalone JavaScript lock dependency closure. The Dart
+stamp uses the verifier closure in the repository lock. Dart release preparation
+captures the Dart scope.
+
 The source snapshot covers production, tests/probes, owning docs, native fixture
 and integration producers, and installed-consumer tooling. A snapshot captured
 after execution is current-state verification; mark `sourceSnapshotPhase` as

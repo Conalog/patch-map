@@ -32,7 +32,7 @@ async function main() {
     await mkdir('.release-dart', { recursive: true });
     await copyFile(report.artifactPath, '.release-dart/conalog_patch_map.tar.gz');
     await copyFile(report.reportPath, '.release-dart/installed-consumer.json');
-    await writeFile('.release-dart/source-snapshot.json', `${JSON.stringify(await snapshotSources(process.cwd()), null, 2)}\n`);
+    await writeFile('.release-dart/source-snapshot.json', `${JSON.stringify(await snapshotSources(process.cwd(), 'dart'), null, 2)}\n`);
     console.log(`Verified Dart artifact ${report.artifactSha256}`);
     return;
   }

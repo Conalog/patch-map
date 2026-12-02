@@ -277,27 +277,43 @@ test('native capture reads only selected build inputs even with broken unrelated
   assert.ok(after.files['packages/flutter/assets/fonts/FiraCode-VF.ttf']);
 });
 
-test('runtime lock stamps track their closure rather than peer or private tool dependency changes', async (t) => {
+test('runtime lock stamps isolate the standalone npm lock and verifier workspace', async (t) => {
   const directory = await mkdtemp(resolve(tmpdir(), 'patch-map-source-lock-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const lock = { lockfileVersion: 3, packages: {
-    'packages/javascript': { name: '@conalog/patch-map', dependencies: { runtime: '1.0.0' } },
+  const jsLockPath = 'packages/javascript/package-lock.json';
+  await mkdir(resolve(directory, dirname(jsLockPath)), { recursive: true });
+  const npmLock = { lockfileVersion: 3, packages: {
+    '': { name: '@conalog/patch-map', dependencies: { runtime: '1.0.0' } },
+    'node_modules/runtime': { version: '1.0.0' },
+  } };
+  const rootLock = { lockfileVersion: 3, packages: {
     verification: { name: '@patch-map/verification', devDependencies: { tool: '1.0.0' } },
-    'node_modules/runtime': { version: '1.0.0' }, 'node_modules/tool': { version: '1.0.0' },
+    'node_modules/tool': { version: '1.0.0' },
   } };
   const capture = async () => {
-    await writeFile(resolve(directory, 'package-lock.json'), JSON.stringify(lock));
+    await writeFile(resolve(directory, jsLockPath), JSON.stringify(npmLock));
+    await writeFile(resolve(directory, 'package-lock.json'), JSON.stringify(rootLock));
     return snapshotSources(directory);
   };
   const before = await capture();
-  lock.packages['node_modules/tool'].version = '1.0.1';
+  assert.deepEqual(Object.keys(before.files), ['package-lock.json', jsLockPath]);
+  assert.deepEqual(Object.keys(before.scopes.npm.files), [jsLockPath]);
+  assert.deepEqual(Object.keys(before.scopes.dart.files), ['package-lock.json']);
+  const dart = await snapshotSources(directory, 'dart');
+  assert.deepEqual(Object.keys(dart.scopes), ['dart']);
+  assert.equal(dart.scopes.dart.fingerprint, before.scopes.dart.fingerprint);
+  rootLock.packages['node_modules/tool'].version = '1.0.1';
   const tooling = await capture();
   assert.equal(before.scopes.npm.fingerprint, tooling.scopes.npm.fingerprint);
   assert.notEqual(before.scopes.dart.fingerprint, tooling.scopes.dart.fingerprint);
-  lock.packages['node_modules/runtime'].version = '1.0.1';
+  npmLock.packages['node_modules/runtime'].version = '1.0.1';
   const runtime = await capture();
   assert.notEqual(tooling.scopes.npm.fingerprint, runtime.scopes.npm.fingerprint);
   assert.equal(tooling.scopes.dart.fingerprint, runtime.scopes.dart.fingerprint);
+  assert.equal((await snapshotSources(directory, 'npm')).scopes.npm.fingerprint, runtime.scopes.npm.fingerprint);
+  await writeFile(resolve(directory, jsLockPath), 'malformed');
+  assert.equal((await snapshotSources(directory, 'dart')).scopes.dart.fingerprint, runtime.scopes.dart.fingerprint);
+  await assert.rejects(snapshotSources(directory), SyntaxError);
 });
 
 test('the shared dependency resolver remains part of installed report and lock-stamp producer identity', async (t) => {
