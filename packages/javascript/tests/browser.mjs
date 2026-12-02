@@ -638,6 +638,68 @@ async function verifyValueQueue(page) {
   return {order: result.frames.flat(), elementUpdates: result.elementUpdates};
 }
 
+async function verifyBulkValueQueue(page) {
+  const result = await page.evaluate(async () => {
+    const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
+    const host = document.body.appendChild(document.createElement('div'));
+    host.style.cssText = 'width:200px;height:100px';
+    const originals = {requestAnimationFrame, cancelAnimationFrame, now: performance.now};
+    const callbacks = new Map();
+    const submissions = [];
+    let time = performance.now();
+    let sequence = 0;
+    window.requestAnimationFrame = callback => { callbacks.set(++sequence, callback); return sequence; };
+    window.cancelAnimationFrame = id => callbacks.delete(id);
+    function step() {
+      time += 16;
+      for (const [id, callback] of [...callbacks]) if (callbacks.delete(id)) callback(time);
+    }
+    const ids = Array.from({length: 1040}, (_, index) => 'offscreen-' + index);
+    const order = [...ids, 'first-view', 'panned-view'];
+    const viewer = createDiagnosticViewer(host, {
+      backend: window.patchmapBackend,
+      initialCamera: {pan: {x: 0, y: 0}, zoom: 1},
+      structure: order.map(id => ({id, kind: 'object', bounds: {width: 40, height: 40},
+        placement: {x: id === 'first-view' ? 30 : id === 'panned-view' ? 10030 : 5000, y: 20}})),
+      appearance: {
+        definitions: {panel: {elements: [{id: 'bar', kind: 'rect', frame: {heightFraction: 0}}]}},
+        layoutView: {scene: order.map(ref => ({ref, definition: 'panel'}))},
+      },
+      onFrame: frame => submissions.push(frame.applied.map(([id]) => id)),
+    });
+    try {
+      await window.waitForCanvas(viewer);
+      step();
+      await viewer.ready;
+      submissions.length = 0;
+      let budgetTime = performance.now();
+      Object.defineProperty(performance, 'now', {value: () => ++budgetTime, configurable: true});
+      viewer.objects.updateMany(order, {animate: false, elements: {update: [{id: 'bar', frame: {heightFraction: .5}}]}});
+      step();
+      viewer.diagnostics.setCamera({pan: {x: -10000, y: 0}, zoom: 1, animation: false});
+      step();
+      Object.defineProperty(performance, 'now', {value: originals.now, configurable: true});
+      for (let i = 0; i < 40 && callbacks.size; i++) step();
+      const entries = viewer.diagnostics.snapshot().objects;
+      return {first: submissions[0], second: submissions[1],
+        allApplied: entries.every(entry => entry.display.bar.frame.heightFraction === .5), pending: callbacks.size};
+    } finally {
+      viewer.dispose();
+      host.remove();
+      Object.defineProperty(performance, 'now', {value: originals.now, configurable: true});
+      window.requestAnimationFrame = originals.requestAnimationFrame;
+      window.cancelAnimationFrame = originals.cancelAnimationFrame;
+    }
+  });
+  assert.equal(result.first[0], 'offscreen-0');
+  assert.ok(result.first.includes('first-view'), JSON.stringify(result));
+  assert.ok(result.second[0].startsWith('offscreen-'));
+  assert.ok(result.second.includes('panned-view'), JSON.stringify(result));
+  assert.equal(result.allApplied, true);
+  assert.equal(result.pending, 0);
+  return result;
+}
+
 async function verifyBackendFailures(page) {
   const result = await page.evaluate(async () => {
     const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
@@ -781,6 +843,7 @@ try{
  const lifecycle=await verifyLifecycle(page);
  const failures=await verifyBackendFailures(page);
  const queue=await verifyValueQueue(page);
+ const bulkQueue=await verifyBulkValueQueue(page);
  const ownership = await verifyViewerOwnership(page);
  const backendLifetime = await verifyBackendLifetime(page);
  const reentry = await verifyFrameReentry(page);
@@ -810,5 +873,5 @@ try{
  const kuchinashi=process.env.PATCHMAP_TEST_SCENE
    ? await verifyConvertedSample(page,new URL(process.env.PATCHMAP_TEST_SCENE,baseURL).href) : undefined;
  assert.deepEqual(errors,[]);
- const result={convertedVariants,convertedStructureObjects,viewerInterface,publication,lifecycle,failures,queue,ownership,backendLifetime,reentry,offscreen,orderedImages,elementMembership,svgDensity,runtimeStyles,elementOpacity,lineStrokes,orderedLabels,glyphLabels,glyphResources,textLayout,autoTextFrames,schemaGeometry,schemaHit,schemaImages,camera,selectionGestures,viewHighlight,kuchinashi,browser:browser.version(),initial,afterInteraction:state,pixel,colorPixel,disposed:true,pageErrors:errors,scope:'Small viewer correctness and optional actual-map sample', actual, mode};await fs.writeFile(path.join(artifactDir,'browser-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({pass:true,browser:result.browser,pixel,colorPixel,frames}));
+ const result={convertedVariants,convertedStructureObjects,viewerInterface,publication,lifecycle,failures,queue,bulkQueue,ownership,backendLifetime,reentry,offscreen,orderedImages,elementMembership,svgDensity,runtimeStyles,elementOpacity,lineStrokes,orderedLabels,glyphLabels,glyphResources,textLayout,autoTextFrames,schemaGeometry,schemaHit,schemaImages,camera,selectionGestures,viewHighlight,kuchinashi,browser:browser.version(),initial,afterInteraction:state,pixel,colorPixel,disposed:true,pageErrors:errors,scope:'Small viewer correctness and optional actual-map sample', actual, mode};await fs.writeFile(path.join(artifactDir,'browser-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({pass:true,browser:result.browser,pixel,colorPixel,frames}));
 }finally{await browser.close();}

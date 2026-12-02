@@ -23,6 +23,26 @@ import {canInterpolateHeightOnGpu, gpuHeightProgress, heightAnimationMs, heightP
 const layer = {side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false};
 const baseLabelTexels = 256;
 const minTexelsPerEm = 32;
+const bulkValueUpdateCount = 1024;
+
+function intersectsUpdateWindow(node, window) {
+  if (!node.visible) return false;
+  const {x, y, width, height, angle} = node.placement;
+  if (width === undefined || height === undefined) return true;
+  if (!angle) return x <= window.right && x + width >= window.left &&
+    y <= window.bottom && y + height >= window.top;
+  let bounds = node.updateBounds;
+  if (!bounds) {
+    const radians = node.group.rotation.z;
+    const c = Math.cos(radians), s = Math.sin(radians);
+    const dx = width * c, dy = width * s, ex = -height * s, ey = height * c;
+    bounds = node.updateBounds = {
+      left: x + Math.min(0, dx) + Math.min(0, ex), right: x + Math.max(0, dx) + Math.max(0, ex),
+      top: y + Math.min(0, dy) + Math.min(0, ey), bottom: y + Math.max(0, dy) + Math.max(0, ey),
+    };
+  }
+  return intersectsLabelWindow(bounds, window);
+}
 
 function changesAutoTextFrame({definition, autoFrame}, key) {
   return autoFrame && definition.id === key;
@@ -473,7 +493,7 @@ export function mountViewer(container, options = {}, diagnostics) {
         const values = readElementValues(core, entry.id);
         const node = {...entry, group, interactive: binding.interactive !== false,
           selectionId: core.selectionId?.(entry.id) ?? entry.id,
-          elementIndex: binding.elementIndex, visible: false, placement: null,
+          elementIndex: binding.elementIndex, visible: false, placement: null, updateBounds: undefined,
           display: {...values}, target: values, tweens: new Map(), dirtyElements: new Set()};
         node.elements = readElementMembership(core, entry.id).map((authored, index) =>
           createElement(node, authored, values[authored.id], object, index));
@@ -834,6 +854,7 @@ export function mountViewer(container, options = {}, diagnostics) {
   function applyPlacement(node) {
     const object = readObjectGeometry(core, node.id);
     node.placement = object;
+    node.updateBounds = undefined;
     picker.invalidate(node);
     node.group.position.set(object.x ?? 0, object.y ?? 0, 0);
     node.group.rotation.z = (object.angle ?? 0) * Math.PI / 180;
@@ -986,7 +1007,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     const applied = onFrame ? [] : null;
     const effects = onFrame ? [] : null;
     const gpuTiming = canInterpolateHeightOnGpu(now, heightAnimationMs);
-    function accept(node, change, visible) {
+    function accept(node, change, visible, refreshValues = false) {
       const immediate = immediateHeights.size ? immediateHeights.get(node.id) : undefined;
       acceptTarget(node, now, visible, change?.keys ?? [], change?.revision, immediate, gpuTiming);
       if (immediate) immediateHeights.delete(node.id);
@@ -994,6 +1015,12 @@ export function mountViewer(container, options = {}, diagnostics) {
         const deferred = change.keys.filter(key => node.tweens.get(key)?.revision === change.revision);
         applied.push([node.id, change.revision, deferred]);
       }
+      if (refreshValues && node.dirtyElements.size && !dirty.has(node.id)) {
+        refreshObject(node, true);
+        node.dirtyElements.clear();
+        elementDirty.delete(node);
+      }
+      targetDirty.delete(node.id);
     }
     try {
       if (viewport.animating && viewport.advance(now)) viewDirty = true;
@@ -1025,26 +1052,31 @@ export function mountViewer(container, options = {}, diagnostics) {
       const cameraEnd = onFrame ? performance.now() : 0;
       for (const id of visibilityDirty) {
         const node = nodes.get(id);
-        const change = targetDirty.get(id);
-        accept(node, change, core.visible(id));
-        targetDirty.delete(id);
+        accept(node, targetDirty.get(id), core.visible(id));
       }
       visibilityDirty.clear();
       const preparationStart = targetDirty.size ? performance.now() : 0;
       // A stationary view can drain a bulk input change faster. Leave camera
       // frames and ordinary partial updates their shorter preparation slice.
-      const valueBudget = !cameraChanged && targetDirty.size > 1024 ? 5 : 2;
+      const bulk = targetDirty.size > bulkValueUpdateCount;
+      const valueDeadline = preparationStart + (!cameraChanged && bulk ? 5 : 2);
       let processed = 0;
-      for (const [id, change] of targetDirty) {
-        if (published && processed && performance.now() - preparationStart >= valueBudget) break;
-        const node = nodes.get(id);
-        accept(node, change, node.visible);
-        if (node.dirtyElements.size && !dirty.has(id)) {
-          refreshObject(node, true);
-          node.dirtyElements.clear();
-          elementDirty.delete(node);
+      if (published && bulk) {
+        const window = labelViewport ?? labelWindow(pendingView);
+        for (const [id, change] of targetDirty) {
+          const node = nodes.get(id);
+          // The oldest update always advances, even during a steady stream
+          // of visible updates. Other offscreen owners keep their queue order.
+          if (processed && !intersectsUpdateWindow(node, window)) continue;
+          if (processed && performance.now() >= valueDeadline) break;
+          accept(node, change, node.visible, true);
+          processed++;
         }
-        targetDirty.delete(id);
+      }
+      for (const [id, change] of targetDirty) {
+        if (published && processed && performance.now() >= valueDeadline) break;
+        const node = nodes.get(id);
+        accept(node, change, node.visible, true);
         processed++;
       }
       sampleAnimations(now, effects);
