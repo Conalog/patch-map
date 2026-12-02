@@ -55,7 +55,8 @@ their historical inputs. See [release operations](releases.md).
   published in the package.
 - JavaScript package/configuration/docs inputs select npm checks without Flutter
   SDK or native hosts. Shared assets use `verification/assets/catalog.mjs` consumer
-  ownership: native TTF/provenance select Flutter; SVG/WOFF2/license select both.
+  ownership. Bundled Flutter SVGs, native TTF and its provenance select Flutter.
+  WOFF2 and its license select both packages.
   Asset verifier changes and unknown inputs retain both gates. Actual shared
   contracts also retain both gates. Mixed changes use the union of affected gates.
 - The standalone JavaScript lock selects package and shared tooling checks.

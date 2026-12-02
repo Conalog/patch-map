@@ -30,9 +30,10 @@ both implementations and the intended pair before releasing shared behavior. Cha
 stable to `latest`, rejecting backward movement; pub.dev has no dist-tags.
 
 [Shared asset changes](shared-assets.md) are routed into the consuming package
-histories before their independent release boundaries are applied. SVG, WOFF2,
-license and preparation changes affect both; native TTF/provenance-only changes
-affect Dart. Generated package-local copies are not release-planning inputs.
+histories before their independent release boundaries are applied. WOFF2, its
+license and preparation changes affect both packages. Bundled Flutter SVGs,
+native TTF and its provenance affect Dart. The planner uses source assets and
+preparation inputs to determine ownership.
 
 Dart publishing requires tag/package/manifest identity, branch ancestry, verified artifact bytes and executed Android/iOS renderer qualification. The shared
 conformance gate continues to reject full JS/Dart parity at the foundation stage. Private packages with `publish_to: none` cannot publish.

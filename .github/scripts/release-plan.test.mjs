@@ -202,9 +202,9 @@ test('a real merge uses the first parent without pulling in the other parent’s
 
 test('shared-only assets and preparation fixes produce both release candidates once', async () => {
   for (const files of [
-    ['shared/assets/icons/object.svg'], ['shared/assets/fonts/FiraCode-VF.woff2'],
-    ['shared/assets/fonts/LICENSE.txt'], ['verification/assets/prepare.mjs'],
-    ['shared/assets/icons/object.svg', `${npmPath}/src/index.ts`, `${dartPath}/pubspec.yaml`],
+    ['shared/assets/fonts/FiraCode-VF.woff2'], ['shared/assets/fonts/LICENSE.txt'],
+    ['verification/assets/prepare.mjs'],
+    ['shared/assets/fonts/LICENSE.txt', `${npmPath}/src/index.ts`, `${dartPath}/pubspec.yaml`],
   ]) {
     const { manifest } = await fixture([commit('fix: repair shared assets', files)]);
     const candidates = await manifest.buildPullRequests();
@@ -215,13 +215,18 @@ test('shared-only assets and preparation fixes produce both release candidates o
   }
 });
 
-test('native font derivation changes release only Dart', async () => {
-  const { manifest } = await fixture([commit('fix: repair native font', [
-    'shared/assets/fonts/FiraCode-VF.ttf', 'shared/assets/fonts/provenance.json',
-  ])], { dartReleased: true, jsReleased: true });
-  const candidates = await manifest.buildPullRequests();
-  assert.equal(candidates.length, 1);
-  assert.equal(candidateFor(candidates, dartPath).version.toString(), '1.0.0-alpha.2');
+test('bundled SVG and native font derivation changes release only Dart', async () => {
+  for (const files of [
+    ['shared/assets/icons/object.svg'],
+    ['shared/assets/fonts/FiraCode-VF.ttf', 'shared/assets/fonts/provenance.json'],
+  ]) {
+    const { manifest } = await fixture([commit('fix: repair native assets', files)], {
+      dartReleased: true, jsReleased: true,
+    });
+    const candidates = await manifest.buildPullRequests();
+    assert.equal(candidates.length, 1, files.join(', '));
+    assert.equal(candidateFor(candidates, dartPath).version.toString(), '1.0.0-alpha.2');
+  }
 });
 
 test('repository tooling does not create package releases or consumer notes', async () => {
@@ -286,8 +291,8 @@ test('shared contracts respect the independent published release boundaries', as
 test('shared asset routing respects each independent published boundary', async () => {
   const { manifest } = await fixture([], {
     dartReleased: true, jsReleased: true,
-    betweenReleases: [commit('fix: shared change already shipped in Dart', ['shared/assets/icons/object.svg'], 'a'.repeat(40))],
-    historical: [commit('fix: shared change already shipped in both', ['shared/assets/icons/wifi.svg'], 'e'.repeat(40))],
+    betweenReleases: [commit('fix: shared change already shipped in Dart', ['shared/assets/fonts/FiraCode-VF.woff2'], 'a'.repeat(40))],
+    historical: [commit('fix: shared change already shipped in both', ['shared/assets/fonts/LICENSE.txt'], 'e'.repeat(40))],
   });
   const candidates = await manifest.buildPullRequests();
   assert.equal(candidates.length, 1);

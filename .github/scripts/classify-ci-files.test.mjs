@@ -155,13 +155,14 @@ test('JavaScript documentation assets stay with their consumer', () => {
 
 test('Flutter-only changes select the native gate without npm release measurements', () => {
   for (const path of ['packages/flutter/lib/conalog_patch_map.dart', 'packages/flutter/pubspec.yaml',
-    'packages/flutter/test/engine/controller_test.dart', 'verification/flutter/package.mjs']) {
+    'packages/flutter/test/engine/controller_test.dart', 'verification/flutter/package.mjs',
+    'shared/assets/icons/object.svg']) {
     assert.deepEqual(classifyChangedPaths([path]), { fullValidation: false, flutterValidation: true, contractValidation: true });
   }
 });
 
 test('Shared assets and preparation select both package gates', () => {
-  for (const path of ['shared/assets/icons/object.svg', 'shared/assets/fonts/FiraCode-VF.woff2',
+  for (const path of ['shared/assets/fonts/LICENSE.txt', 'shared/assets/fonts/FiraCode-VF.woff2',
     'verification/assets/prepare.mjs']) {
     assert.deepEqual(classifyChangedPaths([path]),
       { fullValidation: true, flutterValidation: true, contractValidation: true }, path);
