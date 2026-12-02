@@ -13,7 +13,7 @@ async function verifyHeightActions(page) {
       ], appearance: {layoutView: {scene: [{ref: 'bars', elements: [
         {kind: 'rect', id: 'bar', frame: {width: 35, heightFraction: .2, anchor: 'left-bottom'}},
         {kind: 'rect', id: 'implicit', animate: false, frame: {x: 50, width: 35, anchor: 'left-bottom'}},
-        {kind: 'image', id: 'image', animate: false, asset: 'data:image/svg+xml,' + encodeURIComponent(
+        {kind: 'image', id: 'image', asset: 'data:image/svg+xml,' + encodeURIComponent(
           '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="orange"/></svg>'),
         frame: {x: 100, width: 35, anchor: 'left-bottom'}},
       ]}, {ref: 'other', elements: [{kind: 'rect', id: 'bar', frame: {heightFraction: .2}}]}]}}});
@@ -54,16 +54,15 @@ async function verifyHeightActions(page) {
       const snapSameTarget = await submit(() => update('bar', .4, false));
       const shrink = await submit(() => {
         update('implicit', .5);
-        update('image', .5, true);
+        viewer.objects.update('bars', {animate: true, elements: [{id: 'image', frame: {height: 30}}]});
       });
-      await wait(() => sample().slice(1).every(height => height === 30));
       const reset = await submit(() => {
         update('implicit', null, true);
-        update('image', null);
+        viewer.objects.update('bars', {elements: [{id: 'image', frame: {height: null}}]});
       });
       await wait(() => {
         const {display, elements} = viewer.diagnostics.snapshot().objects[0];
-        return display.implicit.frame.heightFraction === undefined && display.image.frame.heightFraction === undefined &&
+        return display.implicit.frame.heightFraction === undefined && display.image.frame.height === undefined &&
           elements.slice(1).every(element => element.height === 60);
       });
       const {display} = viewer.diagnostics.snapshot().objects[0];
@@ -89,7 +88,7 @@ async function verifyHeightActions(page) {
     } finally { viewer.dispose(); host.remove(); }
   });
   assert.deepEqual(result, {immediate: [48, 60, 60], animateSameTarget: [48, 60, 60], snapSameTarget: [24, 60, 60],
-    shrink: [24, 30, 60], reset: [24, 30, 60], accepted: .4, displayed: .4,
+    shrink: [24, 30, 30], reset: [24, 30, 60], accepted: .4, displayed: .4,
     mixedStart: [24, 30, 60, 4], mixedEnd: [48, 30, 60, 10]});
 }
 
@@ -121,7 +120,7 @@ async function verifyContentSelection(page) {
   }
 }
 
-async function verifyFractionalTextPlacement(page) {
+async function verifyFixedTextPlacement(page) {
   const initial = await page.evaluate(async () => {
     const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const host = document.body.appendChild(document.createElement('div'));
@@ -131,7 +130,7 @@ async function verifyFractionalTextPlacement(page) {
         {kind: 'object', id: 'title', placement: {x: 20, y: 15}, bounds: {width: 40}},
       ], appearance: {layoutView: {scene: [{ref: 'title', elements: [
         {kind: 'text', id: 'text', text: 'MMMM', fill: '#ff00ff', font: {size: 7}, extendHitArea: true,
-          frame: {height: 40, heightFraction: .25, anchor: 'bottom', inset: {top: 3}, y: 2}},
+          frame: {height: 10, anchor: 'bottom', inset: {top: 3}, y: 2}},
       ]}]}}});
     const picks = [];
     viewer.on('click', event => picks.push(event.objectId));
@@ -140,7 +139,7 @@ async function verifyFractionalTextPlacement(page) {
       context.drawImage(viewer.diagnostics.frameCanvas, 0, 0);
       return context.getImageData(20, y, 40, 10).data.some((red, i, rgba) => i % 4 === 0 && red > 245 && rgba[i + 1] < 80);
     }
-    window.fractionalText = {host, viewer, picks, ink};
+    window.fixedText = {host, viewer, picks, ink};
     await viewer.ready;
     return {ink: ink(20), shiftedInk: ink(50), bounds: viewer.diagnostics.core.viewBounds({targets: 'title'}),
       accepted: [viewer.diagnostics.core.hit(40, 25), viewer.diagnostics.core.hit(40, 55)]};
@@ -150,21 +149,21 @@ async function verifyFractionalTextPlacement(page) {
     await page.mouse.click(40, 25);
     await page.mouse.click(40, 55);
     const shifted = await page.evaluate(async () => {
-      const {viewer, ink} = fractionalText;
+      const {viewer, ink} = fixedText;
       const before = viewer.diagnostics.stats.frames;
       viewer.diagnostics.setCamera({pan: {x: 0, y: -40}, zoom: 1, animation: false});
       const deadline = performance.now() + 5000;
       while (viewer.diagnostics.stats.frames === before) {
-        if (performance.now() > deadline) throw Error('Fractional text viewport did not submit');
+        if (performance.now() > deadline) throw Error('Fixed text viewport did not submit');
         await new Promise(requestAnimationFrame);
       }
       return {visible: viewer.diagnostics.snapshot().objects[0].elements[0].visible, ink: ink(10)};
     });
     assert.deepEqual(shifted, {visible: false, ink: false});
     await page.mouse.click(40, 15);
-    assert.deepEqual(await page.evaluate(() => fractionalText.picks), ['title', null, null]);
+    assert.deepEqual(await page.evaluate(() => fixedText.picks), ['title', null, null]);
   } finally {
-    await page.evaluate(() => { fractionalText.viewer.dispose(); fractionalText.host.remove(); delete window.fractionalText; });
+    await page.evaluate(() => { fixedText.viewer.dispose(); fixedText.host.remove(); delete window.fixedText; });
   }
 }
 
@@ -381,7 +380,7 @@ async function verifyReadableRectangleHeight(page) {
 export async function verifyDirectElements(page) {
   await verifyHeightActions(page);
   await verifyContentSelection(page);
-  await verifyFractionalTextPlacement(page);
+  await verifyFixedTextPlacement(page);
   await verifyLongLivedHeightClock(page);
   await verifyQuantizedHeightClock(page);
   await verifySparseImmediateHeights(page);

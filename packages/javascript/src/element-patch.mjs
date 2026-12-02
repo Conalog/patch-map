@@ -2,11 +2,13 @@ import {expandInset} from './frame-inset.mjs';
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const common = ['id', 'frame', 'visible', 'orientation', 'extendHitArea', 'alpha'];
+const frame = ['x', 'y', 'width', 'height', 'inset', 'anchor'];
 const fields = {
   rect: new Set([...common, 'fill', 'border', 'radius', 'tint']),
   text: new Set([...common, 'text', 'fill', 'font', 'wrap', 'overflow', 'align']),
   image: new Set([...common, 'asset', 'tint']),
-  frame: new Set(['x', 'y', 'width', 'height', 'heightFraction', 'inset', 'anchor']),
+  frame: new Set(frame),
+  rectangleFrame: new Set([...frame, 'heightFraction']),
   inset: new Set(['top', 'right', 'bottom', 'left']),
   border: new Set(['width', 'color']),
   font: new Set(['size']),
@@ -34,7 +36,8 @@ export function patchElement(current, patch, authored, shape = current.kind) {
         if (typeof previous === 'number') previous = expandInset(previous);
         if (typeof original === 'number') original = expandInset(original);
       }
-      next = patchElement(record(previous) ? previous : {}, changes, record(original) ? original : {}, key);
+      const childShape = key === 'frame' && shape === 'rect' ? 'rectangleFrame' : key;
+      next = patchElement(record(previous) ? previous : {}, changes, record(original) ? original : {}, childShape);
     }
     if (Object.is(current[key], next)) continue;
     if (result === current) result = {...current};

@@ -48,7 +48,7 @@ function compactInset(input) {
 export function normalizeBlueprintFrame(base, override) {
   const frame = {...base, ...override};
   const stored = {};
-  for (const key of ['x', 'y', 'anchor', 'width', 'height', 'inset', 'heightFraction']) {
+  for (const key of ['x', 'y', 'anchor', 'width', 'height', 'inset']) {
     const value = frame[key];
     if (value === undefined) continue;
     if ((key === 'width' || key === 'height') && value instanceof BlueprintPercentage) {

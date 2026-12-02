@@ -137,20 +137,58 @@ test('height rows override only the affected elements’ authored animation poli
   assert.equal(core.revision, 3);
 });
 
-test('stored height animation policy accepts only booleans on rectangles and images', () => {
+test('stored height animation policy accepts only booleans on rectangles', () => {
   const source = fixture();
   const [background, bar, value] = source.appearance.definitions.panel.elements;
   bar.animate = null;
   assert.throws(() => createDocumentCore(source), /INVALID_ELEMENT_ANIMATE/);
   bar.animate = true;
-  Object.assign(background, {kind: 'image', asset: '/panel.svg', animate: 'false'});
+  Object.assign(background, {kind: 'image', asset: '/panel.svg', animate: false});
   delete background.fill;
-  assert.throws(() => createDocumentCore(source), /INVALID_ELEMENT_ANIMATE/);
-  background.animate = false;
+  assert.throws(() => createDocumentCore(source), /INVALID_ELEMENT_FIELDS/);
+  delete background.animate;
   value.animate = false;
   assert.throws(() => createDocumentCore(source), /INVALID_ELEMENT_FIELDS/);
   delete value.animate;
-  assert.equal(createDocumentCore(source).elementValues('roof.0.0').background.animate, false);
+  const core = createDocumentCore(source);
+  try {assert.equal(core.elementValues('roof.0.0').bar.animate, true);}
+  finally {core.dispose();}
+});
+
+test('only rectangles accept height fractions in definitions, overrides and runtime updates', () => {
+  const source = fixture();
+  const {definitions, layoutView} = source.appearance;
+  const image = {id: 'icon', kind: 'image', asset: '/panel.svg'};
+  const text = definitions.panel.elements[2];
+  definitions.panel.elements.push(image);
+  for (const element of [image, text]) {
+    element.frame = {heightFraction: .5};
+    assert.throws(() => createDocumentCore(source), /INVALID_ELEMENT_HEIGHT_FRACTION/);
+    delete element.frame;
+    layoutView.scene[0].overrides = {elements: [{id: element.id, frame: {heightFraction: .5}}]};
+    assert.throws(() => createDocumentCore(source), /INVALID_ELEMENT_HEIGHT_FRACTION/);
+    delete layoutView.scene[0].overrides;
+  }
+
+  const core = createDocumentCore(source);
+  const [first, second] = ['roof.0.0', 'roof.0.1'];
+  try {
+    for (const {id} of [image, text]) {
+      for (const heightFraction of [.5, null]) {
+        assert.throws(() => core.objects.updateMany([
+          {objectId: first, elements: [{id: 'bar', frame: {heightFraction: .8}}]},
+          {objectId: second, elements: [{id, frame: {heightFraction}}]},
+        ]), /INVALID_ELEMENT_PATCH/);
+      }
+    }
+    assert.equal(core.revision, 0);
+    assert.equal(core.elementValues(first).bar.frame.heightFraction, .4);
+    core.objects.update(first, {elements: [{id: 'bar', frame: {heightFraction: .6}},
+      ...[image, text].map(({id}) => ({id, frame: {height: 20}}))]});
+    assert.equal(core.elementValues(first).bar.frame.heightFraction, .6);
+    assert.equal(core.elementValues(first).icon.frame.height, 20);
+    assert.equal(core.elementValues(first).value.frame.height, 20);
+  } finally {core.dispose();}
 });
 
 test('GPU timer rejects intervals that Float32 shader timestamps cannot represent', () => {

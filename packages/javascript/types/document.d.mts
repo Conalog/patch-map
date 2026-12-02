@@ -43,7 +43,6 @@ export interface ElementFrame<Size extends FrameSize | 'auto' = FrameSize> {
   y?: number;
   width?: Size;
   height?: Size;
-  heightFraction?: number;
   inset?: number | Inset;
   anchor?: FrameAlignment | 'none';
 }
@@ -59,6 +58,7 @@ interface ElementFields<Size extends FrameSize | 'auto' = FrameSize> {
 
 export interface RectangleElement<Color extends StoredColor = StoredColor> extends ElementFields {
   kind: 'rect';
+  frame?: ElementFrame & {heightFraction?: number};
   /** Animate changes to frame.heightFraction by default. Defaults to true. */
   animate?: boolean;
   fill?: Color;
@@ -69,8 +69,6 @@ export interface RectangleElement<Color extends StoredColor = StoredColor> exten
 
 export interface ImageElement<Color extends StoredColor = StoredColor> extends ElementFields {
   kind: 'image';
-  /** Animate changes to frame.heightFraction by default. Defaults to true. */
-  animate?: boolean;
   /** Registered asset name or direct image URL. */
   asset: string;
   /** Hex RGB, RGB integer, or a stored palette reference. Defaults to white. */
@@ -94,6 +92,8 @@ export interface TextElement<Color extends StoredColor = StoredColor> extends El
 export interface ElementPatch {
   id: string;
   frame?: ({ [K in keyof Omit<ElementFrame<FrameSize | 'auto'>, 'inset'>]?: ElementFrame<FrameSize | 'auto'>[K] | null } & {
+    /** Only accepted when the element ID refers to a rectangle. */
+    heightFraction?: number | null;
     inset?: number | {[K in keyof Inset]?: number | null} | null;
   }) | null;
   visible?: boolean | null;

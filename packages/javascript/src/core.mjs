@@ -16,7 +16,7 @@ const commonFields = ['id', 'kind', 'frame', 'visible', 'orientation', 'extendHi
 const elementFields = {
   rect: new Set([...commonFields, 'fill', 'border', 'radius', 'tint', 'animate']),
   text: new Set([...commonFields, 'text', 'fill', 'font', 'wrap', 'overflow', 'align']),
-  image: new Set([...commonFields, 'asset', 'tint', 'animate']),
+  image: new Set([...commonFields, 'asset', 'tint']),
 };
 const frameFields = new Set(['x', 'y', 'width', 'height', 'heightFraction', 'inset', 'anchor']);
 const insetSides = new Set(['top', 'right', 'bottom', 'left']);
@@ -57,7 +57,8 @@ function validateFrame(frame, kind, previous) {
   }
   if (frame.anchor !== previous?.anchor && frame.anchor !== undefined &&
       (typeof frame.anchor !== 'string' || !Object.hasOwn(frameAnchors, frame.anchor))) throw new Error('INVALID_ELEMENT_ANCHOR');
-  if (frame.heightFraction !== previous?.heightFraction && frame.heightFraction !== undefined && !Number.isFinite(frame.heightFraction)) {
+  if (frame.heightFraction !== previous?.heightFraction && frame.heightFraction !== undefined &&
+      (kind !== 'rect' || !Number.isFinite(frame.heightFraction))) {
     throw new Error('INVALID_ELEMENT_HEIGHT_FRACTION');
   }
   if (frame.inset !== previous?.inset && frame.inset !== undefined && !Number.isFinite(frame.inset) &&
@@ -313,7 +314,7 @@ function runtimeCore(admitted, projection, view, measureText) {
       }
       if (pendingValue) rewritten.add(element);
       next.set(patch.id, element);
-      if (element.kind !== 'text' && Object.hasOwn(patch, 'frame') &&
+      if (element.kind === 'rect' && Object.hasOwn(patch, 'frame') &&
           (patch.frame === null || Object.hasOwn(patch.frame, 'heightFraction'))) {
         // Most owners write one animated height. Store its ID inline and
         // allocate a policy map only for immediate or mixed actions.

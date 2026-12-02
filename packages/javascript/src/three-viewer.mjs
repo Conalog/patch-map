@@ -37,11 +37,6 @@ function normalized(value) {
   return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
 }
 
-function animatedHeightInputs({elements}) {
-  return new Map(elements.flatMap((element, index) => element.kind === 'text' ? [] :
-    [[element.id, {indices: [index], gpu: element.kind === 'rect'}]]));
-}
-
 function rectMaterial(color = '#ffffff', radius = 0, opacity = 1, selectionStrokeCssPx = 0, border = {}) {
   const material = new THREE.MeshBasicMaterial(layer);
   material.opacity = opacity;
@@ -353,7 +348,6 @@ export function mountViewer(container, options = {}, diagnostics) {
 
   function buildScene() {
     const {sequence, bindings} = core.paintPlan();
-    const heightsByDefinition = new Map();
     for (const entry of sequence) {
       const group = new THREE.Group();
       scene.add(group);
@@ -376,14 +370,9 @@ export function mountViewer(container, options = {}, diagnostics) {
         });
         const selectionOutline = meshFor(rectMaterial(outlineColor, 0, 1, 3), group);
         selectionOutline.visible = false;
-        let heightInputs = heightsByDefinition.get(binding.elements);
-        if (!heightInputs) {
-          heightInputs = animatedHeightInputs(binding);
-          heightsByDefinition.set(binding.elements, heightInputs);
-        }
         const node = {...entry, group, elements, selectionOutline, interactive: binding.interactive !== false,
           selectionId: core.selectionId?.(entry.id) ?? entry.id,
-          dependencies: binding.elementIndices, heightInputs, visible: false, placement: null,
+          dependencies: binding.elementIndices, visible: false, placement: null,
           display: {...readElementValues(core, entry.id)}, target: readElementValues(core, entry.id), tweens: new Map(), dirtyElements: new Set()};
         nodes.set(entry.id, node);
         if (node.selectionId !== node.id) {
@@ -431,21 +420,22 @@ export function mountViewer(container, options = {}, diagnostics) {
     const next = readElementValues(core, node.id);
     for (const key of keys) {
       const value = next[key];
-      const previous = node.tweens.get(key);
-      const animate = visible && node.visible && !immediate?.has(key);
       const old = node.display[key];
-      const height = value.frame?.heightFraction ?? 1;
-      const from = animate && previous?.gpu ? interpolate(previous, publishedAt, heightAnimationMs) : old.frame?.heightFraction ?? 1;
       node.display[key] = value;
-      const heightChanged = height !== (node.target[key].frame?.heightFraction ?? 1);
-      if (animate && previous && !heightChanged) {
-        node.display[key] = {...value, frame: {...value.frame, heightFraction: old.frame.heightFraction}};
-      } else if (animate && node.heightInputs.has(key) && from !== height) {
-        const motion = node.heightInputs.get(key);
-        node.display[key] = {...value, frame: {...value.frame, heightFraction: from}};
-        node.tweens.set(key, {from, to: height, start: now, revision, started: false,
-          gpu: gpuTiming && motion.gpu && from >= 0 && from <= 1 && height >= 0 && height <= 1, indices: motion.indices});
-      } else node.tweens.delete(key);
+      if (value.kind === 'rect') {
+        const previous = node.tweens.get(key);
+        const animate = visible && node.visible && !immediate?.has(key);
+        const height = value.frame?.heightFraction ?? 1;
+        const from = animate && previous?.gpu ? interpolate(previous, publishedAt, heightAnimationMs) : old.frame?.heightFraction ?? 1;
+        const heightChanged = height !== (node.target[key].frame?.heightFraction ?? 1);
+        if (animate && previous && !heightChanged) {
+          node.display[key] = {...value, frame: {...value.frame, heightFraction: old.frame.heightFraction}};
+        } else if (animate && from !== height) {
+          node.display[key] = {...value, frame: {...value.frame, heightFraction: from}};
+          node.tweens.set(key, {from, to: height, start: now, revision, started: false,
+            gpu: gpuTiming && from >= 0 && from <= 1 && height >= 0 && height <= 1, indices: node.dependencies.get(key)});
+        } else node.tweens.delete(key);
+      }
       markElements(node, key);
     }
     if (!visible || !node.visible) {
@@ -495,12 +485,11 @@ export function mountViewer(container, options = {}, diagnostics) {
   }
 
   function prepareAutoLabel(element, object, text) {
-    const fraction = element.definition.frame?.heightFraction;
     const policy = resolveTextPolicy(element.definition, element.textPolicy);
     const cached = element.autoLabel;
-    if (cached && cached.text === text && cached.fraction === fraction && cached.policy === policy &&
+    if (cached && cached.text === text && cached.policy === policy &&
         cached.width === object.width && cached.height === object.height) return cached;
-    return element.autoLabel = {text, fraction, policy, width: object.width, height: object.height,
+    return element.autoLabel = {text, policy, width: object.width, height: object.height,
       ...layoutTextFrame(text, element.definition, object, measureText, policy)};
   }
 
@@ -594,7 +583,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     const baseHeight = Math.max(1, Math.round(Math.abs(box.y) / longest * baseLabelTexels));
     const key = JSON.stringify([color, text, baseWidth, baseHeight, frameWidth, frameHeight, element.textPolicy.key]);
     const positioned = (glyphLayouts.get(key) ?? labelTextures.get(key))?.textLayout
-      ?? measured ?? textLayout(text, element.definition, frameWidth, frameHeight, measureText, 1, element.textPolicy);
+      ?? measured ?? textLayout(text, element.definition, frameWidth, frameHeight, measureText, element.textPolicy);
     // Choose density from the fitted font as well as the frame. The sampling
     // grid stays fixed during a zoom gesture and does not allocate blank space.
     const width = Math.max(baseWidth, Math.min(Number.MAX_SAFE_INTEGER, Math.ceil(frameWidth / positioned.fontSize * minTexelsPerEm)));
@@ -696,6 +685,16 @@ export function mountViewer(container, options = {}, diagnostics) {
       if (mesh.visible) assignLabel(element, text, color, rect.width, rect.height, autoLabel?.positioned);
       else releaseLabel(element);
       element.text = text;
+    } else if (definition.kind === 'image') {
+      const rect = element.rect ??= layout(definition.frame, node.placement);
+      placeMesh(mesh, rect);
+      orientMesh(mesh, node.placement, definition);
+      mesh.visible = definition.visible !== false && rect.width > 0 && rect.height > 0;
+      if (definition.tint !== element.tintValue) {
+        element.tintValue = definition.tint;
+        mesh.material.color.set(definition.tint ?? 0xffffff);
+      }
+      refreshImage(node, element);
     } else {
       const fractionSource = definition.frame?.heightFraction;
       const rect = element.rect ??= layout(fractionSource === undefined ? definition.frame :
@@ -713,22 +712,14 @@ export function mountViewer(container, options = {}, diagnostics) {
       const alignment = .5 - element.alignY;
       mesh.userData.heightMotion = gpuMotion ? {height: targetHeight, shiftY: (targetHeight - height) * alignment * heightDirection,
         start: gpuMotion.start, end: gpuMotion.start + heightAnimationMs} : null;
-      if (definition.kind === 'image') {
-        if (definition.tint !== element.tintValue) {
-          element.tintValue = definition.tint;
-          mesh.material.color.set(definition.tint ?? 0xffffff);
-        }
-        refreshImage(node, element);
-      } else if (definition.kind === 'rect') {
-        const value = definition.fill;
-        const color = typeof value === 'string' ? value : '#ffffff';
-        if (color !== element.color || definition.tint !== element.tintValue) {
-          element.color = color;
-          element.tintValue = definition.tint;
-          const uniform = mesh.material.userData.rectangle.color;
-          uniform.set(color);
-          if (definition.tint !== undefined) uniform.multiply(new THREE.Color(definition.tint));
-        }
+      const value = definition.fill;
+      const color = typeof value === 'string' ? value : '#ffffff';
+      if (color !== element.color || definition.tint !== element.tintValue) {
+        element.color = color;
+        element.tintValue = definition.tint;
+        const uniform = mesh.material.userData.rectangle.color;
+        uniform.set(color);
+        if (definition.tint !== undefined) uniform.multiply(new THREE.Color(definition.tint));
       }
     }
     batches.invalidate(mesh);
@@ -779,7 +770,7 @@ export function mountViewer(container, options = {}, diagnostics) {
       if (!indices) continue;
       for (const index of indices) {
         const element = node.elements[index];
-        if (element.geometryPending || element.definition.kind !== 'text' || next[key]?.frame?.heightFraction !== node.target[key]?.frame?.heightFraction ||
+        if (element.geometryPending || element.definition.kind !== 'text' ||
             (node.visible && changesAutoTextFrame(element, key)) ||
             (node.visible && element.inView)) return false;
         hasLabels = true;

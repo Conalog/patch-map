@@ -76,7 +76,7 @@ export function layout(frame = {}, object, intrinsic) {
     : Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
   let height = fullHeight === undefined ? undefined : fullHeight * fraction;
   if (intrinsic && (width === undefined || height === undefined)) {
-    ({width, height} = intrinsic(width, height, fraction));
+    ({width, height} = intrinsic(width, height));
   }
   const anchor = frame.anchor ?? 'center';
   const [alignX, alignY] = frameAnchors[anchor];

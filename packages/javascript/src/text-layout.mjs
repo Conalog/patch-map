@@ -56,14 +56,14 @@ export function usesAutoTextFrame(frame, object) {
 
 export function layoutTextFrame(text, definition, object, measure, policy) {
   let positioned;
-  const rect = layout(definition.frame, object, (width, height, fraction) => {
-    positioned = textLayout(text, definition, width, height, measure, fraction, policy ?? resolveTextPolicy(definition));
+  const rect = layout(definition.frame, object, (width, height) => {
+    positioned = textLayout(text, definition, width, height, measure, policy);
     return positioned;
   });
   return {rect, positioned};
 }
 
-export function textLayout(text, definition, width, height, measure, heightFraction = 1, policy = resolveTextPolicy(definition)) {
+export function textLayout(text, definition, width, height, measure, policy = resolveTextPolicy(definition)) {
   const {size, wrap, overflow, align} = policy;
   const [horizontal, vertical] = frameAnchors[align];
   const hardLines = text.split(/\r\n|[\n\r\u2028\u2029]/u);
@@ -156,7 +156,7 @@ export function textLayout(text, definition, width, height, measure, heightFract
   if (height === undefined) {
     lines = linesAt(fontSize);
     naturalBlock = blockMetrics(lines);
-    height = naturalBlock.height * fontSize / EM * heightFraction;
+    height = naturalBlock.height * fontSize / EM;
   }
   if (!(width > 0 && height > 0 && fontSize > 0)) {
     return {width, height, fontSize, lines: [], inkLeft: 0, inkTop: 0, inkWidth: 0, inkHeight: 0, clipped: true};

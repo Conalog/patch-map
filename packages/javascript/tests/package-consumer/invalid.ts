@@ -49,6 +49,13 @@ const implicit: StoredDocument = {structure:[],appearance:{layoutView:{scene:[{i
 // @ts-expect-error Image tint accepts an opaque color, a palette reference, or an RGB integer.
 const tintedImage: ImageElement = {id: 'icon', kind: 'image', asset: '/images/warning.svg', tint: true};
 
+// @ts-expect-error Height fractions belong to rectangles.
+const croppedImage: ImageElement = {id: 'icon', kind: 'image', asset: '/images/warning.svg', frame: {heightFraction: .5}};
+// @ts-expect-error Height fractions belong to rectangles.
+const croppedText: TextElement = {id: 'label', kind: 'text', frame: {heightFraction: .5}};
+// @ts-expect-error Only rectangles have authored height animation policies.
+const animatedImage: ImageElement = {id: 'icon', kind: 'image', asset: '/images/warning.svg', animate: true};
+
 // @ts-expect-error Standalone object placement belongs to structure, including text.
 const misplaced: StoredDocument = {structure:[],appearance:{layoutView:{scene:[{id:'title',placement:{x:0,y:0},elements:[{id:'label',kind:'text'}]}]}}};
 

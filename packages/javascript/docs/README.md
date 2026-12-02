@@ -435,7 +435,7 @@ viewer.objects.update('inv', {elements: [{id: 'bar', fill: null}]});
 | Patch field | Meaning |
 |---|---|
 | `elements` | Existing elements selected by their local `id`. Nested fields merge. Omitted fields retain their values. `null` restores the corresponding authored field, including scene or cell overrides. A field absent from the authored element returns to its field default. |
-| `animate` | Overrides the supplied elements’ authored height animation policies for this row. `false` also snaps an active animation to its unchanged target. |
+| `animate` | Overrides the supplied rectangles’ authored height animation policies for this row. `false` also snaps an active animation to its unchanged target. |
 | `visible` | The entire object's visibility in this viewer, including repeated tree occurrences. |
 | `placement` | Partial `{x, y, angle}` for placed layout objects. |
 | `bounds` | Positive finite `width` and `height` for placed layout objects. |
@@ -450,8 +450,8 @@ Stored definitions and unaffected objects retain their shared data. An omitted `
 A patch only changes this viewer's runtime. The host owns persistence.
 
 Repeated rows merge in order by object ID, element ID and nested field.
-The last row supplying an element's `frame.heightFraction` (or resetting its whole `frame`) controls its animation. Style-only patches keep an active height animation running.
-Rectangle and image elements accept `animate: false` in `appearance` to apply height changes in the first frame that applies the update. The authored default is `true`, which uses a fixed 200 ms quadratic ease-out. A boolean `animate` on the update row takes precedence for that update. Text changes apply immediately.
+`frame.heightFraction` applies to rectangles. The last row supplying the fraction or resetting the rectangle's frame controls its animation. Style-only patches keep an active height animation running.
+Rectangles accept `animate: false` in `appearance` to apply height fraction changes on the update frame. The authored default is `true`, which uses a fixed 200 ms quadratic ease-out. A boolean `animate` on the update row takes precedence for that update. Use `frame.height` to resize an image or text frame on the update frame.
 For readable rectangles, the effective authored frame selects the rotation
 pivot for all runtime height patches, including resets.
 Input binding expressions and `inputs` updates are rejected.

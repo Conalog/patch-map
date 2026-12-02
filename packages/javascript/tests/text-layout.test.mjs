@@ -31,7 +31,7 @@ test('bound text style uses authored defaults and recomputes content-sized frame
 
 test('text frame axes inherit, resolve percentages, or fit content independently', () => {
   const owner = {width: 160, height: 40};
-  const frameFor = (text, frame, outer = owner, policy = {}, inputs = {}) =>
+  const frameFor = (text, frame, outer = owner, policy = {}) =>
     layoutTextFrame(text, {frame, font:{size:10}, ...policy}, outer, measure);
   assert.deepEqual(frameFor('AA', undefined).rect, {x:0, y:0, width:160, height:40});
   assert.deepEqual(frameFor('AA', {width:'auto', height:'auto'}).rect, {x:75, y:13.75, width:10, height:12.5});
@@ -39,10 +39,6 @@ test('text frame axes inherit, resolve percentages, or fit content independently
     {wrap:'word', overflow:'ellipsis'});
   assert.deepEqual(wrapped.rect, {x:5, y:5, width:15, height:25});
   assert.deepEqual(lines(wrapped.positioned), ['AA','BB']);
-  const fraction = frameFor('AA BB', {width:15, height:'auto', heightFraction:.5, anchor:'bottom'},
-    owner, {wrap:'word', overflow:'ellipsis'}, {level:.5});
-  assert.deepEqual(fraction.rect, {x:72.5, y:27.5, width:15, height:12.5});
-  assert.deepEqual(lines(fraction.positioned), ['AA…']);
   const standalone = frameFor('WIDE\n\nAB', undefined, {}, {wrap:'word', overflow:'ellipsis'});
   assert.deepEqual(standalone.rect, {x:0, y:0, width:20, height:37.5});
   assert.deepEqual(lines(standalone.positioned), ['WIDE','','AB']);

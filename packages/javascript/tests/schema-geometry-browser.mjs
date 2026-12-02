@@ -15,7 +15,7 @@ export async function verifySchemaGeometry(page) {
       {id:'bar',kind:'rect',fill:'#2ee584',orientation:'readable',
         frame:{inset:{x:5,y:8},anchor:'bottom',heightFraction:0}},
       {id:'name',kind:'text',text:'123\nW',fill:'#ff003c',font:{size:{min:1,max:128}},orientation:'readable',
-        frame:{x:7,y:-8,width:56,height:24,heightFraction:1}},
+        frame:{x:7,y:-8,width:56,height:24}},
     ]}};
     const poses = [
       {x:150,y:70,angle:45},
@@ -121,7 +121,7 @@ export async function verifySchemaPublishedHit(page) {
     ],appearance:{definitions:{p:{elements:[
       {id:'body',kind:'rect',fill:'#2563eb'},
       {id:'name',kind:'text',text:'123',fill:'#1f2937',font:{size:{min:1,max:128}},orientation:'readable',extendHitArea:true,
-        frame:{x:50,width:40,height:20,heightFraction:1}},
+        frame:{x:50,width:40,height:20}},
     ]}},layoutView:{scene:[{ref:'P',definition:'p'},{ref:'B',definition:'p'},
       {ref:'rotated',definition:'p'},{ref:'turn',definition:'p'},
       {ref:'missing',kind:'line', width:8, color:'#ff0000', cap:'round', join:'round'}]}}};

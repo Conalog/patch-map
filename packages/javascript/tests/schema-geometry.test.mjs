@@ -24,7 +24,7 @@ for (const angle of [45, 135]) {
       assert.equal(Math.sign(follow.width), 1);
       const center = transformPoint(object, 25, 18);
       for (const kind of ['text', 'image']) {
-        const definition = {kind, orientation: 'readable', frame: {heightFraction: 1}};
+        const definition = {kind, orientation: 'readable'};
         assert.deepEqual(projectElement(object, definition, box), readable);
         assert.ok(containsElement(object, definition, box, center.x, center.y));
       }
@@ -50,7 +50,7 @@ test('rotated structural bounds and extended element hit retain the owner ID', (
   const appearance = {definitions: {panel: {elements: [
     {id: 'body', kind: 'rect', fill: '#2563eb'},
     {id: 'name', kind: 'text', text: 'label', orientation: 'readable', extendHitArea: true,
-      font: {size:{min:1,max:128}}, frame: {x: 50, width: 40, height: 20, heightFraction: 0}},
+      font: {size:{min:1,max:128}}, frame: {x: 50, width: 40, height: 0}},
   ]}}, layoutView: {scene: [{ref: 'panel', definition: 'panel'}]}};
   const core = createDocumentCore({structure, appearance});
   try {
@@ -61,8 +61,8 @@ test('rotated structural bounds and extended element hit retain the owner ID', (
     const outside = transformPoint(object, 60, 15);
     assert.ok(!contains(object, outside.x, outside.y));
     assert.equal(core.hit(outside.x, outside.y), null);
-    for (const labelHeight of [1, .5]) {
-      core.objects.update('panel', {elements:[{id:'name',frame:{heightFraction:labelHeight}}]});
+    for (const height of [20, 10]) {
+      core.objects.update('panel', {elements:[{id:'name',frame:{height}}]});
       assert.equal(core.hit(outside.x, outside.y), 'panel');
     }
     core.objects.update('panel', {visible: false});

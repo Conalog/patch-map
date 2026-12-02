@@ -30,7 +30,7 @@ export async function verifyFrameReentry(page) {
     const bar = {id: 'bar', kind: 'rect', fill:'#ffffff',
       frame: {width: 12, height: 20, heightFraction:0, anchor: 'bottom'}};
     const title = {id: 'title', kind: 'text', text:'',
-      frame: {height: 18, anchor: 'top', heightFraction:0}};
+      frame: {height: 0, anchor: 'top'}};
     const viewer = createDiagnosticViewer(host, {
       backend: window.patchmapBackend, capture: true, pixelRatio: 1,
       structure: ids.map((id, i) => ({
@@ -57,7 +57,7 @@ export async function verifyFrameReentry(page) {
       ...(Object.hasOwn(values,'level') ? [{id:'bar',frame:{heightFraction:values.level}}, ...(objectId === 'A' ? [{id:'value',text:String(values.level)}] : [])] : []),
       ...(Object.hasOwn(values,'color') ? [{id:'bar',fill:values.color}] : []),
       ...(Object.hasOwn(values,'title') ? [{id:'title',text:String(values.title)}] : []),
-      ...(Object.hasOwn(values,'titleSize') ? [{id:'title',frame:{heightFraction:values.titleSize}}] : []),
+      ...(Object.hasOwn(values,'titleHeight') ? [{id:'title',frame:{height:values.titleHeight}}] : []),
     ];
     const update = (objectId, values) => viewer.objects.update(objectId, {elements:elements(objectId,values)});
     const readC = () => viewer.diagnostics.snapshot().objects.find(o => o.id === 'C');
@@ -65,7 +65,7 @@ export async function verifyFrameReentry(page) {
     const result = {};
     try {
       viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:elements(objectId,{
-        level: .25, color: '#ff0000', title: 'NEW', titleSize: 1,
+        level: .25, color: '#ff0000', title: 'NEW', titleHeight: 18,
       })})));
       await window.waitForCanvas(viewer);
       step();
@@ -180,32 +180,32 @@ export async function verifyFrameReentry(page) {
       const strip = () => pixels(100, 0, 40, 11);
       const expanded = strip();
       viewer.objects.update('C', {placement: {x: 500}});
-      update('C', {titleSize: 0, title: 'OLD'});
+      update('C', {titleHeight: 0, title: 'OLD'});
       step();
       step(200);
       const empty = strip();
-      viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:elements(objectId,{titleSize: 1, title: 'NEW', color: '#ffff00'})})));
+      viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:elements(objectId,{titleHeight: 18, title: 'NEW', color: '#ffff00'})})));
       viewer.objects.update('C', {placement: {x: 80}});
       step();
       result.expandedLabel = {hasInk: !equal(empty, expanded), latest: equal(strip(), expanded)};
 
-      for (const [mode, titleSize, color] of [['shrink', 0, '#ff0000'], ['delete', null, '#00ff00']]) {
+      for (const [mode, titleHeight, color] of [['shrink', 0, '#ff0000'], ['delete', null, '#00ff00']]) {
         step();
-        update('C', {titleSize: 1, title: 'NEW'});
+        update('C', {titleHeight: 18, title: 'NEW'});
         step();
         step(200);
         const hadInk = equal(strip(), expanded);
         viewer.objects.update('C', {placement: {x: 500}});
         step();
         viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:elements(objectId,{
-          titleSize, title: mode === 'delete' ? null : 'OLD', color,
+          titleHeight, title: mode === 'delete' ? null : 'OLD', color,
         })})));
         viewer.objects.update('C', {placement: {x: 80}});
         step();
         result[mode] = {hadInk, firstFrameEmpty: equal(strip(), empty)};
       }
       viewer.objects.update('C', {placement: {x: -110, y: 0}});
-      update('C', {titleSize: 1, title: 'OLD'});
+      update('C', {titleHeight: 18, title: 'OLD'});
       for (let i = 0; i < ids.length; i++) step();
       const wasClipped = !readC().elements[1].visible;
       viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:elements(objectId,{title: 'FRESH', color: '#ffeecc'})})));
@@ -237,7 +237,7 @@ export async function verifyFrameReentry(page) {
       result.restored = {visible: readC().visible, text: readC().elements[1].text};
 
       viewer.objects.update('C', {placement: {x: 250, y: 16}, bounds: {width: 20, height: 24}, elements: [
-        {id: 'title', text: 'M'.repeat(24), fill: '#ff00ff', frame: {anchor: 'right-top', width: 20, height: 24, heightFraction: 1}},
+        {id: 'title', text: 'M'.repeat(24), fill: '#ff00ff', frame: {anchor: 'right-top', width: 20, height: 24}},
       ]});
       camera(0);
       for (let i = 0; i < ids.length; i++) step();
