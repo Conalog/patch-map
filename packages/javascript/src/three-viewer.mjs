@@ -9,7 +9,7 @@ import {frameAnchors, layout, needsReadableHalfTurn, projectElement, usesOwnerPi
 import {createOrderedBatches, meshBounds} from './rect-batch.mjs';
 import {createGlyphAtlas} from './glyph-atlas.mjs';
 import {createImageAtlas} from './image-atlas.mjs';
-import {defaultTextFont, loadDefaultFont} from './default-font.mjs';
+import {defaultTextWeight, loadDefaultFont, textFont} from './default-font.mjs';
 import {layoutTextFrame, resolveTextPolicy, textLayout, usesAutoTextFrame} from './text-layout.mjs';
 import {isSvgSource} from './image-source.mjs';
 import {drawBackend, openBackend, uploadAtlasTexture} from './three-backend.mjs';
@@ -56,7 +56,7 @@ function readableTextTurn(angle, view) {
   return needsReadableHalfTurn(cos * view.cos - sin * view.sin, sin * view.cos + cos * view.sin) ? Math.PI : 0;
 }
 
-function drawLabel(color, width, height, positioned, frameWidth, frameHeight) {
+function drawLabel(color, width, height, positioned, frameWidth, frameHeight, weight) {
   const canvas = document.createElement('canvas');
   // Width/height describe the sampling grid, not an allocation. Large frames
   // only need a texture for the ink intersecting them, plus a filtering gutter.
@@ -77,7 +77,7 @@ function drawLabel(color, width, height, positioned, frameWidth, frameHeight) {
   const scale = positioned.fontSize / 64;
   context.fillStyle = color;
   context.textAlign = 'center';
-  context.font = defaultTextFont;
+  context.font = textFont(weight);
   context.textBaseline = 'alphabetic';
   const originX = left / width * frameWidth, originY = top / height * frameHeight;
   context.scale(canvas.width / spanX * (width / frameWidth) * scale,
@@ -149,6 +149,7 @@ export function mountViewer(container, options = {}, diagnostics) {
   const glyphAtlas = createGlyphAtlas();
   const glyphLayouts = new Map();
   let textMeasureContext;
+  let textMeasureWeight;
   const labels = [];
   const nodes = new Map();
   const pickOrder = [];
@@ -569,26 +570,30 @@ export function mountViewer(container, options = {}, diagnostics) {
     return zoom >= element.glyphMinZoom && zoom <= element.glyphMaxZoom;
   }
 
-  function measureText(text) {
+  function measureText(text, weight) {
     if (!textMeasureContext) {
       const canvas = document.createElement('canvas');
       canvas.width = canvas.height = 1;
       textMeasureContext = canvas.getContext('2d');
-      textMeasureContext.font = defaultTextFont;
       textMeasureContext.textAlign = 'center';
       textMeasureContext.textBaseline = 'alphabetic';
+    }
+    if (textMeasureWeight !== weight) {
+      textMeasureContext.font = textFont(weight);
+      textMeasureWeight = weight;
     }
     return textMeasureContext.measureText(text);
   }
 
   function assignLabel(element, text, color, frameWidth, frameHeight, measured) {
+    const policy = element.textPolicy;
     const box = element.mesh.scale;
     const longest = Math.max(Math.abs(box.x), Math.abs(box.y));
     const baseWidth = Math.max(1, Math.round(Math.abs(box.x) / longest * baseLabelTexels));
     const baseHeight = Math.max(1, Math.round(Math.abs(box.y) / longest * baseLabelTexels));
-    const key = JSON.stringify([color, text, baseWidth, baseHeight, frameWidth, frameHeight, element.textPolicy.key]);
+    const key = JSON.stringify([color, text, baseWidth, baseHeight, frameWidth, frameHeight, policy.key]);
     const positioned = (glyphLayouts.get(key) ?? labelTextures.get(key))?.textLayout
-      ?? measured ?? textLayout(text, element.definition, frameWidth, frameHeight, measureText, element.textPolicy);
+      ?? measured ?? textLayout(text, element.definition, frameWidth, frameHeight, measureText, policy);
     // Choose density from the fitted font as well as the frame. The sampling
     // grid stays fixed during a zoom gesture and does not allocate blank space.
     const width = Math.max(baseWidth, Math.min(Number.MAX_SAFE_INTEGER, Math.ceil(frameWidth / positioned.fontSize * minTexelsPerEm)));
@@ -606,7 +611,7 @@ export function mountViewer(container, options = {}, diagnostics) {
       if (element.glyphScaleOK === glyphScaleOK(element, pendingView.zoom)) return;
     }
     releaseLabel(element);
-    const glyph = glyphLayout(key, color, width, height, positioned, frameWidth, frameHeight);
+    const glyph = policy.weight === defaultTextWeight ? glyphLayout(key, color, width, height, positioned, frameWidth, frameHeight) : null;
     element.glyphRasterScale = glyph?.rasterScale ?? Infinity;
     element.glyphMaxZoom = 1 / (large * Math.max(1, element.glyphRasterScale));
     element.glyphMinZoom = 1 / (32 * small * element.glyphRasterScale);
@@ -622,7 +627,7 @@ export function mountViewer(container, options = {}, diagnostics) {
       return;
     }
     if (!labelTextures.has(key)) {
-      labelTextures.set(key, {texture: drawLabel(color, width, height, positioned, frameWidth, frameHeight),
+      labelTextures.set(key, {texture: drawLabel(color, width, height, positioned, frameWidth, frameHeight, policy.weight),
         textLayout: positioned, references: 0});
       stats.textUploads++;
     }
@@ -666,7 +671,8 @@ export function mountViewer(container, options = {}, diagnostics) {
       element.alignY = frameAnchors[definition.frame?.anchor ?? 'center'][1];
       if (definition.frame !== previous.frame || definition.orientation !== previous.orientation ||
           definition.visible !== previous.visible || definition.extendHitArea !== previous.extendHitArea ||
-          (element.autoFrame && definition.text !== previous.text)) picker.invalidate(node);
+          (element.autoFrame && (definition.text !== previous.text || definition.font !== previous.font ||
+            definition.wrap !== previous.wrap))) picker.invalidate(node);
     }
     const isText = definition.kind === 'text';
     mesh.material.opacity = definition.alpha ?? 1;

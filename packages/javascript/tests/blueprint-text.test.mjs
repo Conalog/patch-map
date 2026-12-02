@@ -25,8 +25,8 @@ test('alpha numeric fonts, complete automatic ranges and its default 16px have d
 test('actual service auto-font, automatic wrap width and overflow map without discarding supported policies',()=>{
   const {policy,losses}=blueprintText({fontFamily:'FiraCode',fontWeight:'600',fontSize:'auto',
     autoFont:{min:8,max:14},align:'center',wordWrap:true,breakWords:false,wordWrapWidth:'auto',overflow:'hidden'});
-  assert.deepEqual(policy,{font:{size:{min:8,max:14}},wrap:'word',overflow:'clip'});
-  assert.ok(!losses.some(row=>['fontSize','autoFont','wordWrapWidth','overflow'].includes(row.field)));
+  assert.deepEqual(policy,{font:{size:{min:8,max:14},weight:600},wrap:'word',overflow:'clip'});
+  assert.ok(!losses.some(row=>['fontSize','fontWeight','autoFont','wordWrapWidth','overflow'].includes(row.field)));
   assert.ok(losses.some(row=>row.field==='fontFamily'));
   assert.ok(losses.some(row=>row.field==='metrics'));
   const splitWords=blueprintText({fontSize:12,wordWrap:true,breakWords:true,overflow:'ellipsis'});
@@ -48,6 +48,20 @@ test('unrepresented font, line, wrap-width and visible-overflow behavior is repo
   assert.deepEqual(losses.map(row=>row.field),[
     'autoFont','overflow','wordWrapWidth','breakWords','fontStyle','lineHeight','letterSpacing','metrics',
   ]);
+});
+
+test('unsupported legacy weights leave the v1 font weight unspecified', () => {
+  const {policy, losses} = blueprintText({fontSize: 14, fontWeight: 900});
+  assert.deepEqual(policy.font, {size: 14});
+  assert.ok(losses.some(row => row.field === 'fontWeight'));
+});
+
+test('named Pixi weights become their numeric equivalents', () => {
+  for (const [fontWeight, expected] of [['lighter', 300], ['normal', 400], ['bold', 700], ['bolder', 700]]) {
+    const {policy, losses} = blueprintText({fontWeight});
+    assert.equal(policy.font.weight, expected);
+    assert.ok(!losses.some(row => row.field === 'fontWeight'));
+  }
 });
 
 test('Pixi text style alpha contributes a bounded opacity multiplier',()=>{

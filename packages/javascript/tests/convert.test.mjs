@@ -394,7 +394,7 @@ test('standalone images, labels and rectangles own their placement exactly once'
 
 test('conversion applies the built-in inverter label policy and reads the remaining authored text styles',()=>{
   const source=[{id:'inverter',type:'item',attrs:{display:'inverter'},size:{width:40,height:40},components:[
-    {id:'label',type:'text',text:'INV01',placement:'top',fontSize:99,style:{fontSize:10,autoFont:{min:8,max:14}}},
+    {id:'label',type:'text',text:'INV01',placement:'top',fontSize:99,style:{fontSize:10,fontWeight:700,autoFont:{min:8,max:14}}},
     {id:'value',type:'text',fontSize:99,text:'317 W',style:{fontSize:'auto',autoFont:{min:8,max:14},
       wordWrap:true,breakWords:true,wordWrapWidth:'auto',overflow:'hidden'}},
     {id:'omitted',type:'text',fontSize:99,text:'Default'},
@@ -403,7 +403,7 @@ test('conversion applies the built-in inverter label policy and reads the remain
   const document=convertBlueprint(source);
   const [name,value,omitted]=definitionOf(document, 'inverter').elements;
   assert.equal(name.id,'text:label');
-  assert.deepEqual(name.font,{size:9});
+  assert.deepEqual(name.font,{size:9,weight:700});
   assert.deepEqual(name.overflow,'ellipsis');
   assert.equal(name.align,'top');
   assert.deepEqual(name.frame,{y:2,anchor:'top',width:52,height:18});
@@ -417,11 +417,12 @@ test('conversion applies the built-in inverter label policy and reads the remain
 
 test('standalone overflow remains distinct from component style overflow and fixed splits are omitted',()=>{
   const document=convertBlueprint([
-    {id:'title',type:'text',text:'A long title',size:{width:40,height:20},overflow:'ellipsis',style:{fontSize:9}},
+    {id:'title',type:'text',text:'A long title',size:{width:40,height:20},overflow:'ellipsis',style:{fontSize:9,fontWeight:400}},
     {id:'item',type:'item',size:40,components:[{id:'label',type:'text',text:'ABCD',split:2,
       style:{fontSize:10,overflow:'hidden'}}]},
   ]);
   assert.equal(definitionOf(document, 'title').elements[0].overflow,'ellipsis');
+  assert.deepEqual(definitionOf(document, 'title').elements[0].font,{size:9,weight:400});
   assert.equal(definitionOf(document, 'item').elements[0].overflow ?? 'clip','clip');
   createDocumentCore(document).dispose();
 });

@@ -1,4 +1,5 @@
 import {autoFrameAxis, frameAnchors, layout} from './element-geometry.mjs';
+import {defaultTextWeight} from './default-font.mjs';
 
 // Both text backends measure the same em at the same reference size.
 const EM = 64;
@@ -20,12 +21,14 @@ function wordSpans(text) {
 
 export function resolveTextPolicy(definition, previous) {
   const size = definition.font?.size ?? 14;
+  const weight = definition.font?.weight ?? defaultTextWeight;
   const wrap = definition.wrap ?? 'none';
   const overflow = definition.overflow ?? 'clip';
   const align = definition.align ?? 'center';
-  if (previous?.size === size && previous.wrap === wrap && previous.overflow === overflow && previous.align === align) return previous;
-  return {size, wrap, overflow, align,
-    key: JSON.stringify([typeof size === 'object' ? [size.min, size.max] : size, wrap, overflow, align])};
+  if (previous?.size === size && previous.weight === weight && previous.wrap === wrap &&
+      previous.overflow === overflow && previous.align === align) return previous;
+  return {size, weight, wrap, overflow, align,
+    key: JSON.stringify([typeof size === 'object' ? [size.min, size.max] : size, weight, wrap, overflow, align])};
 }
 
 // A width-fitted line can round one ulp past its frame when converted back to em.
@@ -64,14 +67,14 @@ export function layoutTextFrame(text, definition, object, measure, policy) {
 }
 
 export function textLayout(text, definition, width, height, measure, policy = resolveTextPolicy(definition)) {
-  const {size, wrap, overflow, align} = policy;
+  const {size, weight, wrap, overflow, align} = policy;
   const [horizontal, vertical] = frameAnchors[align];
   const hardLines = text.split(/\r\n|[\n\r\u2028\u2029]/u);
   const metrics = new Map();
   function metric(line) {
     let m = metrics.get(line);
     if (!m) {
-      m = measure(line);
+      m = measure(line, weight);
       metrics.set(line, m);
     }
     return m;

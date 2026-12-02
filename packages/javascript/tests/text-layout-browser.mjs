@@ -30,6 +30,7 @@ export async function verifyTextLayout(page) {
         width: 38, height: 40, expected: ['1234567890123456', 'kW'], size: 14},
       {id: 'ligatures', text: '12--3 4//5 6...7', font: {size: 12},
         width: 124, height: 28, expected: ['12--3 4//5 6...7'], size: 12},
+      {id: 'weighted', text: '12.5', font: {size: 10, weight: 400}, width: 100, height: 64, expected: ['12.5'], size: 10},
     ];
     const hosts = [0, 650].map(left => {
       const host = document.body.appendChild(document.createElement('div'));
@@ -37,7 +38,7 @@ export async function verifyTextLayout(page) {
       return host;
     });
     const placement = index => ({x: index % 4 * 150, y: Math.floor(index / 4) * 80});
-    const documentFor = (reference, resized) => {
+    const documentFor = (reference, resized, weights) => {
       const assets = {};
       const structure = cases.map((item, index) => ({kind: 'object', id: item.id, placement: placement(index),
         bounds: {width: resized && ['fixed', 'range'].includes(item.id) ? 40 : item.width, height: item.height}}));
@@ -46,19 +47,19 @@ export async function verifyTextLayout(page) {
           text: item.text, fill: '#10243b', ...(item.font ? {font: item.font} : {}),
           ...(item.wrap ? {wrap: item.wrap} : {}),
           ...(item.overflow ? {overflow: item.overflow} : {}), ...(item.align ? {align: item.align} : {})};
-        if (reference) assets[item.id] = {source: png(item, structure[index].bounds)};
+        if (reference) assets[item.id] = {source: png(item, structure[index].bounds, weights?.[item.id] ?? item.font?.weight ?? 600)};
         return {ref: item.id, elements: [definition]};
       });
       return {structure, appearance: {...(reference ? {assets} : {}), layoutView: {scene}}};
     };
-    function png(item, bounds) {
+    function png(item, bounds, weight) {
       const canvas = document.createElement('canvas');
       const longest = Math.max(bounds.width, bounds.height);
       canvas.width = Math.max(1, Math.round(bounds.width / longest * 256));
       canvas.height = Math.max(1, Math.round(bounds.height / longest * 256));
       const context = canvas.getContext('2d');
       context.fillStyle = color;
-      context.font = '600 64px "Fira Code Reference", sans-serif';
+      context.font = `${weight} 64px "Fira Code Reference", sans-serif`;
       context.textAlign = 'center';
       context.textBaseline = 'alphabetic';
         let size = item.size;
@@ -93,9 +94,9 @@ export async function verifyTextLayout(page) {
     const options = {backend: window.patchmapBackend, capture: true, pixelRatio: 1,
       initialCamera: {pan: {x: 20, y: 15}, zoom: 1}};
     const stages = [];
-    async function referenceFor(resized) {
+    async function referenceFor(resized, weights) {
       reference?.dispose();
-      reference = createDiagnosticViewer(hosts[1], {...options, ...documentFor(true, resized)});
+      reference = createDiagnosticViewer(hosts[1], {...options, ...documentFor(true, resized, weights)});
       await reference.ready;
       const deadline = Date.now() + 10000;
       while (!reference.diagnostics.snapshot().assets.every(asset => asset.ready)) {
@@ -145,9 +146,14 @@ export async function verifyTextLayout(page) {
       viewer.objects.updateMany(cases.map(item => ({objectId: item.id, elements:[{id:"label",fill:color}]})));
       await viewer.ready;
       await referenceFor(false);
-      for (const [stage, resized, fill] of [['atlas', false, color], ['canvas', false, 'rgb(18, 52, 86)'], ['resized-atlas', true, color]]) {
+      for (const [stage, resized, fill, weights = {}] of [
+        ['atlas', false, color], ['canvas', false, 'rgb(18, 52, 86)'], ['resized-atlas', true, color],
+        ['weight-override', true, color, {fixed: 400, weighted: 700}],
+        ['weight-reset', true, color, {fixed: null, weighted: null}],
+      ]) {
         const frame = viewer.diagnostics.stats.frames;
-        viewer.objects.updateMany(cases.map(item => ({objectId: item.id, elements:[{id:"label",fill:fill}],
+        viewer.objects.updateMany(cases.map(item => ({objectId: item.id, elements:[{id:'label',fill,
+          ...(Object.hasOwn(weights, item.id) ? {font: {weight: weights[item.id]}} : {})}],
           ...(resized && ['fixed', 'range'].includes(item.id) ? {bounds: {width: 40, height: item.height}} : {})})));
         if (stage !== 'atlas') {
           const deadline = Date.now() + 10000;
@@ -156,7 +162,7 @@ export async function verifyTextLayout(page) {
             await new Promise(requestAnimationFrame);
           }
         }
-        if (resized) await referenceFor(true);
+        if (resized) await referenceFor(true, weights);
         const actual = pixels(viewer), expected = pixels(reference);
         const observations = cases.map((item, index) => ({id: item.id, ...compare(actual, expected,
           {x: placement(index).x + 18, y: placement(index).y + 13,
@@ -190,6 +196,9 @@ export async function verifyTextLayout(page) {
     if (stage.stage === 'canvas') assert.equal(stage.glyphLabels, 0, 'CSS colors must exercise the whole-string raster');
     else assert.ok(stage.glyphLabels >= 4, 'fixed/range/wrapped numeric labels must exercise the atlas');
   }
+  const [, , resized, override, reset] = result.stages;
+  assert.equal(override.glyphLabels, resized.glyphLabels - 1);
+  assert.equal(reset.glyphLabels, resized.glyphLabels);
   return result;
 }
 

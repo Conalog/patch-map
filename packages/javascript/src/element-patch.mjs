@@ -11,7 +11,7 @@ const fields = {
   rectangleFrame: new Set([...frame, 'heightFraction']),
   inset: new Set(['top', 'right', 'bottom', 'left']),
   border: new Set(['width', 'color']),
-  font: new Set(['size']),
+  font: new Set(['size', 'weight']),
   size: new Set(['min', 'max']),
 };
 

@@ -20,7 +20,7 @@ const document = {
       ...iconNames.map(name =>
         ({kind: 'image' as const, id: name, asset: imageUrl(name)})),
       {kind: 'image', id: 'dynamic', asset: imageUrl('device'), tint: {token:'primary.base'}},
-      {kind: 'text', id: 'label', text: '', alpha: 1, align: 'left-top',
+      {kind: 'text', id: 'label', text: '', alpha: 1, align: 'left-top', font: {weight: 400},
         frame: {width: '75%', height: 'auto', inset: {x: 1, y: 2}}, wrap: 'word'},
     ]}]},
   },
@@ -44,11 +44,11 @@ async function run() {
     const stop = viewer.on('objectschange', event => { revision = event.revision; });
     viewer.on('selectionchange', event => { selected = event.selected; });
     viewer.objects.update('panel', {elements: [
-      {id:'label',text:'ON',alpha:.5,align:'right-bottom',frame:{inset:{x:null, y:3, bottom:2}}},
+      {id:'label',text:'ON',alpha:.5,align:'right-bottom',font:{weight:700},frame:{inset:{x:null, y:3, bottom:2}}},
       {id:'dynamic',asset:imageUrl('wifi'),tint:'#cc4400'},
     ]});
     viewer.objects.updateMany(['panel'], {elements:[{id:'label',alpha:0}]});
-    viewer.objects.updateMany([{objectId:'panel',elements:[{id:'label',alpha:null}]}]);
+    viewer.objects.updateMany([{objectId:'panel',elements:[{id:'label',alpha:null,font:{weight:null}}]}]);
     stop();
     await viewer.ready;
     const [font] = await window.document.fonts.load('600 64px "PatchMap Fira Code"', 'ON');
@@ -59,7 +59,7 @@ async function run() {
     const label = appearance?.kind === 'elements' ? appearance.elements.find(element => element.id === 'label') : undefined;
     if (!pose || !host.querySelector('canvas[aria-label="Test map"]') ||
         revision !== 3 || body?.kind !== 'rect' || body.fill !== '#228833' ||
-        label?.kind !== 'text' || label.align !== 'right-bottom') {
+        label?.kind !== 'text' || label.align !== 'right-bottom' || label.font?.weight !== 400) {
       throw new Error('Unexpected state from installed viewer');
     }
 

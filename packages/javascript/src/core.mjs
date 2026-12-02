@@ -7,6 +7,7 @@ import {compileStoredAppearance, validateElementContext} from './stored-appearan
 import {admitStoredStructure, contains, finite, readBounds, structureQueries} from './structure.mjs';
 import {frameAnchors, containsElement, layout, usesOwnerPivot} from './element-geometry.mjs';
 import {layoutTextFrame, usesAutoTextFrame} from './text-layout.mjs';
+import {isTextWeight} from './default-font.mjs';
 
 function record(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -29,8 +30,9 @@ function validateTextPolicy(element, previous) {
   const {text, font, align, wrap, overflow} = element;
   if (text !== previous?.text && text !== undefined && typeof text !== 'string') throw new Error('INVALID_TEXT_VALUE');
   if (font !== previous?.font && font !== undefined) {
-    if (!record(font) || Object.keys(font).some(key => key !== 'size')) throw new Error('INVALID_TEXT_FONT');
-    const size = font.size;
+    if (!record(font) || Object.keys(font).some(key => key !== 'size' && key !== 'weight')) throw new Error('INVALID_TEXT_FONT');
+    const {size, weight} = font;
+    if (weight !== undefined && !isTextWeight(weight)) throw new Error('INVALID_TEXT_FONT_WEIGHT');
     const positive = n => Number.isFinite(n) && n > 0;
     if (!(size === undefined || positive(size) ||
         (record(size) && positive(size.min) && positive(size.max) && size.min <= size.max &&

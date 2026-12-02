@@ -76,6 +76,7 @@ export interface ImageElement<Color extends StoredColor = StoredColor> extends E
 }
 
 export type TextSize = number | {min: number; max: number};
+export type TextWeight = 300 | 400 | 500 | 600 | 700;
 export type TextWrap = 'none' | 'word';
 export type TextOverflow = 'clip' | 'ellipsis';
 
@@ -83,7 +84,8 @@ export interface TextElement<Color extends StoredColor = StoredColor> extends El
   kind: 'text';
   text?: string;
   fill?: Color;
-  font?: {size?: TextSize};
+  /** The weight defaults to 600. */
+  font?: {size?: TextSize; weight?: TextWeight};
   wrap?: TextWrap;
   overflow?: TextOverflow;
   align?: FrameAlignment;
@@ -107,7 +109,7 @@ export interface ElementPatch {
   tint?: string | number | null;
   asset?: string | null;
   text?: string | null;
-  font?: {size?: number | {min?: number | null; max?: number | null} | null} | null;
+  font?: {size?: number | {min?: number | null; max?: number | null} | null; weight?: TextWeight | null} | null;
   wrap?: TextWrap | null;
   overflow?: TextOverflow | null;
   align?: FrameAlignment | null;
@@ -142,7 +144,7 @@ export interface LineDefinition extends LineStyle {
 type ElementOverride<T extends ElementDefinition = ElementDefinition> = T extends ElementDefinition
   ? Pick<T, 'id'> & Partial<Omit<T, 'id' | 'kind' | 'border' | 'font'>> & (
     T extends RectangleElement ? {border?: Partial<NonNullable<T['border']>>}
-      : T extends TextElement ? {font?: {size?: number | {min?: number; max?: number}}}
+      : T extends TextElement ? {font?: {size?: number | {min?: number; max?: number}; weight?: TextWeight}}
       : object
   ) : never;
 

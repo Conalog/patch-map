@@ -192,6 +192,17 @@ test('the v1 reader admits canonical text options and rejects unsupported fields
   for (const size of [0,-1,Infinity,'auto','contain',{}, {min:0,max:12}, {min:12,max:9}, {min:8,max:14,unknown:1}]) {
     assert.throws(()=>read({font:{size}}), /INVALID_TEXT_FONT_SIZE/);
   }
+  for (const weight of [null, '400', 200, 450, 800, Infinity]) {
+    assert.throws(() => read({font:{weight}}), /INVALID_TEXT_FONT_WEIGHT/);
+  }
+  for (const weight of [300, 400, 500, 600, 700]) {
+    const element = read({font:{weight}});
+    assert.deepEqual(element.font, {weight});
+    textLayout('abc', element, 100, 40, (line, measuredWeight) => {
+      assert.equal(measuredWeight, weight);
+      return measure(line);
+    });
+  }
   for (const fields of [{font:null}, {font:{size:12,unknown:1}}, {overflow:'visible'}, {wrap:true}, {align:'none'}]) {
     assert.throws(()=>read(fields), /INVALID_TEXT_/);
   }

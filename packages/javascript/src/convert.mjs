@@ -317,7 +317,6 @@ export function convertBlueprint(data) {
         const text = blueprintText(style.textStyle ?? component.style ?? {}, naturalSize, false);
         const textAlpha = roundConversionNumber(multiplyConversionDecimals(componentAlpha,text.alpha));
         const align = standaloneText || frame.anchor === 'none' ? 'left-top' : frame.anchor;
-        const policy = text.policy;
         addElement({
           id: elementId,
           ...base,
@@ -326,12 +325,7 @@ export function convertBlueprint(data) {
           text: String(component.text ?? ''),
           fill: storedColor(blueprintTextColor(component, standaloneText)),
           ...(textAlpha !== 1 ? {alpha: textAlpha} : {}),
-          ...policy,
-          ...(!standaloneText ? {
-            font: {size: policy.font.size},
-            wrap: policy.wrap,
-            overflow: policy.overflow,
-          } : {}),
+          ...text.policy,
           ...(align && align !== 'center' ? {align} : {}),
         });
       } else if (['bar', 'background'].includes(component.type)) {

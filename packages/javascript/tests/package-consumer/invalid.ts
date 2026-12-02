@@ -31,6 +31,8 @@ viewer.on('click', ({objectId}) => objectId.toUpperCase());
 
 // @ts-expect-error Font fitting requires numeric minimum and maximum sizes.
 viewer.objects.update('p', {elements:[{id:'label',font:{size:'contain'}}]});
+// @ts-expect-error Font weights use the five supported numeric values.
+viewer.objects.update('p', {elements:[{id:'label',font:{weight:450}}]});
 
 // @ts-expect-error Text wrapping supports explicit lines and word breaks.
 const charWrapped: TextElement = {id: 'label', kind: 'text', wrap: 'char'};
