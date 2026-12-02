@@ -3,9 +3,8 @@ import {blueprintConnectionFields, blueprintLinks, isLegacySingletonString} from
 import {
   compareConversionDecimals, multiplyConversionDecimals, roundConversionNumber, roundConversionNumbers,
 } from '../src/conversion-precision.mjs';
-import chroma from 'chroma-js';
 import {createDocumentCore} from '../src/core.mjs';
-import {blueprintImageTint} from '../src/blueprint-color.mjs';
+import {blueprintImageTint, blueprintRectangleFill, blueprintRectangleOpacity} from '../src/blueprint-color.mjs';
 import {connectionStrokePaths} from '../src/line-stroke.mjs';
 import {BlueprintPercentage, blueprintFrame, blueprintRotation, hasBlueprintScale, normalizeBlueprintFrame} from '../src/blueprint-frame.mjs';
 import {frameAnchors} from '../src/element-geometry.mjs';
@@ -168,8 +167,11 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
       }
       if (!['background','bar'].includes(component.type) || ![undefined,'rect'].includes(component.source?.type)) fail(id,field,'unsupported legacy component');
       const source = component.source ?? {};
-      const element = {...base,kind:'rect',...(alpha !== 1 ? {alpha} : {}),fill:cssColor(source.fill ?? '#ffffff',colors,id,`${field}.source.fill`),
-        tint:cssColor(component.tint ?? 0xffffff,colors,id,`${field}.tint`),radius:number(source.radius ?? 0,id,`${field}.source.radius`,0)};
+      const fill = cssColor(source.fill ?? '#ffffff',colors,id,`${field}.source.fill`);
+      const tint = cssColor(component.tint ?? 0xffffff,colors,id,`${field}.tint`);
+      const {alpha:rectAlpha} = blueprintRectangleOpacity(authoredAlpha,fill);
+      const element = {...base,kind:'rect',...(rectAlpha !== 1 ? {alpha:rectAlpha} : {}),
+        fill:blueprintRectangleFill(fill,tint),radius:number(source.radius ?? 0,id,`${field}.source.radius`,0)};
       if ((source.borderWidth ?? 0) > 0) {
         element.border = {width:number(source.borderWidth,id,`${field}.source.borderWidth`,0),
           color:cssColor(source.borderColor,colors,id,`${field}.source.borderColor`)};

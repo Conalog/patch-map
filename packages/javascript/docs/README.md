@@ -441,7 +441,7 @@ viewer.objects.update('inv', {elements: [{id: 'bar', fill: null}]});
 | `bounds` | Positive finite `width` and `height` for placed layout objects. |
 
 Element patches support the scalar and nested fields of the element's kind,
-including frame, inset, alpha, text, font, image asset and image or rectangle tint.
+including frame, inset, alpha, rectangle fill, text, font, image asset and image tint.
 Element IDs, kinds, membership and order are fixed for the lifetime of the view.
 Element IDs need to be unique within their definition. A missing element ID
 or invalid final field throws synchronously before any state changes or events

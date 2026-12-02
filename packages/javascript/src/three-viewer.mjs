@@ -714,12 +714,9 @@ export function mountViewer(container, options = {}, diagnostics) {
         start: gpuMotion.start, end: gpuMotion.start + heightAnimationMs} : null;
       const value = definition.fill;
       const color = typeof value === 'string' ? value : '#ffffff';
-      if (color !== element.color || definition.tint !== element.tintValue) {
+      if (color !== element.color) {
         element.color = color;
-        element.tintValue = definition.tint;
-        const uniform = mesh.material.userData.rectangle.color;
-        uniform.set(color);
-        if (definition.tint !== undefined) uniform.multiply(new THREE.Color(definition.tint));
+        mesh.material.userData.rectangle.color.set(color);
       }
     }
     batches.invalidate(mesh);

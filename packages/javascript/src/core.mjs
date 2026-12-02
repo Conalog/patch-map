@@ -14,7 +14,7 @@ function record(value) {
 
 const commonFields = ['id', 'kind', 'frame', 'visible', 'orientation', 'extendHitArea', 'alpha'];
 const elementFields = {
-  rect: new Set([...commonFields, 'fill', 'border', 'radius', 'tint', 'animate']),
+  rect: new Set([...commonFields, 'fill', 'border', 'radius', 'animate']),
   text: new Set([...commonFields, 'text', 'fill', 'font', 'wrap', 'overflow', 'align']),
   image: new Set([...commonFields, 'asset', 'tint']),
 };
@@ -83,7 +83,6 @@ function validateElement(element, assets, previous, template = false) {
   if (element.fill !== previous?.fill && element.fill !== undefined && typeof element.fill !== 'string') throw new Error('INVALID_ELEMENT_FILL');
   if (element.alpha !== previous?.alpha && element.alpha !== undefined && (!nonnegative(element.alpha) || element.alpha > 1)) throw new Error('INVALID_ELEMENT_ALPHA');
   if (element.kind === 'rect') {
-    if (element.tint !== previous?.tint && element.tint !== undefined && !(typeof element.tint === 'string' || Number.isFinite(element.tint))) throw new Error('INVALID_RECT_TINT');
     if ((element.radius !== previous?.radius && element.radius !== undefined && !nonnegative(element.radius)) ||
         (element.border !== previous?.border && element.border !== undefined && (!record(element.border) ||
           Object.keys(element.border).some(key => key !== 'width' && key !== 'color') ||

@@ -79,8 +79,7 @@ export function adaptV1ToAlpha(fixture, {usesBar, usesText, formatText}) {
         });
         continue;
       }
-      const base = {id: element.id, show: element.visible !== false,
-        ...(element.kind === 'rect' && element.tint !== undefined ? {tint:element.tint} : {})};
+      const base = {id: element.id, show: element.visible !== false};
       if (element.kind === 'image') {
         components.push({...base, type: 'icon', size: {width: rectangle.width, height: rectangle.height},
           placement: anchor, attrs, source: appearance.assets[element.asset].source});

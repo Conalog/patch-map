@@ -19,7 +19,7 @@ function storedFixture() {
     {kind:'object',id:'I',placement:null},
     {kind:'connection',id:'S',links:[{source:'G.0.0',target:'G.1.2'}]},
     {kind:'hierarchy',id:'H',source:'I',target:'S'},
-  ],appearance:{assets:{},definitions:{panel:{elements:[{id:'body',kind:'rect',fill:'#fff'},{id:'bar',kind:'rect',tint:'#123456',frame:{heightFraction:0}}]}},
+  ],appearance:{assets:{},definitions:{panel:{elements:[{id:'body',kind:'rect',fill:'#fff'},{id:'bar',kind:'rect',fill:'#123456',frame:{heightFraction:0}}]}},
     layoutView:{scene:[{ref:'G',definition:'panel'},{ref:'S',kind:'line', color:'#111', width:2}]},
     treeView:{direction:'left-to-right',defaultNode:{definition:'panel',size:{width:80,height:40}},roots:['I'],nodes:[{ref:'S'}]}}},
     initial:[{objectId:'G.0.0',elements:[{id:'bar',frame:{heightFraction:1},visible:false}]},{objectId:'G.1.2',elements:[{id:'bar',frame:{heightFraction:1},visible:false}]}]};
@@ -108,7 +108,7 @@ test('published alpha comparison adapts the same v1 occupancy, style, IDs and do
     const grid=records.find(row=>row.id==='G');
     assert.deepEqual(grid.cells,[[1,0,0],[0,0,1]]);
     assert.deepEqual([...heights.keys()],data.panelIds);
-    assert.equal(grid.item.components.find(row=>row.type==='bar').tint,'#123456');
+    assert.equal(grid.item.components.find(row=>row.type==='bar').source.fill,'#123456');
     assert.equal(grid.item.components.find(row=>row.type==='text').text,'500\nW');
     const label=fixture.document.appearance.definitions.panel.elements.find(row=>row.id==='benchmark-text');
     assert.deepEqual(label.font,{size:{min:6,max:48}});

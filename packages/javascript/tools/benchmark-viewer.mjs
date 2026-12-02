@@ -166,10 +166,10 @@ async function measure(page, fixture, mode) {
     if (viewer.diagnostics.stats.backend !== requestedBackend || panelIds.length < 9336) throw new Error('Benchmark backend or inventory mismatch');
 
     const firstPanel = bounds[0];
-    const probeTint = viewer.diagnostics.core.binding(firstPanel.id).elements[1].tint;
-    const expectedProbe = usesBar
-      ? [...probeTint.slice(1).matchAll(/../g)].map(([byte]) => Number.parseInt(byte, 16)).concat(255)
-      : [255, 255, 255, 255];
+    const {Color} = await import('three');
+    const bar = viewer.diagnostics.core.binding(firstPanel.id).elements.find(element => element.id === 'bar');
+    const probeColor = new Color(usesBar ? bar.fill ?? '#ffffff' : '#ffffff').getHexString();
+    const expectedProbe = [...probeColor.matchAll(/../g)].map(([byte]) => Number.parseInt(byte, 16)).concat(255);
     probe = {x: 130, y: 130};
     viewer.diagnostics.setCamera({zoom: 2, pan: {
       x: probe.x - (firstPanel.x + firstPanel.width * .27) * 2,

@@ -1,4 +1,4 @@
-import type {ImageElement, TextElement, Viewer, StoredDocument} from '@conalog/patch-map';
+import type {ImageElement, RectangleElement, TextElement, Viewer, StoredDocument} from '@conalog/patch-map';
 import {createViewer} from '@conalog/patch-map';
 import {convertBlueprint} from '@conalog/patch-map/convert';
 // @ts-expect-error The icon catalog is internal to the converter.
@@ -48,6 +48,8 @@ const implicit: StoredDocument = {structure:[],appearance:{layoutView:{scene:[{i
 
 // @ts-expect-error Image tint accepts an opaque color, a palette reference, or an RGB integer.
 const tintedImage: ImageElement = {id: 'icon', kind: 'image', asset: '/images/warning.svg', tint: true};
+// @ts-expect-error Rectangles set their final color through fill.
+const tintedRectangle: RectangleElement = {id: 'bar', kind: 'rect', tint: '#336699'};
 
 // @ts-expect-error Height fractions belong to rectangles.
 const croppedImage: ImageElement = {id: 'icon', kind: 'image', asset: '/images/warning.svg', frame: {heightFraction: .5}};

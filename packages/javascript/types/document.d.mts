@@ -64,7 +64,6 @@ export interface RectangleElement<Color extends StoredColor = StoredColor> exten
   fill?: Color;
   border?: {width?: number; color?: Color};
   radius?: number;
-  tint?: string | number;
 }
 
 export interface ImageElement<Color extends StoredColor = StoredColor> extends ElementFields {
@@ -103,7 +102,7 @@ export interface ElementPatch {
   fill?: string | null;
   border?: {width?: number | null; color?: string | null} | null;
   radius?: number | null;
-  /** Rectangles and images. Use null to restore the authored tint. */
+  /** Only accepted when the element ID refers to an image. Null restores the authored tint. */
   tint?: string | number | null;
   asset?: string | null;
   text?: string | null;

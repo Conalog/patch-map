@@ -2,7 +2,7 @@ import {shareVariantDefinitions, liftDefinitionAssets} from './conversion-defini
 import {conversionAssetHint, registerConversionAssets} from './conversion-assets.mjs';
 import {blueprintLabel} from './blueprint-label.mjs';
 import {blueprintConnectionFields, blueprintLinks, isLegacySingletonString} from './blueprint-connection.mjs';
-import {blueprintImageTint, blueprintRectangleOpacity} from './blueprint-color.mjs';
+import {blueprintImageTint, blueprintRectangleFill, blueprintRectangleOpacity} from './blueprint-color.mjs';
 import {blueprintComponentLayout} from './blueprint-component.mjs';
 import {writeColorPalette} from './color-palette.mjs';
 import {
@@ -105,12 +105,6 @@ function cssColor(value) {
 }
 
 const isWhite = color => chroma(color).rgb(false).every(channel => channel === 255);
-
-function compositeColor(fill, tint) {
-  const a = chroma(fill).rgb(),
-    b = chroma(tint).rgb();
-  return chroma(a.map((channel, index) => (channel * b[index]) / 255)).hex();
-}
 
 function rotationAxes(angle) {
   switch (angle) {
@@ -362,7 +356,7 @@ export function convertBlueprint(data) {
           kind: 'rect',
           visible: component.show !== false,
           ...(rectAlpha !== 1 ? {alpha: rectAlpha} : {}),
-          fill: color ?? compositeColor(fill, tint),
+          fill: color ?? blueprintRectangleFill(fill, tint),
           radius: typeof source.radius === 'number' ? source.radius : 0,
         };
         if (source.borderWidth > 0)

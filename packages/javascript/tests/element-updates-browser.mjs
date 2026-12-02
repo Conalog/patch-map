@@ -421,17 +421,16 @@ export async function verifyDirectElements(page) {
     await page.mouse.click(40,110);
     await page.evaluate(()=>directElements.submit({elements:[{id:'label',extendHitArea:false}]}));
     await page.mouse.click(40,110);
-    const tinted=await page.evaluate(async()=>{
+    const black=await page.evaluate(async()=>{
       const {viewer,submit}=directElements;
-      await submit({elements:[{id:'bar',tint:0}]});
+      await submit({elements:[{id:'bar',fill:'#000000'}]});
       const context=document.createElement('canvas').getContext('2d');
       context.canvas.width=300;context.canvas.height=180;
       context.drawImage(viewer.diagnostics.frameCanvas,0,0);
       const pixel=Array.from(context.getImageData(40,70,1,1).data);
-      await submit({elements:[{id:'bar',tint:null}]});
       return pixel;
     });
-    assert.deepEqual(tinted,[0,0,0,255]);
+    assert.deepEqual(black,[0,0,0,255]);
     await page.evaluate(async()=>{const {submit}=directElements;await submit({elements:[{id:'label',font:{size:18}},{id:'bar',border:{width:2}}]});await submit({elements:[{id:'label',font:{size:null}},{id:'bar',border:{width:null}}]});});
     const reset=await page.evaluate(async()=>{
       const {viewer,picks,submit}=directElements;

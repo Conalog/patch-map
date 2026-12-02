@@ -229,12 +229,33 @@ test('retired input bindings fail both at admission and the public update bounda
   const source = fixture();
   source.appearance.definitions.panel.elements[1].fill = {input: 'fill'};
   assert.throws(() => createDocumentCore(source), /INVALID_COLOR_TOKEN/);
-  const tinted = fixture();
-  tinted.appearance.definitions.panel.elements[1].tint = {input:'tint'};
-  assert.throws(() => createDocumentCore(tinted), /INVALID_RECT_TINT/);
   const core = createDocumentCore(fixture());
   assert.throws(() => core.objects.update('roof.0.0', {inputs: {fill: 'red'}}), /INVALID_OBJECT_PATCH/);
   assert.equal(core.revision, 0);
+});
+
+test('rectangles reject tint in stored definitions, overrides and runtime updates', () => {
+  const source = fixture();
+  const bar = source.appearance.definitions.panel.elements[1];
+  bar.tint = 0;
+  assert.throws(() => createDocumentCore(source), /INVALID_ELEMENT_FIELDS/);
+  delete bar.tint;
+  const scene = source.appearance.layoutView.scene[0];
+  scene.overrides = {elements: [{id: 'bar', tint: '#224466'}]};
+  assert.throws(() => createDocumentCore(source), /INVALID_ELEMENT_FIELDS/);
+  delete scene.overrides;
+
+  const core = createDocumentCore(source);
+  try {
+    for (const tint of [0, null]) {
+      assert.throws(() => core.objects.updateMany([
+        {objectId: 'roof.0.0', elements: [{id: 'bar', fill: '#000000'}]},
+        {objectId: 'roof.0.1', elements: [{id: 'bar', tint}]},
+      ]), /INVALID_ELEMENT_PATCH/);
+    }
+    assert.equal(core.revision, 0);
+    assert.equal(core.elementValues('roof.0.0').bar.fill, '#008800');
+  } finally { core.dispose(); }
 });
 
 
@@ -326,8 +347,6 @@ test('image tint resolves authored palette colors and resets independently of th
     assert.equal(core.elementValues('roof.0.0').icon.tint, '#0c73bf');
     assert.equal(core.elementValues('roof.0.1').icon.tint, '#008000');
     assert.equal(core.elementValues('roof.0.0').icon.asset, '/icons/other.svg');
-    core.objects.update('roof.0.0', {elements:[{id:'bar',tint:0}]});
-    assert.equal(core.elementValues('roof.0.0').bar.tint, 0);
   } finally { core.dispose(); }
 });
 

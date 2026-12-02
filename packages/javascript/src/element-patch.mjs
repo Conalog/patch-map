@@ -4,7 +4,7 @@ const record = value => value !== null && typeof value === 'object' && !Array.is
 const common = ['id', 'frame', 'visible', 'orientation', 'extendHitArea', 'alpha'];
 const frame = ['x', 'y', 'width', 'height', 'inset', 'anchor'];
 const fields = {
-  rect: new Set([...common, 'fill', 'border', 'radius', 'tint']),
+  rect: new Set([...common, 'fill', 'border', 'radius']),
   text: new Set([...common, 'text', 'fill', 'font', 'wrap', 'overflow', 'align']),
   image: new Set([...common, 'asset', 'tint']),
   frame: new Set(frame),

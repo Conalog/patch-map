@@ -48,6 +48,8 @@ test('v1 import preserves occupancy, source paint order, rotated placement, per-
   assert.deepEqual(initial,[]);
   assert.equal(document.appearance.definitions.G.elements[1].visible,false);
   assert.equal(document.appearance.definitions.G.elements[1].frame.heightFraction,1);
+  assert.equal(document.appearance.definitions.G.elements[1].fill,'#123456');
+  assert.equal(Object.hasOwn(document.appearance.definitions.G.elements[1],'tint'),false);
   assert.equal(inventory.parents,1);
   assert.deepEqual(losses,[]);
 });
@@ -156,6 +158,19 @@ test('fixture alpha combines both the grid and its item template', () => {
   source[0].item.components[0].attrs = {alpha:.5};
   const {document} = convertKuchinashiV1(source);
   assert.equal(document.appearance.definitions.G.elements[0].alpha,.05);
+});
+
+test('fixture rectangle colors combine legacy fill and tint and retain fill opacity', () => {
+  const source = fixture();
+  const bar = source[0].item.components[1];
+  bar.source.fill = '#80808080';
+  bar.tint = '#4080ff';
+  bar.attrs = {alpha:.5};
+  const {document} = convertKuchinashiV1(source);
+  const converted = document.appearance.definitions.G.elements[1];
+  assert.equal(converted.fill,'#204080');
+  assert.equal(converted.alpha,.25);
+  assert.equal(Object.hasOwn(converted,'tint'),false);
 });
 
 test('fixture alpha rounds once after composing authored component and line factors', () => {

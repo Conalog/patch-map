@@ -86,6 +86,8 @@ const definitions = {panel, wire:{kind:'line', color:'#276fa1', width:3, cap:'ro
 
 사각형·텍스트의 `fill`, 사각형의 `border.color`, 결선·폴리라인의 `color`는 직접 색상 문자열 또는 `{token:'primary.base'}` 같은 토큰을 받는다. 선택적인 `appearance.palette`는 `{primary:{base:'#0c73bf', dark:'#083967'}}`처럼 불투명한 `#RRGGBB` 기본색을 중첩된 그룹으로 저장한다. 토큰은 경로의 키를 점으로 잇는다. 개별 키에 점을 쓸 수 없다. 투명도는 기존 `alpha`로 지정한다.
 
+직사각형의 최종 채움색은 `fill`에 저장한다. Pixi의 직사각형 채움색과 tint는 변환할 때 합친다.
+
 뷰어를 열 때 `createViewer(host, {...document, palette:{primary:{base:'#228833'}}})`로 `primary.base`만 덮어쓸 수 있다. 같은 그룹의 나머지 색은 문서 기본색을 사용하며 호스트에만 있는 색 경로는 무시한다. 스타일 예외는 색 필드 전체를 덮어쓴다. 미선언 토큰이나 잘못된 팔레트 값은 초기화에서 거절한다. 색은 뷰어를 열 때 한 번 해석하며 `objects.get()`은 실제 색 문자열을 반환한다. 실행 중 색상 패치는 실제 색 문자열 또는 `null`을 받는다. `null`은 해당 뷰의 팔레트와 객체별 예외를 적용한 색으로 돌아간다.
 
 Pixi 변환기는 기본 `primary.light/base/dark`, `gray.base/dark`, `red.base`, `black`, `white`를 `appearance.palette`에 모두 저장한다. `convertBlueprint(blueprint)`는 원본 도면 하나를 받으며, 저장할 팔레트를 바꾸려면 변환 후 `appearance.palette`를 편집한다. Pixi 원본 색 이름은 가져올 때 현재 토큰 키로 옮긴다. 순백색 곱셈 항이 중립일 때는 나머지 색 토큰을 보존한다. 조합이나 원본 채움 투명도로 단일 토큰을 보존할 수 없으면 기본 팔레트로 계산한 색 문자열을 저장한다. 표현을 공유할 때 토큰 이름을 비교한다.
