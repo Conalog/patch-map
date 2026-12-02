@@ -15,8 +15,7 @@ const failures = [];
 for (const file of markdownFiles) {
   const source = await readFile(file, 'utf8');
   await verifyLinks(file, source);
-  // The transcript quotes paths as they existed when each message was sent.
-  if (relative(file) !== 'docs/rebuild/conversation-evidence.md') await verifyInlineRepositoryPaths(file, source);
+  await verifyInlineRepositoryPaths(file, source);
   verifyDocumentSize(file, source);
 }
 

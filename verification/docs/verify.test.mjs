@@ -56,13 +56,11 @@ test('the engineering router retains its size budget', async () => {
   });
 });
 
-test('viewer manuals and quoted history can be checked without private benchmark artifacts', async () => {
+test('viewer manuals can be checked without local benchmark artifacts', async () => {
   await fixture(async (cwd) => {
-    await mkdir(resolve(cwd, 'docs/rebuild'), { recursive: true });
-    await writeFile(resolve(cwd, 'docs/rebuild/conversation-evidence.md'), '`docs/retired.md`');
     const manual = resolve(cwd, 'packages/javascript/docs/README.md');
     await writeFile(manual, 'line\n'.repeat(100) + '[local result](../artifacts/sample/data.json)');
-    assert.match(execFileSync(process.execPath, [verifier], { cwd, encoding: 'utf8' }), /2 Markdown files checked/u);
+    assert.match(execFileSync(process.execPath, [verifier], { cwd, encoding: 'utf8' }), /1 Markdown files checked/u);
     await writeFile(manual, '[example](../examples/missing.json)');
     assert.throws(() => execFileSync(process.execPath, [verifier], { cwd, stdio: 'pipe' }),
       error => error.stderr.toString().includes('links to missing ../examples/missing.json'));
