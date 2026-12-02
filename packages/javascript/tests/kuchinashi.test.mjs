@@ -47,7 +47,7 @@ test('conversion preserves identity, source and element order, sizes, and link e
   assert.equal(bar.frame.y, -3);
   assert.equal(Object.hasOwn(bar.frame, 'margin'), false);
   assert.equal(bar.frame.anchor, 'bottom');
-  assert.equal(bar.tint, '#0c73bf');
+  assert.equal(bar.fill, '#0c73bf');
   assert.equal(document.appearance.definitions.device.elements[1].frame.width, 32);
   assert.deepEqual(initial,[]);
   assert.equal(bar.visible,false);
