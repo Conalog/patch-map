@@ -39,7 +39,7 @@ export async function verifyGlyphResources(page) {
         await new Promise(requestAnimationFrame);
       }
     }
-    const update = (label, fill) => viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:[{id:"text",text:label,fill:fill}]})));
+    const update = (label, fill) => viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:{update: [{id:"text",text:label,fill:fill}]}})));
     try {
       viewer = createDiagnosticViewer(host, {
         backend: window.patchmapBackend, pixelRatio: 1, onFrame: f => { pending = f.pending; },
@@ -74,7 +74,7 @@ export async function verifyGlyphResources(page) {
       const meshCounts = [];
       for (let cycle = 0; cycle < 3; cycle++) {
         await settle(() => viewer.objects.updateMany(ids.map((objectId, i) => ({objectId,
-          elements:[{id:"text",text:i % 3 === 0 ? '1234567890\nW' : '한국어'}]}))));
+          elements:{update: [{id:"text",text:i % 3 === 0 ? '1234567890\nW' : '한국어'}]}}))));
         await settle(() => update('1234567890\nW', '#254b72'));
         meshCounts.push(drawing.children.length);
       }

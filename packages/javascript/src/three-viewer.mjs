@@ -1,7 +1,7 @@
 import {createViewport} from './viewport.mjs';
 import {createViewerListenerBoundary, createViewerSignal} from './viewer-signal.mjs';
 import {intersectsLabelWindow, labelWindow} from './camera-geometry.mjs';
-import {readElementValues, readObjectGeometry} from './geometry-reader.mjs';
+import {readElementMembership, readElementValues, readObjectGeometry} from './geometry-reader.mjs';
 import * as THREE from 'three';
 import {createDocumentCore} from './core.mjs';
 import {transformPoint} from './structure.mjs';
@@ -150,7 +150,7 @@ export function mountViewer(container, options = {}, diagnostics) {
   const glyphLayouts = new Map();
   let textMeasureContext;
   let textMeasureWeight;
-  const labels = [];
+  const labels = new Set();
   const nodes = new Map();
   const pickOrder = [];
   const dirty = new Set();
@@ -159,6 +159,7 @@ export function mountViewer(container, options = {}, diagnostics) {
   const elementDirty = new Set();
   const visibilityDirty = new Set();
   const geometryDirty = new Set();
+  const membershipDirty = new Set();
   const animations = new Set();
   const stats = {frames: 0, objectRefreshes: 0, elementRefreshes: 0, textUploads: 0, glyphPages: 0, glyphLabels: 0, glyphInstances: 0, orderBuilds: 1, assetErrors: 0, backend: null, disposed: false};
   const pendingView = viewport.pending;
@@ -170,6 +171,8 @@ export function mountViewer(container, options = {}, diagnostics) {
   let observer;
   let unsubscribe;
   let raf = null;
+  let fontReady;
+  let fontPending = false;
   let pendingSelectionOutlines;
   const aliases = new Map();
   function setSelectionOutline(id, selected) {
@@ -201,6 +204,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     },
   });
   function setNodeHighlight(node, highlighted) {
+    node.highlighted = highlighted;
     for (const element of node.elements) batches.setHighlightTarget(element.mesh, highlighted);
   }
   const highlight = createViewHighlight({request, setDimMultiplier: batches.setDimMultiplier,
@@ -230,7 +234,17 @@ export function mountViewer(container, options = {}, diagnostics) {
   ready.catch(() => {});
 
   function request() {
-    if (!stats.disposed && renderer && raf === null) raf = requestAnimationFrame(frame);
+    if (!stats.disposed && renderer && !fontPending && raf === null) raf = requestAnimationFrame(frame);
+  }
+
+  function prepareFont() {
+    if (fontReady) return;
+    fontPending = true;
+    fontReady = loadDefaultFont(document).then(() => {
+      fontPending = false;
+      request();
+    });
+    fontReady.catch(dispose);
   }
 
   function dispose(error) {
@@ -257,7 +271,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     for (const image of images.values()) image.texture.dispose();
     for (const label of labelTextures.values()) label.texture.dispose();
     labelTextures.clear();
-    labels.length = 0;
+    labels.clear();
     batches.dispose();
     imageAtlas?.dispose();
     glyphAtlas.dispose();
@@ -286,6 +300,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     elementDirty.clear();
     visibilityDirty.clear();
     geometryDirty.clear();
+    membershipDirty.clear();
     logicalChanges?.clear();
     dirty.clear();
     clicks.clear();
@@ -297,12 +312,12 @@ export function mountViewer(container, options = {}, diagnostics) {
     }
   }
 
-  function meshFor(material, group, kind = 'rect', dimsWithBackground = false) {
+  function meshFor(material, group, kind = 'rect', dimsWithBackground = false, before) {
     const mesh = new THREE.Mesh(plane, material);
-    mesh.renderOrder = order++;
+    mesh.renderOrder = before ? before.renderOrder : order++;
     mesh.frustumCulled = false;
     group.add(mesh);
-    batches.track(mesh, kind, dimsWithBackground);
+    batches.track(mesh, kind, dimsWithBackground, before);
     return mesh;
   }
 
@@ -310,7 +325,8 @@ export function mountViewer(container, options = {}, diagnostics) {
     if (!images.has(key)) {
       const asset = Object.hasOwn(assets, key) ? assets[key] : undefined;
       const source = asset?.source ?? key;
-      const image = {key, temporary: !authored && !asset, owners: new Map(), ready: false, failed: false, texture: null};
+      const image = {key, named: Boolean(asset), initialElements: 0, temporary: !authored && !asset,
+        owners: new Map(), ready: false, failed: false, texture: null};
       function complete(failed) {
         if (stats.disposed || images.get(key) !== image) return;
         image.ready = !failed;
@@ -325,6 +341,7 @@ export function mountViewer(container, options = {}, diagnostics) {
       images.set(key, image);
     }
     const image = images.get(key);
+    if (authored && !image.named) image.initialElements++;
     image.owners.set(objectId, (image.owners.get(objectId) ?? 0) + 1);
     if (image.temporary) unusedImages.delete(image);
     return image;
@@ -353,6 +370,98 @@ export function mountViewer(container, options = {}, diagnostics) {
     mesh.visible &&= element.image?.ready === true;
   }
 
+  function createElement(node, authored, definition, object, index, before) {
+    const {kind} = definition;
+    const opacity = definition.alpha ?? 1;
+    const material = kind === 'rect'
+      ? rectMaterial(typeof definition.fill === 'string' ? definition.fill : '#ffffff', definition.radius, opacity, 0, definition.border)
+      : new THREE.MeshBasicMaterial({...layer, opacity});
+    const mesh = meshFor(material, node.group, kind, !node.highlighted, before);
+    const image = !before && kind === 'image' && definition.asset ? loadImage(definition.asset, node.id, true) : null;
+    if (image) material.map = image.texture;
+    const element = {authored, definition, mesh, image, appended: Boolean(before),
+      autoFrame: kind === 'text' && usesAutoTextFrame(definition.frame, object),
+      textPolicy: kind === 'text' ? resolveTextPolicy(definition) : null,
+      alignY: frameAnchors[definition.frame?.anchor ?? 'center'][1], ownerPivot: usesOwnerPivot(authored),
+      text: undefined, textColor: undefined};
+    if (image?.named === false) element.initialImage = image;
+    if (kind === 'text') {
+      element.owner = node;
+      element.index = index;
+      labels.add(element);
+    }
+    return element;
+  }
+
+  function removeElement(node, element) {
+    releaseLabel(element);
+    labels.delete(element);
+    setImage(node, element, undefined);
+    // A direct source is kept for its original elements' reset/visibility
+    // paths. After the last one is deleted, only active image users retain it.
+    const {initialImage} = element;
+    if (initialImage && --initialImage.initialElements === 0) {
+      initialImage.temporary = true;
+      if (!initialImage.owners.size) unusedImages.add(initialImage);
+    }
+    batches.untrack(element.mesh);
+    element.mesh.removeFromParent();
+    element.mesh.material.dispose();
+    const key = element.authored.id;
+    node.tweens.delete(key);
+    immediateHeights.get(node.id)?.delete(key);
+  }
+
+  function reconcileElements(node) {
+    const authored = readElementMembership(core, node.id);
+    const values = readElementValues(core, node.id);
+    const surviving = new Set(authored);
+    const previous = new Map();
+    for (const element of node.elements) {
+      if (surviving.has(element.authored)) previous.set(element.authored, element);
+      else removeElement(node, element);
+    }
+    const object = readObjectGeometry(core, node.id);
+    const display = Object.create(null);
+    const target = Object.create(null);
+    const elementIndex = new Map();
+    const hitElements = [];
+    const appended = [];
+    node.elements = authored.map((definition, index) => {
+      const key = definition.id;
+      const old = previous.get(definition);
+      const value = values[key];
+      const element = old ?? createElement(node, definition, value, object, index, node.selectionOutline);
+      display[key] = old ? node.display[key] : value;
+      target[key] = old ? node.target[key] : value;
+      elementIndex.set(key, index);
+      if (element.definition.kind === 'text') element.index = index;
+      if (element.definition.extendHitArea) hitElements.push(element);
+      if (element.appended) appended.push(element.mesh);
+      return element;
+    });
+    // Authoring assigns integral orders. Appended elements fill the owner's
+    // last interval without shifting any neighboring object or outline.
+    const outlineOrder = node.selectionOutline.renderOrder;
+    for (const [index, mesh] of appended.entries()) {
+      const nextOrder = outlineOrder - 1 + (index + 1) / (appended.length + 1);
+      if (mesh.renderOrder === nextOrder) continue;
+      mesh.renderOrder = nextOrder;
+      batches.invalidateOrder(mesh);
+    }
+    node.elementIndex = elementIndex;
+    node.hitElements = hitElements.length ? hitElements : undefined;
+    node.display = display;
+    node.target = target;
+    node.dirtyElements.clear();
+    elementDirty.delete(node);
+    if (!node.tweens.size) animations.delete(node);
+    picker.invalidate(node);
+    const change = targetDirty.get(node.id);
+    change.keys = change.keys.filter(key => elementIndex.has(key));
+    visibilityDirty.add(node.id);
+  }
+
   function buildScene() {
     const {sequence, bindings} = core.paintPlan();
     for (const entry of sequence) {
@@ -361,35 +470,23 @@ export function mountViewer(container, options = {}, diagnostics) {
       if (entry.type === 'object') {
         const binding = bindings.get(entry.id);
         const object = readObjectGeometry(core, entry.id);
-        const elements = binding.elements.map((definition, index) => {
-          const opacity = typeof definition.alpha === 'number' ? definition.alpha : 1;
-          const material = definition.kind === 'rect'
-            ? rectMaterial(typeof definition.fill === 'string' ? definition.fill : '#ffffff', definition.radius, opacity, 0, definition.border)
-            : new THREE.MeshBasicMaterial({...layer, opacity});
-          const mesh = meshFor(material, group, definition.kind, true);
-          const asset = definition.kind === 'image' ? definition.asset : undefined;
-          const image = asset ? loadImage(asset, entry.id, true) : null;
-          if (image) mesh.material.map = image.texture;
-          return {definition, mesh, image, autoFrame: definition.kind === 'text' && usesAutoTextFrame(definition.frame, object),
-            textPolicy: definition.kind === 'text' ? resolveTextPolicy(definition) : null,
-            alignY: frameAnchors[definition.frame?.anchor ?? 'center'][1], ownerPivot: usesOwnerPivot(binding.authored[index]),
-            text: undefined, textColor: undefined};
-        });
-        const selectionOutline = meshFor(rectMaterial(outlineColor, 0, 1, 3), group);
-        selectionOutline.visible = false;
-        const node = {...entry, group, elements, selectionOutline, interactive: binding.interactive !== false,
+        const values = readElementValues(core, entry.id);
+        const node = {...entry, group, interactive: binding.interactive !== false,
           selectionId: core.selectionId?.(entry.id) ?? entry.id,
-          dependencies: binding.elementIndices, visible: false, placement: null,
-          display: {...readElementValues(core, entry.id)}, target: readElementValues(core, entry.id), tweens: new Map(), dirtyElements: new Set()};
+          elementIndex: binding.elementIndex, visible: false, placement: null,
+          display: {...values}, target: values, tweens: new Map(), dirtyElements: new Set()};
+        node.elements = readElementMembership(core, entry.id).map((authored, index) =>
+          createElement(node, authored, values[authored.id], object, index));
+        node.selectionOutline = meshFor(rectMaterial(outlineColor, 0, 1, 3), group);
+        node.selectionOutline.visible = false;
         nodes.set(entry.id, node);
         if (node.selectionId !== node.id) {
           if (!aliases.has(node.selectionId)) aliases.set(node.selectionId, []);
           aliases.get(node.selectionId).push(node);
         }
         pickOrder.push(node);
-        for (const [index, element] of elements.entries()) {
+        for (const element of node.elements) {
           if (element.definition.extendHitArea) (node.hitElements ??= []).push(element);
-          if (element.definition.kind === 'text') labels.push({node, element, index});
         }
       } else {
         const links = entry.type === 'relation' ? core.structure.get(entry.id).links : null;
@@ -414,9 +511,8 @@ export function mountViewer(container, options = {}, diagnostics) {
   }
 
   function markElements(node, key) {
-    const indices = node.dependencies.get(key);
-    if (!indices) return;
-    for (const index of indices) markElement(node, index);
+    const index = node.elementIndex.get(key);
+    if (index !== undefined) markElement(node, index);
   }
 
   function markElement(node, index) {
@@ -441,7 +537,7 @@ export function mountViewer(container, options = {}, diagnostics) {
         } else if (animate && from !== height) {
           node.display[key] = {...value, frame: {...value.frame, heightFraction: from}};
           node.tweens.set(key, {from, to: height, start: now, revision, started: false,
-            gpu: gpuTiming && from >= 0 && from <= 1 && height >= 0 && height <= 1, indices: node.dependencies.get(key)});
+            gpu: gpuTiming && from >= 0 && from <= 1 && height >= 0 && height <= 1});
         } else node.tweens.delete(key);
       }
       markElements(node, key);
@@ -476,7 +572,7 @@ export function mountViewer(container, options = {}, diagnostics) {
         const value = interpolate(tween, now, heightAnimationMs);
         if (complete || !Object.is(value, node.display[key].frame.heightFraction)) {
           node.display[key] = complete ? target : {...target, frame: {...target.frame, heightFraction: value}};
-          for (const index of tween.indices) markElement(node, index);
+          markElements(node, key);
           if (effects && !tween.started) {
             effects.push([node.id, tween.revision, key]);
             tween.started = true;
@@ -776,15 +872,13 @@ export function mountViewer(container, options = {}, diagnostics) {
     if (!published || targetDirty.has(node.id)) return false;
     let hasLabels = false;
     for (const key of keys) {
-      const indices = node.dependencies.get(key);
-      if (!indices) continue;
-      for (const index of indices) {
-        const element = node.elements[index];
-        if (element.geometryPending || element.definition.kind !== 'text' ||
-            (node.visible && changesAutoTextFrame(element, key)) ||
-            (node.visible && element.inView)) return false;
-        hasLabels = true;
-      }
+      const index = node.elementIndex.get(key);
+      if (index === undefined) continue;
+      const element = node.elements[index];
+      if (element.geometryPending || element.definition.kind !== 'text' ||
+          (node.visible && changesAutoTextFrame(element, key)) ||
+          (node.visible && element.inView)) return false;
+      hasLabels = true;
     }
     if (!hasLabels) return false;
     for (const key of keys) {
@@ -865,12 +959,13 @@ export function mountViewer(container, options = {}, diagnostics) {
     labelViewport = zoom >= .4 ? labelWindow(pendingView) : null;
     if (published && (zoom >= .4 || published.zoom >= .4)) {
       const turned = cos !== published.cos || sin !== published.sin;
-      for (const {node, element, index} of labels) {
+      for (const element of labels) {
+        const node = element.owner;
         if (!node.visible) continue;
         const inView = Boolean(nextLabelInView(node, element));
         if (inView !== element.inView || (inView && element.labelKey &&
             element.glyphScaleOK !== glyphScaleOK(element, zoom))) {
-          markElement(node, index);
+          markElement(node, element.index);
           if (inView && targetDirty.has(node.id)) visibilityDirty.add(node.id);
         } else if (turned && element.mesh.visible && element.definition.orientation === 'readable') {
           const turn = readableTextTurn(node.group.rotation.z, pendingView);
@@ -886,7 +981,7 @@ export function mountViewer(container, options = {}, diagnostics) {
 
   function frame(now) {
     raf = null;
-    if (stats.disposed) return;
+    if (stats.disposed || fontPending) return;
     const start = onFrame ? performance.now() : 0;
     const applied = onFrame ? [] : null;
     const effects = onFrame ? [] : null;
@@ -903,6 +998,8 @@ export function mountViewer(container, options = {}, diagnostics) {
     try {
       if (viewport.animating && viewport.advance(now)) viewDirty = true;
       const cameraChanged = viewDirty;
+      for (const node of membershipDirty) reconcileElements(node);
+      membershipDirty.clear();
       for (const node of geometryDirty) {
         const previous = node.placement;
         applyPlacement(node);
@@ -1032,6 +1129,7 @@ export function mountViewer(container, options = {}, diagnostics) {
 
   try {
     buildScene();
+    if (labels.size) prepareFont();
     unsubscribe = core.subscribe(change => {
       // A repeated animated height write can supersede an immediate write even
       // when the accepted target is already the same and no value changed.
@@ -1065,12 +1163,21 @@ export function mountViewer(container, options = {}, diagnostics) {
         if (geometryChanged) geometryDirty.add(node);
         if (visibilityChanged) visibilityDirty.add(id);
 
+        const membershipChanged = change.membershipIds?.has(id);
+        if (membershipChanged) {
+          membershipDirty.add(node);
+          dirty.add(id);
+          if (!fontReady && readElementMembership(core, id).some(element => element.kind === 'text')) prepareFont();
+        }
+        const pendingMembership = membershipDirty.has(node);
         const keys = change.keys?.get(id);
         if (keys) {
-          const next = readElementValues(core, id);
-          let textOnly = true;
-          for (const key of keys) {
-            for (const index of node.dependencies.get(key) ?? []) {
+          if (!pendingMembership) {
+            const next = readElementValues(core, id);
+            let textOnly = true;
+            for (const key of keys) {
+              const index = node.elementIndex.get(key);
+              if (index === undefined) continue;
               const element = node.elements[index];
               const definition = next[key];
               if (element.definition.kind !== 'text') textOnly = false;
@@ -1078,12 +1185,17 @@ export function mountViewer(container, options = {}, diagnostics) {
                   (definition.frame !== element.definition.frame || definition.orientation !== element.definition.orientation))
                 element.geometryPending = true;
             }
+            if (!geometryChanged && !visibilityChanged && textOnly && updateOffscreenLabels(node, keys, change.revision, next)) continue;
           }
-          if (!geometryChanged && !visibilityChanged && textOnly && updateOffscreenLabels(node, keys, change.revision, next)) continue;
           const actions = change.heightActions?.get(id);
           let pending = targetDirty.get(id);
+          if (membershipChanged && !pending) {
+            pending = {keys: [], revision: change.revision};
+            targetDirty.set(id, pending);
+          }
+          if (membershipChanged) pending.revision = change.revision;
           for (const key of keys) {
-            if (!node.dependencies.has(key)) continue;
+            if (!pendingMembership && !node.elementIndex.has(key)) continue;
             if (!pending) {
               pending = {keys: [], revision: change.revision};
               targetDirty.set(id, pending);
@@ -1108,9 +1220,8 @@ export function mountViewer(container, options = {}, diagnostics) {
     throw error;
   }
 
-  // Prepare the font alongside the backend. Fit and the first frame both need its metrics.
-  const fontReady = labels.length ? loadDefaultFont(document) : null;
-  fontReady?.catch(dispose);
+  // Initial text prepares the font alongside the backend. The first text added
+  // to a text-free view uses the same loader before its first frame.
   openBackend(backend, capture, pixelRatio, dispose, lifetime.signal).then(async ({renderer: candidate, actual, release}) => {
     if (stats.disposed) {
       release().catch(() => {});

@@ -169,8 +169,8 @@ export async function createAlphaBenchmarkViewer(stage, {fixture, data, backend,
     const targets = updates.map(change => change.objectId);
     const input = {targets};
     if (data.usesBar) input.bar = {height: Float32Array.from(updates,
-      ({objectId, elements}) => heights.get(objectId) * elements.find(element => element.id === 'bar').frame.heightFraction)};
-    if (includeText) input.text = {text: updates.map(change => change.elements.find(element => element.id === 'benchmark-text').text)};
+      ({objectId, elements}) => heights.get(objectId) * elements.update.find(element => element.id === 'bar').frame.heightFraction)};
+    if (includeText) input.text = {text: updates.map(change => change.elements.update.find(element => element.id === 'benchmark-text').text)};
     const result = map.updateBatch(input, {animate: animate && data.usesBar, recordHistory: false});
     if (result.status !== 'committed' && result.status !== 'unchanged') {
       throw new Error(`alpha 업데이트 실패 · ${result.code ?? result.status}`);

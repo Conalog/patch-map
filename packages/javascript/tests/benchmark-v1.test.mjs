@@ -22,7 +22,7 @@ function storedFixture() {
   ],appearance:{assets:{},definitions:{panel:{elements:[{id:'body',kind:'rect',fill:'#fff'},{id:'bar',kind:'rect',fill:'#123456',frame:{heightFraction:0}}]}},
     layoutView:{scene:[{ref:'G',definition:'panel'},{ref:'S',kind:'line', color:'#111', width:2}]},
     treeView:{direction:'left-to-right',defaultNode:{definition:'panel',size:{width:80,height:40}},roots:['I'],nodes:[{ref:'S'}]}}},
-    initial:[{objectId:'G.0.0',elements:[{id:'bar',frame:{heightFraction:1},visible:false}]},{objectId:'G.1.2',elements:[{id:'bar',frame:{heightFraction:1},visible:false}]}]};
+    initial:[{objectId:'G.0.0',elements:{update: [{id:'bar',frame:{heightFraction:1},visible:false}]}},{objectId:'G.1.2',elements:{update: [{id:'bar',frame:{heightFraction:1},visible:false}]}}]};
 }
 
 test('monitor workload replaces inline grid elements with its shared state definition',()=>{
@@ -71,8 +71,8 @@ test('stored benchmark retains sparse row order, runtime updates, text definitio
   assert.deepEqual(data.initial.map(x=>x.objectId),data.panelIds);
   const updates=decodeBenchmarkInputs(new Uint16Array([3,725,0,0]),data);
   assert.deepEqual(updates,[
-    {objectId:'copy2/G.1.2',elements:[{id:'bar',frame:{heightFraction:.725}},{id:'benchmark-text',text:'725 W'}]},
-    {objectId:'G.0.0',elements:[{id:'bar',frame:{heightFraction:0}},{id:'benchmark-text',text:'0 W'}]},
+    {objectId:'copy2/G.1.2',elements:{update: [{id:'bar',frame:{heightFraction:.725}},{id:'benchmark-text',text:'725 W'}]}},
+    {objectId:'G.0.0',elements:{update: [{id:'bar',frame:{heightFraction:0}},{id:'benchmark-text',text:'0 W'}]}},
   ]);
   const core=createDocumentCore(doubled.document);
   assert.ok(core.object('copy2/G.1.2').x>core.object('G.1.2').x);
@@ -95,8 +95,8 @@ test('benchmark helpers reject the removed PoC fixture and fill external inputs 
   fixture.initial=[];
   const data=prepareBenchmarkScene(fixture,'text');
   assert.deepEqual(data.initial,[
-    {objectId:'G.0.0',elements:[{id:'bar',visible:false,frame:{heightFraction:.5}}]},
-    {objectId:'G.1.2',elements:[{id:'bar',visible:false,frame:{heightFraction:.5}}]},
+    {objectId:'G.0.0',elements:{update: [{id:'bar',visible:false,frame:{heightFraction:.5}}]}},
+    {objectId:'G.1.2',elements:{update: [{id:'bar',visible:false,frame:{heightFraction:.5}}]}},
   ]);
 });
 

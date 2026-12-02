@@ -146,10 +146,10 @@ export async function verifyGlyphLabels(page) {
           interiorColorDelta, interiorPixels, meanChannelDelta: totalDelta / a.values.length};
       }
       function update(index, overlap = false) {
-        for(const unit of [viewer,reference]) unit.objects.updateMany(['A','B'].map((objectId,i)=>({objectId,elements:[
+        for(const unit of [viewer,reference]) unit.objects.updateMany(['A','B'].map((objectId,i)=>({objectId,elements:{update: [
           {id:'base',fill:i?'#2244cc':'#d12d38',visible:overlap},{id:'tail',visible:overlap},
           ...(unit===viewer ? [{id:'title',text:words[index]}] : words.map((_,j)=>({id:`image${j}`,visible:index===j}))),
-        ]})));
+        ]}})));
 
       }
       function camera(zoom, clipped = false) {
@@ -324,7 +324,7 @@ async function verifyTextAlignmentCache(page) {
             {id: 'text', kind: 'text', font: {size: {min: .25, max: 128}}, text: "", fill: '#123456',
               ...(ref === 'default' ? {} : {align: ref})},
           ]}))}}});
-      const update = text => viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:[{id:"text",text:text}]})));
+      const update = text => viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:{update: [{id:"text",text:text}]}})));
       update('한국어');
       await viewer.ready;
       const canvasUploads = viewer.diagnostics.stats.textUploads;

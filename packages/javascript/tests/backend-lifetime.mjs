@@ -55,7 +55,7 @@ export async function verifyBackendLifetime(page) {
         if (ownedGpu) Object.defineProperty(navigator, 'gpu', ownedGpu);
         else delete navigator.gpu;
       }
-      state.live.objects.updateMany([{objectId: 'A', elements:[{id:"fill",fill:'#22aa44'}]}]);
+      state.live.objects.updateMany([{objectId: 'A', elements:{update: [{id:"fill",fill:'#22aa44'}]}}]);
     });
     await page.waitForFunction(() => {
       const {retained, live} = backendLifetimeTest;

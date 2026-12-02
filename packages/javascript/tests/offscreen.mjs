@@ -38,7 +38,7 @@ export async function verifyOffscreenRetention(page) {
         initialCamera: {pan: {x: 20, y: 20}, zoom: 1},
         onFrame(frame) { logical = frame.logical; },
       });
-      viewer.objects.updateMany(['a', 'b'].map(objectId => ({objectId, elements:[{id:"title",text:'shared'}]})));
+      viewer.objects.updateMany(['a', 'b'].map(objectId => ({objectId, elements:{update: [{id:"title",text:'shared'}]}})));
       let timer;
       try {
         await Promise.race([viewer.ready,new Promise((_,reject)=>{
@@ -58,7 +58,7 @@ export async function verifyOffscreenRetention(page) {
       const retained = submittedLabelTextures().has(texture);
       const before = viewer.diagnostics.stats.frames;
       for (let i = 0; i < 1000; i++) {
-        viewer.objects.updateMany([{objectId: 'b', elements:[{id:"title",text:String(i)}]}]);
+        viewer.objects.updateMany([{objectId: 'b', elements:{update: [{id:"title",text:String(i)}]}}]);
       }
       const revision = viewer.diagnostics.core.revision;
       await afterFrame();

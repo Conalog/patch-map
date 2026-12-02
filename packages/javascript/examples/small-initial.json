@@ -1,55 +1,61 @@
 [
   {
     "objectId": "G1.0.0",
-    "elements": [
-      {
-        "id": "fill",
-        "frame": {
-          "heightFraction": 0.4
+    "elements": {
+      "update": [
+        {
+          "id": "fill",
+          "frame": {
+            "heightFraction": 0.4
+          }
+        },
+        {
+          "id": "value",
+          "text": "40\nW"
         }
-      },
-      {
-        "id": "value",
-        "text": "40\nW"
-      }
-    ]
+      ]
+    }
   },
   {
     "objectId": "I1",
-    "elements": [
-      {
-        "id": "fill",
-        "frame": {
-          "heightFraction": 0.6
+    "elements": {
+      "update": [
+        {
+          "id": "fill",
+          "frame": {
+            "heightFraction": 0.6
+          }
+        },
+        {
+          "id": "value",
+          "text": "60\nkW"
+        },
+        {
+          "id": "status",
+          "visible": false
         }
-      },
-      {
-        "id": "value",
-        "text": "60\nkW"
-      },
-      {
-        "id": "status",
-        "visible": false
-      }
-    ]
+      ]
+    }
   },
   {
     "objectId": "E1",
-    "elements": [
-      {
-        "id": "fill",
-        "frame": {
-          "heightFraction": 0.8
+    "elements": {
+      "update": [
+        {
+          "id": "fill",
+          "frame": {
+            "heightFraction": 0.8
+          }
+        },
+        {
+          "id": "value",
+          "text": "80%"
+        },
+        {
+          "id": "status",
+          "visible": true
         }
-      },
-      {
-        "id": "value",
-        "text": "80%"
-      },
-      {
-        "id": "status",
-        "visible": true
-      }
-    ]
+      ]
+    }
   }
 ]

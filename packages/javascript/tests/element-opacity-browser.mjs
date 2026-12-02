@@ -43,7 +43,7 @@ export async function verifyElementOpacity(page) {
     }
     async function update(alpha) {
       const before = viewer.diagnostics.stats.frames;
-      viewer.objects.update('owner', {elements: entries.map(({id})=>({id,alpha}))});
+      viewer.objects.update('owner', {elements: {update: entries.map(({id})=>({id,alpha}))}});
       const deadline = performance.now() + 10000;
       while (viewer.diagnostics.stats.frames === before) {
         if (performance.now() > deadline) throw Error('Element opacity update did not submit');

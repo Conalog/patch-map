@@ -155,7 +155,7 @@ addEventListener('pagehide', cleanup, {once:true, signal});
 applyInteraction();
 try {
   const doc = await load(real ? '/artifacts/kuchinashi/full-v1.json' : './storage-v1.json');
-  const initialUpdates = real ? await load('/artifacts/kuchinashi/full-v1-initial.json') : [{objectId:panel,elements:[{id:'bar',frame:{heightFraction:.64}}]}];
+  const initialUpdates = real ? await load('/artifacts/kuchinashi/full-v1-initial.json') : [{objectId:panel,elements:{update: [{id:'bar',frame:{heightFraction:.64}}]}}];
   signal.throwIfAborted();
   viewer = createViewer(layoutView, {...doc, view: 'layoutView', ariaLabel: '설비 배치도'});
   viewer.on('error', error => {

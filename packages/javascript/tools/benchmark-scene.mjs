@@ -93,9 +93,9 @@ export function prepareBenchmarkScene(fixture, mode, {fitPanelLabels = false} = 
       definition.elements.push(label);
     }
   }
-  const initial = panelIds.map(objectId => ({objectId, elements: [
+  const initial = panelIds.map(objectId => ({objectId, elements: {update: [
     {id: 'bar', visible: usesBar, frame: {heightFraction: .5}},
-  ]}));
+  ]}}));
 
   return {panelIds, usesBar, usesText, initial, formatText};
 }
@@ -106,10 +106,10 @@ export function decodeBenchmarkInputs(updates, {panelIds, usesBar, usesText, for
     const value = updates[offset + 1];
     changes.push({
       objectId: panelIds[updates[offset]],
-      elements: [
+      elements: {update: [
         ...(usesBar ? [{id: 'bar', frame: {heightFraction: value / 1000}}] : []),
         ...(usesText ? [{id: 'benchmark-text', text: formatText(value)}] : []),
-      ],
+      ]},
     });
   }
   return changes;

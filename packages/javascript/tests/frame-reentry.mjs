@@ -59,14 +59,14 @@ export async function verifyFrameReentry(page) {
       ...(Object.hasOwn(values,'title') ? [{id:'title',text:String(values.title)}] : []),
       ...(Object.hasOwn(values,'titleHeight') ? [{id:'title',frame:{height:values.titleHeight}}] : []),
     ];
-    const update = (objectId, values) => viewer.objects.update(objectId, {elements:elements(objectId,values)});
+    const update = (objectId, values) => viewer.objects.update(objectId, {elements:{update: elements(objectId,values)}});
     const readC = () => viewer.diagnostics.snapshot().objects.find(o => o.id === 'C');
     const camera = (x = 20, zoom = 1) => viewer.diagnostics.setCamera({animation: false, pan: {x, y: 20}, zoom});
     const result = {};
     try {
-      viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:elements(objectId,{
+      viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:{update: elements(objectId,{
         level: .25, color: '#ff0000', title: 'NEW', titleHeight: 18,
-      })})));
+      })}})));
       await window.waitForCanvas(viewer);
       step();
       await viewer.ready;
@@ -127,9 +127,9 @@ export async function verifyFrameReentry(page) {
         step();
 
         // With the test clock only the head of the regular value queue fits in a frame.
-        viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:elements(objectId,{
+        viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:{update: elements(objectId,{
           level: .75, color: '#00ff00', title: 'NEW',
-        })})));
+        })}})));
         if (mode === 'show') viewer.objects.update('C', {visible: true});
         if (mode === 'placement') viewer.objects.update('C', {placement: {x: 80}});
         if (mode === 'camera') camera();
@@ -145,14 +145,14 @@ export async function verifyFrameReentry(page) {
         step();
         result[mode].second = frames.at(-1);
         step(200);
-        viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:elements(objectId,{level: .25, color: '#ff0000', title: 'OLD'})})));
+        viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:{update: elements(objectId,{level: .25, color: '#ff0000', title: 'OLD'})}})));
         for (let i = 0; i < ids.length; i++) step();
         step(200);
       }
 
       // A visible-to-visible move follows normal queue order. Moving again during
       // interpolation must preserve the submitted start value and elapsed time.
-      viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:elements(objectId,{level: 1, title: 'NEW'})})));
+      viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:{update: elements(objectId,{level: 1, title: 'NEW'})}})));
       viewer.objects.update('C', {placement: {x: 82}});
       step();
       result.visibleMove = {first: frames.at(-1), title: readC().elements[1].text};
@@ -165,7 +165,7 @@ export async function verifyFrameReentry(page) {
       result.visibleMove.half = readC().display.bar.frame.heightFraction;
       camera(20, .3);
       step(10);
-      viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:elements(objectId,{color: '#0000ff', title: 'OLD'})})));
+      viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:{update: elements(objectId,{color: '#0000ff', title: 'OLD'})}})));
       camera();
       step(10);
       result.lod = {title: readC().elements[1].text, level: readC().display.bar.frame.heightFraction,
@@ -184,7 +184,7 @@ export async function verifyFrameReentry(page) {
       step();
       step(200);
       const empty = strip();
-      viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:elements(objectId,{titleHeight: 18, title: 'NEW', color: '#ffff00'})})));
+      viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:{update: elements(objectId,{titleHeight: 18, title: 'NEW', color: '#ffff00'})}})));
       viewer.objects.update('C', {placement: {x: 80}});
       step();
       result.expandedLabel = {hasInk: !equal(empty, expanded), latest: equal(strip(), expanded)};
@@ -197,9 +197,9 @@ export async function verifyFrameReentry(page) {
         const hadInk = equal(strip(), expanded);
         viewer.objects.update('C', {placement: {x: 500}});
         step();
-        viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:elements(objectId,{
+        viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:{update: elements(objectId,{
           titleHeight, title: mode === 'delete' ? null : 'OLD', color,
-        })})));
+        })}})));
         viewer.objects.update('C', {placement: {x: 80}});
         step();
         result[mode] = {hadInk, firstFrameEmpty: equal(strip(), empty)};
@@ -208,7 +208,7 @@ export async function verifyFrameReentry(page) {
       update('C', {titleHeight: 18, title: 'OLD'});
       for (let i = 0; i < ids.length; i++) step();
       const wasClipped = !readC().elements[1].visible;
-      viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:elements(objectId,{title: 'FRESH', color: '#ffeecc'})})));
+      viewer.objects.updateMany(ids.map(objectId => ({objectId, elements:{update: elements(objectId,{title: 'FRESH', color: '#ffeecc'})}})));
       viewer.objects.update('C', {bounds: {width: 230, height: 40}});
       step();
       const resizedLabel = readC().elements[1];
@@ -217,34 +217,34 @@ export async function verifyFrameReentry(page) {
       // C is already visible. Its compound edit must present the new title with
       // the move even when the value budget would normally stop at A.
       viewer.objects.updateMany([
-        {objectId: 'A', elements:elements('A',{color: '#765432'})},
-        {objectId: 'B', elements:elements('B',{color: '#765432'})},
-        {objectId: 'C', placement: {x: -105}, elements:elements('C',{title: 'MOVED'})},
+        {objectId: 'A', elements:{update: elements('A',{color: '#765432'})}},
+        {objectId: 'B', elements:{update: elements('B',{color: '#765432'})}},
+        {objectId: 'C', placement: {x: -105}, elements:{update: elements('C',{title: 'MOVED'})}},
       ]);
       step();
       result.compoundMove = {text: readC().elements[1].text, applied: frames.at(-1).toSorted()};
-      viewer.objects.updateMany(ids, {elements:elements('C',{title: 'QUEUED'})});
+      viewer.objects.updateMany(ids, {elements:{update: elements('C',{title: 'QUEUED'})}});
       // The value is accepted but C has not displayed it. Repeating the same
       // input in a compound edit still pairs its first display with the move.
-      viewer.objects.update('C', {placement: {x: -102}, elements:elements('C',{title: 'QUEUED'})});
+      viewer.objects.update('C', {placement: {x: -102}, elements:{update: elements('C',{title: 'QUEUED'})}});
       step();
       result.repeatedTarget = {text: readC().elements[1].text, applied: frames.at(-1).includes('C')};
       viewer.objects.updateMany(['B', 'C'], {visible: false});
       step();
       result.hidden = viewer.diagnostics.snapshot().objects.filter(o => !o.visible).map(o => o.id).sort();
-      viewer.objects.update('C', {visible: true, elements:elements('C',{title: 'RESTORED'})});
+      viewer.objects.update('C', {visible: true, elements:{update: elements('C',{title: 'RESTORED'})}});
       step();
       result.restored = {visible: readC().visible, text: readC().elements[1].text};
 
-      viewer.objects.update('C', {placement: {x: 250, y: 16}, bounds: {width: 20, height: 24}, elements: [
+      viewer.objects.update('C', {placement: {x: 250, y: 16}, bounds: {width: 20, height: 24}, elements: {update: [
         {id: 'title', text: 'M'.repeat(24), fill: '#ff00ff', frame: {anchor: 'right-top', width: 20, height: 24}},
-      ]});
+      ]}});
       camera(0);
       for (let i = 0; i < ids.length; i++) step();
       const initiallyVisible = readC().elements[1].visible;
       viewer.objects.updateMany([
-        {objectId: 'A', elements: elements('A', {color: '#00ab21'})},
-        {objectId: 'C', elements: [{id: 'title', frame: {width: 'auto'}}]},
+        {objectId: 'A', elements: {update: elements('A', {color: '#00ab21'})}},
+        {objectId: 'C', elements: {update: [{id: 'title', frame: {width: 'auto'}}]}},
       ]);
       viewer.camera.setState({center: [100, 50], zoom: 1, rotation: 12}, {animate: false});
       step();

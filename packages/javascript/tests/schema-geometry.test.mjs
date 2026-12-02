@@ -62,7 +62,7 @@ test('rotated structural bounds and extended element hit retain the owner ID', (
     assert.ok(!contains(object, outside.x, outside.y));
     assert.equal(core.hit(outside.x, outside.y), null);
     for (const height of [20, 10]) {
-      core.objects.update('panel', {elements:[{id:'name',frame:{height}}]});
+      core.objects.update('panel', {elements:{update: [{id:'name',frame:{height}}]}});
       assert.equal(core.hit(outside.x, outside.y), 'panel');
     }
     core.objects.update('panel', {visible: false});
@@ -86,11 +86,11 @@ test('rotated rectangles keep the pivot of their authored height policy through 
       const originalBounds = core.viewBounds({targets: 'panel'});
       assert.equal(core.hit(x, 30), 'panel');
       assert.equal(core.hit(x, 45), 'panel');
-      core.objects.update('panel', {elements: [{id: 'rect', frame: {heightFraction: .5}}]});
+      core.objects.update('panel', {elements: {update: [{id: 'rect', frame: {heightFraction: .5}}]}});
       assert.equal(core.hit(x, 30), authoredBar ? 'panel' : null);
       assert.equal(core.hit(x, 45), authoredBar ? null : 'panel');
       assert.equal(core.hit(authoredBar ? 80 : 10, 42), null);
-      core.objects.update('panel', {elements: [{id: 'rect', frame: {heightFraction: null}}]});
+      core.objects.update('panel', {elements: {update: [{id: 'rect', frame: {heightFraction: null}}]}});
       assert.equal(core.hit(x, 30), 'panel');
       assert.equal(core.hit(x, 45), 'panel');
       assert.deepEqual(core.viewBounds({targets: 'panel'}), originalBounds);

@@ -84,10 +84,10 @@ test('auto frame extents update diagnostic hit and fit without changing structur
       {ref:'note', interactive:false, elements:[{id:'content', kind:'text', text:"", font:{size:10}}]}]}}};
   const core = createDocumentCore(document, 'layoutView', measure);
   try {
-    core.objects.updateMany([{objectId:'panel',elements:[{id:'label',text:'A'}]},{objectId:'note',elements:[{id:'content',text:'A'}]}]);
+    core.objects.updateMany([{objectId:'panel',elements:{update: [{id:'label',text:'A'}]}},{objectId:'note',elements:{update: [{id:'content',text:'A'}]}}]);
     assert.equal(core.hit(12, 3), null);
     assert.deepEqual(core.viewBounds({targets:'note'}), {left:7.5, top:16, right:20, bottom:21});
-    core.objects.updateMany([{objectId:'panel',elements:[{id:'label',text:'AAAA'}]},{objectId:'note',elements:[{id:'content',text:'AAAA'}]}]);
+    core.objects.updateMany([{objectId:'panel',elements:{update: [{id:'label',text:'AAAA'}]}},{objectId:'note',elements:{update: [{id:'content',text:'AAAA'}]}}]);
     assert.equal(core.hit(12, 3), 'panel');
     assert.equal(core.hit(10, 26), null);
     assert.deepEqual(core.structure.get('panel').bounds, {width:5, height:5});

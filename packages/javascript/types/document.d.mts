@@ -1,7 +1,7 @@
 import type {Bounds, CellCoordinate, Placement, StructureDocument} from './headless.mjs';
 
 export interface ObjectPatch {
-  elements?: readonly ElementPatch[];
+  elements?: ElementChanges;
   /** Color of a connection or polyline in the layout view. Null restores its authored color. */
   style?: {color: StoredColor | null};
   /** Overrides the authored animation policy for height changes in this patch. */
@@ -13,6 +13,16 @@ export interface ObjectPatch {
 
 export interface ObjectUpdate extends ObjectPatch {
   objectId: string;
+}
+
+/** Operations on the visual elements owned by an object. */
+export interface ElementChanges {
+  /** Append new inline definitions above the owner's existing elements. */
+  add?: readonly ElementDefinition[];
+  /** Patch existing elements by their local IDs. */
+  update?: readonly ElementPatch[];
+  /** Remove local element IDs. Removing an absent ID succeeds. */
+  remove?: readonly string[];
 }
 
 export type FrameAlignment =

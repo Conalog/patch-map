@@ -52,14 +52,14 @@ test('view palettes override individual nested colors and preserve the effective
     assert.equal(tree.objects.get('g.0.0').appearance.elements[1].fill, '#cc8800');
     assert.deepEqual(bar(layout,'g.0.1').border, {width:2,color:'#334455'});
     palette.primary.accent = '#ffffff';
-    layout.objects.update('g.0.1', {elements:[
+    layout.objects.update('g.0.1', {elements:{update: [
       {id:'bar',fill:token('primary.default'),border:{color:token('primary.accent')}},
       {id:'name',fill:token('primary.dark')},
-    ]});
+    ]}});
     assert.equal(bar(layout,'g.0.1').fill, '#228833');
     assert.deepEqual(bar(layout,'g.0.1').border, {width:2,color:'#cc8800'});
     assert.equal(layout.objects.get('g.0.1').appearance.elements[1].fill, '#334455');
-    layout.objects.update('g.0.1', {elements:[{id:'bar',fill:null,border:{color:null}}]});
+    layout.objects.update('g.0.1', {elements:{update: [{id:'bar',fill:null,border:{color:null}}]}});
     assert.equal(bar(layout,'g.0.1').fill, '#cc8800');
     assert.deepEqual(bar(layout,'g.0.1').border, {width:2,color:'#334455'});
 
@@ -78,13 +78,13 @@ test('view palettes override individual nested colors and preserve the effective
       [{token:'primary.accent',extra:true}, /INVALID_COLOR_TOKEN/]]) {
       assert.throws(() => layout.objects.updateMany([
         {objectId:'wire',style:{color:null}},
-        {objectId:'g.0.1',elements:[{id:'bar',fill}]},
+        {objectId:'g.0.1',elements:{update: [{id:'bar',fill}]}},
       ]), expected);
       assert.equal(color('wire'), '#cc8800');
       assert.equal(bar(layout,'g.0.1').fill, '#cc8800');
     }
     assert.throws(() => layout.objects.updateMany([
-      {objectId:'g.0.1',elements:[{id:'bar',fill:'#ff0000'}]},
+      {objectId:'g.0.1',elements:{update: [{id:'bar',fill:'#ff0000'}]}},
       {objectId:'guide',style:{color:token('primary.unknown')}},
     ]), /UNKNOWN_COLOR_TOKEN/);
     assert.equal(layout.revision, revision);
@@ -192,9 +192,9 @@ test('equal authored overrides share resolved definitions without sharing later 
     const bindings=[...core.paintPlan().bindings.values()];
     assert.equal(new Set(bindings.map(b=>b.elements)).size,2);
     assert.equal(new Set(bindings.map(b=>b.elementIndex)).size,2);
-    core.objects.update('device0',{elements:[{id:'icon',asset:'/changed.svg'}]});
+    core.objects.update('device0',{elements:{update: [{id:'icon',asset:'/changed.svg'}]}});
     assert.equal(core.elementValues('device2').icon.asset,'/edge.svg');
-    core.objects.update('device0',{elements:[{id:'icon',asset:null}]});
+    core.objects.update('device0',{elements:{update: [{id:'icon',asset:null}]}});
     assert.equal(core.elementValues('device0').icon.asset,'/edge.svg');
     assert.equal(core.elementValues('device1').icon.asset,'/inverter.svg');
   } finally {core.dispose();}
@@ -297,8 +297,8 @@ test('inline grid inheritance preserves element IDs and resets to the authored c
   const core=createDocumentCore(d),tree=createDocumentCore(d,'treeView');
   try {
     assert.deepEqual(core.binding('roof.0.2').elements.map(e=>e.id),common.elements.map(e=>e.id));
-    core.objects.update('roof.0.2',{elements:[{id:'body',fill:'#ff0000'}]});
-    core.objects.update('roof.0.2',{elements:[{id:'body',fill:null}]});
+    core.objects.update('roof.0.2',{elements:{update: [{id:'body',fill:'#ff0000'}]}});
+    core.objects.update('roof.0.2',{elements:{update: [{id:'body',fill:null}]}});
     assert.equal(core.elementValues('roof.0.2').body.fill,'#aabbcc');
     assert.equal(core.elementValues('roof.0.0').body.fill,common.elements[0].fill);
     assert.ok(tree.objects.get('inv').appearance.elements.length);
@@ -370,11 +370,11 @@ test('shared definitions, stable element order, nested partial overrides and ind
   assert.equal(c.hit(304,304),null);
   assert.equal(c.structure.get('tile').kind,'object');
   assert.equal(c.sequence().find(n=>n.id==='string').style.visible,false);
-  c.objects.updateMany([{objectId:'roof.0.2',elements:[{id:"bar",frame:{heightFraction:0}},{id:"name",text:'A'}]}]);
-  c.objects.updateMany([{objectId:'roof.0.2',elements:[{id:"name",text:'B'}]}]);
+  c.objects.updateMany([{objectId:'roof.0.2',elements:{update: [{id:"bar",frame:{heightFraction:0}},{id:"name",text:'A'}]}}]);
+  c.objects.updateMany([{objectId:'roof.0.2',elements:{update: [{id:"name",text:'B'}]}}]);
   assert.equal(c.elementValues('roof.0.2').bar.frame.heightFraction,0);
   assert.equal(c.elementValues('roof.0.2').name.text,'B');
-  c.objects.updateMany([{objectId:'roof.0.2',elements:[{id:"bar",frame:{heightFraction:null}}]}]);
+  c.objects.updateMany([{objectId:'roof.0.2',elements:{update: [{id:"bar",frame:{heightFraction:null}}]}}]);
   assert.equal(c.elementValues('roof.0.2').bar.frame.heightFraction,0);
   assert.equal(c.elementValues('roof.0.2').name.text,'B');
   assert.equal(c.elementValues('roof.0.0').name.text,'PV');
@@ -468,11 +468,17 @@ test('branch connections remain nodes, directed members preserve original IDs ac
   assert.ok(displayed.includes('branch') && !displayed.includes('roof.1.1'));
   const copies=displayed.filter(id=>c.selectionId(id)==='roof.0.2');
   assert.equal(copies.length,2);
-  c.objects.updateMany([{objectId:'roof.0.2',elements:[{id:'name',text:'7'}]}]);
+  c.objects.updateMany([{objectId:'roof.0.2',elements:{update: [{id:'name',text:'7'}]}}]);
   for(const id of copies) {
     assert.equal(c.elementValues(id).name.text,'7');
     const o=c.object(id); assert.equal(c.hit(o.x+1,o.y+1),'roof.0.2');
   }
+  c.objects.update('roof.0.2', {elements: {remove: ['name'], add: [{id: 'status', kind: 'text', text: 'online'}]}});
+  for (const id of copies) {
+    assert.equal(c.elementValues(id).name, undefined);
+    assert.deepEqual(c.elementValues(id).status, {id: 'status', kind: 'text', text: 'online'});
+  }
+  assert.equal(c.elementValues('roof.1.2').status, undefined);
   c.dispose();
 });
 
@@ -554,8 +560,8 @@ test('geometry commits position and bounds together, updating only the object an
 test("connection input slots can be shared across hosts rendering different views", () => {
 
 const layout=createDocumentCore(fixture(),'layoutView'), tree=createDocumentCore(fixture(),'treeView');
-assert.throws(()=>layout.objects.update('string',{elements:[{id:'name',text:'18 A'}]}),/OBJECT_APPEARANCE_REQUIRED/);
-tree.objects.update('string',{elements:[{id:'name',text:'18 A'}]});
+assert.throws(()=>layout.objects.update('string',{elements:{update: [{id:'name',text:'18 A'}]}}),/OBJECT_APPEARANCE_REQUIRED/);
+tree.objects.update('string',{elements:{update: [{id:'name',text:'18 A'}]}});
 assert.equal(tree.elementValues('string').name.text,'18 A');
 assert.equal(layout.objects.get('string').appearance.kind,'line');
 layout.dispose();tree.dispose();
@@ -626,7 +632,7 @@ const document=fixture();
 const layout=createDocumentCore(document),tree=createDocumentCore(document,'treeView');
 try {
  for(const core of [layout,tree]){
-  core.objects.update('roof.0.2',{elements:[{id:'name',text:'new'}],visible:false});
+  core.objects.update('roof.0.2',{elements:{update: [{id:'name',text:'new'}]},visible:false});
   const detail=core.objects.get('roof.0.2');
   assert.deepEqual(detail.structure,core.structure.get('roof.0.2'));
   assert.deepEqual(detail.structure,{kind:'cell',id:'roof.0.2',gridId:'roof',row:0,column:2,
@@ -664,7 +670,7 @@ test('repeated tree nodes expose their common appearance only through the origin
     assert.equal(copies.length,2);
     const changes=[];
     core.onObjectsChange(change=>changes.push(change));
-    core.objects.update('roof.0.2',{elements:[{id:'name',text:'0'}],visible:false});
+    core.objects.update('roof.0.2',{elements:{update: [{id:'name',text:'0'}]},visible:false});
     assert.deepEqual(changes,[{revision:1,ids:['roof.0.2']}]);
     for (const id of copies) {
       if (id !== 'roof.0.2') {

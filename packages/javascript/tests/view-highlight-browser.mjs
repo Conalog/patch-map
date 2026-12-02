@@ -100,7 +100,7 @@ export async function verifyViewHighlight(page) {
         layoutView: {scene: [...ids.map(ref => ({ref, definition: ref, interactive: ref !== 'D'})),
           {ref: 'wire', kind: 'line', color: '#0000ff', width: 3},
           {ref: 'decoration', kind: 'line', color: '#ff00ff', width: 4}]}});
-      const changes = ids.map(objectId => ({objectId, elements:[{id:"bar",frame:{heightFraction:1},fill:'#ff0000'},{id:"number",text:'12.5'},{id:"korean",text:'발전량'}]}));
+      const changes = ids.map(objectId => ({objectId, elements:{update: [{id:"bar",frame:{heightFraction:1},fill:'#ff0000'},{id:"number",text:'12.5'},{id:"korean",text:'발전량'}]}}));
       const selections = [], hovers = [];
       const viewer = mount({structure, appearance: appearance({})});
       viewer.on('click', event => selections.push(event.objectId));
@@ -175,7 +175,7 @@ export async function verifyViewHighlight(page) {
       // Visibility, LOD and latest runtime values must survive highlight rehydration.
       viewer.objects.update('C', {visible: false});
       viewer.highlight.set(['A'], {dimMultiplier: .32});
-      viewer.objects.updateMany([{objectId: 'C', elements:[{id:"bar",frame:{heightFraction:.25},fill:'#0000ff'},{id:"number",text:'98.7'},{id:"korean",text:'최신값'}]}]); advance();
+      viewer.objects.updateMany([{objectId: 'C', elements:{update: [{id:"bar",frame:{heightFraction:.25},fill:'#0000ff'},{id:"number",text:'98.7'},{id:"korean",text:'최신값'}]}}]); advance();
       equal(pixel(viewer, 202, 90), clear, 'highlight must not reveal hidden nodes');
       viewer.objects.update('C', {visible: true}); advance();
       const changed = viewer.diagnostics.snapshot().objects.find(node => node.id === 'C');
@@ -183,13 +183,15 @@ export async function verifyViewHighlight(page) {
       equal(changed.elements.find(element => element.id === 'korean').text, '최신값', 'rehydrated Korean label');
       viewer.diagnostics.setCamera({pan: {x: 0, y: 0}, zoom: .2, animation: false}); advance();
       check(!viewer.diagnostics.snapshot().objects.find(node => node.id === 'C').elements.find(e => e.id === 'number').visible, 'numeric LOD exit');
-      viewer.objects.updateMany([{objectId: 'C', elements:[{id:"number",text:'77.7'},{id:"korean",text:'재진입'}]}]); advance();
+      viewer.objects.updateMany([{objectId: 'C', elements:{update: [{id:"number",text:'77.7'},{id:"korean",text:'재진입'}]}}]); advance();
       viewer.diagnostics.setCamera({pan: {x: 0, y: 0}, zoom: 1, animation: false}); advance();
       const returned = viewer.diagnostics.snapshot().objects.find(node => node.id === 'C');
       equal(returned.elements.find(e => e.id === 'number').text, '77.7', 'LOD return must use latest numeric label');
       equal(returned.elements.find(e => e.id === 'korean').text, '재진입', 'LOD return must use latest canvas label');
-      const latest = [{objectId: 'C', elements:[{id:"bar",frame:{heightFraction:.25},fill:'#0000ff'},{id:"number",text:'77.7'},{id:"korean",text:'재진입'}]}];
+      const latest = [{objectId: 'C', elements:{update: [{id:"bar",frame:{heightFraction:.25},fill:'#0000ff'},{id:"number",text:'77.7'},{id:"korean",text:'재진입'}]}}];
       reference.objects.updateMany(latest); advance();
+      // The continuously visible reference animates; the rehydrated bar is already at its target.
+      advance(200);
       compare(viewer, reference, 'visibility and LOD reentry must retain current alpha');
       viewer.highlight.clear();
       const undimmed = mount({structure, appearance: appearance({})});

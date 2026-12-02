@@ -69,9 +69,9 @@ export async function verifyOrderedImages(page) {
         for (const {viewer} of units) {
           if (step === 4) viewer.camera.setState({center: [95, 34], zoom: .5, rotation: 0}, {animate: false});
           if (step === 1 || step === 2) {
-            viewer.objects.update('o0', {elements: [{id: 'layer4', tint: step === 1 ? '#f08060' : null}]});
+            viewer.objects.update('o0', {elements: {update: [{id: 'layer4', tint: step === 1 ? '#f08060' : null}]}});
           }
-          viewer.objects.updateMany(objects.map(({id}, i) => ({objectId: id, elements: [{id:'layer0',visible:step === 0 || (step !== 2 && (i + step) % 2 === 0)},{id:'layer1',visible:step !== 2 && (step !== 1 || i % 2 === 0)},{id:'label',text:step === 1 ? '단자' : step === 3 ? String(i + 101) : null}]})));
+          viewer.objects.updateMany(objects.map(({id}, i) => ({objectId: id, elements: {update: [{id:'layer0',visible:step === 0 || (step !== 2 && (i + step) % 2 === 0)},{id:'layer1',visible:step !== 2 && (step !== 1 || i % 2 === 0)},{id:'label',text:step === 1 ? '단자' : step === 3 ? String(i + 101) : null}]}})));
           viewer.highlight.set(step === 3 ? ['o3', 'o4'] : [], {dimMultiplier: .32});
           viewer.objects.update('o5', {visible: step !== 2});
           viewer.selection.set(['o3']);
@@ -117,7 +117,7 @@ export async function verifyOrderedImages(page) {
         };
         try {
           for (const {viewer} of units) {
-            viewer.objects.update('o0', {elements: [{id: 'layer0', asset: replacement, visible: true}]});
+            viewer.objects.update('o0', {elements: {update: [{id: 'layer0', asset: replacement, visible: true}]}});
           }
           const deadline = performance.now() + 5000;
           while (!failures || shared.viewer.diagnostics.imageAtlas().pending ||

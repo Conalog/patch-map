@@ -28,10 +28,10 @@ export function panelStateValues(index, tick) {
 export function panelStateUpdates(panelIds, tick, variant = 'states') {
   return panelIds.map((objectId,index) => {
     const v=panelStateValues(index,tick);
-    return {objectId,elements:[{id:'bar',visible:v.barVisible,frame:{heightFraction:v.level}},
+    return {objectId,elements:{update: [{id:'bar',visible:v.barVisible,frame:{heightFraction:v.level}},
       {id:'value',text:v.valueText ?? ''}, ...(variant==='states' ? [
         {id:'status-fill',visible:v.solid,fill:v.surfaceColor},{id:'warning',visible:v.warning},{id:'wifi',visible:v.wifi},
-      ] : [{id:'body',fill:v.surfaceColor}])]};
+      ] : [{id:'body',fill:v.surfaceColor}])]}};
   });
 }
 

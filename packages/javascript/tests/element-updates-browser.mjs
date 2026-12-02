@@ -19,7 +19,7 @@ async function verifyHeightActions(page) {
       ]}, {ref: 'other', elements: [{kind: 'rect', id: 'bar', frame: {heightFraction: .2}}]}]}}});
     const sample = () => viewer.diagnostics.snapshot().objects[0].elements.map(element => element.height);
     const update = (id, heightFraction, animate) => viewer.objects.update('bars', {
-      elements: [{id, frame: {heightFraction}}], ...(animate === undefined ? {} : {animate}),
+      elements: {update: [{id, frame: {heightFraction}}]}, ...(animate === undefined ? {} : {animate}),
     });
     const wait = async check => {
       const deadline = performance.now() + 5000;
@@ -40,25 +40,25 @@ async function verifyHeightActions(page) {
       const immediate = await submit(() => {
         const stop = viewer.on('objectschange', () => {
           stop();
-          viewer.objects.update('bars', {elements: [{id: 'bar', fill: '#ff0000'}]});
+          viewer.objects.update('bars', {elements: {update: [{id: 'bar', fill: '#ff0000'}]}});
         });
         update('bar', .8, false);
       });
       const animateSameTarget = await submit(() => {
         update('bar', .4, false);
         viewer.objects.updateMany([
-          {objectId: 'bars', elements: [{id: 'bar', frame: {heightFraction: .4}}]},
+          {objectId: 'bars', elements: {update: [{id: 'bar', frame: {heightFraction: .4}}]}},
           {objectId: 'other', placement: {x: 220}},
         ]);
       });
       const snapSameTarget = await submit(() => update('bar', .4, false));
       const shrink = await submit(() => {
         update('implicit', .5);
-        viewer.objects.update('bars', {animate: true, elements: [{id: 'image', frame: {height: 30}}]});
+        viewer.objects.update('bars', {animate: true, elements: {update: [{id: 'image', frame: {height: 30}}]}});
       });
       const reset = await submit(() => {
         update('implicit', null, true);
-        viewer.objects.update('bars', {elements: [{id: 'image', frame: {height: null}}]});
+        viewer.objects.update('bars', {elements: {update: [{id: 'image', frame: {height: null}}]}});
       });
       await wait(() => {
         const {display, elements} = viewer.diagnostics.snapshot().objects[0];
@@ -73,13 +73,13 @@ async function verifyHeightActions(page) {
       await submit(() => {
         const height = (id, heightFraction) => ({id, frame: {heightFraction}});
         viewer.objects.updateMany([
-          {objectId: 'bars', animate: false, elements: [height('bar', .8), height('implicit', .5)]},
-          {objectId: 'other', animate: false, elements: [height('bar', .5)]},
+          {objectId: 'bars', animate: false, elements: {update: [height('bar', .8), height('implicit', .5)]}},
+          {objectId: 'other', animate: false, elements: {update: [height('bar', .5)]}},
         ]);
         viewer.objects.updateMany([
-          {objectId: 'bars', elements: [height('bar', .8)]},
-          {objectId: 'bars', animate: false, elements: [height('implicit', .5)]},
-          {objectId: 'other', elements: [height('bar', .5)]},
+          {objectId: 'bars', elements: {update: [height('bar', .8)]}},
+          {objectId: 'bars', animate: false, elements: {update: [height('implicit', .5)]}},
+          {objectId: 'other', elements: {update: [height('bar', .5)]}},
         ]);
       });
       const mixedStart = mixedHeights();
@@ -195,7 +195,7 @@ async function verifyLongLivedHeightClock(page) {
       await viewer.ready;
       window.requestAnimationFrame = callback => { callbacks.set(++id, callback); return id; };
       window.cancelAnimationFrame = id => callbacks.delete(id);
-      viewer.objects.update('panel', {elements: [{id: 'bar', frame: {heightFraction: .2}}]});
+      viewer.objects.update('panel', {elements: {update: [{id: 'bar', frame: {heightFraction: .2}}]}});
       // A Float32 timestamp at 2 ** 32 cannot distinguish the start from the end.
       const first = step(2 ** 32), final = step(2 ** 32 + 200);
       return {first, final, changes, applied: frames[1].applied, effects: frames[2].effects, pending: callbacks.size};
@@ -234,7 +234,7 @@ async function verifyQuantizedHeightClock(page) {
     window.cancelAnimationFrame = id => callbacks.delete(id);
     window.quantizedHeight = {picks, revisions,
       step(elapsed, heightFraction) {
-        if (heightFraction !== undefined) viewer.objects.update('panel', {elements: [{id: 'bar', frame: {heightFraction}}]});
+        if (heightFraction !== undefined) viewer.objects.update('panel', {elements: {update: [{id: 'bar', frame: {heightFraction}}]}});
         const before = frames.length;
         // Float32 timestamps here advance in 128 ms increments.
         for (const [id, callback] of [...callbacks]) if (callbacks.delete(id)) callback(2 ** 30 + elapsed);
@@ -291,7 +291,7 @@ async function verifySparseImmediateHeights(page) {
         return get.call(this, key);
       };
       try {
-        for (const id of ids) viewer.objects.update(id, {animate: false, elements: [{id: 'bar', frame: {heightFraction: .5}}]});
+        for (const id of ids) viewer.objects.update(id, {animate: false, elements: {update: [{id: 'bar', frame: {heightFraction: .5}}]}});
       } finally { Map.prototype.get = get; }
       return {ownerLookups, count: ids.length, revision: viewer.diagnostics.core.revision,
         accepted: viewer.objects.get(ids.at(-1)).appearance.elements[0].frame.heightFraction};
@@ -337,7 +337,7 @@ async function verifyReadableRectangleHeight(page) {
           height: viewer.diagnostics.snapshot().objects[0].elements[0].height};
       },
       step(ms, fraction) {
-        if (fraction !== undefined) viewer.objects.update('panel', {elements: [{id: 'rect', frame: {heightFraction: fraction}}]});
+        if (fraction !== undefined) viewer.objects.update('panel', {elements: {update: [{id: 'rect', frame: {heightFraction: fraction}}]}});
         time += ms;
         const before = viewer.diagnostics.stats.frames;
         for (const [id, callback] of [...callbacks]) if (callbacks.delete(id)) callback(time);
@@ -410,22 +410,22 @@ export async function verifyDirectElements(page) {
     };
     window.directElements={host,viewer,picks,submit};
     await viewer.ready;
-    await submit({animate:false,elements:[
+    await submit({animate:false,elements:{update: [
       {id:'bar',fill:'#ff0000',frame:{heightFraction:.8,inset:4}},
       {id:'label',text:'80%',frame:{y:80,width:40,height:20,anchor:'left-top'}},
-    ]});
+    ]}});
     return viewer.diagnostics.snapshot().objects.map(node=>({id:node.id,height:node.elements[1].height,text:node.elements[2].text}));
   });
   try {
     assert.deepEqual(initial,[{id:'roof.0.0',height:41.6,text:'80%'},{id:'roof.0.1',height:12,text:'20%'}]);
     await page.mouse.click(40,110);
-    await page.evaluate(()=>directElements.submit({elements:[{id:'label',extendHitArea:true}]}));
+    await page.evaluate(()=>directElements.submit({elements:{update: [{id:'label',extendHitArea:true}]}}));
     await page.mouse.click(40,110);
-    await page.evaluate(()=>directElements.submit({elements:[{id:'label',extendHitArea:false}]}));
+    await page.evaluate(()=>directElements.submit({elements:{update: [{id:'label',extendHitArea:false}]}}));
     await page.mouse.click(40,110);
     const black=await page.evaluate(async()=>{
       const {viewer,submit}=directElements;
-      await submit({elements:[{id:'bar',fill:'#000000'}]});
+      await submit({elements:{update: [{id:'bar',fill:'#000000'}]}});
       const context=document.createElement('canvas').getContext('2d');
       context.canvas.width=300;context.canvas.height=180;
       context.drawImage(viewer.diagnostics.frameCanvas,0,0);
@@ -433,10 +433,10 @@ export async function verifyDirectElements(page) {
       return pixel;
     });
     assert.deepEqual(black,[0,0,0,255]);
-    await page.evaluate(async()=>{const {submit}=directElements;await submit({elements:[{id:'label',font:{size:18}},{id:'bar',border:{width:2}}]});await submit({elements:[{id:'label',font:{size:null}},{id:'bar',border:{width:null}}]});});
+    await page.evaluate(async()=>{const {submit}=directElements;await submit({elements:{update: [{id:'label',font:{size:18}},{id:'bar',border:{width:2}}]}});await submit({elements:{update: [{id:'label',font:{size:null}},{id:'bar',border:{width:null}}]}});});
     const reset=await page.evaluate(async()=>{
       const {viewer,picks,submit}=directElements;
-      await submit({animate:false,elements:[{id:'bar',fill:null,frame:null},{id:'label',text:null,frame:null}]});
+      await submit({animate:false,elements:{update: [{id:'bar',fill:null,frame:null},{id:'label',text:null,frame:null}]}});
       return {picks,height:viewer.diagnostics.snapshot().objects[0].elements[1].height,
         frame:viewer.objects.get('roof.0.0').appearance.elements[1].frame};
     });
@@ -468,7 +468,7 @@ export async function verifyConvertedDefaults(page) {
       };
       const submit=async value=>{
         const frame=viewer.diagnostics.stats.frames;
-        viewer.objects.update('converted',{animate:false,elements:[{id:'bar',frame:{heightFraction:value}}]});
+        viewer.objects.update('converted',{animate:false,elements:{update: [{id:'bar',frame:{heightFraction:value}}]}});
         const deadline=performance.now()+5000;
         while(viewer.diagnostics.stats.frames===frame){
           if(performance.now()>deadline)throw Error('Converted defaults did not submit');
@@ -512,7 +512,7 @@ export async function verifyConvertedStructureObjects(page) {
       viewer.objects.updateMany([
         {objectId:'box',bounds:{width:60,height:40}},
         {objectId:'image',bounds:{width:30,height:30}},
-        {objectId:'title',bounds:{width:120,height:30},elements:[{id:elementIds.title,text:'Changed',font:{size:{min:1,max:128}}}]},
+        {objectId:'title',bounds:{width:120,height:30},elements:{update: [{id:elementIds.title,text:'Changed',font:{size:{min:1,max:128}}}]}},
       ]);
       await wait(()=>pixel(65,20)[0]===255&&pixel(65,20)[1]===0&&pixel(103,20)[2]===255);
       for(const id of ['box','image','title'])assert(viewer.objects.get(id).structure?.kind==='object',id+' structure identity');
@@ -543,10 +543,10 @@ export async function verifyConvertedVariants(page) {
     try{
       await viewer.ready;await wait(()=>sample()[0][0]===255&&sample()[1][1]===255&&sample()[2][1]===255);
       const initial=sample();
-      viewer.objects.update('1',{elements:[{id:'icon',asset:replacement},{id:'background',fill:'#0000ff'}]});
+      viewer.objects.update('1',{elements:{update: [{id:'icon',asset:replacement},{id:'background',fill:'#0000ff'}]}});
       await wait(()=>viewer.diagnostics.snapshot().assets.some(a=>a.id===replacement&&a.ready)&&sample()[1][2]===255);
       const updated=sample();
-      viewer.objects.update('1',{elements:[{id:'icon',asset:null},{id:'background',fill:null}]});
+      viewer.objects.update('1',{elements:{update: [{id:'icon',asset:null},{id:'background',fill:null}]}});
       await wait(()=>sample()[1][1]===255);
       return {initial,updated,reset:sample()};
     }finally{viewer.dispose();host.remove();}

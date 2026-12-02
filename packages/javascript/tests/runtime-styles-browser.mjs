@@ -63,10 +63,10 @@ export async function verifyRuntimeStyles(page) {
       await waitFor(() => assets().some(asset => asset.id === fallback && asset.ready));
       const initial = sample();
       const ids = ['a', 'b'];
-      viewer.objects.updateMany(ids, {elements:[{id:"icon",asset:replacement}]});
+      viewer.objects.updateMany(ids, {elements:{update: [{id:"icon",asset:replacement}]}});
       viewer.objects.updateMany([
-        {objectId:'label',elements:[{id:'text',font:{size:30},fill:{token:'primary.accent'}}]},
-        {objectId:'swatch',elements:[{id:'body',fill:{token:'primary.accent'},border:{color:{token:'blue'}}}]},
+        {objectId:'label',elements:{update: [{id:'text',font:{size:30},fill:{token:'primary.accent'}}]}},
+        {objectId:'swatch',elements:{update: [{id:'body',fill:{token:'primary.accent'},border:{color:{token:'blue'}}}]}},
         {objectId:'wire',style:{color:{token:'primary.accent'}}},
         {objectId:'guide',style:{color:{token:'blue'}}},
       ]);
@@ -79,12 +79,12 @@ export async function verifyRuntimeStyles(page) {
       viewer.objects.update('a', {visible: false});
       await waitFor(() => viewer.diagnostics.snapshot().objects.find(object => object.id === 'a').visible === false);
       const sharedWhileHidden = assets().filter(asset => asset.id === replacement).length;
-      viewer.objects.update('b', {elements:[{id:'icon',asset:single,tint:{token:'blue'}}]});
+      viewer.objects.update('b', {elements:{update: [{id:'icon',asset:single,tint:{token:'blue'}}]}});
       await waitFor(() => sample().neighbor[2] === 255);
       const unbatched = sample().neighbor;
-      viewer.objects.update('b', {elements:[{id:'icon',asset:null,tint:null}]});
-      viewer.objects.update('label', {elements:[{id:'text',font:{size:null},fill:null}]});
-      viewer.objects.update('swatch', {elements:[{id:'body',fill:null,border:{color:null}}]});
+      viewer.objects.update('b', {elements:{update: [{id:'icon',asset:null,tint:null}]}});
+      viewer.objects.update('label', {elements:{update: [{id:'text',font:{size:null},fill:null}]}});
+      viewer.objects.update('swatch', {elements:{update: [{id:'body',fill:null,border:{color:null}}]}});
       viewer.objects.updateMany(['wire','guide'], {style:{color:null}});
       await waitFor(() => {
         const current = sample();

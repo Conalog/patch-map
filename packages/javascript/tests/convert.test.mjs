@@ -269,8 +269,8 @@ test('conversion omits display defaults but retains authored content, geometry a
   assert.equal(elements['icon:hidden-status'].tint,'#ff0000');
   const core=createDocumentCore(document);
   try {
-    core.objects.update('p',{elements:[{id:'bar',frame:{heightFraction:.2}},{id:icon.id,asset:'/changed.svg'}]});
-    core.objects.update('p',{elements:[{id:'bar',frame:{heightFraction:null}},{id:icon.id,asset:null}]});
+    core.objects.update('p',{elements:{update: [{id:'bar',frame:{heightFraction:.2}},{id:icon.id,asset:'/changed.svg'}]}});
+    core.objects.update('p',{elements:{update: [{id:'bar',frame:{heightFraction:null}},{id:icon.id,asset:null}]}});
     assert.equal(core.elementValues('p').bar.frame.heightFraction,1);
     assert.equal(core.elementValues('p')[icon.id].tint,'#FFFFFF');
   } finally {core.dispose();}
@@ -299,9 +299,9 @@ test('one-use definitions inline without changing element IDs while repeated obj
     for (const [id,field,value] of [['title','text','Changed'],['image','asset','/updated.png']]) {
       const {id: elementId} = core.binding(id).elements[0];
       const authored = core.elementValues(id)[elementId][field];
-      core.objects.update(id,{elements:[{id:elementId,[field]:value}]});
+      core.objects.update(id,{elements:{update: [{id:elementId,[field]:value}]}});
       assert.equal(core.elementValues(id)[elementId][field],value);
-      core.objects.update(id,{elements:[{id:elementId,[field]:null}]});
+      core.objects.update(id,{elements:{update: [{id:elementId,[field]:null}]}});
       assert.equal(core.elementValues(id)[elementId][field],authored);
     }
     const {bindings} = core.paintPlan();
@@ -594,7 +594,7 @@ test('converted grid shares input definitions and preserves connections and loca
     for (const id of ['grid.0.0', 'grid.0.2']) {
       assert.deepEqual(core.binding(id).elements.map(({id}) => id), ['background', 'bar:power-bar', 'bar:reference-bar', 'text']);
     }
-    core.objects.update('grid.0.0', {elements:[{id:'bar:power-bar',visible:false,fill:'#0000ff',frame:{heightFraction:.6}}]});
+    core.objects.update('grid.0.0', {elements:{update: [{id:'bar:power-bar',visible:false,fill:'#0000ff',frame:{heightFraction:.6}}]}});
     const first = core.elementValues('grid.0.0');
     const power = first['bar:power-bar'], reference = first['bar:reference-bar'];
     assert.deepEqual([power.visible,power.fill,power.frame.heightFraction], [false, '#0000ff', .6]);
@@ -771,7 +771,7 @@ test('equal definitions share while keeping per-object element values independen
     for (const id of ['a', 'b', 'c']) {
       assert.equal(core.elementValues(id).icon.asset, asset);
     }
-    core.objects.update('a', {elements: [{id:'text',text:'New'}]});
+    core.objects.update('a', {elements: {update: [{id:'text',text:'New'}]}});
     assert.deepEqual(['a', 'b', 'c', 'different'].map(id => core.objects.get(id).appearance.elements.find(element => element.id === 'text').text), ['New', 'PV', 'ESS', 'PV']);
   } finally { core.dispose(); }
 });
@@ -796,7 +796,7 @@ test('fixed inverter image variants preserve layout and switch independently eve
     assert.equal(warning.frame.width,28);
     assert.notDeepEqual(loading.frame.inset,warning.frame.inset);
     assert.equal(warning.visible,false);
-    core.objects.update('device', {elements:[{id:'icon:image:loading',visible:true}]});
+    core.objects.update('device', {elements:{update: [{id:'icon:image:loading',visible:true}]}});
     assert.equal(core.elementValues('device')['icon:image:warning'].visible,false);
     assert.equal(core.elementValues('device')['icon:image:loading'].visible,true);
   } finally { core.dispose(); }
@@ -1244,7 +1244,7 @@ test('legacy names become optional root labels with explicit precedence and no a
     assert.equal(Object.hasOwn(core.structure.get('absent'),'label'),false);
     assert.equal(core.objects.get('root').structure.label,'Root');
     assert.equal(core.objects.get('root').appearance.elements[0].text,'Display');
-    core.objects.update('root',{elements:[{id:'text',text:'Changed display'}]});
+    core.objects.update('root',{elements:{update: [{id:'text',text:'Changed display'}]}});
     assert.equal(core.structure.get('root').label,'Root');
   }finally{core.dispose();}
   assert.deepEqual(input,original);
@@ -1318,8 +1318,8 @@ test('standalone image and rectangle element IDs match their primitive kinds and
   assert.deepEqual(definitionOf(document,'device').elements.filter(isBaseElement).map(e=>e.id),['icon','background']);
   const core=createDocumentCore(document);
   try{
-    core.objects.update('photo',{elements:[{id:'image',asset:'/updated.png'}]});
-    core.objects.update('box',{elements:[{id:'rect',fill:'#123456'}]});
+    core.objects.update('photo',{elements:{update: [{id:'image',asset:'/updated.png'}]}});
+    core.objects.update('box',{elements:{update: [{id:'rect',fill:'#123456'}]}});
     assert.equal(core.elementValues('photo').image.asset,'/updated.png');
     assert.equal(core.elementValues('box').rect.fill,'#123456');
   }finally{core.dispose();}
@@ -1369,8 +1369,8 @@ test('asset/color variants share composition while effective values, and authore
     assert.equal(core.elementValues('a').background.fill,'#ff0000');
     assert.equal(core.elementValues('b').background.fill,'#00ff00');
     assert.equal(core.elementValues('b').text.fill,'#00ff00');
-    core.objects.update('b',{elements:[{id:'icon',asset:'/changed.svg'},{id:'background',fill:'#000000',border:{color:'#123456'}}]});
-    core.objects.update('b',{elements:[{id:'icon',asset:null},{id:'background',fill:null,border:{color:null}}]});
+    core.objects.update('b',{elements:{update: [{id:'icon',asset:'/changed.svg'},{id:'background',fill:'#000000',border:{color:'#123456'}}]}});
+    core.objects.update('b',{elements:{update: [{id:'icon',asset:null},{id:'background',fill:null,border:{color:null}}]}});
     assert.deepEqual(core.elementValues('b'),authored);
     assert.deepEqual(core.elementValues('c'),authored);
     assert.equal(core.elementValues('a').icon.asset,'/edge.svg');

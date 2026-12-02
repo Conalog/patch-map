@@ -98,7 +98,7 @@ export async function verifyOrderedLabels(page) {
       return oracle ? words.map(word=>({id:`title${word}`,visible:word===text})) : [{id:'title',text}];
     }
     function update(texts) {
-      for (const unit of [viewer,reference]) unit.objects.updateMany(ids.map((objectId,index)=>({objectId,elements:textElements(texts[index],unit===reference)})));
+      for (const unit of [viewer,reference]) unit.objects.updateMany(ids.map((objectId,index)=>({objectId,elements:{update: textElements(texts[index],unit===reference)}})));
     }
     function camera(zoom) {
       for (const unit of [viewer, reference]) unit.diagnostics.setCamera({animation: false, pan: {x: 20, y: 20}, zoom});
@@ -139,7 +139,7 @@ export async function verifyOrderedLabels(page) {
       });
       const colors = ['#d12d38', '#2244cc', '#188843'];
       for (const unit of [viewer, reference]) unit.objects.updateMany(ids.map((objectId, i) =>
-        ({objectId,elements:[...textElements('MMMM',unit===reference),{id:'base',fill:colors[i]}]})));
+        ({objectId,elements:{update: [...textElements('MMMM',unit===reference),{id:'base',fill:colors[i]}]}})));
       await Promise.all([window.waitForCanvas(viewer), window.waitForCanvas(reference)]);
       const deadline = Date.now() + 10000;
       while (!reference.diagnostics.snapshot().assets.every(asset => asset.ready)) {
@@ -154,7 +154,7 @@ export async function verifyOrderedLabels(page) {
       // An overlap pixel in transparent glyph padding still contains both backgrounds.
       const overlap = Array.from(expected.slice((45 * 240 + 70) * 4, (45 * 240 + 70) * 4 + 4));
       // Hide only oracle glyphs: the full comparison must contain real colored ink.
-      reference.objects.updateMany(ids.map(objectId => ({objectId, elements: textElements('',true)})));
+      reference.objects.updateMany(ids.map(objectId => ({objectId, elements: {update: textElements('',true)}})));
       step();
       const empty = pixels(reference);
       let ink = 0;
@@ -201,7 +201,7 @@ export async function verifyOrderedLabels(page) {
       test.camera(.3);
       test.step();
       // Oracle images do not implement text LOD, so hide them explicitly.
-      test.reference.objects.updateMany(['A', 'B', 'C'].map(objectId => ({objectId, elements: ['MMMM','WWWW','IIII'].map(word=>({id:`title${word}`,visible:false}))})));
+      test.reference.objects.updateMany(['A', 'B', 'C'].map(objectId => ({objectId, elements: {update: ['MMMM','WWWW','IIII'].map(word=>({id:`title${word}`,visible:false}))}})));
       test.step();
       result.lodHidden = {...test.compare(), retained: test.textures().size, releases};
       test.update(['MMMM', 'MMMM', 'MMMM']);

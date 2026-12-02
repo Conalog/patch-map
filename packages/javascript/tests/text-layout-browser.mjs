@@ -143,7 +143,7 @@ export async function verifyTextLayout(page) {
     }
     try {
       viewer = createDiagnosticViewer(hosts[0], {...options, ...documentFor(false, false)});
-      viewer.objects.updateMany(cases.map(item => ({objectId: item.id, elements:[{id:"label",fill:color}]})));
+      viewer.objects.updateMany(cases.map(item => ({objectId: item.id, elements:{update: [{id:"label",fill:color}]}})));
       await viewer.ready;
       await referenceFor(false);
       for (const [stage, resized, fill, weights = {}] of [
@@ -152,8 +152,8 @@ export async function verifyTextLayout(page) {
         ['weight-reset', true, color, {fixed: null, weighted: null}],
       ]) {
         const frame = viewer.diagnostics.stats.frames;
-        viewer.objects.updateMany(cases.map(item => ({objectId: item.id, elements:[{id:'label',fill,
-          ...(Object.hasOwn(weights, item.id) ? {font: {weight: weights[item.id]}} : {})}],
+        viewer.objects.updateMany(cases.map(item => ({objectId: item.id, elements:{update: [{id:'label',fill,
+          ...(Object.hasOwn(weights, item.id) ? {font: {weight: weights[item.id]}} : {})}]},
           ...(resized && ['fixed', 'range'].includes(item.id) ? {bounds: {width: 40, height: item.height}} : {})})));
         if (stage !== 'atlas') {
           const deadline = Date.now() + 10000;
@@ -257,7 +257,7 @@ export async function verifyAutoTextFrames(page) {
         await new Promise(requestAnimationFrame);
       }
     }
-    viewer.objects.updateMany(['panel','offscreen','note'].map(objectId=>({objectId,elements:[{id:objectId==='note'?'content':'label',text:'1'}]})));
+    viewer.objects.updateMany(['panel','offscreen','note'].map(objectId=>({objectId,elements:{update: [{id:objectId==='note'?'content':'label',text:'1'}]}})));
     window.autoTextFrames = {host, viewer, picks, inkRows, submit,
       update: rows => submit(() => viewer.objects.updateMany(rows))};
     await viewer.ready;
@@ -270,16 +270,16 @@ export async function verifyAutoTextFrames(page) {
         title:inkRows(39,88,66,25).length};
       const firstBounds = viewer.diagnostics.core.viewBounds({targets:'note'});
       await update([
-        {objectId:'panel', elements:[{id:"label",text:'12345678'}]},
-        {objectId:'offscreen', elements:[{id:"label",text:'1234567890'.repeat(2)}]},
-        {objectId:'note', elements:[{id:"content",text:'ABC DEF GHI'}]},
+        {objectId:'panel', elements:{update: [{id:"label",text:'12345678'}]}},
+        {objectId:'offscreen', elements:{update: [{id:"label",text:'1234567890'.repeat(2)}]}},
+        {objectId:'note', elements:{update: [{id:"content",text:'ABC DEF GHI'}]}},
       ]);
       return {before, firstBounds, after:{offscreen:inkRows(330,20,110,40).length,
         note:inkRows(195,88,60,70)}, lastBounds:viewer.diagnostics.core.viewBounds({targets:'note'}),
         owner:viewer.structure.get('panel').bounds};
     });
     await page.mouse.click(63, 33);
-    await page.evaluate(() => window.autoTextFrames.update([{objectId:'panel', elements:[{id:"label",text:null}]}]));
+    await page.evaluate(() => window.autoTextFrames.update([{objectId:'panel', elements:{update: [{id:"label",text:null}]}}]));
     await page.mouse.click(63, 33);
     const picks = await page.evaluate(() => window.autoTextFrames.picks);
     assert.deepEqual(picks, [null, 'panel', null]);
@@ -332,7 +332,7 @@ export async function verifyTextPolicyCache(page) {
           appearance: {layoutView: {scene: policies.map(({id, ...policy}) => ({ref: id, elements: [
             {id: 'label', kind: 'text', text: '12 34', fill: '#10243b', ...policy},
           ]}))}}});
-      const update = color => viewer.objects.updateMany(policies.map(({id}) => ({objectId: id, elements:[{id:"label",fill:color}]})));
+      const update = color => viewer.objects.updateMany(policies.map(({id}) => ({objectId: id, elements:{update: [{id:"label",fill:color}]}})));
       update('#123456');
       await viewer.ready;
       const canvas = document.createElement('canvas');

@@ -125,7 +125,7 @@ try {
         const shape = v.diagnostics.core.object(specimen.panel);
         const members = v.structure.serialMembersOf(specimen.connection);
         // Connection values can arrive before mount and after the first published frame.
-        if (view === 'treeView') v.objects.update(specimen.connection, {elements:[{id:v.objects.get(specimen.connection).appearance.elements.find(e=>e.kind==='text').id,text:'initial'}]});
+        if (view === 'treeView') v.objects.update(specimen.connection, {elements:{update: [{id:v.objects.get(specimen.connection).appearance.elements.find(e=>e.kind==='text').id,text:'initial'}]}});
         await v.ready;
         const firstCamera = v.diagnostics.snapshot().camera;
         const nextFrame = async action=>{
@@ -187,7 +187,7 @@ try {
       const published = await page.evaluate(async specimen=>{
         const {v,picks,pixel,nextFrame}=window.observed;
         await nextFrame(() => v.objects.updateMany([
-          ...(v.objects.get(specimen.connection).appearance.kind === 'elements' ? [{objectId:specimen.connection,elements:[{id:v.objects.get(specimen.connection).appearance.elements.find(e=>e.kind==='text').id,text:'next'}]}] : []),
+          ...(v.objects.get(specimen.connection).appearance.kind === 'elements' ? [{objectId:specimen.connection,elements:{update: [{id:v.objects.get(specimen.connection).appearance.elements.find(e=>e.kind==='text').id,text:'next'}]}}] : []),
           {objectId: specimen.panel, visible: false},
         ]));
         const hidden=pixel(), camera=v.diagnostics.snapshot().camera;

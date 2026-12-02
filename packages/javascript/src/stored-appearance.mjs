@@ -98,6 +98,18 @@ function checkViewFlags(style) {
   check(style.interactive === undefined || typeof style.interactive === 'boolean', 'INVALID_VIEW_INTERACTIVITY');
 }
 
+export function normalizeStoredElement(element, colors, path) {
+  if (record(element?.fill) && (element.kind === 'rect' || element.kind === 'text'))
+    element.fill = resolveColorToken(colors, element.fill, `${path}.fill`);
+  if (element?.kind === 'rect' && record(element.border?.color))
+    element.border = {...element.border, color:resolveColorToken(colors, element.border.color, `${path}.border.color`)};
+  const frame = normalizeFrameInset(element?.frame);
+  if (frame !== element?.frame) element.frame = frame;
+  if (element?.kind === 'image' && record(element.tint))
+    element.tint = resolveColorToken(colors, element.tint, `${path}.tint`);
+  return element;
+}
+
 export function compileStoredAppearance(input, graph, selectedView, paletteOverrides) {
   allowed(input, ['assets','palette','definitions','layoutView','treeView'], 'INVALID_APPEARANCE_FIELDS');
   check(['treeView','layoutView'].includes(selectedView) && record(input[selectedView]), 'UNKNOWN_VIEW');
@@ -134,17 +146,8 @@ export function compileStoredAppearance(input, graph, selectedView, paletteOverr
       do { name = '@inline' + generated++; } while (Object.hasOwn(definitions, name));
     }
     for (const element of def.elements) {
-      if (record(element?.fill) && (element.kind === 'rect' || element.kind === 'text'))
-        element.fill = resolveColorToken(colors, element.fill, `${path}.elements[${element.id}].fill`);
-      if (element?.kind === 'rect' && record(element.border?.color))
-        element.border = {...element.border,
-          color:resolveColorToken(colors, element.border.color, `${path}.elements[${element.id}].border.color`)};
-      const frame = normalizeFrameInset(element?.frame);
-      if (frame !== element?.frame) element.frame = frame;
-      if (element?.kind !== 'image') continue;
-      if (record(element.tint))
-        element.tint = resolveColorToken(colors, element.tint, `${path}.elements[${element.id}].tint`);
-      if (element.asset === undefined) missingAssets.add(name);
+      normalizeStoredElement(element, colors, `${path}.elements[${element?.id}]`);
+      if (element?.kind === 'image' && element.asset === undefined) missingAssets.add(name);
     }
     registered[name] = def;
     byValue.set(def, name);

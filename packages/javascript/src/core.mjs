@@ -3,7 +3,7 @@ import {runtimeReaders} from './geometry-reader.mjs';
 import {isImageReference} from './image-source.mjs';
 import {createViewBounds} from './view-bounds.mjs';
 import {isImageTint, resolveColorToken} from './color-palette.mjs';
-import {compileStoredAppearance, validateElementContext} from './stored-appearance.mjs';
+import {compileStoredAppearance, normalizeStoredElement, validateElementContext} from './stored-appearance.mjs';
 import {admitStoredStructure, contains, finite, readBounds, structureQueries} from './structure.mjs';
 import {frameAnchors, containsElement, layout, usesOwnerPivot} from './element-geometry.mjs';
 import {layoutTextFrame, usesAutoTextFrame} from './text-layout.mjs';
@@ -22,6 +22,21 @@ const elementFields = {
 const frameFields = new Set(['x', 'y', 'width', 'height', 'heightFraction', 'inset', 'anchor']);
 const insetSides = new Set(['top', 'right', 'bottom', 'left']);
 const objectPatchFields = new Set(['elements', 'visible', 'placement', 'bounds', 'animate', 'style']);
+const elementOperations = new Set(['add', 'update', 'remove']);
+
+function readElementOperations(operations) {
+  if (Array.isArray(operations)) throw new Error('ELEMENT_OPERATIONS_REQUIRED: use elements.update');
+  if (!record(operations)) throw new Error('ELEMENT_OPERATIONS_REQUIRED');
+  for (const key of Object.keys(operations)) {
+    if (!elementOperations.has(key) || !Array.isArray(operations[key])) throw new Error(`INVALID_ELEMENT_OPERATION:${key}`);
+  }
+  return operations;
+}
+
+function elementBinding(authored, elements = authored) {
+  return {authored, elements, values: Object.fromEntries(elements.map(element => [element.id, element])),
+    elementIndex: new Map(elements.map((element, index) => [element.id, index]))};
+}
 
 function nonnegative(value) {
   return Number.isFinite(value) && value >= 0;
@@ -113,7 +128,7 @@ function bindAppearance({assets, definitions, scene}, indexLines) {
       if (ids.has(element.id)) throw new Error('DUPLICATE_ELEMENT');
       ids.add(element.id);
     }
-    elementsByDefinition.set(id, {elements, authored: elements, values: Object.fromEntries(elements.map(element => [element.id, element])), elementIndex: new Map(elements.map((element, index) => [element.id, index])), elementIndices: new Map(elements.map((element, index) => [element.id, [index]]))});
+    elementsByDefinition.set(id, elementBinding(elements));
   }
 
   for (const node of scene) {
@@ -249,13 +264,14 @@ function runtimeCore(admitted, projection, view, measureText) {
     return ref;
   }
 
-  function emit(ids, reason, keys, geometryIds, visibilityIds, heightActions, lineColors) {
+  function emit(ids, reason, keys, geometryIds, visibilityIds, heightActions, lineColors, membershipIds) {
     const change = {ids, reason, revision: ++revision};
     if (keys) change.keys = keys;
     if (geometryIds) change.geometryIds = geometryIds;
     if (visibilityIds) change.visibilityIds = visibilityIds;
     if (heightActions?.size) change.heightActions = heightActions;
     if (lineColors) change.lineColors = lineColors;
+    if (membershipIds?.size) change.membershipIds = membershipIds;
     if (!subscriptions.length) return;
     // A listener can commit another change while this revision is being delivered.
     const recipients = subscriptions;
@@ -294,10 +310,43 @@ function runtimeCore(admitted, projection, view, measureText) {
     if (failures) throw new AggregateError(failures, 'SUBSCRIPTION_ERRORS');
   }
 
-  function prepareElements(pending, id, changes, rewritten, context, heightActions, animate) {
+  function prepareMembership(binding, authored, id, {add, update, remove}, context, pending, heightActions) {
+    let membership = authored;
+    const operations = new Map();
+    function claim(key, operation) {
+      const previous = operations.get(key);
+      if (previous && previous !== operation) throw new Error(`CONFLICTING_ELEMENT_OPERATIONS:${id}:${key}`);
+      operations.set(key, operation);
+    }
+    for (const patch of update ?? []) claim(patch?.id, 'update');
+    for (const key of remove ?? []) {
+      if (typeof key !== 'string' || !key) throw new Error(`INVALID_ELEMENT_ID:${id}:remove`);
+      claim(key, 'remove');
+      if (!(membership ? membership.has(key) : binding.elementIndex.has(key))) continue;
+      membership ??= new Map(binding.authored.map(element => [element.id, element]));
+      membership.delete(key);
+      pending.get(id)?.delete(key);
+      const actions = heightActions.get(id);
+      if (typeof actions === 'string') {
+        if (actions === key) heightActions.delete(id);
+      } else if (actions?.delete(key) && !actions.size) heightActions.delete(id);
+    }
+    for (const input of add ?? []) {
+      const key = input?.id;
+      if (typeof key !== 'string' || !key) throw new Error(`INVALID_ELEMENT_ID:${id}:add`);
+      claim(key, 'add');
+      membership ??= new Map(binding.authored.map(element => [element.id, element]));
+      if (membership.has(key)) throw new Error(`DUPLICATE_ELEMENT:${id}:${key}`);
+      const element = normalizeStoredElement(structuredClone(input), colors, `objects[${id}].elements.add[${key}]`);
+      validateElement(element, assets);
+      validateElementContext(element, context ?? object(id));
+      membership.set(key, element);
+    }
+    return membership;
+  }
+
+  function prepareElements(pending, id, changes, rewritten, context, heightActions, animate, membership) {
     const binding = bindings.get(id);
-    if (!binding) throw new Error('OBJECT_APPEARANCE_REQUIRED:' + id);
-    if (!Array.isArray(changes)) throw new Error('ELEMENTS_ARRAY_REQUIRED');
     let next = pending.get(id);
     if (!next) pending.set(id, next = new Map());
     const previousActions = heightActions.get(id);
@@ -305,10 +354,11 @@ function runtimeCore(admitted, projection, view, measureText) {
     for (const patch of changes) {
       if (!record(patch) || typeof patch.id !== 'string') throw new Error('INVALID_ELEMENT_PATCH');
       const index = binding.elementIndex.get(patch.id);
-      if (index === undefined) throw new Error('UNKNOWN_ELEMENT:' + patch.id);
-      const authored = binding.authored[index];
+      const previousAuthored = binding.authored[index];
+      const authored = membership ? membership.get(patch.id) : previousAuthored;
+      if (!authored) throw new Error('UNKNOWN_ELEMENT:' + patch.id);
       const pendingValue = next.get(patch.id);
-      const current = pendingValue ?? binding.elements[index];
+      const current = pendingValue ?? (authored === previousAuthored ? binding.elements[index] : authored);
       const element = patchElement(current, patch, authored, colors);
       if (element !== current) {
         validateElement(element, assets, current);
@@ -330,6 +380,31 @@ function runtimeCore(admitted, projection, view, measureText) {
       }
     }
     if (actions !== previousActions) heightActions.set(id, actions);
+  }
+
+  function commitMembership(pending) {
+    if (!pending?.size) return;
+    const changed = new Set();
+    for (const [id, entries] of pending) {
+      const binding = bindings.get(id);
+      const authored = [...entries.values()];
+      if (authored.length === binding.authored.length && authored.every((element, index) => element === binding.authored[index])) continue;
+      const elements = authored.map(element => {
+        const index = binding.elementIndex.get(element.id);
+        return binding.authored[index] === element ? binding.elements[index] : element;
+      });
+      const next = elementBinding(authored, elements);
+      // Equal lists can share storage until their first value update.
+      if (elements.every((element, index) => element === authored[index])) next.elements = authored;
+      Object.assign(binding, next);
+      changed.add(id);
+      for (const displayId of duplicates?.get(id) ?? []) {
+        if (displayId === id || !bindings.has(displayId)) continue;
+        Object.assign(bindings.get(displayId), next);
+        changed.add(displayId);
+      }
+    }
+    return changed;
   }
 
   function commitElements(pending, heightActions, rewritten) {
@@ -408,8 +483,10 @@ function runtimeCore(admitted, projection, view, measureText) {
     return pending.size ? pending : undefined;
   }
 
-  function commitObjects(pendingElements, pendingGeometry, pendingVisibility, publishValues, heightActions, rewritten, pendingLineColors) {
+  function commitObjects(pendingElements, pendingGeometry, pendingVisibility, publishValues, heightActions, rewritten, pendingLineColors, pendingMembership) {
+    const membershipIds = commitMembership(pendingMembership);
     const keys = commitElements(pendingElements, heightActions, rewritten);
+    for (const id of membershipIds ?? []) if (!keys.has(id)) keys.set(id, []);
     let geometryIds;
     let resized = false;
     for (const [id, next] of pendingGeometry ?? []) {
@@ -449,7 +526,7 @@ function runtimeCore(admitted, projection, view, measureText) {
       reason = 'values';
     }
     emit(ids, reason, keys.size || reason === 'values' ? keys : undefined,
-      reason === 'objects' ? geometryIds : undefined, reason === 'objects' ? visibilityIds : undefined, heightActions, lineColors);
+      reason === 'objects' ? geometryIds : undefined, reason === 'objects' ? visibilityIds : undefined, heightActions, lineColors, membershipIds);
   }
 
   function validateObjectPatch(patch, row = false) {
@@ -463,11 +540,12 @@ function runtimeCore(admitted, projection, view, measureText) {
   function updateObjects(updates, patch, shared) {
     alive();
     if (!Array.isArray(updates)) throw new Error('UPDATES_ARRAY_REQUIRED');
-    let sharedGeometry;
+    let sharedGeometry, sharedElements;
     if (shared) {
       validateObjectPatch(patch);
       if (Object.hasOwn(patch, 'visible') && typeof patch.visible !== 'boolean') throw new Error('INVALID_VISIBILITY');
       sharedGeometry = validateGeometryFields(patch);
+      if (Object.hasOwn(patch, 'elements')) sharedElements = readElementOperations(patch.elements);
     }
     const pendingElements = new Map();
     const rewritten = new WeakSet();
@@ -475,6 +553,7 @@ function runtimeCore(admitted, projection, view, measureText) {
     let pendingGeometry;
     let pendingVisibility;
     let pendingLineColors;
+    let pendingMembership;
     let publishValues = !updates.length;
     for (const update of updates) {
       const change = shared ? patch : update;
@@ -489,8 +568,17 @@ function runtimeCore(admitted, projection, view, measureText) {
         (pendingGeometry ??= new Map()).set(id, next);
       }
       if (Object.hasOwn(change, 'elements')) {
-        prepareElements(pendingElements, owner, change.elements, rewritten, pendingGeometry?.get(owner),
-          heightActions, change.animate);
+        const operations = shared ? sharedElements : readElementOperations(change.elements);
+        const binding = bindings.get(owner);
+        if (!binding) throw new Error('OBJECT_APPEARANCE_REQUIRED:' + owner);
+        const context = pendingGeometry?.get(owner);
+        let membership = pendingMembership?.get(owner);
+        if (operations.add?.length || operations.remove?.length) {
+          membership = prepareMembership(binding, membership, owner, operations, context, pendingElements, heightActions);
+          if (membership) (pendingMembership ??= new Map()).set(owner, membership);
+        }
+        if (operations.update) prepareElements(pendingElements, owner, operations.update, rewritten, context,
+          heightActions, change.animate, membership);
         publishValues = true;
       }
       if (Object.hasOwn(change, 'visible')) {
@@ -502,7 +590,7 @@ function runtimeCore(admitted, projection, view, measureText) {
         publishValues = true;
       }
     }
-    commitObjects(pendingElements, pendingGeometry, pendingVisibility, publishValues, heightActions, rewritten, pendingLineColors);
+    commitObjects(pendingElements, pendingGeometry, pendingVisibility, publishValues, heightActions, rewritten, pendingLineColors, pendingMembership);
   }
 
   function subscribe(listener, service = false) {
@@ -615,6 +703,7 @@ function runtimeCore(admitted, projection, view, measureText) {
   runtimeReaders.set(runtime, {
     geometry: object,
     elements: id => bindings.get(id)?.values ?? {},
+    membership: id => bindings.get(id).authored,
   });
   return runtime;
 }

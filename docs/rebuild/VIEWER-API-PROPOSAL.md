@@ -59,7 +59,7 @@ import {createViewer} from '@conalog/patch-map';
 export function mountLayout(host, doc, fitButton, showDetails, reportError) {
   const viewer = createViewer(host, {...doc, view: 'layoutView'});
   const id = 'roof.0.2';
-  viewer.objects.update(id, {elements: [{id: 'bar', frame: {heightFraction: 0}}]});
+  viewer.objects.update(id, {elements: {update: [{id: 'bar', frame: {heightFraction: 0}}]}});
 
   const panel = viewer.objects.get(id);
   console.log(panel.structure.placement); // {x: 114, y: 18, angle: 0}
@@ -98,8 +98,8 @@ viewer.interaction.cancelGesture();
 
 viewer.objects.updateMany(viewer.structure.cellsOf('roof'), {visible: true});
 viewer.objects.updateMany([
-  {objectId: 'roof.0.0', elements: [{id: 'bar', frame: {heightFraction: 0.72}}]},
-  {objectId: 'roof.0.2', elements: [{id: 'bar', frame: {heightFraction: null}}]},
+  {objectId: 'roof.0.0', elements: {update: [{id: 'bar', frame: {heightFraction: 0.72}}]}},
+  {objectId: 'roof.0.2', elements: {update: [{id: 'bar', frame: {heightFraction: null}}]}},
 ]);
 viewer.objects.update('inv', {placement: {x: 196}, bounds: {width: 60, height: 70}});
 viewer.objects.update('wire', {style: {color: {token: 'primary.dark'}}});

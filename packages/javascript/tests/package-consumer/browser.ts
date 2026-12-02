@@ -46,14 +46,14 @@ async function run() {
     let selected: readonly string[] = [];
     const stop = viewer.on('objectschange', event => { revision = event.revision; });
     viewer.on('selectionchange', event => { selected = event.selected; });
-    viewer.objects.update('panel', {elements: [
+    viewer.objects.update('panel', {elements: {update: [
       {id:'label',text:'ON',alpha:.5,align:'right-bottom',font:{weight:700},fill:{token:'primary.base'},
         frame:{inset:{x:null, y:3, bottom:2}}},
       {id:'dynamic',asset:imageUrl('wifi'),tint:{token:'primary.base'}},
-    ]});
-    viewer.objects.updateMany(['panel'], {elements:[{id:'label',alpha:0}]});
+    ]}});
+    viewer.objects.updateMany(['panel'], {elements:{update: [{id:'label',alpha:0}]}});
     viewer.objects.updateMany([
-      {objectId:'panel',elements:[{id:'label',alpha:null,font:{weight:null}}]},
+      {objectId:'panel',elements:{update: [{id:'label',alpha:null,font:{weight:null}}]}},
       {objectId:'guide',style:{color:{token:'primary.base'}}},
     ]);
     stop();
@@ -70,6 +70,17 @@ async function run() {
         label?.kind !== 'text' || label.align !== 'right-bottom' || label.font?.weight !== 400 || label.fill !== '#228833' ||
         guide?.kind !== 'polyline' || guide.style.color !== '#228833') {
       throw new Error('Unexpected state from installed viewer');
+    }
+
+    viewer.objects.update('panel', {elements: {add: [{id: 'runtime-note', kind: 'text', text: 'Inspect'}]}});
+    const added = viewer.objects.get('panel')?.appearance;
+    if (added?.kind !== 'elements' || added.elements.at(-1)?.id !== 'runtime-note') {
+      throw new Error('Added element is missing from the installed viewer');
+    }
+    viewer.objects.updateMany(['panel'], {elements: {remove: ['runtime-note']}});
+    const removed = viewer.objects.get('panel')?.appearance;
+    if (removed?.kind !== 'elements' || removed.elements.some(element => element.id === 'runtime-note')) {
+      throw new Error('Removed element remains in the installed viewer');
     }
 
     if (!viewer.selection.canSelect('panel') || viewer.selection.canSelect('missing')) {

@@ -81,8 +81,8 @@ export async function verifySchemaGeometry(page) {
       });
     }
     try {
-      actual.objects.updateMany(structure.map(o=>({objectId:o.id,elements:[{id:"bar",
-        frame:{heightFraction:.5,inset:{x:8}}}]})));
+      actual.objects.updateMany(structure.map(o=>({objectId:o.id,elements:{update: [{id:"bar",
+        frame:{heightFraction:.5,inset:{x:8}}}]}})));
       await Promise.all([actual.ready,expected.ready]);
       const {glyphLabels,textUploads} = actual.diagnostics.stats;
       const canvas=document.createElement('canvas');canvas.width=880;canvas.height=360;
@@ -118,7 +118,7 @@ export async function verifySchemaGeometry(page) {
         rotations.push({rotation,labelPixels,differences,uploads:actual.diagnostics.stats.textUploads - uploads});
       }
       const before=actual.diagnostics.snapshot();
-      const done=nextFrame(actual);actual.objects.updateMany([{objectId:'P0',animate:false,elements:[{id:"bar",frame:{heightFraction:null}}]}]);await done;
+      const done=nextFrame(actual);actual.objects.updateMany([{objectId:'P0',animate:false,elements:{update: [{id:"bar",frame:{heightFraction:null}}]}}]);await done;
       const after=actual.diagnostics.snapshot();
       return {different,maximum,rotations,glyphLabels,textUploads,backend:actual.diagnostics.stats.backend,
         visibleBefore:before.objects[0].elements.map(x=>x.visible),

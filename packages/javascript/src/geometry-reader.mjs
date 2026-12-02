@@ -14,3 +14,7 @@ export function readObjectGeometry(core, id) {
 export function readElementValues(core, id) {
   return readers(core).elements(id);
 }
+
+export function readElementMembership(core, id) {
+  return readers(core).membership(id);
+}

@@ -11,6 +11,7 @@ import {verifyOffscreenRetention} from './offscreen.mjs';
 import {verifyOrderedImages, verifySvgDensity} from './ordered-images.mjs';
 import {verifyRuntimeStyles} from './runtime-styles-browser.mjs';
 import {verifyElementOpacity} from './element-opacity-browser.mjs';
+import {verifyElementMembership} from './element-membership-browser.mjs';
 import {verifyLineStrokes} from './line-stroke-browser.mjs';
 import {verifyOrderedLabels} from './ordered-labels.mjs';
 import {verifyGlyphLabels} from './glyph-labels.mjs';
@@ -120,7 +121,7 @@ async function verifyFramePublication(page) {
         delete window.frameTest;
       },
     };
-    state.viewer.objects.updateMany([{objectId: 'A', elements:[{id:"bar",frame:{heightFraction:0}},{id:"label",text:'TEST'}]}]);
+    state.viewer.objects.updateMany([{objectId: 'A', elements:{update: [{id:"bar",frame:{heightFraction:0}},{id:"label",text:'TEST'}]}}]);
     window.frameTest = state;
     await window.waitForCanvas(state.viewer);
   });
@@ -158,7 +159,7 @@ async function verifyFramePublication(page) {
   // body and its connection. Geometry changes preserve an existing selection.
   const initialView = await page.evaluate(() => frameTest.viewer.camera.getState());
   await page.evaluate(() => frameTest.viewer.objects.update('B', {
-    bounds: {width: 60, height: 70}, elements:[{id:'caption',text:'INV'}],
+    bounds: {width: 60, height: 70}, elements:{update: [{id:'caption',text:'INV'}]},
   }));
   const displayedCaption = () => page.evaluate(() => frameTest.viewer.diagnostics.snapshot().objects
     .find(o => o.id === 'B').elements.find(e => e.id === 'caption'));
@@ -172,7 +173,7 @@ async function verifyFramePublication(page) {
   await sample(73, 82, [119, 121, 251, 255]);
   await sample(65, 62, [0, 255, 0, 255]);
   await page.evaluate(() => frameTest.viewer.objects.update('B', {
-    bounds: {width: 40, height: 40}, elements:[{id:"caption",text:null}],
+    bounds: {width: 40, height: 40}, elements:{update: [{id:"caption",text:null}]},
   }));
   assert.equal(await pick(73, 82), 'B');
   await page.evaluate(() => frameTest.advance());
@@ -218,7 +219,7 @@ async function verifyFramePublication(page) {
   const changes = await page.evaluate(() => {
     const {viewer: v} = frameTest;
     const read = () => v.diagnostics.snapshot().objects.find(o => o.id === 'A');
-    const updates = values => v.objects.update('A', {elements: [...(Object.hasOwn(values,'level') ? [{id:'bar',frame:{heightFraction:values.level}}] : []), ...(Object.hasOwn(values,'title') ? [{id:'label',text:values.title}] : [])]});
+    const updates = values => v.objects.update('A', {elements: {update: [...(Object.hasOwn(values,'level') ? [{id:'bar',frame:{heightFraction:values.level}}] : []), ...(Object.hasOwn(values,'title') ? [{id:'label',text:values.title}] : [])]}});
     const before = v.diagnostics.stats.orderBuilds;
     updates({level: .4});
     updates({title: '40 W'});
@@ -252,7 +253,7 @@ async function verifyFramePublication(page) {
     frameTest.advance();
     frameTest.advance(50);
     const inMotion = read().display.bar.frame.heightFraction;
-    v.objects.update('A', {elements:[{id:"bar",frame:{heightFraction:.2}}], animate: false});
+    v.objects.update('A', {elements:{update: [{id:"bar",frame:{heightFraction:.2}}]}, animate: false});
     frameTest.advance();
     const snapped = read().display.bar.frame.heightFraction;
     updates({level: .6});
@@ -263,7 +264,7 @@ async function verifyFramePublication(page) {
     frameTest.advance();
     frameTest.advance(50);
     const beforeStyle=read().display.bar.frame.heightFraction;
-    v.objects.update('A',{animate:false,elements:[{id:'bar',fill:'#00ff00'}]});
+    v.objects.update('A',{animate:false,elements:{update: [{id:'bar',fill:'#00ff00'}]}});
     frameTest.advance(50);
     const afterStyle=read().display.bar.frame.heightFraction;
 
@@ -291,7 +292,7 @@ async function verifyFramePublication(page) {
   await page.mouse.wheel(0, 2500);
   await page.evaluate(() => {
     frameTest.advance();
-    frameTest.viewer.objects.updateMany([{objectId: 'A', elements:[{id:"label",text:'latest'}]}]);
+    frameTest.viewer.objects.updateMany([{objectId: 'A', elements:{update: [{id:"label",text:'latest'}]}}]);
     frameTest.advance();
   });
   assert.equal(await page.evaluate(() => frameTest.viewer.diagnostics.snapshot().objects[0].elements[2].visible), false);
@@ -313,13 +314,13 @@ async function verifyFramePublication(page) {
     frameTest.host.style.width = '100px';
     frameTest.viewer = frameTest.setup(frameTest.appearance);
     frameTest.viewer.objects.update('B', {visible: false});
-    frameTest.viewer.objects.updateMany([{objectId: 'A', elements:[{id:"bar",frame:{heightFraction:0}}]}]);
+    frameTest.viewer.objects.updateMany([{objectId: 'A', elements:{update: [{id:"bar",frame:{heightFraction:0}}]}}]);
     await window.waitForCanvas(frameTest.viewer);
     frameTest.advance();
   });
   await page.waitForFunction(() => frameTest.viewer.diagnostics.snapshot().assets[0]?.ready, undefined, {polling: 50});
   const geometryUpdates = await page.evaluate(() => {
-    frameTest.viewer.objects.updateMany([{objectId: 'A', elements:[{id:"bar",frame:{heightFraction:1}}]}]);
+    frameTest.viewer.objects.updateMany([{objectId: 'A', elements:{update: [{id:"bar",frame:{heightFraction:1}}]}}]);
     frameTest.advance();
     return frameTest.viewer.diagnostics.stats.elementRefreshes;
   });
@@ -499,7 +500,7 @@ async function verifyConvertedSample(page, url) {
     viewer.diagnostics.setCamera({pan: {x, y}, zoom});
     viewer.objects.updateMany(initial);
     const [cell] = bounds;
-    viewer.objects.updateMany([{objectId: cell.id, elements: [{id:'bar',visible:true,frame:{heightFraction:.5}}]}]);
+    viewer.objects.updateMany([{objectId: cell.id, elements: {update: [{id:'bar',visible:true,frame:{heightFraction:.5}}]}}]);
     const device = bounds.at(-1);
     function focus(object, u, v) {
       const zoom = 2;
@@ -598,20 +599,20 @@ async function verifyValueQueue(page) {
       }
     }
     try {
-      viewer.objects.updateMany(ids.map(objectId => ({objectId, animate: false, elements:[{id:"bar",frame:{heightFraction:.1}},{id:"text",text:'old'}]})));
+      viewer.objects.updateMany(ids.map(objectId => ({objectId, animate: false, elements:{update: [{id:"bar",frame:{heightFraction:.1}},{id:"text",text:'old'}]}})));
       await window.waitForCanvas(viewer);
       step();
       frames.length = 0;
       let budgetTime = performance.now();
       Object.defineProperty(performance, 'now', {value: () => budgetTime += 3, configurable: true});
       const start = viewer.diagnostics.stats.elementRefreshes;
-      viewer.objects.updateMany(ids.map(objectId => ({objectId, animate: false, elements:[{id:"bar",frame:{heightFraction:.5}},{id:"text",text:'pending'}]})));
+      viewer.objects.updateMany(ids.map(objectId => ({objectId, animate: false, elements:{update: [{id:"bar",frame:{heightFraction:.5}},{id:"text",text:'pending'}]}})));
       step();
       const first = viewer.diagnostics.snapshot().objects;
       const elementUpdates = viewer.diagnostics.stats.elementRefreshes - start;
       viewer.objects.updateMany([
-        {objectId: 'B', animate: false, elements:[{id:"bar",frame:{heightFraction:.8}}]},
-        {objectId: 'A', animate: false, elements:[{id:"bar",frame:{heightFraction:.7}}]},
+        {objectId: 'B', animate: false, elements:{update: [{id:"bar",frame:{heightFraction:.8}}]}},
+        {objectId: 'A', animate: false, elements:{update: [{id:"bar",frame:{heightFraction:.7}}]}},
       ]);
       step();
       const second = viewer.diagnostics.snapshot().objects;
@@ -785,6 +786,8 @@ try{
  const reentry = await verifyFrameReentry(page);
  const offscreen = await verifyOffscreenRetention(page);
  const orderedImages = await verifyOrderedImages(page);
+ const elementMembership = await verifyElementMembership(page);
+ assert.equal(elementMembership.backend, actual);
  const svgDensity = await verifySvgDensity(page);
  const runtimeStyles = await verifyRuntimeStyles(page);
  const elementOpacity = await verifyElementOpacity(page);
@@ -807,5 +810,5 @@ try{
  const kuchinashi=process.env.PATCHMAP_TEST_SCENE
    ? await verifyConvertedSample(page,new URL(process.env.PATCHMAP_TEST_SCENE,baseURL).href) : undefined;
  assert.deepEqual(errors,[]);
- const result={convertedVariants,convertedStructureObjects,viewerInterface,publication,lifecycle,failures,queue,ownership,backendLifetime,reentry,offscreen,orderedImages,svgDensity,runtimeStyles,elementOpacity,lineStrokes,orderedLabels,glyphLabels,glyphResources,textLayout,autoTextFrames,schemaGeometry,schemaHit,schemaImages,camera,selectionGestures,viewHighlight,kuchinashi,browser:browser.version(),initial,afterInteraction:state,pixel,colorPixel,disposed:true,pageErrors:errors,scope:'Small viewer correctness and optional actual-map sample', actual, mode};await fs.writeFile(path.join(artifactDir,'browser-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({pass:true,browser:result.browser,pixel,colorPixel,frames}));
+ const result={convertedVariants,convertedStructureObjects,viewerInterface,publication,lifecycle,failures,queue,ownership,backendLifetime,reentry,offscreen,orderedImages,elementMembership,svgDensity,runtimeStyles,elementOpacity,lineStrokes,orderedLabels,glyphLabels,glyphResources,textLayout,autoTextFrames,schemaGeometry,schemaHit,schemaImages,camera,selectionGestures,viewHighlight,kuchinashi,browser:browser.version(),initial,afterInteraction:state,pixel,colorPixel,disposed:true,pageErrors:errors,scope:'Small viewer correctness and optional actual-map sample', actual, mode};await fs.writeFile(path.join(artifactDir,'browser-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({pass:true,browser:result.browser,pixel,colorPixel,frames}));
 }finally{await browser.close();}

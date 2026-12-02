@@ -2,7 +2,7 @@
 
 2026-11-21. 현재 v1 전용 뷰어의 소유권과 검증 경로다. 제품 요구는 [합의 명세](SPEC.md), 저장 형식은 [v1 계약](STORAGE-V1.md), 완료 상태·실행 증거는 [진행 상태](STATUS.md), 실제 API는 [패키지 문서](../../packages/javascript/docs/README.md)를 따른다. 이전 PoC 구현 단계와 제거된 API는 Git 이력에 남아 있다.
 
-서비스는 `viewer.objects.update(id, patch)` 또는 `updateMany`로 요소 속성·표시·배치·크기를 함께 변경한다. 코어는 한 묶음을 전부 검증한 뒤 한 번 수락한다. 표현 정의·순서 교체, 격자 이동·편집과 영구 저장 API는 후속 범위다.
+서비스는 `viewer.objects.update(id, patch)` 또는 `updateMany`로 요소 속성·표시·배치·크기를 함께 변경한다. `elements: {add, update, remove}`로 객체별 요소 목록을 갱신한다. 코어는 한 묶음을 전부 검증한 뒤 한 번 수락한다. 표현 정의 전체 교체, 임의 순서 교체, 격자 이동·편집과 영구 저장 API는 후속 범위다.
 
 ## 1. 구조 분석과 뷰어 초기화
 

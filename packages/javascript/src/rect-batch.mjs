@@ -187,20 +187,151 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
   let preparedZoom = 1;
   const frame = {};
 
-  function track(source, kind, dimsWithBackground = false) {
-    let block = blocks.at(-1);
-    if (!block || block.entries.length === blockSize) {
-      block = {entries: [], runs: [], activeRuns: 0, changed: new Set(), rebuild: true,
-        maps: new Map(), visibleLabels: 0, checkMaps: false, separateLabels: false,
-        labelSlots: false, mixed: null, reservedGlyphs: 0,
-        imageMaps: new Map(), visibleImages: new Map(), imagePalette: [], imageLayers: new Map(), checkImages: false};
+  function createBlock() {
+    const block = {entries: [], runs: [], activeRuns: 0, changed: new Set(), rebuild: true,
+      maps: new Map(), visibleLabels: 0, checkMaps: false, separateLabels: false,
+      labelSlots: false, mixed: null, reservedGlyphs: 0,
+      imageMaps: new Map(), visibleImages: new Map(), imagePalette: [], imageLayers: new Map(), checkImages: false};
+    pendingBlocks.add(block);
+    return block;
+  }
+
+  function releaseBlockMembership(block) {
+    releaseImageLayers(block);
+    const mixed = block.mixed;
+    if (mixed && !mixed.label.value?.userData.glyphAtlas && --mixed.blocks === 0) {
+      mixedLayers.delete(mixed.key);
+      mixed.label.value = null;
+      mixed.material.dispose();
+    }
+    block.mixed = null;
+    if (imageAtlas) for (const map of block.imageMaps.keys()) {
+      const owners = imageBlocks.get(map);
+      owners.delete(block);
+      if (!owners.size) {
+        imageBlocks.delete(map);
+        retiredImages.add(map);
+      }
+    }
+    block.maps.clear();
+    block.imageMaps.clear();
+    block.visibleImages.clear();
+    block.imagePalette.length = 0;
+    block.changed.clear();
+    block.visibleLabels = block.reservedGlyphs = 0;
+    block.hasStroke = false;
+    block.separateLabels = block.labelSlots = false;
+    zoomDependentBlocks.delete(block);
+  }
+
+  // Membership changes touch at most two bounded blocks. Value-only updates
+  // keep their existing entry and dirty range without rebuilding this index.
+  function rebuildBlockMembership(block) {
+    releaseBlockMembership(block);
+    for (const entry of block.entries) {
+      entry.block = block;
+      entry.run = null;
+      block.reservedGlyphs += entry.reserved;
+      if (entry.kind === 'stroke') block.hasStroke = true;
+      if (entry.kind === 'text' && entry.map) {
+        block.visibleLabels++;
+        block.maps.set(entry.map, (block.maps.get(entry.map) ?? 0) + 1);
+      }
+      if (entry.kind !== 'image') continue;
+      entry.checkAtlas = true;
+      if (entry.map) {
+        block.imageMaps.set(entry.map, (block.imageMaps.get(entry.map) ?? 0) + 1);
+        if (imageAtlas) {
+          let owners = imageBlocks.get(entry.map);
+          if (!owners) imageBlocks.set(entry.map, owners = new Set());
+          owners.add(block);
+          retiredImages.delete(entry.map);
+        }
+      }
+      if (entry.visibleImage)
+        block.visibleImages.set(entry.visibleImage, (block.visibleImages.get(entry.visibleImage) ?? 0) + 1);
+    }
+    block.checkMaps = block.checkImages = block.rebuild = true;
+    pendingBlocks.add(block);
+  }
+
+  function disposeBlock(block) {
+    releaseBlockMembership(block);
+    for (const run of block.runs) {
+      scene.remove(run.mesh);
+      disposeRun(run);
+    }
+    block.runs.length = block.activeRuns = 0;
+    idleBlocks.delete(block);
+    pendingBlocks.delete(block);
+  }
+
+  function track(source, kind, dimsWithBackground = false, before) {
+    const anchor = before === undefined ? undefined : entries.get(before);
+    if (before !== undefined && !anchor) throw new Error('UNKNOWN_BATCH_ANCHOR');
+    if (entries.has(source)) throw new Error('DUPLICATE_BATCH_SOURCE');
+    let block = anchor?.block ?? blocks.at(-1);
+    if (!block || (!anchor && block.entries.length === blockSize)) {
+      block = createBlock();
       blocks.push(block);
-      pendingBlocks.add(block);
     }
     if (kind === 'stroke') block.hasStroke = true;
     const entry = {source, kind, block, dimsWithBackground, map: null, reserved: 0, glyphCount: 0, active: false, alias: null, run: null};
-    block.entries.push(entry);
+    if (anchor) block.entries.splice(block.entries.indexOf(anchor), 0, entry);
+    else block.entries.push(entry);
     entries.set(source, entry);
+    block.rebuild = true;
+    pendingBlocks.add(block);
+    if (block.entries.length > blockSize) {
+      const next = createBlock();
+      next.entries = block.entries.splice(Math.ceil(block.entries.length / 2));
+      blocks.splice(blocks.indexOf(block) + 1, 0, next);
+      rebuildBlockMembership(block);
+      rebuildBlockMembership(next);
+    }
+  }
+
+  function untrack(source) {
+    const entry = entries.get(source);
+    if (!entry) return false;
+    const block = entry.block;
+    const index = blocks.indexOf(block);
+    block.entries.splice(block.entries.indexOf(entry), 1);
+    entries.delete(source);
+    if (entry.alias) {
+      entry.texture.sync(null);
+      scene.remove(entry.alias);
+      entry.texture.material.dispose();
+    }
+    entry.run = entry.alias = entry.texture = null;
+    if (!block.entries.length) {
+      disposeBlock(block);
+      blocks.splice(index, 1);
+      return true;
+    }
+    rebuildBlockMembership(block);
+    const previous = blocks[index - 1];
+    const next = blocks[index + 1];
+    const canMerge = other => other && block.entries.length + other.entries.length <= blockSize &&
+      block.reservedGlyphs + other.reservedGlyphs <= blockSize * 4;
+    const neighbor = canMerge(next) ? next : canMerge(previous) ? previous : null;
+    if (neighbor) {
+      const first = neighbor === previous ? neighbor : block;
+      const second = neighbor === previous ? block : neighbor;
+      first.entries.push(...second.entries);
+      disposeBlock(second);
+      second.entries.length = 0;
+      blocks.splice(blocks.indexOf(second), 1);
+      rebuildBlockMembership(first);
+    }
+    return true;
+  }
+
+  function invalidateOrder(source) {
+    const entry = entries.get(source);
+    if (!entry) return;
+    entry.block.rebuild = true;
+    pendingBlocks.add(entry.block);
   }
 
   // Only live glyph ranges count against a block. An overflow label is drawn
@@ -348,6 +479,7 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
 
   function placeAlias(entry) {
     const {alias, source} = entry;
+    alias.renderOrder = source.renderOrder;
     entry.texture.sync(source.material.map, entry.dimsWithBackground);
     place(source, frame, entry.map?.userData.labelRegion);
     alias.position.set(frame.x, frame.y, 0);
@@ -673,7 +805,7 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
   }
 
   return {
-    scene, prepare, track, invalidate, reserveGlyphs, setSelectionOutlineVisible, setHighlightTarget,
+    scene, prepare, track, untrack, invalidate, invalidateOrder, reserveGlyphs, setSelectionOutlineVisible, setHighlightTarget,
     setDimMultiplier(value) { rectangles.dimMultiplier.value = value; },
     dispose() {
       clearTimeout(retirementTimer);

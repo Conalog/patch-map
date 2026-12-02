@@ -44,7 +44,7 @@ export async function verifyViewerListenerFailures(page) {
         let invalid;
         try {
           viewer.objects.updateMany([{objectId: 'a', visible: false},
-            {objectId: 'b', elements: [{id: 'missing', fill: '#000000'}]}]);
+            {objectId: 'b', elements: {update: [{id: 'missing', fill: '#000000'}]}}]);
         } catch (error) { invalid = error.message; }
         const rejected = {visible: visible(), deliveries: deliveries.length, reports: reports.length};
         const accepted = viewer.objects.update('a', {visible: false});
@@ -101,7 +101,7 @@ export async function verifyViewerInterface(page) {
     layout.on('click', e => events.click.push(e.objectId));
     layout.on('selectionchange', e => events.selection.push(e.selected));
     const before = layout.camera.getState();
-    layout.objects.update(id, {elements:[{id:"bar",frame:{heightFraction:0}}]});
+    layout.objects.update(id, {elements:{update: [{id:"bar",frame:{heightFraction:0}}]}});
     const accepted = layout.objects.get(id);
     accepted.structure.placement.x = -1;
     const layoutCell = layout.objects.get(id);

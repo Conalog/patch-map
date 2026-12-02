@@ -219,9 +219,9 @@ const waiting = {id: 'waiting', kind: 'image', asset: '/images/loading.svg'};
 const plan = {id: 'plan', kind: 'image', asset: '/images/site-plan.png'};
 const status = {id: 'status', kind: 'image',
   asset: '/images/default-device.svg', tint: {token: 'primary.base'}};
-viewer.objects.update('inverter-1', {elements: [
+viewer.objects.update('inverter-1', {elements: {update: [
   {id: 'status', asset: '/images/warning.svg', tint: '#ff8844'},
-]});
+]}});
 ```
 
 Image elements accept names in `appearance.assets`, HTTP(S) URLs, root-relative
@@ -305,7 +305,7 @@ accept a numeric `alpha`.
 
 ```js
 const label = {id: 'status', kind: 'text', text: 'Standby', alpha: 1};
-viewer.objects.update('inverter-1', {elements: [{id: 'body', alpha: 0.5}]});
+viewer.objects.update('inverter-1', {elements: {update: [{id: 'body', alpha: 0.5}]}});
 ```
 
 ## Headless structure queries
@@ -430,19 +430,21 @@ Use `viewer.objects.update(objectId, patch)` for one logical ID,
 ```js
 viewer.objects.update('inv', {
   bounds: {width: 60, height: 70},
-  elements: [
+  elements: {update: [
     {id: 'bar', fill: '#138476', frame: {heightFraction: 0.64}},
     {id: 'text', text: '640 W', fill: {token: 'white'}, font: {size: 12}},
     {id: 'icon', frame: {inset: {top: 8}}},
-  ],
+  ]},
 });
-viewer.objects.update('inv', {elements: [{id: 'bar', fill: null}]});
+viewer.objects.update('inv', {elements: {update: [{id: 'bar', fill: null}]}});
 viewer.objects.update('wire', {style: {color: {token: 'primary.dark'}}});
 ```
 
 | Patch field | Meaning |
 |---|---|
-| `elements` | Existing elements selected by their local `id`. Nested fields merge. Omitted fields retain their values. `null` restores the corresponding authored field, including scene or cell overrides. A field absent from the authored element returns to its field default. |
+| `elements.add` | Inline element definitions with free local IDs. Images require an asset. Additions appear above the owner's surviving elements in list order. |
+| `elements.update` | Partial changes to existing elements selected by local `id`. Nested fields merge. Omitted fields retain their values. `null` restores the corresponding authored field, including scene or cell overrides. A field absent from the baseline returns to its field default. |
+| `elements.remove` | Local element IDs to remove. Removing an absent ID succeeds. |
 | `animate` | Overrides the supplied rectangles’ authored height animation policies for this row. `false` also snaps an active animation to its unchanged target. |
 | `visible` | The entire object's visibility in this viewer, including repeated tree occurrences. |
 | `placement` | Partial `{x, y, angle}` for placed layout objects. |
@@ -451,10 +453,34 @@ viewer.objects.update('wire', {style: {color: {token: 'primary.dark'}}});
 
 Element patches support the scalar and nested fields of the element's kind,
 including frame, inset, alpha, rectangle fill, text, font, image asset and image tint.
-Element IDs, kinds, membership and order are fixed for the lifetime of the view.
-Element IDs need to be unique within their definition. A missing element ID
-or invalid final field throws synchronously before any state changes or events
-for the batch. A successful update returns `undefined`.
+Use the same operations in either `updateMany` form. Each operation is optional.
+The runtime `elements` field accepts this operation object. Stored definitions
+and `overrides.elements` use their element arrays.
+
+```js
+viewer.objects.update('inv', {
+  elements: {
+    add: [{id: 'alarm', kind: 'text', text: 'Inspection required'}],
+    update: [{id: 'text', text: '640 W'}],
+    remove: ['old-note'],
+  },
+});
+```
+
+Element IDs are unique within the owner. Adding an existing ID or using the same
+ID in different operations of one row rejects the batch. Repeated updates within
+one operation merge in order. Repeated removals succeed. Both `updateMany` forms
+process their rows in order, including repeated object IDs. A later row can update
+an earlier addition, or add an ID removed by an earlier row. Invalid requests
+throw synchronously before any state changes or events for the batch. A successful
+update returns `undefined`.
+
+An owner with `objects.get(id)?.appearance?.kind === 'elements'` can receive
+operations while hidden or while its list is empty. Removing the last element
+keeps that owner available. Additions preserve the object's scene order and the
+relative order of surviving elements. Removing an ID and adding it again creates
+a new element. Its reset baseline is the definition supplied in that addition.
+The previous element's pending image or animation work cannot change the new one.
 Stored definitions and unaffected objects retain their shared data. An omitted `font.size` uses 14; an omitted rectangle border width/color uses 0/white. Clearing an unauthored nested style restores those field defaults.
 A patch only changes this viewer's runtime. The host owns persistence.
 
@@ -672,7 +698,7 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
   Pointer selection uses the placement, visibility, order and camera submitted
   by the last successful frame. The diagnostic `core.hit` reads current core state.
   The current PoC checks repeated scene entries during admission. The public policy for multiple bindings of one ref is open.
-- `objects.updateMany([{objectId, elements}])` validates the whole batch,
+- `objects.updateMany([{objectId, elements: {add, update, remove}}])` validates the whole batch,
   merges nested fields, preserves omitted properties and restores authored
   fields with `null`. Changed element IDs identify renderer work.
   Reentrant subscribers retain revision order and detached notification data.

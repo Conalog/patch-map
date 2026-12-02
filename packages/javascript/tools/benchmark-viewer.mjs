@@ -249,10 +249,10 @@ async function measure(page, fixture, mode) {
               if (previous) statuses[previous.visible ? 'superseded' : 'logicalOnly']++;
               pending.set(id, {revision: next, scheduled: data.scheduled, geometry, visible: visible(geometry)});
               expected[index] = value;
-              updates.push({objectId: id, elements: [
+              updates.push({objectId: id, elements: {update: [
                 ...(usesBar ? [{id: 'bar', frame: {heightFraction: value / 1000}}] : []),
                 ...(usesText ? [{id: 'benchmark-text', text: `${value} W`}] : []),
-              ]});
+              ]}});
             }
             const builtAt = performance.now();
             viewer.objects.updateMany(updates);
