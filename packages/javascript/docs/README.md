@@ -709,7 +709,8 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
 - One logical object is a paint unit. Only bound, visible, interactive objects
   participate in pointer selection. The owner bounds supply the default area.
   `extendHitArea` defaults to `false`. Set it to `true` to include a visible
-  element's frame in its owner's hit area.
+  element's rectangular frame in its owner's hit area. Transparent pixels
+  within these rectangles count toward the hit area.
   Pointer selection uses the placement, visibility, order and camera submitted
   by the last successful frame. The diagnostic `core.hit` reads current core state.
   The current PoC checks repeated scene entries during admission. The public policy for multiple bindings of one ref is open.
