@@ -129,6 +129,8 @@ Pixi 변환기는 기본 `primary.light/base/dark`, `gray.base/dark`, `red.base`
 
 변환기는 완성된 요소에서 기본 동작과 같은 `visible:true`, `alpha:1`, 0 오프셋·여백, 중심 anchor, `radius:0`, 기본 wrap/overflow/align을 생략한다. 네 변의 여백이 같으면 숫자 하나로 저장하고, 같은 값을 가진 반대편 두 변은 `x` 또는 `y`를 사용한다. 0도 placement 각도와 불투명 선의 `alpha:1`도 생략한다. 색·문구·글자 크기·명시된 크기(100% 포함)와 막대의 `heightFraction`은 도면 데이터로 유지한다. `overrides`의 명시값은 기본값과 같아도 상속값을 바꾸는 의미가 있으므로 생략하지 않는다.
 
+저장된 `overrides`는 생략한 필드를 상속하고 명시한 유효값을 적용한다(D81). 예를 들어 공유 정의의 테두리를 숨길 셀은 `border: {width: 0}`을 저장한다. `border: null`은 검증 오류다. 실행 중 변경한 테두리 두께에 `width: null`을 보내면 overrides까지 적용한 작성값으로 복원한다.
+
 공유하지 않는 객체는 scene의 `elements`에 직접 저장한다. `definition`과 `elements`는 함께 지정할 수 없고 인라인 표현에는 `overrides`를 붙일 수 없다. 격자 셀과 트리 노드는 상위 기본 표현을 상속해 `definition` 없이 `overrides`만 지정할 수 있다. 변환기는 한 번 쓰는 정의를 인라인으로 옮기고 여러 객체나 셀에 쓰는 정의만 `definitions`에 남긴다. 이때 객체·요소 ID는 유지한다.
 
 원본에서 `style.color`가 생략된 결선과 폴리라인은 `primary.light` 토큰을 사용한다. 변환된 결선은 `width`, `cap`, `join`, `alpha`가 같으면 공통 line 정의를 참조하고 색상 차이는 `overrides.color`로 쓴다. 같은 그룹의 색이 전부 같으면 그 색도 정의에 한 번 저장한다. 공유하지 않는 결선은 `kind:'line'`과 스타일을 직접 작성한다.
@@ -173,4 +175,4 @@ Pixi 변환기는 기본 `primary.light/base/dark`, `gray.base/dark`, `red.base`
 
 ## 적용 범위
 
-추후 구조·표현 편집은 두 영역을 원자적으로 검증하고 끊어진 참조가 남으면 전체 변경을 거절하는 방향이다. add는 새 ID, replace는 기존 행 전체 교체, 삭제는 명시한다. scene은 기본 끝 추가와 필요한 위치 삽입을 고려한다. 임시 편집과 영구 저장은 별개다. 1차 산출물은 저장·읽기·표시·분석 경로다. 공개 편집 API, draft/export 수명, 동일 scene ref의 중복 사용, overrides의 null 의미, 바의 후속 성능 정책은 미확정이다.
+추후 구조·표현 편집은 두 영역을 원자적으로 검증하고 끊어진 참조가 남으면 전체 변경을 거절하는 방향이다. add는 새 ID, replace는 기존 행 전체 교체, 삭제는 명시한다. scene은 기본 끝 추가와 필요한 위치 삽입을 고려한다. 임시 편집과 영구 저장은 별개다. 1차 산출물은 저장·읽기·표시·분석 경로다. 공개 편집 API, draft/export 수명, 동일 scene ref의 중복 사용, 바의 후속 성능 정책은 미확정이다.
