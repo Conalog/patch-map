@@ -229,7 +229,7 @@ paths, image data URLs and blob URLs. Asset declarations can also use a
 page-relative path. A replacement appears once loaded.
 An optional `tint` multiplies the image's RGB by a `#RGB` or `#RRGGBB` color,
 RGB integer or stored palette token. White preserves the source colors. Opacity
-uses `alpha`. Runtime patches take a hex string or RGB integer, and
+uses `alpha`. Runtime patches take the same color values, and
 `tint: null` restores the authored tint. The converter preserves supported
 legacy image colors, including palette references.
 
@@ -407,9 +407,11 @@ Palette leaves are opaque `#RRGGBB` strings. The viewer ignores host-only
 color paths. Unknown token references and invalid declared colors fail
 when opening the view.
 
-Object queries and runtime patches use resolved color strings. A runtime
-color reset via `null` restores the color after applying the stored
-overrides and the viewer's palette.
+Color fields in `objects.update()` and both `updateMany()` forms accept the
+same references. The viewer resolves them against its active palette during
+validation. An undeclared or malformed token rejects the whole batch.
+Object queries return resolved colors. A runtime color reset via `null`
+restores the color after applying the stored overrides and the viewer's palette.
 
 The Pixi importer always writes the default `primary.light/base/dark`,
 `gray.base/dark`, `red.base`, `black` and `white` to the document palette.
@@ -430,11 +432,12 @@ viewer.objects.update('inv', {
   bounds: {width: 60, height: 70},
   elements: [
     {id: 'bar', fill: '#138476', frame: {heightFraction: 0.64}},
-    {id: 'text', text: '640 W', font: {size: 12}},
+    {id: 'text', text: '640 W', fill: {token: 'white'}, font: {size: 12}},
     {id: 'icon', frame: {inset: {top: 8}}},
   ],
 });
 viewer.objects.update('inv', {elements: [{id: 'bar', fill: null}]});
+viewer.objects.update('wire', {style: {color: {token: 'primary.dark'}}});
 ```
 
 | Patch field | Meaning |
@@ -444,6 +447,7 @@ viewer.objects.update('inv', {elements: [{id: 'bar', fill: null}]});
 | `visible` | The entire object's visibility in this viewer, including repeated tree occurrences. |
 | `placement` | Partial `{x, y, angle}` for placed layout objects. |
 | `bounds` | Positive finite `width` and `height` for placed layout objects. |
+| `style.color` | Color string, palette reference, or `null` for a connection or polyline in the layout view. `null` restores the authored color. |
 
 Element patches support the scalar and nested fields of the element's kind,
 including frame, inset, alpha, rectangle fill, text, font, image asset and image tint.

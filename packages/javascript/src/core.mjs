@@ -21,6 +21,7 @@ const elementFields = {
 };
 const frameFields = new Set(['x', 'y', 'width', 'height', 'heightFraction', 'inset', 'anchor']);
 const insetSides = new Set(['top', 'right', 'bottom', 'left']);
+const objectPatchFields = new Set(['elements', 'visible', 'placement', 'bounds', 'animate', 'style']);
 
 function nonnegative(value) {
   return Number.isFinite(value) && value >= 0;
@@ -119,12 +120,10 @@ function bindAppearance({assets, definitions, scene}, indexLines) {
     if (node.objectId !== undefined) {
       bindings.set(node.objectId, {...node, ...elementsByDefinition.get(node.definition)});
       sequence.push({type: 'object', id: node.objectId});
-    } else if (node.relationId !== undefined) {
-      if (indexLines) lines.set(node.relationId, node);
-      sequence.push({type: 'relation', id: node.relationId, style: node});
     } else {
-      if (indexLines) lines.set(node.id, node);
-      sequence.push({type: 'decoration', id: node.id, style: node});
+      const id = node.relationId ?? node.id;
+      if (indexLines) lines.set(id, {style: node, authoredColor: node.color});
+      sequence.push({type: node.relationId === undefined ? 'decoration' : 'relation', id, style: node});
     }
   }
   return {assets, bindings, lines, sequence};
@@ -175,7 +174,7 @@ function runtimeCore(admitted, projection, view, measureText) {
     const structure = queries.get(id);
     if (!structure) return undefined;
     const binding = bindings.get(id);
-    const line = lines.get(id);
+    const line = lines.get(id)?.style;
     let appearance;
     if (binding) {
       appearance = {kind: 'elements', visible: isVisible(id, binding), elements: structuredClone(binding.elements)};
@@ -243,18 +242,20 @@ function runtimeCore(admitted, projection, view, measureText) {
   const bounds = createViewBounds({sequence, objects, graph: admitted, bindings,
     isVisible, selectedRef, duplicates, view, contentFrames});
 
-  function elementOwner(id) {
+  function updateOwner(id) {
     const ref = selectedRef(id);
-    if (!admitted.objects.has(ref) && !objects.has(ref) && !relations.has(ref) && !grids.has(ref)) throw new Error('UNKNOWN_OBJECT:' + id);
+    if (!admitted.objects.has(ref) && !objects.has(ref) && !relations.has(ref) && !grids.has(ref) &&
+        !admitted.polylines.has(ref)) throw new Error('UNKNOWN_OBJECT:' + id);
     return ref;
   }
 
-  function emit(ids, reason, keys, geometryIds, visibilityIds, heightActions) {
+  function emit(ids, reason, keys, geometryIds, visibilityIds, heightActions, lineColors) {
     const change = {ids, reason, revision: ++revision};
     if (keys) change.keys = keys;
     if (geometryIds) change.geometryIds = geometryIds;
     if (visibilityIds) change.visibilityIds = visibilityIds;
     if (heightActions?.size) change.heightActions = heightActions;
+    if (lineColors) change.lineColors = lineColors;
     if (!subscriptions.length) return;
     // A listener can commit another change while this revision is being delivered.
     const recipients = subscriptions;
@@ -308,7 +309,7 @@ function runtimeCore(admitted, projection, view, measureText) {
       const authored = binding.authored[index];
       const pendingValue = next.get(patch.id);
       const current = pendingValue ?? binding.elements[index];
-      const element = patchElement(current, patch, authored);
+      const element = patchElement(current, patch, authored, colors);
       if (element !== current) {
         validateElement(element, assets, current);
         if (binding.contentSized) validateElementContext(element, context ?? object(id));
@@ -384,7 +385,30 @@ function runtimeCore(admitted, projection, view, measureText) {
     return changed;
   }
 
-  function commitObjects(pendingElements, pendingGeometry, pendingVisibility, publishValues, heightActions, rewritten) {
+  function prepareLineColor(id, patch) {
+    const line = lines.get(id);
+    if (!line) throw new Error(`LINE_APPEARANCE_REQUIRED:${id}`);
+    if (!record(patch) || !Object.hasOwn(patch, 'color') || Object.keys(patch).length !== 1) {
+      throw new Error('INVALID_LINE_STYLE_PATCH');
+    }
+    const {color} = patch;
+    if (color === null) return line.authoredColor;
+    if (record(color)) return resolveColorToken(colors, color, `objects[${id}].style.color`);
+    if (typeof color !== 'string') throw new Error('INVALID_LINE_COLOR');
+    return color;
+  }
+
+  function commitLineColors(pending) {
+    for (const [id, color] of pending) {
+      const {style} = lines.get(id);
+      if (style.color === color) pending.delete(id);
+      else if (color === undefined) delete style.color;
+      else style.color = color;
+    }
+    return pending.size ? pending : undefined;
+  }
+
+  function commitObjects(pendingElements, pendingGeometry, pendingVisibility, publishValues, heightActions, rewritten, pendingLineColors) {
     const keys = commitElements(pendingElements, heightActions, rewritten);
     let geometryIds;
     let resized = false;
@@ -403,11 +427,13 @@ function runtimeCore(admitted, projection, view, measureText) {
       if (pendingElements.has(id) && !keys.has(id)) keys.set(id, []);
     }
     const visibilityIds = commitVisibility(pendingVisibility);
-    const categories = Number(keys.size > 0) + Number(!!geometryIds) + Number(!!visibilityIds);
+    const lineColors = pendingLineColors && commitLineColors(pendingLineColors);
+    const valueIds = lineColors && new Set([...keys.keys(), ...lineColors.keys()]);
+    const categories = Number(keys.size > 0 || valueIds !== undefined) + Number(!!geometryIds) + Number(!!visibilityIds);
     if (!categories && !publishValues) return;
     let reason, ids;
     if (categories > 1) {
-      const changedIds = new Set(keys.keys());
+      const changedIds = valueIds ?? new Set(keys.keys());
       for (const id of geometryIds ?? []) changedIds.add(id);
       for (const id of visibilityIds ?? []) changedIds.add(id);
       ids = [...changedIds];
@@ -419,16 +445,16 @@ function runtimeCore(admitted, projection, view, measureText) {
       ids = [...visibilityIds];
       reason = 'visibility';
     } else {
-      ids = [...keys.keys()];
+      ids = [...(valueIds ?? keys.keys())];
       reason = 'values';
     }
     emit(ids, reason, keys.size || reason === 'values' ? keys : undefined,
-      reason === 'objects' ? geometryIds : undefined, reason === 'objects' ? visibilityIds : undefined, heightActions);
+      reason === 'objects' ? geometryIds : undefined, reason === 'objects' ? visibilityIds : undefined, heightActions, lineColors);
   }
 
   function validateObjectPatch(patch, row = false) {
     if (!record(patch) || Object.keys(patch).some(key =>
-      !['elements', 'visible', 'placement', 'bounds', 'animate'].includes(key) && !(row && key === 'objectId')) ||
+      !objectPatchFields.has(key) && !(row && key === 'objectId')) ||
       (Object.hasOwn(patch, 'animate') && typeof patch.animate !== 'boolean')) {
       throw new Error('INVALID_OBJECT_PATCH');
     }
@@ -448,13 +474,14 @@ function runtimeCore(admitted, projection, view, measureText) {
     const heightActions = new Map();
     let pendingGeometry;
     let pendingVisibility;
+    let pendingLineColors;
     let publishValues = !updates.length;
     for (const update of updates) {
       const change = shared ? patch : update;
       if (!shared) validateObjectPatch(change, true);
       const id = shared ? update : change.objectId;
       if (aliases?.has(id)) throw new Error(`UNKNOWN_OBJECT:${id}`);
-      const owner = elementOwner(id);
+      const owner = updateOwner(id);
       if (Object.hasOwn(change, 'placement') || Object.hasOwn(change, 'bounds')) {
         const current = pendingGeometry?.get(id) ?? admitted.objects.get(id);
         if (!current) throw new Error(`UNKNOWN_OBJECT:${id}`);
@@ -469,8 +496,13 @@ function runtimeCore(admitted, projection, view, measureText) {
       if (Object.hasOwn(change, 'visible')) {
         prepareVisibility(pendingVisibility ??= new Map(), id, change.visible);
       }
+      if (Object.hasOwn(change, 'style')) {
+        const color = prepareLineColor(owner, change.style);
+        (pendingLineColors ??= new Map()).set(owner, color);
+        publishValues = true;
+      }
     }
-    commitObjects(pendingElements, pendingGeometry, pendingVisibility, publishValues, heightActions, rewritten);
+    commitObjects(pendingElements, pendingGeometry, pendingVisibility, publishValues, heightActions, rewritten, pendingLineColors);
   }
 
   function subscribe(listener, service = false) {

@@ -2,6 +2,8 @@ import type {Bounds, CellCoordinate, Placement, StructureDocument} from './headl
 
 export interface ObjectPatch {
   elements?: readonly ElementPatch[];
+  /** Color of a connection or polyline in the layout view. Null restores its authored color. */
+  style?: {color: StoredColor | null};
   /** Overrides the authored animation policy for height changes in this patch. */
   animate?: boolean;
   visible?: boolean;
@@ -102,11 +104,11 @@ export interface ElementPatch {
   orientation?: 'follow' | 'readable' | null;
   extendHitArea?: boolean | null;
   alpha?: number | null;
-  fill?: string | null;
-  border?: {width?: number | null; color?: string | null} | null;
+  fill?: StoredColor | null;
+  border?: {width?: number | null; color?: StoredColor | null} | null;
   radius?: number | null;
   /** Only accepted when the element ID refers to an image. Null restores the authored tint. */
-  tint?: string | number | null;
+  tint?: StoredColor | number | null;
   asset?: string | null;
   text?: string | null;
   font?: {size?: number | {min?: number | null; max?: number | null} | null; weight?: TextWeight | null} | null;

@@ -394,19 +394,20 @@ export function mountViewer(container, options = {}, diagnostics) {
       } else {
         const links = entry.type === 'relation' ? core.structure.get(entry.id).links : null;
         const points = entry.style.points;
+        const node = {...entry, group, lineGeometryDirty: true, lineColor: entry.style.color};
         if (links ? links.length > 1 : points.length > 2) {
           const material = new THREE.MeshBasicMaterial({...layer, color: entry.style.color ?? '#ffffff',
             opacity: entry.style.alpha ?? 1});
           const stroke = meshFor(material, group, 'stroke');
           stroke.userData.strokeQuads = [];
-          const paths = links ? connectionStrokePaths(links) : null;
-          nodes.set(entry.id, {...entry, group, stroke, paths});
+          node.stroke = stroke;
+          node.paths = links ? connectionStrokePaths(links) : null;
         } else {
-          const line = links ? links[0] : {a: points[0], b: points[1]};
+          node.line = links ? links[0] : {a: points[0], b: points[1]};
           const radius = entry.style.cap === 'round' ? (entry.style.width ?? 1) / 2 : 0;
-          const mesh = meshFor(rectMaterial(entry.style.color, radius, entry.style.alpha ?? 1), group);
-          nodes.set(entry.id, {...entry, group, line, mesh});
+          node.mesh = meshFor(rectMaterial(entry.style.color, radius, entry.style.alpha ?? 1), group);
         }
+        nodes.set(entry.id, node);
       }
       dirty.add(entry.id);
     }
@@ -801,7 +802,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     return transformPoint(object, (object.width ?? 0) / 2, (object.height ?? 0) / 2);
   }
 
-  function refreshLines(node) {
+  function refreshLineGeometry(node) {
     node.group.visible = node.style.visible !== false;
     if (node.stroke) {
       const quads = node.stroke.userData.strokeQuads;
@@ -819,7 +820,6 @@ export function mountViewer(container, options = {}, diagnostics) {
           appendLineStroke(quads, node.style.points, node.style);
         }
       }
-      batches.invalidate(node.stroke);
       return;
     }
     const {line, mesh} = node;
@@ -835,6 +835,20 @@ export function mountViewer(container, options = {}, diagnostics) {
       mesh.position.set((a.x + b.x) / 2, (a.y + b.y) / 2, 0);
       mesh.rotation.z = Math.atan2(dy, dx);
       mesh.scale.set(renderedLength, -width, 1);
+    }
+  }
+
+  function refreshLines(node) {
+    const mesh = node.stroke ?? node.mesh;
+    const color = node.style.color;
+    if (color !== node.lineColor) {
+      const materialColor = mesh.material.userData.rectangle?.color ?? mesh.material.color;
+      materialColor.set(color ?? '#ffffff');
+      node.lineColor = color;
+    }
+    if (node.lineGeometryDirty) {
+      refreshLineGeometry(node);
+      node.lineGeometryDirty = false;
     }
     batches.invalidate(mesh);
   }
@@ -1040,7 +1054,14 @@ export function mountViewer(container, options = {}, diagnostics) {
         const visibilityChanged = change.reason === 'objects' ? change.visibilityIds?.has(id)
           : change.reason === 'visibility';
         if (geometryChanged || visibilityChanged) dirty.add(id);
-        if (node.type !== 'object') continue;
+        if (node.type !== 'object') {
+          if (geometryChanged) node.lineGeometryDirty = true;
+          if (change.lineColors?.has(id)) {
+            node.style.color = change.lineColors.get(id);
+            dirty.add(id);
+          }
+          continue;
+        }
         if (geometryChanged) geometryDirty.add(node);
         if (visibilityChanged) visibilityDirty.add(id);
 

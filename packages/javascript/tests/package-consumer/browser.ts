@@ -12,7 +12,10 @@ function imageUrl(name: string) {
 }
 
 const document = {
-  structure: [{kind: 'object', id: 'panel', placement: {x: 0, y: 0}, bounds: {width: 12, height: 24}}],
+  structure: [
+    {kind: 'object', id: 'panel', placement: {x: 0, y: 0}, bounds: {width: 12, height: 24}},
+    {kind: 'polyline', id: 'guide', points: [[0, 2], [12, 2]]},
+  ],
   appearance: {
     palette: {primary: {base: '#bbbbbb'}},
     layoutView: {scene: [{ref: 'panel', elements: [
@@ -22,7 +25,7 @@ const document = {
       {kind: 'image', id: 'dynamic', asset: imageUrl('device'), tint: {token:'primary.base'}},
       {kind: 'text', id: 'label', text: '', alpha: 1, align: 'left-top', font: {weight: 400},
         frame: {width: '75%', height: 'auto', inset: {x: 1, y: 2}}, wrap: 'word'},
-    ]}]},
+    ]}, {ref: 'guide', kind: 'line', color: '#112233'}]},
   },
 } as const satisfies StoredDocument;
 
@@ -44,11 +47,15 @@ async function run() {
     const stop = viewer.on('objectschange', event => { revision = event.revision; });
     viewer.on('selectionchange', event => { selected = event.selected; });
     viewer.objects.update('panel', {elements: [
-      {id:'label',text:'ON',alpha:.5,align:'right-bottom',font:{weight:700},frame:{inset:{x:null, y:3, bottom:2}}},
-      {id:'dynamic',asset:imageUrl('wifi'),tint:'#cc4400'},
+      {id:'label',text:'ON',alpha:.5,align:'right-bottom',font:{weight:700},fill:{token:'primary.base'},
+        frame:{inset:{x:null, y:3, bottom:2}}},
+      {id:'dynamic',asset:imageUrl('wifi'),tint:{token:'primary.base'}},
     ]});
     viewer.objects.updateMany(['panel'], {elements:[{id:'label',alpha:0}]});
-    viewer.objects.updateMany([{objectId:'panel',elements:[{id:'label',alpha:null,font:{weight:null}}]}]);
+    viewer.objects.updateMany([
+      {objectId:'panel',elements:[{id:'label',alpha:null,font:{weight:null}}]},
+      {objectId:'guide',style:{color:{token:'primary.base'}}},
+    ]);
     stop();
     await viewer.ready;
     const [font] = await window.document.fonts.load('600 64px "PatchMap Fira Code"', 'ON');
@@ -57,9 +64,11 @@ async function run() {
     const appearance = viewer.objects.get('panel')?.appearance;
     const body = appearance?.kind === 'elements' ? appearance.elements[0] : undefined;
     const label = appearance?.kind === 'elements' ? appearance.elements.find(element => element.id === 'label') : undefined;
+    const guide = viewer.objects.get('guide')?.appearance;
     if (!pose || !host.querySelector('canvas[aria-label="Test map"]') ||
         revision !== 3 || body?.kind !== 'rect' || body.fill !== '#228833' ||
-        label?.kind !== 'text' || label.align !== 'right-bottom' || label.font?.weight !== 400) {
+        label?.kind !== 'text' || label.align !== 'right-bottom' || label.font?.weight !== 400 || label.fill !== '#228833' ||
+        guide?.kind !== 'polyline' || guide.style.color !== '#228833') {
       throw new Error('Unexpected state from installed viewer');
     }
 

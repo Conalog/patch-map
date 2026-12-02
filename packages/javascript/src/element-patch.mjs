@@ -1,4 +1,5 @@
 import {expandInset} from './frame-inset.mjs';
+import {resolveColorToken} from './color-palette.mjs';
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const common = ['id', 'frame', 'visible', 'orientation', 'extendHitArea', 'alpha'];
@@ -16,7 +17,7 @@ const fields = {
 };
 
 // The authored value is also the reset destination. Element membership stays fixed at runtime.
-export function patchElement(current, patch, authored, shape = current.kind) {
+export function patchElement(current, patch, authored, colors, shape = current.kind) {
   let result = current;
   for (const key of Object.keys(patch)) {
     const value = patch[key];
@@ -28,16 +29,20 @@ export function patchElement(current, patch, authored, shape = current.kind) {
       next = authored[key];
       if (sameElement(current[key], next)) continue;
     } else if (record(value)) {
-      let previous = current[key];
-      let original = authored[key];
-      let changes = value;
-      if (key === 'inset') {
-        changes = expandInset(value, true);
-        if (typeof previous === 'number') previous = expandInset(previous);
-        if (typeof original === 'number') original = expandInset(original);
+      if (key === 'fill' || key === 'tint' || key === 'color') {
+        next = resolveColorToken(colors, value, key === 'color' ? 'elements.border.color' : `elements.${key}`);
+      } else {
+        let previous = current[key];
+        let original = authored[key];
+        let changes = value;
+        if (key === 'inset') {
+          changes = expandInset(value, true);
+          if (typeof previous === 'number') previous = expandInset(previous);
+          if (typeof original === 'number') original = expandInset(original);
+        }
+        const childShape = key === 'frame' && shape === 'rect' ? 'rectangleFrame' : key;
+        next = patchElement(record(previous) ? previous : {}, changes, record(original) ? original : {}, colors, childShape);
       }
-      const childShape = key === 'frame' && shape === 'rect' ? 'rectangleFrame' : key;
-      next = patchElement(record(previous) ? previous : {}, changes, record(original) ? original : {}, childShape);
     }
     if (Object.is(current[key], next)) continue;
     if (result === current) result = {...current};

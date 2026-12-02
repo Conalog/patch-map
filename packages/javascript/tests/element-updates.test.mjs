@@ -319,7 +319,7 @@ test('repeated writes that return to accepted state preserve no-op notifications
 
 test('image tint resolves authored palette colors and resets independently of the asset', () => {
   const source = fixture();
-  source.appearance.palette = {primary:{base:'#0c73bf'}};
+  source.appearance.palette = {primary:{base:'#0c73bf',light:'#5588cc'}};
   source.appearance.definitions.panel.elements.push({id:'icon',kind:'image',asset:'/icons/warning.svg',tint:{token:'primary.base'}});
   source.appearance.layoutView.scene[0].cellOverrides = [{cell:[0,1],overrides:{elements:[{id:'icon',tint:'#008000'}]}}];
   const invalid = structuredClone(source);
@@ -343,6 +343,9 @@ test('image tint resolves authored palette colors and resets independently of th
     assert.equal(core.elementValues('roof.0.0').icon.tint, '#0c73bf');
     core.objects.updateMany(['roof.0.0','roof.0.1'], {elements:[{id:'icon',tint:0,asset:'/icons/other.svg'}]});
     assert.equal(core.elementValues('roof.0.0').icon.tint, 0);
+    core.objects.updateMany(['roof.0.0','roof.0.1'], {elements:[{id:'icon',tint:{token:'primary.light'}}]});
+    assert.equal(core.elementValues('roof.0.0').icon.tint, '#5588cc');
+    assert.equal(core.elementValues('roof.0.1').icon.tint, '#5588cc');
     core.objects.updateMany(['roof.0.0','roof.0.1'], {elements:[{id:'icon',tint:null}]});
     assert.equal(core.elementValues('roof.0.0').icon.tint, '#0c73bf');
     assert.equal(core.elementValues('roof.0.1').icon.tint, '#008000');

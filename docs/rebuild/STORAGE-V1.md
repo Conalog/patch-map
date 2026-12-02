@@ -88,11 +88,11 @@ const definitions = {panel, wire:{kind:'line', color:'#276fa1', width:3, cap:'ro
 
 직사각형의 최종 채움색은 `fill`에 저장한다. Pixi의 직사각형 채움색과 tint는 변환할 때 합친다.
 
-뷰어를 열 때 `createViewer(host, {...document, palette:{primary:{base:'#228833'}}})`로 `primary.base`만 덮어쓸 수 있다. 같은 그룹의 나머지 색은 문서 기본색을 사용하며 호스트에만 있는 색 경로는 무시한다. 스타일 예외는 색 필드 전체를 덮어쓴다. 미선언 토큰이나 잘못된 팔레트 값은 초기화에서 거절한다. 색은 뷰어를 열 때 한 번 해석하며 `objects.get()`은 실제 색 문자열을 반환한다. 실행 중 색상 패치는 실제 색 문자열 또는 `null`을 받는다. `null`은 해당 뷰의 팔레트와 객체별 예외를 적용한 색으로 돌아간다.
+뷰어를 열 때 `createViewer(host, {...document, palette:{primary:{base:'#228833'}}})`로 `primary.base`만 덮어쓸 수 있다. 같은 그룹의 나머지 색은 문서 기본색을 사용하며 호스트에만 있는 색 경로는 무시한다. 스타일 예외는 색 필드 전체를 덮어쓴다. 미선언 토큰이나 잘못된 팔레트 값은 초기화에서 거절한다. `objects.update()`와 `updateMany()`의 색 필드도 도면과 같은 `{token:'primary.base'}`를 받는다. 갱신 검증 단계에서 뷰어의 팔레트로 색을 해석하며, 미선언 토큰이 있으면 전체 갱신을 거절한다. `objects.get()`은 실제 적용된 값을 반환한다. `null`은 뷰의 팔레트와 객체별 예외를 적용한 작성색으로 돌아간다.
 
 Pixi 변환기는 기본 `primary.light/base/dark`, `gray.base/dark`, `red.base`, `black`, `white`를 `appearance.palette`에 모두 저장한다. `convertBlueprint(blueprint)`는 원본 도면 하나를 받으며, 저장할 팔레트를 바꾸려면 변환 후 `appearance.palette`를 편집한다. Pixi 원본 색 이름은 가져올 때 현재 토큰 키로 옮긴다. 순백색 곱셈 항이 중립일 때는 나머지 색 토큰을 보존한다. 조합이나 원본 채움 투명도로 단일 토큰을 보존할 수 없으면 기본 팔레트로 계산한 색 문자열을 저장한다. 표현을 공유할 때 토큰 이름을 비교한다.
 
-이미지 `asset`에는 등록 자산 이름, HTTP(S) URL, 루트 상대 경로, 이미지 data URL, blob URL을 쓴다. 새 이미지가 준비되면 해당 요소를 표시한다. 선택 필드 `tint`에는 `#RGB` 또는 `#RRGGBB` 문자열, 24비트 RGB 정수, `{token:'primary.base'}` 같은 팔레트 참조를 쓴다. 원본 픽셀의 RGB에 지정색을 곱한다. 기본 흰색은 원본 색을 유지하고 투명도는 `alpha`가 정한다. 변환기는 지원되는 Pixi 이미지 tint를 보존한다. 실행 중에는 16진수 문자열이나 RGB 정수를 전달하며 `null`은 도면의 tint를 복원한다.
+이미지 `asset`에는 등록 자산 이름, HTTP(S) URL, 루트 상대 경로, 이미지 data URL, blob URL을 쓴다. 새 이미지가 준비되면 해당 요소를 표시한다. 선택 필드 `tint`에는 `#RGB` 또는 `#RRGGBB` 문자열, 24비트 RGB 정수, `{token:'primary.base'}` 같은 팔레트 참조를 쓴다. 원본 픽셀의 RGB에 지정색을 곱한다. 기본 흰색은 원본 색을 유지하고 투명도는 `alpha`가 정한다. 변환기는 지원되는 Pixi 이미지 tint를 보존한다. 실행 중에도 동일한 색 값을 사용하며 `null`은 도면의 tint를 복원한다.
 
 텍스트 `frame.width`와 `frame.height`는 각 축을 독립적으로 계산한다.
 
@@ -160,6 +160,8 @@ Pixi 변환기는 기본 `primary.light/base/dark`, `gray.base/dark`, `red.base`
 선택의 기본 도형은 구조 bounds다. 요소의 `extendHitArea`는 기본값이 `false`다. `true`로 지정하면 화면에 표시되는 요소의 프레임을 그 소유 객체의 선택 영역에 포함한다. 실제 포인터는 마지막으로 제출한 프레임의 카메라와 표시 상태를 읽는다.
 
 실시간 변경은 `objects.update(객체ID, {elements:[{id:요소ID, …속성}]})`로 전달한다. 요소 ID는 정의 안에서 유일하며 변경·추가·삭제할 수 없다. 숫자 0과 false는 실제 값이며 생략한 속성은 유지한다. 중첩 속성의 `null`은 도면에 작성한 해당 속성으로 복원한다. 원본에 없는 속성은 필드 기본값으로 돌아간다. `frame.inset` 객체는 지정하지 않은 변의 기존 값을 유지한다. 축에 `null`을 전달하면 그 축의 두 변을 각각 작성값으로 복원하며, 같은 패치에 명시한 개별 변 값이 우선한다. 실행 중 구조화된 inset은 변별 값으로 조회된다. 공유 정의와 다른 객체는 수정하지 않는다. 입력 바인딩과 `inputs` 갱신은 지원하지 않는다. 코어는 한 배치를 전부 검증한 뒤 한 리비전으로 반영하고 변경 요소만 렌더러에 전달한다.
+
+배치 뷰에 표현이 있는 결선과 폴리라인의 색은 `objects.update(선ID, {style:{color:{token:'primary.base'}}})`로 변경한다. `style.color`는 직접 색상 문자열도 받으며 `null`은 해당 선의 작성색을 복원한다. 같은 `updateMany()` 호출에 선과 요소의 갱신을 함께 전달할 수 있다.
 
 지도 통합 시 문서 차원의 서비스 `metadata.georeference` 두 앵커를 사용할 수 있다. 도면 로컬 ↔ 지도 좌표 변환과 화면 고정 UI는 호스트 책임이다. 지도 어댑터는 그리기와 선택에 같은 변환을 사용해야 한다. 현재 PoC에서 위성지도는 렌더하지 않는다.
 

@@ -1,7 +1,10 @@
 const hexColor = /^#[0-9a-f]{6}$/i;
 const shortHexColor = /^#[0-9a-f]{3}$/i;
-const isGroup = value => value !== null && typeof value === 'object' &&
-  [Object.prototype, null].includes(Object.getPrototypeOf(value));
+function isGroup(value) {
+  if (value === null || typeof value !== 'object') return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
 
 export function isImageTint(value) {
   return typeof value === 'string' ? hexColor.test(value) || shortHexColor.test(value)
@@ -36,12 +39,16 @@ export function readColorPalette(value, path, declared) {
 }
 
 export function resolveColorToken(colors, reference, path) {
-  if (!isGroup(reference) || Object.keys(reference).length !== 1 || !Object.hasOwn(reference, 'token') ||
-      typeof reference.token !== 'string' || reference.token.length === 0) {
+  if (!isGroup(reference) || !Object.prototype.propertyIsEnumerable.call(reference, 'token')) {
     throw new Error(`INVALID_COLOR_TOKEN:${path}`);
   }
-  const color = colors.get(reference.token);
-  if (color === undefined) throw new Error(`UNKNOWN_COLOR_TOKEN:${path}:${reference.token}`);
+  for (const key in reference) {
+    if (key !== 'token' && Object.hasOwn(reference, key)) throw new Error(`INVALID_COLOR_TOKEN:${path}`);
+  }
+  const token = reference.token;
+  if (typeof token !== 'string' || token.length === 0) throw new Error(`INVALID_COLOR_TOKEN:${path}`);
+  const color = colors.get(token);
+  if (color === undefined) throw new Error(`UNKNOWN_COLOR_TOKEN:${path}:${token}`);
   return color;
 }
 

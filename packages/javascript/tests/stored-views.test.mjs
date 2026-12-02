@@ -11,6 +11,7 @@ test('view palettes override individual nested colors and preserve the effective
       {kind:'grid',id:'g',placement:{x:0,y:0},rows:1,columns:2,cellBounds:{width:10,height:10}},
       {kind:'connection',id:'wire',links:[{source:'g.0.0',target:'g.0.1'}]},
       {kind:'polyline',id:'guide',points:[[0,15],[20,15]]},
+      {kind:'polyline',id:'bare',points:[[0,20],[20,20]]},
     ],
     appearance:{
       palette:{primary:{default:'#113355', accent:'#113355', dark:'#334455'}},
@@ -26,7 +27,8 @@ test('view palettes override individual nested colors and preserve the effective
           {id:'bar',fill:token('primary.accent'),border:{width:2}},
         ]}}]},
         {ref:'wire',definition:'line',overrides:{color:token('primary.dark')}},
-        {ref:'guide',kind:'line',color:token('primary.default')},
+        {ref:'guide',definition:'line'},
+        {ref:'bare',kind:'line'},
       ]},
       treeView:{roots:['wire'],defaultNode:{definition:'panel',size:{width:10,height:10}},nodes:[
         {ref:'g.0.0',overrides:{elements:[{id:'name',fill:token('primary.accent')}]}},
@@ -50,12 +52,56 @@ test('view palettes override individual nested colors and preserve the effective
     assert.equal(tree.objects.get('g.0.0').appearance.elements[1].fill, '#cc8800');
     assert.deepEqual(bar(layout,'g.0.1').border, {width:2,color:'#334455'});
     palette.primary.accent = '#ffffff';
-    layout.objects.update('g.0.1', {elements:[{id:'bar',fill:'#ff0000',border:{color:'#ee0000'}}]});
+    layout.objects.update('g.0.1', {elements:[
+      {id:'bar',fill:token('primary.default'),border:{color:token('primary.accent')}},
+      {id:'name',fill:token('primary.dark')},
+    ]});
+    assert.equal(bar(layout,'g.0.1').fill, '#228833');
+    assert.deepEqual(bar(layout,'g.0.1').border, {width:2,color:'#cc8800'});
+    assert.equal(layout.objects.get('g.0.1').appearance.elements[1].fill, '#334455');
     layout.objects.update('g.0.1', {elements:[{id:'bar',fill:null,border:{color:null}}]});
     assert.equal(bar(layout,'g.0.1').fill, '#cc8800');
     assert.deepEqual(bar(layout,'g.0.1').border, {width:2,color:'#334455'});
-    assert.throws(() => layout.objects.update('g.0.1',{elements:[{id:'bar',fill:token('primary.default')}]}),
-      /INVALID_ELEMENT_PATCH/);
+
+    const color = id => layout.objects.get(id).appearance.style.color;
+    const events = [];
+    layout.onObjectsChange(change => events.push(change));
+    layout.objects.updateMany(['wire','bare'], {style:{color:token('primary.accent')}});
+    assert.deepEqual(events.at(-1).ids, ['wire','bare']);
+    assert.equal(color('wire'), '#cc8800');
+    assert.equal(color('bare'), '#cc8800');
+    assert.equal(color('guide'), '#228833');
+    assert.equal(defaults.objects.get('wire').appearance.style.color, '#334455');
+
+    const revision = layout.revision;
+    for (const [fill, expected] of [[token('primary.unrelated'), /UNKNOWN_COLOR_TOKEN/],
+      [{token:'primary.accent',extra:true}, /INVALID_COLOR_TOKEN/]]) {
+      assert.throws(() => layout.objects.updateMany([
+        {objectId:'wire',style:{color:null}},
+        {objectId:'g.0.1',elements:[{id:'bar',fill}]},
+      ]), expected);
+      assert.equal(color('wire'), '#cc8800');
+      assert.equal(bar(layout,'g.0.1').fill, '#cc8800');
+    }
+    assert.throws(() => layout.objects.updateMany([
+      {objectId:'g.0.1',elements:[{id:'bar',fill:'#ff0000'}]},
+      {objectId:'guide',style:{color:token('primary.unknown')}},
+    ]), /UNKNOWN_COLOR_TOKEN/);
+    assert.equal(layout.revision, revision);
+    assert.equal(events.length, 1);
+    assert.equal(bar(layout,'g.0.1').fill, '#cc8800');
+    layout.objects.updateMany([
+      {objectId:'wire',style:{color:'#ff0000'}},
+      {objectId:'wire',style:{color:null}},
+      {objectId:'bare',style:{color:null}},
+    ]);
+    assert.deepEqual(events.at(-1).ids, ['wire','bare']);
+    assert.equal(color('wire'), '#334455');
+    assert.equal(color('bare'), undefined);
+    assert.equal(Object.hasOwn(layout.objects.get('bare').appearance.style, 'color'), false);
+    layout.objects.update('wire', {style:{color:token('primary.dark')}});
+    assert.deepEqual(events.at(-1).ids, []);
+    assert.throws(() => tree.objects.update('wire', {style:{color:token('primary.default')}}), /LINE_APPEARANCE_REQUIRED/);
     assert.deepEqual(doc, original);
   } finally {
     layout.dispose();
