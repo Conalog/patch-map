@@ -337,7 +337,7 @@ const links = viewer.structure.get(circuits[0]).links;
 
 - `objects.get(id)` reads detached copies of the latest accepted structure, effective appearance and element values. Optional element defaults can remain omitted in these records; for example, read visibility as `element.visible ?? true`. A hidden binding has `visible: false`. A structure with no representation in this view has `appearance: undefined`. Connections use `{kind: 'line', visible, style}` and polylines use `{kind: 'polyline', visible, style}` in layout appearance. Polyline points are available in `structure.points` and through `structure.get(id)`.
 - Standalone rectangles, images, text and polylines have structural IDs. An unknown ID or an empty grid cell returns `undefined` for the whole lookup. A repeated tree node identifies the original logical object.
-- `structure.get(id)` reads just the kind-tagged structure. Enumerate occupied cell IDs with `cellsOf(gridId)`, explicit hierarchy edges with `parentOf(id)` and `childrenOf(id)`, and incident connection IDs with `connectionsOf(id)`. `serialMembersOf(id)` returns the directed path in endpoint order, `null` for a nonlinear connection and `undefined` for any other ID. Empty list queries return `[]`. Headless `createStructure(doc)` supports the same six methods.
+- `structure.get(id)` reads just the kind-tagged structure. Enumerate occupied cell IDs with `cellsOf(gridId)`, explicit hierarchy edges with `parentOf(id)` and `childrenOf(id)`, and incident connection IDs with `connectionsOf(id)`. `serialMembersOf(id)` returns endpoint order when all links form one directed path, `null` for other connections and `undefined` for any other ID. Empty list queries return `[]`. Headless `createStructure(doc)` supports the same six methods.
 
 ## Camera and viewport
 
@@ -381,6 +381,9 @@ initial value after those overrides have been applied.
 
 An inline connection writes `{ref: 'wire', kind: 'line', width: 4, color: '#112233'}`.
 Shared line styles use `{ref: 'wire', definition: 'line1', overrides: {color: '#112233'}}`.
+A connection can store separate link paths under one ID. The layout draws each path
+with the connection's style, and the tree retains the connection and its explicit
+hierarchy. Automatic panel children require a single directed path.
 A standalone polyline has a structure row
 `{id: 'boundary', kind: 'polyline', points: [[0, 0], [120, 0], [120, 40]]}`.
 Its scene entry uses the same inline or shared line style as a connection,

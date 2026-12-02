@@ -167,9 +167,8 @@ function gridOccupancy(input) {
   return {rows, columns, indexes, filled: hasFilled};
 }
 
-function connectedLinks(links, objects) {
+function admitConnectionLinks(links, objects) {
   if (!Array.isArray(links) || links.length === 0) throw new Error('CONNECTION_LINKS_REQUIRED');
-  const neighbors = new Map();
   const incoming = new Map();
   const outgoing = new Map();
   const copies = [];
@@ -180,35 +179,23 @@ function connectedLinks(links, objects) {
     const {source, target} = link;
     if (!objects.has(source) || !objects.has(target)) throw new Error('UNKNOWN_ENDPOINT');
     copies.push({source, target});
-    for (const [from, to] of [[source, target], [target, source]]) {
-      if (!neighbors.has(from)) neighbors.set(from, new Set());
-      neighbors.get(from).add(to);
-    }
     incoming.set(target, (incoming.get(target) ?? 0) + 1);
     if (!incoming.has(source)) incoming.set(source, 0);
     if (!outgoing.has(source)) outgoing.set(source, []);
     outgoing.get(source).push(target);
   }
-  const visited = new Set();
-  const pending = [copies[0].source];
-  while (pending.length) {
-    const id = pending.pop();
-    if (visited.has(id)) continue;
-    visited.add(id);
-    for (const neighbor of neighbors.get(id)) if (!visited.has(neighbor)) pending.push(neighbor);
-  }
-  if (visited.size !== neighbors.size) throw new Error('DISCONNECTED_CONNECTION');
-
   const starts = [...incoming].filter(([, degree]) => degree === 0).map(([id]) => id);
   let serialMembers = null;
   if (starts.length === 1 && [...incoming.values()].every(degree => degree <= 1) &&
       [...outgoing.values()].every(targets => targets.length === 1)) {
-    serialMembers = [];
+    const members = [];
     let id = starts[0];
     while (id !== undefined) {
-      serialMembers.push(id);
+      members.push(id);
       id = outgoing.get(id)?.[0];
     }
+    // A directed path can be the only start while a separate cycle has none.
+    if (members.length === copies.length + 1) serialMembers = members;
   }
   return {links: copies, serialMembers};
 }
@@ -283,7 +270,7 @@ export function admitStoredStructure(rows) {
 
   for (const input of rows) {
     if (input.kind !== 'connection') continue;
-    const connection = {id: input.id, ...connectedLinks(input.links, objects),
+    const connection = {id: input.id, ...admitConnectionLinks(input.links, objects),
       ...(input.label === undefined ? {} : {label:input.label})};
     if (Object.hasOwn(input,'attributes')) connection.attributes = storedAttributes(input.attributes);
     relations.set(input.id, connection);

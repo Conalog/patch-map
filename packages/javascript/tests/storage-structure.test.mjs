@@ -125,7 +125,7 @@ test('grid coordinates and generated IDs are validated across every structural r
   assert.throws(() => createStructure(document([object('A'), object('A')])), /DUPLICATE_OR_INVALID_ID/);
 });
 
-test('connected branching graphs and cycles remain distinct from directed serial paths', () => {
+test('connection links preserve distinct runs, branches and cycles without inferring a serial path', () => {
   const equipment = ['A', 'B', 'C', 'D'].map(id => object(id));
   const map = createStructure(document([
     ...equipment,
@@ -134,15 +134,20 @@ test('connected branching graphs and cycles remain distinct from directed serial
     connection('merge', [['A', 'B'], ['C', 'B']]),
     connection('cycle', [['A', 'B'], ['B', 'C'], ['C', 'A']]),
     connection('self', [['A', 'A']]),
+    connection('separate', [['A', 'B'], ['C', 'D']]),
+    connection('path-and-cycle', [['A', 'B'], ['C', 'D'], ['D', 'C']]),
   ]));
   assert.deepEqual(map.serialMembersOf('serial'), ['A', 'B', 'C', 'D']);
   assert.deepEqual(map.get('serial').links, [{source: 'B', target: 'C'},
     {source: 'A', target: 'B'}, {source: 'C', target: 'D'}]);
-  for (const id of ['branch', 'merge', 'cycle', 'self']) assert.equal(map.serialMembersOf(id), null);
-  assert.deepEqual(map.connectionsOf('A'), ['serial', 'branch', 'merge', 'cycle', 'self']);
+  for (const id of ['branch', 'merge', 'cycle', 'self', 'separate', 'path-and-cycle']) {
+    assert.equal(map.serialMembersOf(id), null);
+  }
+  assert.deepEqual(map.get('separate').links, [{source:'A',target:'B'}, {source:'C',target:'D'}]);
+  assert.deepEqual(map.connectionsOf('A'), ['serial', 'branch', 'merge', 'cycle', 'self', 'separate', 'path-and-cycle']);
+  assert.ok(map.connectionsOf('D').includes('separate'));
   for (const [links, error] of [
     [[], /CONNECTION_LINKS_REQUIRED/],
-    [[['A', 'B'], ['C', 'D']], /DISCONNECTED_CONNECTION/],
     [[['A', 'missing']], /UNKNOWN_ENDPOINT/],
     [[['A', 'serial']], /UNKNOWN_ENDPOINT/],
   ]) assert.throws(() => createStructure(document([...equipment, connection('serial', links)])), error);

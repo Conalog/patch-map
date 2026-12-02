@@ -350,11 +350,15 @@ test('opaque analysis attributes survive import without acquiring coordinate fie
   assert.equal(source[0].attrs.metadata.service.code,'panel');
 });
 
-test('explicit import validates graph connectivity and both views before returning',()=>{
+test('explicit import preserves separate link runs and validates both views before returning',()=>{
   const source=fixture();
   source[0].cells=[[1,1,1,1]];
   source[2].links=[{source:'G.0.0',target:'G.0.1'},{source:'G.0.2',target:'G.0.3'}];
-  assert.throws(()=>convertKuchinashiV1(source),/DISCONNECTED_CONNECTION/);
+  const {document}=convertKuchinashiV1(source);
+  const structure=createStructure(document);
+  assert.deepEqual(structure.get('S').links,source[2].links);
+  assert.equal(structure.serialMembersOf('S'),null);
+  assert.equal(structure.parentOf('S'),'I');
   source[2].links=[{source:'G.0.0',target:'G.0.1'}];
   source[0].item.components[1].id='body';
   assert.throws(()=>convertKuchinashiV1(source),/DUPLICATE_ELEMENT/);

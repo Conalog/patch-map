@@ -4,6 +4,7 @@ import {convertBlueprint} from '@conalog/patch-map/convert';
 import {resolveBlueprintImage} from '../src/blueprint-images.mjs';
 import {createDocumentCore} from '../src/core.mjs';
 import {layout} from '../src/element-geometry.mjs';
+import {connectionStrokePaths} from '../src/line-stroke.mjs';
 
 const defaultPalette = {
   primary:{light:'#9EB3C3',base:'#0c73bf',dark:'#063559'},
@@ -675,6 +676,43 @@ test('conversion resolves scoped string parents and gives colliding wiring nodes
     assert.equal(core.structure.parentOf('direct'), 'i1');
     assert.equal(core.structure.parentOf('bare'), undefined);
   } finally { core.dispose(); }
+});
+
+test('separate legacy link runs preserve their string ID, layout paths and tree parent', () => {
+  const links = [{source:'roof.0.0',target:'roof.0.1'}, {source:'roof.0.2',target:'roof.0.3'}];
+  const document = convertBlueprint([
+    {id:'roof',type:'grid',cells:[[1,1,1,1]],item:{size:20}},
+    {id:'inverter',type:'item',attrs:{display:'inverter'}},
+    {id:'string',type:'relations',label:'S1',attrs:{display:'string',metadata:{parent:'inverter'}},
+      style:{color:'#228833'},links},
+  ]);
+  document.appearance.treeView = {defaultNode:{size:{width:20,height:20},elements:[
+    {id:'body',kind:'rect',fill:'#ffffff'},
+  ]}};
+  const layout = createDocumentCore(document,'layoutView');
+  const tree = createDocumentCore(document,'treeView');
+  try {
+    for (const core of [layout, tree]) {
+      assert.deepEqual(core.structure.get('string'), {
+        id:'string',kind:'connection',label:'S1',attributes:{display:'string'},links,
+      });
+      assert.equal(core.structure.parentOf('string'),'inverter');
+      assert.deepEqual(core.structure.childrenOf('inverter'),['string']);
+      assert.deepEqual(core.structure.connectionsOf('roof.0.3'),['string']);
+      assert.equal(core.structure.serialMembersOf('string'),null);
+    }
+    assert.deepEqual(connectionStrokePaths(layout.structure.get('string').links), [
+      {ids:['roof.0.0','roof.0.1'],closed:false},
+      {ids:['roof.0.2','roof.0.3'],closed:false},
+    ]);
+    layout.objects.update('string',{style:{color:'#aa0000'}});
+    assert.equal(layout.objects.get('string').appearance.style.color,'#aa0000');
+    assert.deepEqual(tree.sequence().filter(row => row.type === 'object').map(row => row.id),
+      ['inverter','string']);
+  } finally {
+    layout.dispose();
+    tree.dispose();
+  }
 });
 
 test('hierarchy Nano IDs are stable across reconversion and moving a DC switch and an MPPT', () => {
