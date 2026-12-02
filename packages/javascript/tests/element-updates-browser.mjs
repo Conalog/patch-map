@@ -412,12 +412,14 @@ export async function verifyDirectElements(page) {
     await viewer.ready;
     await submit({animate:false,elements:[
       {id:'bar',fill:'#ff0000',frame:{heightFraction:.8,inset:4}},
-      {id:'label',text:'80%',extendHitArea:true,frame:{y:80,width:40,height:20,anchor:'left-top'}},
+      {id:'label',text:'80%',frame:{y:80,width:40,height:20,anchor:'left-top'}},
     ]});
     return viewer.diagnostics.snapshot().objects.map(node=>({id:node.id,height:node.elements[1].height,text:node.elements[2].text}));
   });
   try {
     assert.deepEqual(initial,[{id:'roof.0.0',height:41.6,text:'80%'},{id:'roof.0.1',height:12,text:'20%'}]);
+    await page.mouse.click(40,110);
+    await page.evaluate(()=>directElements.submit({elements:[{id:'label',extendHitArea:true}]}));
     await page.mouse.click(40,110);
     await page.evaluate(()=>directElements.submit({elements:[{id:'label',extendHitArea:false}]}));
     await page.mouse.click(40,110);
@@ -438,7 +440,7 @@ export async function verifyDirectElements(page) {
       return {picks,height:viewer.diagnostics.snapshot().objects[0].elements[1].height,
         frame:viewer.objects.get('roof.0.0').appearance.elements[1].frame};
     });
-    assert.deepEqual(reset,{picks:['roof.0.0',null],height:12,frame:{heightFraction:.2,anchor:'bottom'}});
+    assert.deepEqual(reset,{picks:[null,'roof.0.0',null],height:12,frame:{heightFraction:.2,anchor:'bottom'}});
     return reset;
   } finally {
     await page.evaluate(()=>{directElements.viewer.dispose();directElements.host.remove();delete window.directElements;});

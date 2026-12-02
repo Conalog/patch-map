@@ -658,7 +658,8 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
   numeric `order`/`zIndex` input is rejected rather than silently ignored.
 - One logical object is a paint unit. Only bound, visible, interactive objects
   participate in pointer selection. The owner bounds supply the default area.
-  A visible element with `extendHitArea: true` can extend its owner’s area.
+  `extendHitArea` defaults to `false`. Set it to `true` to include a visible
+  element's frame in its owner's hit area.
   Pointer selection uses the placement, visibility, order and camera submitted
   by the last successful frame. The diagnostic `core.hit` reads current core state.
   The current PoC checks repeated scene entries during admission. The public policy for multiple bindings of one ref is open.

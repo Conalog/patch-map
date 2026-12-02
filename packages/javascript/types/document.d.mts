@@ -52,6 +52,7 @@ interface ElementFields<Size extends FrameSize | 'auto' = FrameSize> {
   frame?: ElementFrame<Size>;
   visible?: boolean;
   orientation?: 'follow' | 'readable';
+  /** Adds the visible element's frame to its owner's hit area. Defaults to false. */
   extendHitArea?: boolean;
   alpha?: number;
 }
