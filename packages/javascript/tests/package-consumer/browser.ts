@@ -77,6 +77,11 @@ async function run() {
     if (added?.kind !== 'elements' || added.elements.at(-1)?.id !== 'runtime-note') {
       throw new Error('Added element is missing from the installed viewer');
     }
+    viewer.objects.update('panel', {elements: {move: [{id: 'runtime-note', before: 'body'}]}});
+    const reordered = viewer.objects.get('panel')?.appearance;
+    if (reordered?.kind !== 'elements' || reordered.elements[0]?.id !== 'runtime-note') {
+      throw new Error('Installed viewer did not move the element before the anchor');
+    }
     viewer.objects.updateMany(['panel'], {elements: {remove: ['runtime-note']}});
     const removed = viewer.objects.get('panel')?.appearance;
     if (removed?.kind !== 'elements' || removed.elements.some(element => element.id === 'runtime-note')) {

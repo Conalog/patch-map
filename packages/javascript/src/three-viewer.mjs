@@ -399,7 +399,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     const mesh = meshFor(material, node.group, kind, !node.highlighted, before);
     const image = !before && kind === 'image' && definition.asset ? loadImage(definition.asset, node.id, true) : null;
     if (image) material.map = image.texture;
-    const element = {authored, definition, mesh, image, appended: Boolean(before),
+    const element = {authored, definition, mesh, image,
       autoFrame: kind === 'text' && usesAutoTextFrame(definition.frame, object),
       textPolicy: kind === 'text' ? resolveTextPolicy(definition) : null,
       alignY: frameAnchors[definition.frame?.anchor ?? 'center'][1], ownerPivot: usesOwnerPivot(authored),
@@ -446,7 +446,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     const target = Object.create(null);
     const elementIndex = new Map();
     const hitElements = [];
-    const appended = [];
+    const sources = [];
     node.elements = authored.map((definition, index) => {
       const key = definition.id;
       const old = previous.get(definition);
@@ -457,18 +457,10 @@ export function mountViewer(container, options = {}, diagnostics) {
       elementIndex.set(key, index);
       if (element.definition.kind === 'text') element.index = index;
       if (element.definition.extendHitArea) hitElements.push(element);
-      if (element.appended) appended.push(element.mesh);
+      sources.push(element.mesh);
       return element;
     });
-    // Authoring assigns integral orders. Appended elements fill the owner's
-    // last interval without shifting any neighboring object or outline.
-    const outlineOrder = node.selectionOutline.renderOrder;
-    for (const [index, mesh] of appended.entries()) {
-      const nextOrder = outlineOrder - 1 + (index + 1) / (appended.length + 1);
-      if (mesh.renderOrder === nextOrder) continue;
-      mesh.renderOrder = nextOrder;
-      batches.invalidateOrder(mesh);
-    }
+    batches.orderBefore(sources, node.selectionOutline);
     node.elementIndex = elementIndex;
     node.hitElements = hitElements.length ? hitElements : undefined;
     node.display = display;

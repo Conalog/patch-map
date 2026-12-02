@@ -172,6 +172,7 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
   const scene = new THREE.Scene();
   const rectangles = rectangleLayer();
   const blockSize = imageAtlas ? 768 : 512;
+  const glyphLimit = blockSize * 4;
   const blocks = [];
   const entries = new WeakMap();
   const pendingBlocks = new Set();
@@ -224,8 +225,7 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
     zoomDependentBlocks.delete(block);
   }
 
-  // Membership changes touch at most two bounded blocks. Value-only updates
-  // keep their existing entry and dirty range without rebuilding this index.
+  // Value updates and moves within a block retain its resource indices.
   function rebuildBlockMembership(block) {
     releaseBlockMembership(block);
     for (const entry of block.entries) {
@@ -313,7 +313,7 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
     const previous = blocks[index - 1];
     const next = blocks[index + 1];
     const canMerge = other => other && block.entries.length + other.entries.length <= blockSize &&
-      block.reservedGlyphs + other.reservedGlyphs <= blockSize * 4;
+      block.reservedGlyphs + other.reservedGlyphs <= glyphLimit;
     const neighbor = canMerge(next) ? next : canMerge(previous) ? previous : null;
     if (neighbor) {
       const first = neighbor === previous ? neighbor : block;
@@ -327,12 +327,33 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
     return true;
   }
 
-  function invalidateOrder(source) {
-    const entry = entries.get(source);
-    if (!entry) return;
-    if (entry.alias) entry.alias.renderOrder = source.renderOrder;
-    entry.block.rebuild = true;
-    pendingBlocks.add(entry.block);
+  function orderBefore(sources, anchor) {
+    if (!sources.length) return;
+    const boundary = entries.get(anchor);
+    let block = boundary.block;
+    let blockIndex;
+    let slot = block.entries.indexOf(boundary);
+    let membershipChanged;
+    // The owner's sources occupy the contiguous slots before its outline.
+    // Keep the commands and render orders in sync without untracking them.
+    for (let i = sources.length - 1; i >= 0; i--) {
+      if (--slot < 0) {
+        blockIndex ??= blocks.indexOf(block);
+        block = blocks[--blockIndex];
+        slot = block.entries.length - 1;
+      }
+      const source = sources[i];
+      const entry = entries.get(source);
+      const order = anchor.renderOrder - 1 + (i + 1) / (sources.length + 1);
+      if (block.entries[slot] === entry && source.renderOrder === order) continue;
+      block.entries[slot] = entry;
+      source.renderOrder = order;
+      if (entry.alias) entry.alias.renderOrder = order;
+      if (entry.block !== block) (membershipChanged ??= new Set()).add(block);
+      block.rebuild = true;
+      pendingBlocks.add(block);
+    }
+    if (membershipChanged) for (const changed of membershipChanged) rebuildBlockMembership(changed);
   }
 
   // Only live glyph ranges count against a block. An overflow label is drawn
@@ -340,7 +361,9 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
   function reserveGlyphs(source, needed) {
     const entry = entries.get(source);
     const total = entry.block.reservedGlyphs - entry.reserved + needed;
-    if (total > blockSize * 4) return false;
+    // A move can transfer existing reservations into a full block. Releasing
+    // or shrinking a reservation must still succeed in that block.
+    if (needed > entry.reserved && total > glyphLimit) return false;
     entry.block.reservedGlyphs = total;
     entry.reserved = needed;
     return true;
@@ -695,6 +718,10 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
   function rebuild(block) {
     let activeRun = null;
     let runIndex = 0;
+    let runGlyphs = 0;
+    // Keep admitted labels when they move into the same block, with the same
+    // bound on the glyph buffer of each draw run.
+    const splitGlyphRuns = block.reservedGlyphs > glyphLimit;
     const baseRectangles = rectangleMaterial(block);
     for (const entry of block.entries) {
       const {source} = entry;
@@ -715,7 +742,8 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
         }
         const base = entry.glyphCount ? atlasMaterial(block, entry.map) : block.mixed ?? baseRectangles;
         const material = imageMaterial(block, base);
-        if (!activeRun || activeRun.mesh.material !== material) {
+        if (!activeRun || activeRun.mesh.material !== material ||
+            (splitGlyphRuns && runGlyphs + entry.glyphCount > glyphLimit)) {
           activeRun = block.runs[runIndex];
           if (!activeRun) {
             activeRun = makeRun(plane, material);
@@ -725,7 +753,9 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
           runIndex++;
           activeRun.mesh.material = material;
           activeRun.begin(source.renderOrder);
+          runGlyphs = 0;
         }
+        if (splitGlyphRuns) runGlyphs += entry.glyphCount;
         entry.run = activeRun;
         writeEntry(entry, true);
       } else {
@@ -805,7 +835,7 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
   }
 
   return {
-    scene, prepare, track, untrack, invalidate, invalidateOrder, reserveGlyphs, setSelectionOutlineVisible, setHighlightTarget,
+    scene, prepare, track, untrack, orderBefore, invalidate, reserveGlyphs, setSelectionOutlineVisible, setHighlightTarget,
     setDimMultiplier(value) { rectangles.dimMultiplier.value = value; },
     dispose() {
       clearTimeout(retirementTimer);

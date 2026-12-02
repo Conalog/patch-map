@@ -22,7 +22,7 @@ const elementFields = {
 const frameFields = new Set(['x', 'y', 'width', 'height', 'heightFraction', 'inset', 'anchor']);
 const insetSides = new Set(['top', 'right', 'bottom', 'left']);
 const objectPatchFields = new Set(['elements', 'visible', 'placement', 'bounds', 'animate', 'style']);
-const elementOperations = new Set(['add', 'update', 'remove']);
+const elementOperations = new Set(['add', 'update', 'remove', 'move']);
 
 function readElementOperations(operations) {
   if (Array.isArray(operations)) throw new Error('ELEMENT_OPERATIONS_REQUIRED: use elements.update');
@@ -345,6 +345,30 @@ function runtimeCore(admitted, projection, view, measureText) {
     return membership;
   }
 
+  function prepareMoves(binding, membership, moves) {
+    const ordered = membership ? [...membership.values()] : binding.authored.slice();
+    for (const move of moves) {
+      if (!record(move) || !Object.hasOwn(move, 'id') || typeof move.id !== 'string' || !move.id) {
+        throw new Error('INVALID_ELEMENT_MOVE');
+      }
+      const before = Object.hasOwn(move, 'before');
+      const after = Object.hasOwn(move, 'after');
+      if (before === after || Object.keys(move).length !== 2) throw new Error('INVALID_ELEMENT_MOVE');
+      const anchorId = before ? move.before : move.after;
+      if (typeof anchorId !== 'string' || !anchorId || move.id === anchorId) throw new Error('INVALID_ELEMENT_MOVE_ANCHOR');
+      const source = ordered.findIndex(element => element.id === move.id);
+      if (source === -1) throw new Error(`UNKNOWN_ELEMENT:${move.id}`);
+      const anchor = ordered.findIndex(element => element.id === anchorId);
+      if (anchor === -1) throw new Error(`UNKNOWN_ELEMENT:${anchorId}`);
+      const anchorAfterRemoval = source < anchor ? anchor - 1 : anchor;
+      const destination = before ? anchorAfterRemoval : anchorAfterRemoval + 1;
+      if (destination === source) continue;
+      const [moved] = ordered.splice(source, 1);
+      ordered.splice(destination, 0, moved);
+    }
+    return new Map(ordered.map(element => [element.id, element]));
+  }
+
   function prepareElements(pending, id, changes, rewritten, context, heightActions, animate, membership) {
     const binding = bindings.get(id);
     let next = pending.get(id);
@@ -575,10 +599,11 @@ function runtimeCore(admitted, projection, view, measureText) {
         let membership = pendingMembership?.get(owner);
         if (operations.add?.length || operations.remove?.length) {
           membership = prepareMembership(binding, membership, owner, operations, context, pendingElements, heightActions);
-          if (membership) (pendingMembership ??= new Map()).set(owner, membership);
         }
         if (operations.update) prepareElements(pendingElements, owner, operations.update, rewritten, context,
           heightActions, change.animate, membership);
+        if (operations.move?.length) membership = prepareMoves(binding, membership, operations.move);
+        if (membership) (pendingMembership ??= new Map()).set(owner, membership);
         publishValues = true;
       }
       if (Object.hasOwn(change, 'visible')) {

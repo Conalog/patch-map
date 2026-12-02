@@ -473,10 +473,15 @@ test('branch connections remain nodes, directed members preserve original IDs ac
     assert.equal(c.elementValues(id).name.text,'7');
     const o=c.object(id); assert.equal(c.hit(o.x+1,o.y+1),'roof.0.2');
   }
-  c.objects.update('roof.0.2', {elements: {remove: ['name'], add: [{id: 'status', kind: 'text', text: 'online'}]}});
+  const anchor = c.binding('roof.0.2').elements.find(({id}) => id !== 'name').id;
+  c.objects.update('roof.0.2', {elements: {
+    remove: ['name'], add: [{id: 'status', kind: 'text', text: 'online'}], move: [{id: 'status', before: anchor}],
+  }});
   for (const id of copies) {
     assert.equal(c.elementValues(id).name, undefined);
     assert.deepEqual(c.elementValues(id).status, {id: 'status', kind: 'text', text: 'online'});
+    const order = c.binding(id).elements.map(element => element.id);
+    assert.equal(order.indexOf('status') + 1, order.indexOf(anchor));
   }
   assert.equal(c.elementValues('roof.1.2').status, undefined);
   c.dispose();

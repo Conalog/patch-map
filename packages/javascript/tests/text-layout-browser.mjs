@@ -91,6 +91,7 @@ export async function verifyTextLayout(page) {
       return canvas.toDataURL();
     }
     let viewer, reference;
+    let pending = 0;
     const options = {backend: window.patchmapBackend, capture: true, pixelRatio: 1,
       initialCamera: {pan: {x: 20, y: 15}, zoom: 1}};
     const stages = [];
@@ -142,7 +143,8 @@ export async function verifyTextLayout(page) {
       return {actualInk: a.count, expectedInk: b.count, extra: outside(a.mask, b.mask), missing: outside(b.mask, a.mask)};
     }
     try {
-      viewer = createDiagnosticViewer(hosts[0], {...options, ...documentFor(false, false)});
+      viewer = createDiagnosticViewer(hosts[0], {...options, ...documentFor(false, false),
+        onFrame: frame => { pending = frame.pending; }});
       viewer.objects.updateMany(cases.map(item => ({objectId: item.id, elements:{update: [{id:"label",fill:color}]}})));
       await viewer.ready;
       await referenceFor(false);
@@ -157,7 +159,7 @@ export async function verifyTextLayout(page) {
           ...(resized && ['fixed', 'range'].includes(item.id) ? {bounds: {width: 40, height: item.height}} : {})})));
         if (stage !== 'atlas') {
           const deadline = Date.now() + 10000;
-          while (viewer.diagnostics.stats.frames === frame) {
+          while (viewer.diagnostics.stats.frames === frame || pending) {
             if (Date.now() > deadline) throw Error('Text policy frame did not settle');
             await new Promise(requestAnimationFrame);
           }

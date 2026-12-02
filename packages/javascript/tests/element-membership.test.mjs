@@ -63,3 +63,72 @@ test('rows replace a removed ID in order and roll back on a late invalid row', (
   core.objects.update('left', {elements: {remove: ['absent']}});
   assert.deepEqual(changes[1].ids, []);
 });
+
+test('moves use staged local IDs and preserve values, reset baselines, and shared definitions', () => {
+  const input = document();
+  const core = createDocumentCore(input);
+  const changes = [];
+  core.subscribe(change => changes.push(change));
+  const order = () => core.objects.get('left').appearance.elements.map(({id}) => id);
+  core.objects.update('left', {elements: {
+    add: [{id: 'a', kind: 'rect', fill: '#ff0000'}, {id: 'b', kind: 'rect'}],
+    update: [{id: 'base', fill: '#0000ff'}],
+    move: [{id: 'a', before: 'b'}, {id: 'b', after: 'base'}, {id: 'a', after: 'base'}],
+  }});
+  assert.deepEqual(order(), ['base', 'a', 'b']);
+  core.objects.updateMany([
+    {objectId: 'left', elements: {move: [{id: 'a', after: 'base'}, {id: 'b', after: 'base'}]}},
+    {objectId: 'left', elements: {update: [{id: 'a', fill: '#00ff00'}], move: [{id: 'a', before: 'base'}]}},
+  ]);
+  assert.deepEqual(order(), ['a', 'base', 'b']);
+  assert.deepEqual(changes.map(change => change.ids), [['left'], ['left']]);
+  assert.equal(core.elementValues('left').a.fill, '#00ff00');
+  core.objects.update('left', {elements: {update: [{id: 'a', fill: null}, {id: 'base', fill: null}]}});
+  assert.equal(core.elementValues('left').a.fill, '#ff0000');
+  assert.equal(core.elementValues('left').base.fill, '#ffffff');
+  assert.deepEqual(core.objects.get('right').appearance.elements, input.appearance.definitions.base.elements);
+  assert.deepEqual(input, document());
+
+  core.objects.update('left', {elements: {move: [{id: 'a', after: 'b'}, {id: 'a', before: 'base'}]}});
+  assert.deepEqual(order(), ['a', 'base', 'b']);
+  assert.deepEqual(changes.at(-1).ids, []);
+  assert.equal(changes.at(-1).membershipIds, undefined);
+  core.objects.updateMany([
+    {objectId: 'left', elements: {remove: ['a']}},
+    {objectId: 'left', elements: {add: [{id: 'a', kind: 'text', text: 'new'}], move: [{id: 'a', before: 'base'}]}},
+  ]);
+  assert.deepEqual(order(), ['a', 'base', 'b']);
+  assert.deepEqual(core.elementValues('left').a, {id: 'a', kind: 'text', text: 'new'});
+  assert.deepEqual(changes.at(-1).ids, ['left']);
+});
+
+test('invalid moves roll back both updateMany overloads', () => {
+  const core = createDocumentCore(document());
+  core.objects.update('left', {elements: {add: [{id: 'a', kind: 'rect'}]}});
+  const before = core.objects.get('left');
+  const changes = [];
+  core.subscribe(change => changes.push(change));
+  const move = {id: 'base', after: 'a'};
+  assert.throws(() => core.objects.updateMany(['left', 'right'], {elements: {move: [move]}}), /UNKNOWN_ELEMENT:a/);
+  assert.throws(() => core.objects.updateMany([
+    {objectId: 'left', bounds: {width: 30, height: 30}, elements: {move: [{id: 'a', before: 'base'}]}},
+    {objectId: 'left', elements: {remove: ['a'], move: [move]}},
+  ]), /UNKNOWN_ELEMENT:a/);
+  assert.throws(() => core.objects.updateMany([
+    {objectId: 'left', elements: {move: [{id: 'base', before: 'future'}]}},
+    {objectId: 'left', elements: {add: [{id: 'future', kind: 'rect'}]}},
+  ]), /UNKNOWN_ELEMENT:future/);
+  for (const invalid of [null, {id: 'base'}, {id: 'base', after: ''}, {id: 'base', before: 'base'},
+    {id: 'base', before: 'a', after: 'a'}, {id: 'base', before: 'a', to: 'front'}]) {
+    assert.throws(() => core.objects.update('left', {elements: {move: [invalid]}}), /INVALID_ELEMENT_MOVE/);
+  }
+  assert.deepEqual(core.objects.get('left'), before);
+  assert.equal(core.revision, 1);
+  assert.deepEqual(changes, []);
+
+  core.objects.updateMany([
+    {objectId: 'left', elements: {add: [{id: 'future', kind: 'rect'}]}},
+    {objectId: 'left', elements: {move: [{id: 'future', before: 'base'}]}},
+  ]);
+  assert.deepEqual(core.objects.get('left').appearance.elements.map(({id}) => id), ['future', 'base', 'a']);
+});

@@ -3,6 +3,75 @@ import test from 'node:test';
 import * as THREE from 'three';
 import {createOrderedBatches} from '../src/rect-batch.mjs';
 
+test('reordered glyph reservations stay drawable and can be released in a full block', () => {
+  const plane = new THREE.PlaneGeometry(1, 1);
+  const atlas = new THREE.Texture({width: 512, height: 512});
+  atlas.userData.glyphAtlas = true;
+  const glyphMaterial = new THREE.MeshBasicMaterial({map: atlas});
+  const fallback = new THREE.Texture({width: 24, height: 24});
+  const fallbackMaterial = new THREE.MeshBasicMaterial({map: fallback});
+  const fill = new THREE.MeshBasicMaterial();
+  fill.userData.rectangle = {color: fill.color, borderColor: fill.color, borderWidth: 0, selectionStrokeCssPx: 0};
+  const group = new THREE.Group();
+  const batches = createOrderedBatches(plane);
+  const sources = [];
+  const labels = [];
+  const glyph = {x: .5, y: .5, width: 1, height: 1, u: 0, v: 0, du: 1, dv: 1};
+  const glyphLabel = {glyphs: Array(32).fill(glyph), opacity: 1, color: glyphMaterial.color};
+  const glyphsPerRun = () => batches.scene.children.filter(mesh => mesh.visible && mesh.geometry.isInstancedBufferGeometry)
+    .filter(mesh => {
+      let usesAtlas = false;
+      mesh.material.colorNode.traverse(node => { if (node.isTextureNode && node.value === atlas) usesAtlas = true; });
+      return usesAtlas;
+    }).map(({geometry}) => {
+      const shape = geometry.getAttribute('rectShape');
+      let glyphs = 0;
+      for (let i = 0; i < geometry.instanceCount; i++) if (shape.getW(i) < 0) glyphs++;
+      return glyphs;
+    }).sort((a, b) => a - b);
+  function track(kind, material) {
+    const mesh = new THREE.Mesh(plane, material);
+    mesh.renderOrder = sources.length;
+    group.add(mesh);
+    batches.track(mesh, kind);
+    return mesh;
+  }
+  try {
+    for (let block = 0; block < 2; block++) {
+      for (let i = 0; i < 512; i++) {
+        const text = i < 64;
+        const mesh = track(text ? 'text' : 'rect', text ? glyphMaterial : fill);
+        if (text) {
+          mesh.userData.glyphLabel = glyphLabel;
+          assert.equal(batches.reserveGlyphs(mesh, glyphLabel.glyphs.length), true);
+          labels.push(mesh);
+        }
+        sources.push(mesh);
+        batches.invalidate(mesh);
+      }
+    }
+    const outline = track('rect', fill);
+    batches.invalidate(outline);
+    batches.prepare(0, 1);
+    assert.deepEqual(glyphsPerRun(), [2048, 2048]);
+
+    batches.orderBefore([...labels, ...sources.filter(mesh => !mesh.userData.glyphLabel)], outline);
+    batches.prepare(1, 1);
+    assert.deepEqual(glyphsPerRun(), [2048, 2048]);
+    const [first] = labels;
+    assert.equal(batches.reserveGlyphs(first, 33), false);
+    assert.equal(batches.reserveGlyphs(first, 0), true);
+    first.userData.glyphLabel = null;
+    first.material = fallbackMaterial;
+    batches.invalidate(first);
+    batches.prepare(2, 1);
+    assert.deepEqual(glyphsPerRun(), [2016, 2048]);
+  } finally {
+    batches.dispose();
+    for (const resource of [plane, atlas, fallback, glyphMaterial, fallbackMaterial, fill]) resource.dispose();
+  }
+});
+
 test('late image and shared label material survive a partial block release', () => {
   const plane = new THREE.PlaneGeometry(1, 1);
   const batches = createOrderedBatches(plane);

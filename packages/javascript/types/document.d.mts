@@ -23,7 +23,15 @@ export interface ElementChanges {
   update?: readonly ElementPatch[];
   /** Remove local element IDs. Removing an absent ID succeeds. */
   remove?: readonly string[];
+  /** Reorder elements within this object after the row's other element operations. */
+  move?: readonly ElementMove[];
 }
+
+/** Place an element immediately before or after another element in draw order. */
+export type ElementMove = {id: string} & (
+  | {before: string; after?: never}
+  | {after: string; before?: never}
+);
 
 export type FrameAlignment =
   | 'center' | 'top' | 'bottom' | 'left' | 'right'

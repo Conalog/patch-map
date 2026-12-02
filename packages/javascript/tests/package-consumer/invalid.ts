@@ -8,12 +8,16 @@ declare const viewer: Viewer;
 declare const host: HTMLElement;
 declare const document: StoredDocument;
 
-// @ts-expect-error Runtime element changes use add, update and remove operation groups.
+// @ts-expect-error Runtime element changes use an operation object.
 viewer.objects.update('p', {elements: [{id: 'label', text: 'old shape'}]});
 // @ts-expect-error An added image requires its source asset.
 viewer.objects.update('p', {elements: {add: [{id: 'icon', kind: 'image'}]}});
 // @ts-expect-error Removal takes local IDs.
 viewer.objects.update('p', {elements: {remove: [{id: 'label'}]}});
+// @ts-expect-error A move takes either before or after.
+viewer.objects.update('p', {elements: {move: [{id: 'label', before: 'body', after: 'body'}]}});
+// @ts-expect-error A move requires an anchor.
+viewer.objects.update('p', {elements: {move: [{id: 'label'}]}});
 
 // @ts-expect-error Viewer storage fields are supplied at the top level.
 createViewer(host, {document});

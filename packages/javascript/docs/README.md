@@ -445,6 +445,7 @@ viewer.objects.update('wire', {style: {color: {token: 'primary.dark'}}});
 | `elements.add` | Inline element definitions with free local IDs. Images require an asset. Additions appear above the owner's surviving elements in list order. |
 | `elements.update` | Partial changes to existing elements selected by local `id`. Nested fields merge. Omitted fields retain their values. `null` restores the corresponding authored field, including scene or cell overrides. A field absent from the baseline returns to its field default. |
 | `elements.remove` | Local element IDs to remove. Removing an absent ID succeeds. |
+| `elements.move` | Place a local element immediately `before` or `after` another element in the same object. |
 | `animate` | Overrides the supplied rectangles’ authored height animation policies for this row. `false` also snaps an active animation to its unchanged target. |
 | `visible` | The entire object's visibility in this viewer, including repeated tree occurrences. |
 | `placement` | Partial `{x, y, angle}` for placed layout objects. |
@@ -463,17 +464,31 @@ viewer.objects.update('inv', {
     add: [{id: 'alarm', kind: 'text', text: 'Inspection required'}],
     update: [{id: 'text', text: '640 W'}],
     remove: ['old-note'],
+    move: [{id: 'alarm', after: 'text'}],
   },
 });
 ```
 
 Element IDs are unique within the owner. Adding an existing ID or using the same
-ID in different operations of one row rejects the batch. Repeated updates within
+ID across `add`, `update`, and `remove` in one row rejects the batch. Repeated updates within
 one operation merge in order. Repeated removals succeed. Both `updateMany` forms
 process their rows in order, including repeated object IDs. A later row can update
 an earlier addition, or add an ID removed by an earlier row. Invalid requests
 throw synchronously before any state changes or events for the batch. A successful
 update returns `undefined`.
+
+Each row applies `move` after its other element operations. A move needs an `id`
+and exactly one of `before` and `after`. Both IDs must exist in the owner's
+resulting list and identify different elements. The row can add or update a moved
+element, and a newly added element can serve as the anchor. Moves run in array
+order. For example, moving `a` and then `b` after `label` puts `b` immediately
+after `label`, followed by `a`. Use `b` after `a` to keep `a` and `b` in that order.
+
+`objects.get(id).appearance.elements` reads the accepted back-to-front order.
+A move preserves the owner's scene order, the elements' reset values, active
+animations, and image loads. Repeated tree occurrences use their logical owner's
+order. When the final sequence and identities match the starting list, the viewer
+skips reordering and processes any other accepted changes as usual.
 
 An owner with `objects.get(id)?.appearance?.kind === 'elements'` can receive
 operations while hidden or while its list is empty. Removing the last element
@@ -698,7 +713,7 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
   Pointer selection uses the placement, visibility, order and camera submitted
   by the last successful frame. The diagnostic `core.hit` reads current core state.
   The current PoC checks repeated scene entries during admission. The public policy for multiple bindings of one ref is open.
-- `objects.updateMany([{objectId, elements: {add, update, remove}}])` validates the whole batch,
+- `objects.updateMany([{objectId, elements: {add, update, remove, move}}])` validates the whole batch,
   merges nested fields, preserves omitted properties and restores authored
   fields with `null`. Changed element IDs identify renderer work.
   Reentrant subscribers retain revision order and detached notification data.
@@ -735,10 +750,12 @@ not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
   the last block to stop using a whole-string texture releases its mixed material.
 - Numeric labels can share a viewer-owned 512×512 bitmap glyph page. The atlas
   uses the existing 600-weight system sans-serif. The renderer measures whole
-  lines, preserves their authored order and writes each glyph into its label's
+  lines, preserves their draw order and writes each glyph into its label's
   position in the existing instance runs. It admits numeric labels of up to 32
-  characters including line breaks, with at most 3,072 active glyphs per
-  768-element block. Other scripts, unsupported CSS fills, clipped text, highly magnified or
+  characters including line breaks, with a budget of 3,072 new glyph slots per
+  768-element block. If reordering brings more admitted glyphs into one block,
+  the renderer divides them into draw runs with at most 3,072 glyphs each.
+  Other scripts, unsupported CSS fills, clipped text, highly magnified or
   very small glyphs, and labels exceeding the slot budget use the whole-string
   Canvas path. Hiding a label drops its layout reference. The page is created
   on demand, reused across zoom changes, and released with the viewer.
