@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { assetConsumerPaths } from '../../verification/assets/catalog.mjs';
 import { isContractInput } from '../../verification/conformance/inputs.mjs';
-import { dependencyGraphChanged } from '../../verification/dependencies/closure.mjs';
+import { dependencyGraph } from '../../verification/dependencies/closure.mjs';
 import { parseVersion, pubspecField } from './release-metadata.mjs';
 
 const require = createRequire(new URL('../../verification/package.json', import.meta.url));
@@ -25,6 +26,17 @@ function releaseConsumerPaths(path) {
   if (assetConsumers.length > 0) return assetConsumers;
   if (isContractInput(path)) return packagePaths;
   return [];
+}
+
+function jsWorkspaceGraph(lock) {
+  const records = lock?.packages;
+  const workspaces = records?.['']?.workspaces;
+  // Older commits owned JavaScript dependencies in the root lock. In the split
+  // layout the standalone lock is already covered by package-local routing.
+  if (lock?.lockfileVersion === 3 && Array.isArray(workspaces) &&
+    workspaces.includes('verification') && !workspaces.includes(jsPath) &&
+    Object.hasOwn(records, 'verification') && !Object.hasOwn(records, jsPath)) return undefined;
+  return dependencyGraph(lock, jsPath);
 }
 
 export function localCommitChanges(sha, cwd = process.cwd()) {
@@ -120,7 +132,7 @@ function withReleaseConsumers(github, packagePath, readChanges) {
             try {
               if (!parent) throw new Error('Missing lockfile parent');
               const [before, after] = await Promise.all([readLock(parent), readLock(commit.sha)]);
-              if (dependencyGraphChanged(before, after, jsPath)) consumers.add(jsPath);
+              if (!isDeepStrictEqual(jsWorkspaceGraph(before), jsWorkspaceGraph(after))) consumers.add(jsPath);
             } catch (cause) {
               throw new Error(`Cannot resolve JS lock ownership for ${commit.sha}: ${cause.message}`, { cause });
             }
@@ -267,6 +279,7 @@ export async function runIndependentReleases(github, branch = 'release/1.0', rea
   const failures = [];
   for (const path of packagePaths) {
     try {
+      if (path === jsPath && (await github.getFileJson(`${jsPath}/package.json`, branch)).private === true) continue;
       const manifest = await createReleaseManifest(github, branch, path, readChanges);
       await manifest.createReleases();
       await manifest.createPullRequests();

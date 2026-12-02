@@ -553,6 +553,39 @@ test('immutable lock-only JS dependency patches release JS while private tooling
   await assert.rejects(invalid.manifest.buildPullRequests(), /Invalid workspace lock/);
 });
 
+test('a verifier-only root lock stays outside npm history after the workspace split', async () => {
+  const before = JSON.parse(readFileSync(new URL('package-lock.json', root), 'utf8'));
+  assert.equal(Object.hasOwn(before.packages, npmPath), false);
+  const after = structuredClone(before);
+  after.packages.verification.devDependencies.eslint = '10.8.0';
+  const sha = 'f'.repeat(40);
+  const options = { lockHistory: { [sha]: after, [`${sha}-parent`]: before } };
+  const rootOnly = await fixture([commit('deps: patch verifier', ['package-lock.json'], sha)], options);
+  assert.deepEqual(await rootOnly.manifest.buildPullRequests(), []);
+
+  const standalone = await fixture([commit('deps: patch npm dependency', [`${npmPath}/package-lock.json`])]);
+  const candidates = await standalone.manifest.buildPullRequests();
+  assert.equal(candidates.length, 1);
+  assert.ok(candidateFor(candidates, npmPath));
+});
+
+test('the private JavaScript manifest skips npm planning and permits a Dart release PR', async () => {
+  const state = await fixture([
+    commit('deps: patch verifier', ['package.json', 'package-lock.json'], 'f'.repeat(40)),
+    commit('fix: update Dart runtime', [`${dartPath}/lib/conalog_patch_map.dart`]),
+  ], { missingLegacy: true, lockHistory: { ['f'.repeat(40)]: {} } });
+  const manifestPath = `${npmPath}/package.json`;
+  state.files[manifestPath] = JSON.stringify({ ...JSON.parse(state.files[manifestPath]), private: true });
+  const created = [];
+  state.github.createPullRequest = async (candidate) => {
+    created.push(candidate.title.toString());
+    return { number: 247 };
+  };
+  await runIndependentReleases(state.github);
+  assert.equal(created.length, 1);
+  assert.match(created[0], /^chore: release +dart 1\.0\.0-alpha\.1$/u);
+});
+
 test('pending peer tags do not block scoped planning, but the selected runtime remains guarded', async () => {
   const state = await fixture([commit('feat: add peer feature', [`${npmPath}/src/index.ts`, `${dartPath}/lib/conalog_patch_map.dart`])]);
   const candidates = await state.manifest.buildPullRequests();

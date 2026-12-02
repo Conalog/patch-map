@@ -3,8 +3,7 @@
 This page owns version planning, publication, setup and retries. Flutter setup belongs to the
 [development environment](flutter-package.md); package docs own consumer support. Automation does not qualify runtime behavior.
 
-npm instructions describe the preserved alpha release branch. The private rebuild is not publishable;
-see its [qualification limits](../../packages/javascript/docs/README.md). Flutter requirements remain unchanged.
+Automatic npm planning pauses while the [JavaScript rebuild](../../packages/javascript/docs/README.md) is private.
 
 ## Independent release contract
 
@@ -49,10 +48,9 @@ Repository automation and validation do not assign release ownership:
 engineering guidance do not create consumer release notes by themselves. A JS
 feature that also changes the root lockfile remains JS-only. A tooling-only fix
 does not create a package release or change consumer notes.
-Immutable root lock changes in the JS build/runtime dependency closure feed JS
-notes; private verifier-only changes do not. Unresolvable lock ownership fails
-JS planning explicitly, without blocking Dart. Only the existing `feat`, `fix`, `perf` and `deps` release rules create notes for
-affected packages; `ci`, `docs`, `test` and `chore` remain maintenance.
+The standalone JavaScript lock and historical root JS dependency closure feed npm notes.
+Verifier-only lock changes have no release ownership. Unresolvable ownership fails npm planning
+independently. Only `feat`, `fix`, `perf` and `deps` create release notes.
 
 Release planning ownership and PR CI gate selection are separate decisions.
 Tooling, dependency and workflow changes retain the validation required by
