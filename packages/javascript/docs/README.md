@@ -273,9 +273,11 @@ const zoneName = {ref:'zone-a',elements:[{id:'label',kind:'text',text:'A 구역'
 
 Text style fields can be updated through an element patch.
 
-The example equipment name uses `readable`. With the camera at 0° and its owner at 135°,
-the name reads at −45°. With its owner at 0°, rotating the camera by 180° turns the name
-through 180° on screen. The half-turn correction uses diagram coordinates.
+The example equipment name uses `readable`. The owner and camera rotations set the
+screen angle. If the name would read upside down, it turns 180° about the frame
+center. For example, an owner at 45° and camera at 50° gives the name a screen
+angle of −85°. Vertical names read at −90°. The frame keeps its position and
+hit area. The default `follow` orientation applies both rotations directly.
 
 Auto width fits the widest authored line. Auto height grows with the lines
 produced by wrapping at the resolved width. Text-only objects can omit either

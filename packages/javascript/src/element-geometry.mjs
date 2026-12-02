@@ -1,4 +1,4 @@
-// Element projection is shared by drawing and the owner's extended hit area.
+// Diagram projection is shared by drawing, bounds and the owner's extended hit area.
 // Coordinates stay in the object's pre-rotation local frame until publication.
 // Fractions of the space left after sizing. "none" starts at the owner origin.
 export const frameAnchors = Object.freeze({
@@ -13,6 +13,11 @@ export function usesOwnerPivot(authored) {
   return authored.kind === 'rect' && authored.frame?.heightFraction !== undefined;
 }
 
+export function needsReadableHalfTurn(cosine, sine) {
+  // A vertical label has one stable reading direction: -90°.
+  return cosine < -1e-7 || (Math.abs(cosine) <= 1e-7 && sine >= 0);
+}
+
 export function projectElement(object, definition, rectangle, ownerPivot = usesOwnerPivot(definition)) {
   const x = rectangle.x + rectangle.width / 2;
   const y = rectangle.y + rectangle.height / 2;
@@ -21,10 +26,8 @@ export function projectElement(object, definition, rectangle, ownerPivot = usesO
     return {x, y, angle: 0, width, height, heightDirection: 1};
   }
 
-  // The vertical-axis tie matches the legacy readable rectangle projection.
   const radians = object.angle * Math.PI / 180;
-  const axisX = Math.cos(radians);
-  const halfTurn = axisX < -1e-7 || (Math.abs(axisX) <= 1e-7 && Math.sin(radians) >= 0);
+  const halfTurn = needsReadableHalfTurn(Math.cos(radians), Math.sin(radians));
   if (halfTurn && ownerPivot) {
     // Rotate the bar about the owner center to keep its bottom anchor.
     return {x: object.width - x, y: object.height - y, angle: Math.PI, width, height, heightDirection: 1};

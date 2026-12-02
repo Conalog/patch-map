@@ -5,7 +5,7 @@ import {readElementValues, readObjectGeometry} from './geometry-reader.mjs';
 import * as THREE from 'three';
 import {createDocumentCore} from './core.mjs';
 import {transformPoint} from './structure.mjs';
-import {frameAnchors, layout, projectElement, usesOwnerPivot} from './element-geometry.mjs';
+import {frameAnchors, layout, needsReadableHalfTurn, projectElement, usesOwnerPivot} from './element-geometry.mjs';
 import {createOrderedBatches, meshBounds} from './rect-batch.mjs';
 import {createGlyphAtlas} from './glyph-atlas.mjs';
 import {createImageAtlas} from './image-atlas.mjs';
@@ -48,6 +48,12 @@ function rectMaterial(color = '#ffffff', radius = 0, opacity = 1, selectionStrok
 function placeMesh(mesh, {x, y, width, height}) {
   mesh.position.set(x + width / 2, y + height / 2, 0);
   mesh.scale.set(width, -height, 1);
+}
+
+function readableTextTurn(angle, view) {
+  if (!angle) return needsReadableHalfTurn(view.cos, view.sin) ? Math.PI : 0;
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  return needsReadableHalfTurn(cos * view.cos - sin * view.sin, sin * view.cos + cos * view.sin) ? Math.PI : 0;
 }
 
 function drawLabel(color, width, height, positioned, frameWidth, frameHeight) {
@@ -510,7 +516,6 @@ export function mountViewer(container, options = {}, diagnostics) {
       : layout(definition.frame, node.placement);
     labelProbe ??= new THREE.Object3D();
     placeMesh(labelProbe, rect);
-    orientMesh(labelProbe, node.placement, definition);
     labelProbe.parent = node.group;
     const bounds = meshBounds(labelProbe);
     labelProbe.parent = null;
@@ -678,7 +683,8 @@ export function mountViewer(container, options = {}, diagnostics) {
       const rect = autoLabel?.rect ?? (element.rect ??= layout(definition.frame, node.placement));
       const color = definition.fill ?? '#10243b';
       placeMesh(mesh, rect);
-      orientMesh(mesh, node.placement, definition);
+      // A half-turn about the frame center preserves its world extent and hit area.
+      mesh.rotation.z = definition.orientation === 'readable' ? readableTextTurn(node.group.rotation.z, pendingView) : 0;
       element.labelBounds = meshBounds(mesh);
       element.inView = Boolean(labelInView(element.labelBounds));
       mesh.visible = definition.visible !== false && rect.width > 0 && rect.height > 0 && element.inView && text.length > 0;
@@ -828,16 +834,17 @@ export function mountViewer(container, options = {}, diagnostics) {
   }
 
   function applyCamera() {
-    const {x, y, zoom, width, height} = pendingView;
+    const {x, y, zoom, width, height, cos, sin} = pendingView;
     if (published?.width !== width || published?.height !== height) renderer.setSize(width, height, false);
     camera.left = -x / zoom;
     camera.right = (width - x) / zoom;
     camera.top = -y / zoom;
     camera.bottom = (height - y) / zoom;
-    camera.rotation.z = -Math.atan2(pendingView.sin, pendingView.cos);
+    camera.rotation.z = -Math.atan2(sin, cos);
     camera.updateProjectionMatrix();
     labelViewport = zoom >= .4 ? labelWindow(pendingView) : null;
     if (published && (zoom >= .4 || published.zoom >= .4)) {
+      const turned = cos !== published.cos || sin !== published.sin;
       for (const {node, element, index} of labels) {
         if (!node.visible) continue;
         const inView = Boolean(nextLabelInView(node, element));
@@ -845,6 +852,12 @@ export function mountViewer(container, options = {}, diagnostics) {
             element.glyphScaleOK !== glyphScaleOK(element, zoom))) {
           markElement(node, index);
           if (inView && targetDirty.has(node.id)) visibilityDirty.add(node.id);
+        } else if (turned && element.mesh.visible && element.definition.orientation === 'readable') {
+          const turn = readableTextTurn(node.group.rotation.z, pendingView);
+          if (turn !== element.mesh.rotation.z) {
+            element.mesh.rotation.z = turn;
+            batches.invalidate(element.mesh);
+          }
         }
       }
     }

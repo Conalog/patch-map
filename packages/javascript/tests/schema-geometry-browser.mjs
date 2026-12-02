@@ -10,38 +10,54 @@ export async function verifySchemaGeometry(page) {
       return host;
     };
     const hosts = [makeHost(0), makeHost(900)];
-    const definitions = {panel:{elements:[
+    const panel = [
       {id:'body',kind:'rect',fill:'#31557a'},
       {id:'bar',kind:'rect',fill:'#2ee584',orientation:'readable',
         frame:{inset:{x:5,y:8},anchor:'bottom',heightFraction:0}},
+    ];
+    const label =
       {id:'name',kind:'text',text:'123\nW',fill:'#ff003c',font:{size:{min:1,max:128}},orientation:'readable',
-        frame:{x:7,y:-8,width:56,height:24}},
-    ]}};
+        frame:{x:7,y:-8,width:56,height:24}};
+    const definitions = {
+      panel: {elements:[...panel,label]},
+      canvas: {elements:[...panel,{...label,text:'INV 01'}]},
+      follow: {elements:[...panel,{...label,orientation:'follow'}]},
+    };
     const poses = [
       {x:150,y:70,angle:45},
-      {x:400,y:70,angle:135},
+      {x:400,y:70,angle:135,definition:'canvas'},
       {x:590,y:140,angle:45},
       {x:720,y:70,angle:135},
       {x:430,y:325,angle:180},
+      {x:135,y:190,angle:0,definition:'follow'},
+      {x:570,y:215,angle:0},
     ];
-    const structure=poses.map((placement,i)=>({kind:'object',id:'P'+i,placement,bounds:{width:80,height:100}}));
-    const actualDoc={structure,appearance:{definitions,layoutView:{scene:structure.map(o=>({ref:o.id,definition:'panel'}))}}};
-    // Explicit expected quads follow alpha.12's readable basis and owner-anchor rule.
+    const structure=poses.map(({x,y,angle},i)=>({kind:'object',id:'P'+i,placement:{x,y,angle},bounds:{width:80,height:100}}));
+    const actualDoc={structure,appearance:{definitions,layoutView:{scene:structure.map((o,i)=>({ref:o.id,definition:poses[i].definition ?? 'panel'}))}}};
+    // Reference geometry uses regular elements with explicit placement angles.
     const expectedObjects=[], expectedScene=[], expectedDefinitions={};
+    const names = [];
+    function around(cx, cy, width, height, angle) {
+      const a = angle * Math.PI / 180;
+      return {x: cx - Math.cos(a)*width/2 + Math.sin(a)*height/2,
+        y: cy - Math.sin(a)*width/2 - Math.cos(a)*height/2, angle};
+    }
     for(const [i,p] of poses.entries()) {
       const radians=p.angle*Math.PI/180, c=Math.cos(radians),s=Math.sin(radians);
       const dir=Math.cos(radians)>=0?1:-1;
+      const readable = p.definition !== 'follow';
       const pieces=[
         {name:'body',cx:40,cy:50,width:80,height:100,angle:p.angle,fill:'#31557a'},
         {name:'bar',cx:40,cy:50+21*dir,width:64,height:42,angle:p.angle+(dir<0?180:0),fill:'#2ee584'},
-        {name:'name',cx:47,cy:42,width:56,height:24,angle:p.angle+(dir<0?180:0),text:'123\nW'},
+        {name:'name',cx:47,cy:42,width:56,height:24,angle:p.angle+(readable&&dir<0?180:0),
+          text:p.definition==='canvas'?'INV 01':'123\nW'},
       ];
       for(const part of pieces) {
         const id='P'+i+':'+part.name;
-        const a=part.angle*Math.PI/180;
         const cx=p.x+part.cx*c-part.cy*s, cy=p.y+part.cx*s+part.cy*c;
-        expectedObjects.push({kind:'object',id,placement:{x:cx-Math.cos(a)*part.width/2+Math.sin(a)*part.height/2,
-          y:cy-Math.sin(a)*part.width/2-Math.cos(a)*part.height/2,angle:part.angle},bounds:{width:part.width,height:part.height}});
+        expectedObjects.push({kind:'object',id,placement:around(cx,cy,part.width,part.height,part.angle),
+          bounds:{width:part.width,height:part.height}});
+        if (part.text && readable) names.push({id,cx,cy,width:part.width,height:part.height,angle:p.angle});
         expectedDefinitions[id]={elements:[part.text?{id:'element',kind:'text',text:part.text,fill:'#ff003c',font:{size:{min:1,max:128}}}
           :{id:'element',kind:'rect',fill:part.fill}]};
         expectedScene.push({ref:id,definition:id});
@@ -68,6 +84,7 @@ export async function verifySchemaGeometry(page) {
       actual.objects.updateMany(structure.map(o=>({objectId:o.id,elements:[{id:"bar",
         frame:{heightFraction:.5,inset:{x:8}}}]})));
       await Promise.all([actual.ready,expected.ready]);
+      const {glyphLabels,textUploads} = actual.diagnostics.stats;
       const canvas=document.createElement('canvas');canvas.width=880;canvas.height=360;
       const ctx=canvas.getContext('2d',{willReadFrequently:true});
       const pixels=viewer=>{ctx.clearRect(0,0,880,360);ctx.drawImage(viewer.diagnostics.frameCanvas,0,0);return ctx.getImageData(0,0,880,360).data;};
@@ -76,23 +93,34 @@ export async function verifySchemaGeometry(page) {
         const d=Math.max(Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2]),Math.abs(a[i+3]-b[i+3]));
         if(d>3)different++;maximum=Math.max(maximum,d);
       }
-      // Red belongs only to the readable labels. A camera half-turn rotates
-      // their already-corrected diagram pixels about the viewport center.
-      const turnedFrame = nextFrame(actual);
-      actual.camera.rotateBy(180, {animate: false});
-      await turnedFrame;
-      const turned = pixels(actual);
+      // Compare the live camera path with explicitly rotated labels. A slope of
+      // exactly 90° is drawn at -90° by the readable-direction convention.
       const isTextInk = (data, i) => data[i] > 150 && data[i+1] < 90;
-      let labelPixels = 0, turnedLabelDifferences = 0;
-      for (let i = 0; i < b.length; i += 4) {
-        const expectedInk = isTextInk(b, b.length - 4 - i);
-        if (expectedInk) labelPixels++;
-        if (expectedInk !== isTextInk(turned, i)) turnedLabelDifferences++;
+      const rotations = [];
+      for (const rotation of [180, -50, 50, 45, 0]) {
+        const frames = [nextFrame(actual), nextFrame(expected)];
+        const uploads = actual.diagnostics.stats.textUploads;
+        actual.camera.rotateTo(rotation, {animate: false, path: 'raw'});
+        expected.camera.rotateTo(rotation, {animate: false, path: 'raw'});
+        expected.objects.updateMany(names.map(({id,cx,cy,width,height,angle}) => {
+          const screen = ((angle + rotation) % 360 + 360) % 360;
+          const corrected = screen >= 90 && screen < 270 ? angle + 180 : angle;
+          return {objectId:id, placement:around(cx,cy,width,height,corrected)};
+        }));
+        await Promise.all(frames);
+        const turned = pixels(actual), reference = pixels(expected);
+        let labelPixels = 0, differences = 0;
+        for (let i = 0; i < reference.length; i += 4) {
+          const expectedInk = isTextInk(reference, i);
+          if (expectedInk) labelPixels++;
+          if (expectedInk !== isTextInk(turned, i)) differences++;
+        }
+        rotations.push({rotation,labelPixels,differences,uploads:actual.diagnostics.stats.textUploads - uploads});
       }
       const before=actual.diagnostics.snapshot();
       const done=nextFrame(actual);actual.objects.updateMany([{objectId:'P0',animate:false,elements:[{id:"bar",frame:{heightFraction:null}}]}]);await done;
       const after=actual.diagnostics.snapshot();
-      return {different,maximum,labelPixels,turnedLabelDifferences,backend:actual.diagnostics.stats.backend,
+      return {different,maximum,rotations,glyphLabels,textUploads,backend:actual.diagnostics.stats.backend,
         visibleBefore:before.objects[0].elements.map(x=>x.visible),
         visibleAfter:after.objects[0].elements.map(x=>x.visible)};
     } finally {
@@ -100,7 +128,11 @@ export async function verifySchemaGeometry(page) {
     }
   });
   assert.ok(result.different<=20,JSON.stringify(result));
-  assert.ok(result.labelPixels > 100 && result.turnedLabelDifferences <= result.labelPixels * .02, JSON.stringify(result));
+  assert.ok(result.glyphLabels > 0 && result.textUploads > 1,JSON.stringify(result));
+  for (const {rotation,labelPixels,differences,uploads} of result.rotations) {
+    assert.ok(labelPixels > 100 && differences <= labelPixels * .02, JSON.stringify(result));
+    if (rotation === 180) assert.equal(uploads, 0, JSON.stringify(result));
+  }
   assert.deepEqual(result.visibleBefore,[true,true,true]);
   assert.deepEqual(result.visibleAfter,[true,false,true]);
   return result;
@@ -142,11 +174,14 @@ export async function verifySchemaPublishedHit(page) {
       await page.mouse.click(100, y); // Center of the label, outside its owner's bounds.
       await page.mouse.click(200, y); // Opposite side of the owner.
     }
+    await page.evaluate(() => window.schemaHit.viewer.camera.rotateTo(180, {animate: false}).finished);
+    await page.mouse.click(220,110); // P's label moved by the camera and turned about its center.
+    await page.mouse.click(180,110);
     const result=await page.evaluate(()=>({picks:window.schemaHit.picks,pixel:window.schemaHit.pixel,
       query:window.schemaHit.viewer.structure.get('P').bounds.width,
       unplaced:window.schemaHit.viewer.structure.get('U').placement,
       relationLabel:window.schemaHit.viewer.objects.get('missing').appearance.style.color}));
-    assert.deepEqual(result.picks,['P',null,'rotated',null,'turn',null]);
+    assert.deepEqual(result.picks,['P',null,'rotated',null,'turn',null,'P',null]);
     assert.ok(result.pixel[0]!==255 || result.pixel[1]!==0,'Unplaced path must not bridge endpoints');
     assert.equal(result.query,20);assert.equal(result.unplaced,null);
     assert.equal(result.relationLabel,'#ff0000');
