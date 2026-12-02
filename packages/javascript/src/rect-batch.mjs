@@ -330,6 +330,7 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
   function invalidateOrder(source) {
     const entry = entries.get(source);
     if (!entry) return;
+    if (entry.alias) entry.alias.renderOrder = source.renderOrder;
     entry.block.rebuild = true;
     pendingBlocks.add(entry.block);
   }
@@ -479,7 +480,6 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
 
   function placeAlias(entry) {
     const {alias, source} = entry;
-    alias.renderOrder = source.renderOrder;
     entry.texture.sync(source.material.map, entry.dimsWithBackground);
     place(source, frame, entry.map?.userData.labelRegion);
     alias.position.set(frame.x, frame.y, 0);

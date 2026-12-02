@@ -1169,7 +1169,7 @@ export function mountViewer(container, options = {}, diagnostics) {
           dirty.add(id);
           if (!fontReady && readElementMembership(core, id).some(element => element.kind === 'text')) prepareFont();
         }
-        const pendingMembership = membershipDirty.has(node);
+        const pendingMembership = membershipChanged || (membershipDirty.size !== 0 && membershipDirty.has(node));
         const keys = change.keys?.get(id);
         if (keys) {
           if (!pendingMembership) {
