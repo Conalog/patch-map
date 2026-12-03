@@ -19,11 +19,11 @@ test('fresh preparation copies exact bytes, keeps canonical files intact and ski
   assert.equal(verifyPreparedFlutterAssets(root), 9);
   assert.deepEqual(readSharedAssets(root), before);
   const generated = [...readSharedAssets(root, 'flutter').keys()].map((name) => join(root, 'packages/flutter/assets', name));
-  generated.push(join(root, 'packages/javascript/docs/assets/fira-code-6.2-license.txt'));
   const times = generated.map((path) => statSync(path, { bigint: true }).mtimeNs);
   prepareAssets({ root });
   assert.deepEqual(generated.map((path) => statSync(path, { bigint: true }).mtimeNs), times);
-  assert.deepEqual(readFileSync(generated.at(-1)), before.get('fonts/LICENSE.txt'));
+  assert.deepEqual(readFileSync(join(root, 'packages/flutter/assets/fonts/LICENSE.txt')), before.get('fonts/LICENSE.txt'));
+  assert.throws(() => statSync(join(root, 'packages/javascript')), { code: 'ENOENT' });
 });
 
 test('preparation repairs changed copies and removes stale assets before packaging', (t) => {
@@ -114,10 +114,10 @@ test('source links and generated-directory links cannot read, overwrite or delet
   assert.throws(() => prepareAssets({ root, packageName: 'javascript' }), /regular file/u);
 });
 
-test('per-package preparation does not generate the other package and verifies copy drift', (t) => {
+test('JavaScript-only preparation validates direct inputs without generating package files', (t) => {
   const root = fixture(t);
   prepareAssets({ root, packageName: 'javascript' });
-  assert.throws(() => statSync(join(root, 'packages/flutter/assets')), { code: 'ENOENT' });
+  assert.throws(() => statSync(join(root, 'packages')), { code: 'ENOENT' });
   prepareAssets({ root, packageName: 'flutter' });
   writeFileSync(join(root, 'packages/flutter/assets/icons/object.svg'), 'corrupt');
   assert.throws(() => verifyPreparedFlutterAssets(root), /asset drift/u);

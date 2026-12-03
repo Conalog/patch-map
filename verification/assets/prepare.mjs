@@ -104,12 +104,6 @@ function preparationPackage(name) {
 export function prepareAssets({ root = repositoryRoot, packageName = 'all' } = {}) {
   packageName = preparationPackage(packageName);
   const assets = readSharedAssets(root, packageName);
-  if (packageName !== 'flutter') {
-    for (const asset of ASSET_CATALOG) {
-      const target = asset.targets.javascript;
-      if (typeof target === 'string') writeChanged(root, resolve(root, target), assetBytes(assets, asset.name));
-    }
-  }
   if (packageName !== 'javascript') {
     // This ignored directory is wholly generated. Reject links before writing or
     // deleting anything, and remove files left by a previous asset inventory.

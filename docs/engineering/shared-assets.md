@@ -32,8 +32,9 @@ catalog; null targets are consumed directly by the JavaScript build.
 Preparation rejects unknown source files and unsafe source paths before writing,
 then requires and reads only the selected consumer's inputs. JavaScript validates
 the WOFF2 signature. Flutter validates all its inputs and native-font provenance.
-The complete-inventory read validates every canonical input. Generated Flutter assets and the JavaScript license copy
-are ignored by Git. Only their canonical inputs and tooling are committed.
+The complete-inventory read validates every canonical input. The generated
+Flutter assets are ignored by Git. JavaScript packing reads the canonical
+font and license directly into the tarball.
 
 ## Local development and packaging
 
@@ -43,9 +44,8 @@ From the repository root, using Node 22:
 npm run assets:prepare                 # current root command: Flutter only
 ```
 
-The historical JavaScript build/prepack prepared its license and read SVG/font
-sources directly. The Three.js rebuild uses `npm run pack:local` from
-`packages/javascript` to include the font and license from `shared/assets/`.
+Run `npm run pack:local` from `packages/javascript` to pack the JavaScript
+SDK with the font and license from `shared/assets/`.
 Flutter's repository analyze/test/package commands prepare assets before pub
 resolution and before creating the alternate-SDK example copy. Native host CI
 and Dart candidate CI prepare them before their direct Flutter commands.
@@ -57,8 +57,8 @@ removes stale files only inside the wholly generated Flutter `assets/` tree.
 Do not edit generated copies. No background synchronization or committed copies
 are required.
 
-Pub's package-local `.pubignore` and npm's explicit file allowlist include the
-generated resources. The installed-consumer gates check actual artifact bytes
+Pub's package-local `.pubignore` includes the prepared Flutter resources. The
+installed-consumer gates check actual artifact bytes
 and loading. Registry publication extracts the previously qualified artifact;
 it does not regenerate resources after qualification.
 
