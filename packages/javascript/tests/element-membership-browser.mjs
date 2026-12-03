@@ -67,6 +67,7 @@ export async function verifyElementMembership(page) {
       return viewer.diagnostics.stats.frames;
     });
     await page.waitForFunction(frame => window.membershipTest.viewer.diagnostics.stats.frames > frame, animateFrame);
+    const oldCancelled = page.waitForEvent('requestfailed', request => new URL(request.url()).pathname === slow);
     await page.evaluate(fast => {
       const {viewer} = window.membershipTest;
       // Both the old pending image and the active height tween have now been submitted.
@@ -79,9 +80,8 @@ export async function verifyElementMembership(page) {
       ]);
     }, fast);
     await page.waitForFunction(() => window.membershipTest.pixel(50, 50) === '255,255,0');
-    const oldResponse = page.waitForResponse(response => new URL(response.url()).pathname === slow);
     release();
-    await (await oldResponse).finished();
+    assert.match((await oldCancelled).failure()?.errorText, /ERR_ABORTED/u);
     await page.waitForTimeout(250);
     const observed = await page.evaluate(() => {
       const {viewer, pixel} = window.membershipTest;

@@ -290,7 +290,10 @@ export function mountViewer(container, options = {}, diagnostics) {
     const canvas = renderer?.domElement;
     for (const [name, listener] of Object.entries(listeners)) canvas?.removeEventListener(name, listener);
     scene.traverse(node => node.material?.dispose());
-    for (const image of images.values()) image.texture.dispose();
+    for (const image of images.values()) {
+      image.cancel?.();
+      image.texture.dispose();
+    }
     for (const label of labelTextures.values()) label.texture.dispose();
     labelTextures.clear();
     labels.clear();
@@ -344,29 +347,50 @@ export function mountViewer(container, options = {}, diagnostics) {
     return mesh;
   }
 
+  function requestImage(image) {
+    const source = new Image();
+    if (!/^data:/i.test(image.source)) source.crossOrigin = 'anonymous';
+    function detach() {
+      source.onload = source.onerror = null;
+      image.cancel = null;
+    }
+    function complete(failed) {
+      detach();
+      image.ready = !failed;
+      image.failed = failed;
+      if (failed) stats.assetErrors++;
+      else {
+        image.texture.image = source;
+        image.texture.needsUpdate = true;
+      }
+      for (const id of image.owners.keys()) dirty.add(id);
+      request();
+    }
+    image.cancel = () => {
+      detach();
+      source.removeAttribute('src');
+    };
+    source.onload = () => complete(false);
+    source.onerror = () => complete(true);
+    source.src = image.source;
+  }
+
   function loadImage(key, objectId, authored = false) {
-    if (!images.has(key)) {
+    let image = images.get(key);
+    if (!image) {
       const asset = Object.hasOwn(assets, key) ? assets[key] : undefined;
       const source = asset?.source ?? key;
-      const image = {key, named: Boolean(asset), initialElements: 0, temporary: !authored && !asset,
-        owners: new Map(), ready: false, failed: false, texture: null};
-      function complete(failed) {
-        if (stats.disposed || images.get(key) !== image) return;
-        image.ready = !failed;
-        image.failed = failed;
-        if (failed) stats.assetErrors++;
-        for (const id of image.owners.keys()) dirty.add(id);
-        request();
-      }
-      image.texture = new THREE.TextureLoader().load(source, () => complete(false), undefined, () => complete(true));
-      image.texture.colorSpace = THREE.SRGBColorSpace;
-      if (imageAtlas && isSvgSource(source)) imageAtlas.markSvg(image.texture);
+      const texture = new THREE.Texture();
+      texture.colorSpace = THREE.SRGBColorSpace;
+      if (imageAtlas && isSvgSource(source)) imageAtlas.markSvg(texture);
+      image = {key, source, named: Boolean(asset), initialElements: 0, temporary: !authored && !asset,
+        owners: new Map(), ready: false, failed: false, texture, cancel: null};
       images.set(key, image);
     }
-    const image = images.get(key);
     if (authored && !image.named) image.initialElements++;
     image.owners.set(objectId, (image.owners.get(objectId) ?? 0) + 1);
-    if (image.temporary) unusedImages.delete(image);
+    unusedImages.delete(image);
+    if (!image.ready && !image.failed && !image.cancel) requestImage(image);
     return image;
   }
 
@@ -377,7 +401,7 @@ export function mountViewer(container, options = {}, diagnostics) {
       const count = previous.owners.get(node.id) - 1;
       if (count) previous.owners.set(node.id, count);
       else previous.owners.delete(node.id);
-      if (previous.temporary && !previous.owners.size) unusedImages.add(previous);
+      if (!previous.owners.size) unusedImages.add(previous);
     }
     element.image = key ? loadImage(key, node.id) : null;
     element.mesh.material.map = element.image?.texture ?? null;
@@ -1124,8 +1148,11 @@ export function mountViewer(container, options = {}, diagnostics) {
       const refreshEnd = onFrame ? performance.now() : 0;
       batches.prepare(now, pendingView.zoom);
       for (const image of unusedImages) {
-        images.delete(image.key);
-        image.texture.dispose();
+        image.cancel?.();
+        if (image.temporary) {
+          images.delete(image.key);
+          image.texture.dispose();
+        }
       }
       unusedImages.clear();
       const drawStart = onFrame ? performance.now() : 0;
