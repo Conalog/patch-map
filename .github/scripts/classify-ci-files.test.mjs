@@ -155,13 +155,14 @@ test('JavaScript documentation assets stay with their consumer', () => {
 
 test('Flutter-only changes select the native gate without npm release measurements', () => {
   for (const path of ['packages/flutter/lib/conalog_patch_map.dart', 'packages/flutter/pubspec.yaml',
-    'packages/flutter/test/engine/controller_test.dart', 'verification/flutter/package.mjs']) {
+    'packages/flutter/test/engine/controller_test.dart', 'verification/flutter/package.mjs',
+    'shared/assets/icons/object.svg']) {
     assert.deepEqual(classifyChangedPaths([path]), { fullValidation: false, flutterValidation: true, contractValidation: true });
   }
 });
 
 test('Shared assets and preparation select both package gates', () => {
-  for (const path of ['shared/assets/icons/object.svg', 'shared/assets/fonts/FiraCode-VF.woff2',
+  for (const path of ['shared/assets/fonts/LICENSE.txt', 'shared/assets/fonts/FiraCode-VF.woff2',
     'verification/assets/prepare.mjs']) {
     assert.deepEqual(classifyChangedPaths([path]),
       { fullValidation: true, flutterValidation: true, contractValidation: true }, path);
@@ -364,4 +365,25 @@ test('mixed JS dependency patches and unowned lock records retain both runtime g
   after['package-lock.json'].packages['node_modules/pixi'].version = '1.0.1';
   after['package-lock.json'].packages['node_modules/unowned'] = { version: '1.0.0' };
   assert.deepEqual(classifyChangedPaths(['package-lock.json'], { readFile }), BOTH);
+});
+
+
+test('the standalone JavaScript lock selects package and shared tooling checks without native gates', () => {
+  assert.deepEqual(classifyChangedPaths(['packages/javascript/package-lock.json']), JS_ONLY);
+});
+
+test('required PR CI uses standalone rebuild commands and keeps publication readiness separate', () => {
+  const workflow = readFileSync(new URL('../workflows/ci.yaml', import.meta.url), 'utf8');
+  const gate = workflow.slice(workflow.indexOf('  gate:\n'), workflow.indexOf('  flutter:\n'));
+  const pkg = JSON.parse(readFileSync(new URL('../../packages/javascript/package.json', import.meta.url), 'utf8'));
+  assert.match(gate, /working-directory: packages\/javascript/u);
+  assert.match(gate, /cache-dependency-path: packages\/javascript\/package-lock\.json/u);
+  assert.match(gate, /npm ci --ignore-scripts/u);
+  assert.match(gate, /run: npm test/u);
+  assert.match(gate, /run: npm run test:package/u);
+  assert.equal(typeof pkg.scripts.test, 'string');
+  assert.equal(typeof pkg.scripts['test:package'], 'string');
+  assert.match(gate, /playwright-core install --with-deps chrome/u);
+  assert.doesNotMatch(workflow, /npm run js:|release-ready\.mjs --scope js|conformance\/inventory\.mjs/u);
+  assert.match(workflow, /name: CI\n/u);
 });

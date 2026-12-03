@@ -1,0 +1,85 @@
+import type {
+  ColorPalette, FrameAlignment, Inset, ObjectDefinition, LineDefinition,
+  SceneEntry, StoredAppearance, StoredDocument,
+} from './document.mjs';
+import type {Bounds, Coordinate, StoredStructure} from './headless.mjs';
+
+type BlueprintColor = string | number;
+type BlueprintDimension = number | string | {unit: string; value: number};
+type BlueprintSize = BlueprintDimension | {width?: BlueprintDimension; height?: BlueprintDimension};
+type BlueprintSpacing = number | Inset;
+type BlueprintEndpoint = string | {id: string};
+
+export interface BlueprintAttributes {
+  x?: number | null;
+  y?: number | null;
+  angle?: number;
+  rotation?: number;
+  /** Legacy input inspected for conversion diagnostics. */
+  scaleX?: number;
+  scaleY?: number;
+  alpha?: number;
+  zIndex?: number;
+  display?: unknown;
+  metadata?: {parent?: string; [key: string]: unknown};
+  [key: string]: unknown;
+}
+
+export interface BlueprintComponent {
+  id?: string;
+  type: string;
+  attrs?: BlueprintAttributes;
+  show?: boolean;
+  size?: BlueprintSize;
+  placement?: FrameAlignment | 'none';
+  margin?: BlueprintSpacing;
+  source?: string | {src?: string; [key: string]: unknown};
+  text?: unknown;
+  style?: Record<string, unknown>;
+  tint?: BlueprintColor;
+  [key: string]: unknown;
+}
+
+interface BlueprintItem {
+  id?: string;
+  type?: string;
+  attrs?: BlueprintAttributes;
+  show?: boolean;
+  locked?: boolean;
+  label?: string;
+  size?: BlueprintSize;
+  padding?: BlueprintSpacing;
+  components?: readonly BlueprintComponent[];
+  children?: readonly BlueprintEntry[];
+  item?: BlueprintItem;
+  cells?: readonly (readonly unknown[])[];
+  links?: readonly {source: BlueprintEndpoint; target: BlueprintEndpoint}[];
+  /** Local coordinate path when type is 'polyline'. */
+  points?: readonly Coordinate[];
+  [key: string]: unknown;
+}
+
+export interface BlueprintRecord extends BlueprintItem {
+  id: string;
+  type: string;
+}
+
+type BlueprintEntry = BlueprintRecord | {props: BlueprintRecord; [key: string]: unknown};
+type BlueprintChildren = {children: readonly BlueprintEntry[]; locked?: boolean};
+export type BlueprintInput =
+  | readonly BlueprintEntry[]
+  | BlueprintChildren
+  | {data: readonly BlueprintEntry[] | BlueprintChildren};
+
+export interface ConvertedDocument extends StoredDocument {
+  structure: StoredStructure[];
+  appearance: StoredAppearance & {
+    assets: Record<string, {source: string}>;
+    definitions: Record<string, ObjectDefinition | LineDefinition>;
+    layoutView: {scene: SceneEntry[]};
+    palette: ColorPalette;
+  };
+}
+
+/** Validates legacy data at the import boundary. Use BlueprintInput to check authored examples. */
+export function convertBlueprint(data: unknown): ConvertedDocument;

@@ -43,7 +43,7 @@ assetConsumerPaths('shared/assets/icons/object.svg');
 const bytes = readSharedAssets().get('icons/object.svg');
 if (bytes) bytes.equals(bytes);
 const first = ASSET_CATALOG[0];
-if (first) first.targets.flutter.toUpperCase();`);
+if (typeof first?.targets.flutter === 'string') first.targets.flutter.toUpperCase();`);
   assert.deepEqual(valid.map((item) => ts.flattenDiagnosticMessageText(item.messageText, '\n')), []);
   const invalid = diagnostics(`${imports}
 prepareAssets({ packageName: 'dart' });

@@ -1,17 +1,23 @@
 # Shared package assets
 
 `shared/assets/` owns the committed SVG icons, Fira Code font payloads, license
-and native-font provenance. JavaScript and Flutter publication artifacts are
-self-contained; consumers do not need the repository or its preparation tools.
+and native-font provenance. JavaScript and Flutter publication artifacts include
+their packaged resources and run without the repository or its preparation tools.
+
+The Three.js tarball bundles the WOFF2 bytes and their SIL Open Font
+License. The JavaScript converter maps standard PlantMap image aliases to
+file-service URLs. The original cloud alert and inverter frame SVGs are kept
+in the shared source directory.
 
 ## Sources and outputs
 
 | Input | JavaScript | Flutter |
 | --- | --- | --- |
-| `shared/assets/icons/*.svg` | imported directly as raw SVG into library chunks | generated `assets/icons/` |
-| `shared/assets/fonts/FiraCode-VF.woff2` | emitted as WOFF2 and a lazy data-URL module | generated `assets/fonts/FiraCode-VF.woff2` |
+| `shared/assets/icons/{device,loading,object,warning,wifi}.svg` | unused | generated `assets/icons/` |
+| `shared/assets/icons/{cloud-alert,inverter-frame}.svg` | unused | unused |
+| `shared/assets/fonts/FiraCode-VF.woff2` | lazy binary module in the Three.js tarball | generated `assets/fonts/FiraCode-VF.woff2` |
 | `shared/assets/fonts/FiraCode-VF.ttf` | unused | generated native font |
-| `shared/assets/fonts/LICENSE.txt` | generated `packages/javascript/docs/assets/fira-code-6.2-license.txt` | generated font license |
+| `shared/assets/fonts/LICENSE.txt` | `FiraCode-OFL.txt` in the Three.js tarball | generated font license |
 | `shared/assets/fonts/provenance.json` | unused | generated native-font provenance |
 
 WOFF2 and TTF are intentional distribution formats, not package-local copies.
@@ -25,9 +31,8 @@ catalog; null targets are consumed directly by the JavaScript build.
 `verification/assets/prepare.mjs` owns source checks and output preparation.
 Preparation rejects unknown source files and unsafe source paths before writing,
 then requires and reads only the selected consumer's inputs. JavaScript validates
-the WOFF2 signature but does not require native TTF or provenance. Flutter and the
-default complete-inventory read validate every canonical input and native-font
-provenance. Generated Flutter assets and the JavaScript license copy
+the WOFF2 signature. Flutter validates all its inputs and native-font provenance.
+The complete-inventory read validates every canonical input. Generated Flutter assets and the JavaScript license copy
 are ignored by Git. Only their canonical inputs and tooling are committed.
 
 ## Local development and packaging
@@ -35,13 +40,12 @@ are ignored by Git. Only their canonical inputs and tooling are committed.
 From the repository root, using Node 22:
 
 ```sh
-npm run assets:prepare                 # both packages
-npm run assets:prepare -- flutter      # Flutter only
-npm run assets:prepare -- javascript   # npm license only
+npm run assets:prepare                 # current root command: Flutter only
 ```
 
-JavaScript's build/prepack prepares the license and reads SVG/font sources
-directly. Source tests and development servers do not need copied resources.
+The historical JavaScript build/prepack prepared its license and read SVG/font
+sources directly. The Three.js rebuild uses `npm run pack:local` from
+`packages/javascript` to include the font and license from `shared/assets/`.
 Flutter's repository analyze/test/package commands prepare assets before pub
 resolution and before creating the alternate-SDK example copy. Native host CI
 and Dart candidate CI prepare them before their direct Flutter commands.
@@ -60,14 +64,15 @@ it does not regenerate resources after qualification.
 
 ## Change routing and verification
 
-Shared sources and preparation tooling select their consuming package CI gates. Release
-planning routes shared SVG, WOFF2, license and preparation changes to both
-package histories before applying each package's published SHA boundary. Only
-`catalog.mjs` and `prepare.mjs` are asset generators for release routing; asset tests
-and documentation do not create consumer release notes. Unknown shared inputs
-conservatively affect both consumers. Native TTF/provenance-only changes affect
-Dart releases. Version and registry operations
-remain [independent](releases.md).
+Shared sources and preparation tooling select their consuming package CI gates.
+Release planning uses each asset's consumer routing before applying each
+package's published SHA boundary. Dart release ownership comes from canonical
+Flutter assets and changes to their declared source-to-output mapping. The
+planner reads that mapping as data at both revisions and compares it without
+executing historical catalog modules. `catalog.mjs` and `prepare.mjs` retain npm
+release ownership. Unknown shared inputs conservatively affect both consumers.
+Native TTF/provenance-only changes affect Dart releases. Version and registry
+operations remain [independent](releases.md).
 
 Source evidence fingerprints include canonical assets and preparation tooling,
 excluding generated copies. Artifact hashes separately bind the prepared bytes.

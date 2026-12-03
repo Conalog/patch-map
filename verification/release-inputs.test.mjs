@@ -11,7 +11,7 @@ const jsPath = 'packages/javascript';
 const dartPath = 'packages/flutter';
 const inputs = ['package.json', 'package-lock.json', '.release-please-manifest.json',
   'release-please-config.json', 'conformance/manifest.json', 'verification/package.json',
-  'verification/assets/catalog.mjs', 'verification/conformance/inputs.mjs', 'verification/dependencies/closure.mjs', `${jsPath}/package.json`, `${jsPath}/CHANGELOG.md`,
+  'verification/assets/catalog.mjs', 'verification/conformance/inputs.mjs', 'verification/dependencies/closure.mjs', `${jsPath}/package.json`, `${jsPath}/package-lock.json`,
   `${dartPath}/pubspec.yaml`, `${dartPath}/CHANGELOG.md`];
 
 // Exercise the same tooling tests on the files modified by independent release
@@ -40,9 +40,10 @@ for (const [name, jsVersion, dartVersion] of [
     const pkg = json(`${jsPath}/package.json`);
     pkg.version = jsVersion;
     save(`${jsPath}/package.json`, pkg);
-    const lock = json('package-lock.json');
-    lock.packages[jsPath].version = jsVersion;
-    save('package-lock.json', lock);
+    const npmLock = json(`${jsPath}/package-lock.json`);
+    npmLock.version = jsVersion;
+    npmLock.packages[''].version = jsVersion;
+    save(`${jsPath}/package-lock.json`, npmLock);
     save('.release-please-manifest.json', {
       [jsPath]: jsVersion, ...(dartVersion ? { [dartPath]: dartVersion } : {}),
     });

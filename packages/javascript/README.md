@@ -1,54 +1,22 @@
 # PatchMap
 
-`@conalog/patch-map` is a PixiJS v8 renderer and interaction runtime for PATCH
-MAP datasets.
-
-## Install
+PatchMap renders diagrams in the browser with Three.js on WebGL2 or WebGPU.
 
 ```sh
-npm install @conalog/patch-map pixi.js
+npm install @conalog/patch-map@next
 ```
 
-## Use
+```js
+import {createViewer} from '@conalog/patch-map';
 
-```ts
-import { PatchMap } from '@conalog/patch-map';
-
-const patchMap = await PatchMap.mount({
-  container: '#map',
-  data: [{
-    type: 'item',
-    id: 'rack-01',
-    attrs: { x: 40, y: 32 },
-    size: { width: 80, height: 120 },
-    components: [{
-      type: 'bar',
-      id: 'usage',
-      source: { type: 'rect', fill: '#2563eb', radius: 4 },
-      size: { width: '72%', height: '65%' },
-      placement: 'bottom',
-      animation: true,
-      animationDuration: 500,
-    }],
-  }],
-  fit: { padding: 24 },
-});
-
-patchMap.update({
-  id: 'rack-01',
-  bar: { height: 82 },
-});
-
-await patchMap.destroy();
+// `drawing` contains the saved structure and appearance.
+const viewer = createViewer(document.getElementById('map'), drawing);
+await viewer.ready;
+// Call viewer.dispose() when the container unmounts.
 ```
 
-## Documentation
+Use `@conalog/patch-map/convert` to import a Pixi blueprint and
+`@conalog/patch-map/headless` to query diagram structure without a renderer.
+The package ships ESM and TypeScript declarations.
 
-- [Choose a task](./docs/README.md)
-- [Getting started](./docs/getting-started.md)
-- [Image output: recommended usage and cost](./docs/api/image.md#recommended-usage-and-cost)
-- [Image job decisions and complete examples](./docs/integration/image-jobs.md)
-- [Host integration](./docs/integration/host.md)
-- [Compatibility](./docs/compatibility.md)
-- [Runnable examples](./examples)
-- [Contributing and engineering](https://github.com/Conalog/patch-map/blob/release/1.0/CONTRIBUTING.md)
+[JavaScript API and examples](https://github.com/Conalog/patch-map/blob/release/1.0/packages/javascript/docs/README.md)

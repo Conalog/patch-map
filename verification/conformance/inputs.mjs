@@ -33,6 +33,6 @@ export function isScopedSource(path, scope) {
   if (path === '.nvmrc' || path === 'verification/package.json'
     || (path.startsWith('verification/dependencies/') && !path.endsWith('.test.mjs') && !path.endsWith('.md'))
     || (path.startsWith('verification/conformance/') && !path.endsWith('.md') && !path.endsWith('.test.mjs'))) return true;
-  if (scope === 'npm') return path.startsWith('packages/javascript/') || path === 'package-lock.json';
+  if (scope === 'npm') return path.startsWith('packages/javascript/');
   return path.startsWith('packages/flutter/') || path.startsWith('verification/flutter/') || path === 'package-lock.json';
 }

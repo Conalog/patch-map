@@ -1,0 +1,88 @@
+import type {ImageElement, RectangleElement, TextElement, Viewer, StoredDocument} from '@conalog/patch-map';
+import {createViewer} from '@conalog/patch-map';
+import {convertBlueprint} from '@conalog/patch-map/convert';
+// @ts-expect-error The icon catalog is internal to the converter.
+import {resolveBlueprintImage} from '@conalog/patch-map/convert';
+
+declare const viewer: Viewer;
+declare const host: HTMLElement;
+declare const document: StoredDocument;
+
+// @ts-expect-error Runtime element changes use an operation object.
+viewer.objects.update('p', {elements: [{id: 'label', text: 'old shape'}]});
+// @ts-expect-error An added image requires its source asset.
+viewer.objects.update('p', {elements: {add: [{id: 'icon', kind: 'image'}]}});
+// @ts-expect-error Removal takes local IDs.
+viewer.objects.update('p', {elements: {remove: [{id: 'label'}]}});
+// @ts-expect-error A move takes either before or after.
+viewer.objects.update('p', {elements: {move: [{id: 'label', before: 'body', after: 'body'}]}});
+// @ts-expect-error A move requires an anchor.
+viewer.objects.update('p', {elements: {move: [{id: 'label'}]}});
+
+// @ts-expect-error Viewer storage fields are supplied at the top level.
+createViewer(host, {document});
+
+// @ts-expect-error The viewer uses a fixed height animation duration.
+createViewer(host, {...document, animationMs: 100});
+
+// @ts-expect-error The converter takes only the legacy blueprint.
+convertBlueprint([], {palette: {black: '#112233'}});
+
+// @ts-expect-error The v1 transparency field is alpha.
+const oldText: TextElement = {id: 'label', kind: 'text', opacity: .5};
+
+// @ts-expect-error Input values are scalar or null.
+viewer.objects.update('label', {inputs: {fade: []}});
+
+// @ts-expect-error Unknown event names are rejected.
+viewer.on('ready', () => {});
+
+// @ts-expect-error Clicks may occur on empty space.
+viewer.on('click', ({objectId}) => objectId.toUpperCase());
+
+// @ts-expect-error Font fitting requires numeric minimum and maximum sizes.
+viewer.objects.update('p', {elements:{update: [{id:'label',font:{size:'contain'}}]}});
+// @ts-expect-error Font weights use the five supported numeric values.
+viewer.objects.update('p', {elements:{update: [{id:'label',font:{weight:450}}]}});
+
+// @ts-expect-error Text wrapping supports explicit lines and word breaks.
+const charWrapped: TextElement = {id: 'label', kind: 'text', wrap: 'char'};
+// @ts-expect-error Runtime updates use the same text wrapping values.
+viewer.objects.update('p', {elements:{update: [{id:'label',wrap:'char'}]}});
+
+// @ts-expect-error Definitions are string references, never inline wrappers.
+const wrapped: StoredDocument = {structure:[],appearance:{layoutView:{scene:[{ref:'p',definition:{elements:[]}}]}}};
+// @ts-expect-error Shared references and inline elements are mutually exclusive.
+const mixed: StoredDocument = {structure:[],appearance:{layoutView:{scene:[{ref:'p',definition:'d',elements:[]}]}}};
+// @ts-expect-error Inline elements cannot carry another partial override.
+const redundant: StoredDocument = {structure:[],appearance:{layoutView:{scene:[{ref:'p',elements:[],overrides:{elements:[]}}]}}};
+// @ts-expect-error A decoration always declares its local element IDs.
+const implicit: StoredDocument = {structure:[],appearance:{layoutView:{scene:[{id:'title',placement:{x:0,y:0},kind:'text',text:'A'}]}}};
+
+// @ts-expect-error Image tint accepts an opaque color, a palette reference, or an RGB integer.
+const tintedImage: ImageElement = {id: 'icon', kind: 'image', asset: '/images/warning.svg', tint: true};
+// @ts-expect-error Rectangles set their final color through fill.
+const tintedRectangle: RectangleElement = {id: 'bar', kind: 'rect', tint: '#336699'};
+
+// @ts-expect-error Height fractions belong to rectangles.
+const croppedImage: ImageElement = {id: 'icon', kind: 'image', asset: '/images/warning.svg', frame: {heightFraction: .5}};
+// @ts-expect-error Height fractions belong to rectangles.
+const croppedText: TextElement = {id: 'label', kind: 'text', frame: {heightFraction: .5}};
+// @ts-expect-error Only rectangles have authored height animation policies.
+const animatedImage: ImageElement = {id: 'icon', kind: 'image', asset: '/images/warning.svg', animate: true};
+
+// @ts-expect-error Standalone object placement belongs to structure, including text.
+const misplaced: StoredDocument = {structure:[],appearance:{layoutView:{scene:[{id:'title',placement:{x:0,y:0},elements:[{id:'label',kind:'text'}]}]}}};
+
+// @ts-expect-error Independent line geometry belongs to structure.
+const misplacedPolyline: StoredDocument = {structure:[],appearance:{layoutView:{scene:[{id:'guide',kind:'polyline',points:[[0,0],[10,10]]}]}}};
+
+// @ts-expect-error Structural labels are optional strings.
+const invalidLabel: StoredDocument = {structure:[{id:'p',kind:'object',placement:null,label:42}],appearance:{layoutView:{scene:[]}}};
+
+// @ts-expect-error Overrides change values; definition kinds are immutable.
+const objectKind: StoredDocument = {structure:[],appearance:{layoutView:{scene:[{ref:'p',definition:'d',overrides:{kind:'object'}}]}}};
+// @ts-expect-error Overrides cannot specify an element's kind, even the same kind.
+const elementKind: StoredDocument = {structure:[],appearance:{layoutView:{scene:[{ref:'p',definition:'d',overrides:{elements:[{id:'body',kind:'rect'}]}}]}}};
+// @ts-expect-error Line kinds are also immutable in overrides.
+const lineKind: StoredDocument = {structure:[],appearance:{layoutView:{scene:[{ref:'p',definition:'d',overrides:{kind:'line'}}]}}};

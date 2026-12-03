@@ -1,0 +1,373 @@
+import {deliverNotifications} from './selection-model.mjs';
+import {createPointerObservation} from './pointer-observation.mjs';
+import {createSelectionPreview} from './selection-preview.mjs';
+import {screenToWorld} from './camera-geometry.mjs';
+import {cameraAngle} from './selection-region.mjs';
+
+const operations = ['replace', 'add', 'remove', 'toggle'];
+const dragModes = ['pan', 'box', 'paint'];
+const defaults = Object.freeze({drag: 'pan', operation: 'replace', partialIntersection: true,
+  paintRadius: 0, clearOnBlankClick: 'single', deselectOnTargetDoubleClick: false,
+  pinOnContextMenu: false, hoverDuringPress: false, wheelZoom: true, resolvePointSelection: null, resolveGesture: null, isSelectable: null});
+
+export function selectionInteraction(patch = {}, previous = defaults) {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch) ||
+      Object.keys(patch).some(key => !Object.hasOwn(defaults, key))) throw new Error('INVALID_SELECTION_INTERACTION');
+  const next = {...previous, ...patch};
+  if (!dragModes.includes(next.drag) || !operations.includes(next.operation) ||
+      !['single', 'double', 'never'].includes(next.clearOnBlankClick) ||
+      !Number.isFinite(next.paintRadius) || next.paintRadius < 0 ||
+      ['partialIntersection', 'deselectOnTargetDoubleClick', 'pinOnContextMenu', 'hoverDuringPress', 'wheelZoom'].some(k => typeof next[k] !== 'boolean') ||
+      ['isSelectable', 'resolvePointSelection', 'resolveGesture'].some(k => next[k] != null && typeof next[k] !== 'function')) {
+    throw new Error('INVALID_SELECTION_INTERACTION');
+  }
+  return Object.freeze(next);
+}
+
+function gestureDecision(value, policy) {
+  if (value == null) return policy;
+  if (typeof value !== 'object' || Array.isArray(value)) throw new Error('INVALID_GESTURE_DECISION');
+  const prototype = Object.getPrototypeOf(value);
+  if ((prototype !== null && Object.getPrototypeOf(prototype) !== null) ||
+      Reflect.ownKeys(value).some(key => key !== 'drag' && key !== 'operation')) {
+    throw new Error('INVALID_GESTURE_DECISION');
+  }
+  const {drag = policy.drag, operation = policy.operation} = value;
+  if (!dragModes.includes(drag) || !operations.includes(operation)) throw new Error('INVALID_GESTURE_DECISION');
+  return {drag, operation};
+}
+
+function withinSlop(a, b) { return Math.abs(a.x - b.x) <= 4 && Math.abs(a.y - b.y) <= 4; }
+function screenAt(event, rect) { return {x: event.clientX - rect.left, y: event.clientY - rect.top}; }
+function inside(p, rect) { return p.x >= 0 && p.x < rect.width && p.y >= 0 && p.y < rect.height; }
+function world(p, rect, view) {
+  return screenToWorld(view, p.x * view.width / rect.width, p.y * view.height / rect.height);
+}
+function regionPoint(p, rect, view) {
+  return {x: (p.x * view.width / rect.width - view.x) / view.zoom,
+    y: (p.y * view.height / rect.height - view.y) / view.zoom};
+}
+function eligible(id, policy) { return id !== null && policy.isSelectable && !policy.isSelectable(id) ? null : id; }
+function modifiers(event) {
+  return Object.freeze({ctrl: event.ctrlKey, meta: event.metaKey, shift: event.shiftKey, alt: event.altKey});
+}
+function sameView(a, b) {
+  return !!b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height &&
+    a.zoom === b.zoom && cameraAngle(a) === cameraAngle(b);
+}
+function sameSurface(a, b) {
+  return a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height;
+}
+
+// Capture delivers positions beyond the canvas. Clip each segment separately:
+// moving outside along two edges must not paint a diagonal across the drawing.
+function clipped(a, b, rect) {
+  let lo = 0, hi = 1;
+  for (const [axis, limit] of [['x', rect.width], ['y', rect.height]]) {
+    const delta = b[axis] - a[axis];
+    if (delta === 0) {
+      if (a[axis] < 0 || a[axis] > limit) return null;
+    } else {
+      const t0 = -a[axis] / delta, t1 = (limit - a[axis]) / delta;
+      lo = Math.max(lo, Math.min(t0, t1));
+      hi = Math.min(hi, Math.max(t0, t1));
+      if (lo > hi) return null;
+    }
+  }
+  const at = t => ({x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t});
+  return [at(lo), at(hi)];
+}
+
+export function createSelectionPointer({interaction, view, picker, selection, pan, onClick}) {
+  const observation = createPointerObservation();
+  let canvas, active, previousClick, disposed = false;
+
+  function alive() { if (disposed) throw new Error('DISPOSED'); }
+  function observed(event, screen, rect, state, objectId) {
+    return {screen, world: world(screen, rect, state), objectId, pointerId: event.pointerId ?? 0,
+      pointerType: event.pointerType || 'mouse', modifiers: modifiers(event)};
+  }
+  function notify(g, phase, ids) {
+    if (!observation.hasGestureSubscribers()) return;
+    const field = p => Object.freeze({...p});
+    const event = Object.freeze({gesture: g.drag, phase, ids: Object.freeze(ids),
+      objectId: g.target, operation: g.operation, modifiers: g.modifiers,
+      pointerId: g.pointerId, pointerType: g.pointerType, screen: field(g.last),
+      world: field(world(g.last, g.rect, g.view))});
+    observation.gesture(event);
+  }
+  function detach(g) {
+    active = null;
+    if (g.releaseWatch) {
+      g.releaseWatch.abort();
+      clearTimeout(g.releaseTimeout);
+    }
+    g.preview?.dispose();
+    if (canvas?.hasPointerCapture(g.pointerId)) canvas.releasePointerCapture(g.pointerId);
+  }
+  function cancel() {
+    const g = active;
+    previousClick = null;
+    if (!g) return false;
+    detach(g);
+    if (g.drag && g.drag !== 'pan') notify(g, 'cancel', []);
+    return true;
+  }
+
+  function pointerdown(event) {
+    const state = view();
+    if (active || !state || ![0, 1].includes(event.button) || event.isPrimary === false) return;
+    const rect = canvas.getBoundingClientRect(), start = screenAt(event, rect);
+    if (!inside(start, rect)) return;
+    const policy = interaction;
+    const pressed = event.button === 0 ? picker.point(world(start, rect, state)) : null;
+    const g = {pointerId: event.pointerId, pointerType: event.pointerType, button: event.button,
+      policy, modifiers: modifiers(event), pressed, start, last: start, view: state, rect,
+      drag: null, dragMode: event.button === 1 ? 'pan' : policy.drag, operation: policy.operation};
+    active = g;
+    try {
+      g.target = eligible(pressed, policy);
+      if (active !== g) return;
+      if (event.button === 0 && policy.resolveGesture) {
+        const value = policy.resolveGesture({objectId: g.target, selected: selection.api.get(),
+          operation: policy.operation, drag: policy.drag, modifiers: g.modifiers});
+        if (active !== g) return;
+        const decision = gestureDecision(value, policy);
+        if (active !== g) return;
+        g.dragMode = decision.drag;
+        g.operation = decision.operation;
+      }
+      g.wasSelected = g.target !== null && selection.has(g.target);
+      g.filter = policy.isSelectable && (id => active === g && policy.isSelectable(id));
+      canvas.setPointerCapture(event.pointerId);
+    } catch (error) { abortFailedGesture(g, error); }
+  }
+
+  function boxIds(g) {
+    const {start, last, rect} = g;
+    const left = Math.max(0, Math.min(start.x, last.x));
+    const top = Math.max(0, Math.min(start.y, last.y));
+    const right = Math.min(rect.width, Math.max(start.x, last.x));
+    const bottom = Math.min(rect.height, Math.max(start.y, last.y));
+    if (left > right || top > bottom) return [];
+    return picker.box(regionPoint({x: left, y: top}, rect, g.view), regionPoint({x: right, y: bottom}, rect, g.view),
+      g.policy.partialIntersection, g.filter, g.view);
+  }
+  function step(g, event) {
+    const rect = canvas.getBoundingClientRect();
+    const state = view();
+    if (!state || !rect.width || !rect.height) { cancel(); return; }
+    const mode = g.dragMode;
+    const surfaceChanged = !sameSurface(g.rect, rect);
+    const changed = surfaceChanged || (mode !== 'pan' && !sameView(g.view, state));
+    if (changed) {
+      if (mode !== 'box') { cancel(); return; }
+      // Keep the marquee at its client coordinates. On release it selects the
+      // portion of the last submitted frame underneath the visible rectangle.
+      if (surfaceChanged) {
+        const dx = g.rect.left - rect.left, dy = g.rect.top - rect.top;
+        g.start = {x: g.start.x + dx, y: g.start.y + dy};
+        g.last = {x: g.last.x + dx, y: g.last.y + dy};
+        g.preview?.setBounds(rect);
+        g.rect = rect;
+      }
+      g.view = state;
+      g.clickInvalidated = true;
+    }
+    const next = screenAt(event, rect);
+    if (!g.drag) {
+      if (withinSlop(g.start, next)) return;
+      g.drag = mode;
+      previousClick = null;
+      if (g.drag !== 'pan') {
+        g.preview = createSelectionPreview(canvas, rect, g.drag, g.policy.paintRadius);
+        if (g.drag === 'paint') {
+          g.visited = new Set();
+          // Paint cancels on a surface or camera change, so this metric lasts for the stroke.
+          const scaleX = rect.width / state.width, scaleY = rect.height / state.height;
+          g.radius = g.policy.paintRadius / (scaleX * state.zoom);
+          g.yScale = scaleY / scaleX;
+        }
+        notify(g, 'start', []);
+        if (active !== g) return;
+      }
+    }
+    const last = g.last;
+    if (!changed && last.x === next.x && last.y === next.y) return;
+    g.last = next;
+    if (g.drag === 'pan') {
+      pan((next.x - last.x) * g.view.width / rect.width, (next.y - last.y) * g.view.height / rect.height);
+    } else if (g.drag === 'box') {
+      g.preview.draw(g.start, next);
+      if (observation.hasGestureSubscribers()) {
+        const ids = boxIds(g);
+        if (active === g) notify(g, 'update', ids);
+      }
+    } else {
+      const segment = clipped(last, next, rect);
+      if (!segment) return;
+      const [a, b] = segment;
+      g.preview.draw(a, b);
+      const ids = picker.stroke(regionPoint(a, rect, g.view), regionPoint(b, rect, g.view),
+        g.radius, g.visited, g.filter, g.yScale, g.view);
+      if (active === g && ids.length) notify(g, 'update', ids);
+    }
+  }
+  function abortFailedGesture(g, error) {
+    if (active === g) {
+      try { cancel(); }
+      catch (cancelError) { throw new AggregateError([error, cancelError], 'SELECTION_GESTURE_ERRORS'); }
+    }
+    throw error;
+  }
+  function moveActive(g, event) {
+    if (g.dragMode === 'paint') {
+      for (const sample of event.getCoalescedEvents?.() ?? []) {
+        if (active !== g) return;
+        step(g, sample);
+      }
+    }
+    if (active === g) step(g, event);
+  }
+  function observationSample(event) {
+    const rect = canvas.getBoundingClientRect(), state = view();
+    if (!state || !rect.width || !rect.height) return null;
+    const p = screenAt(event, rect);
+    const id = inside(p, rect) ? picker.point(world(p, rect, state)) : null;
+    return observed(event, p, rect, state, id);
+  }
+  function pointermove(event) {
+    if (active) {
+      if (event.pointerId !== active.pointerId || active.releaseWatch || active.releasing) return;
+      const g = active;
+      try { moveActive(g, event); } catch (error) { abortFailedGesture(g, error); }
+      if (disposed || !g.policy.hoverDuringPress) return;
+    }
+    observePosition(event);
+  }
+  function observePosition(event) {
+    if (disposed || event.isPrimary === false || !observation.hasSubscribers()) return;
+    const sample = observationSample(event);
+    if (sample) observation.move(sample);
+  }
+  function resolveClick(g, event) {
+    const state = view(), p = screenAt(event, g.rect);
+    if (!inside(p, g.rect) || !sameView(g.view, state)) return;
+    const hit = picker.point(world(p, g.rect, state));
+    if (hit !== g.pressed) return;
+    const id = eligible(hit, g.policy);
+    if (active !== g || id !== g.target) return;
+    const first = previousClick;
+    const twice = !!first && first.id === id && first.pointerType === event.pointerType &&
+      event.timeStamp - first.time <= 500 && withinSlop(first.p, p);
+    let ids, operation = g.operation;
+    let rememberClick = !twice;
+    if (id === null) {
+      if (g.policy.clearOnBlankClick === 'single' || (twice && g.policy.clearOnBlankClick === 'double')) {
+        ids = [];
+        operation = 'replace';
+      }
+    } else {
+      const resolved = g.policy.resolvePointSelection?.({objectId: id, selected: selection.api.get(),
+        operation, modifiers: g.modifiers});
+      if (active !== g) return;
+      if (resolved !== undefined) {
+        ids = resolved;
+        operation = 'replace';
+        rememberClick = false;
+      } else {
+        ids = [id];
+        if (operation !== 'replace') rememberClick = false;
+        else if (twice && first.selected && g.policy.deselectOnTargetDoubleClick) operation = 'remove';
+      }
+    }
+    previousClick = rememberClick ? {id, p, time: event.timeStamp, pointerType: event.pointerType, selected: g.wasSelected} : null;
+    const report = () => deliverNotifications(
+      () => { if (!disposed && observation.hasSubscribers()) observation.point(observed(event, p, g.rect, state, hit)); },
+      () => { if (!disposed) onClick({objectId: hit}); });
+    return {ids, operation, report};
+  }
+  function pointerup(event) {
+    const g = active;
+    if (!g || g.releasing || event.pointerId !== g.pointerId || event.button !== g.button) return;
+    g.releasing = true;
+    try {
+      moveActive(g, event);
+      if (active !== g) return;
+      // Evaluate host filters and resolvers while this press can still be cancelled.
+      let click, ids;
+      if (!g.drag && g.button === 0 && !g.clickInvalidated) click = resolveClick(g, event);
+      if (g.drag === 'box') ids = boxIds(g);
+      if (g.drag === 'paint') ids = [...g.visited];
+      if (active !== g) return;
+      detach(g);
+      if (!g.drag) {
+        if (!click) previousClick = null;
+        else if (click.ids === undefined) click.report();
+        else selection.commit(click.ids, click.operation, 'point', click.report);
+      } else {
+        const refreshHover = () => { if (!active && g.pointerType !== 'touch') observePosition(event); };
+        if (g.drag === 'pan') refreshHover();
+        else selection.commit(ids, g.operation, g.drag, () => deliverNotifications(
+          () => { if (!disposed) notify(g, 'end', ids); }, refreshHover));
+      }
+    } catch (error) { abortFailedGesture(g, error); }
+  }
+  function pointercancel(event) {
+    if (event.pointerId !== active?.pointerId) return;
+    try { cancel(); } finally { if (!disposed) observation.leave(event.pointerId); }
+  }
+  function lostpointercapture(event) {
+    const g = active;
+    if (!g || g.pointerId !== event.pointerId) return;
+    if (g.button !== 0 || g.drag === 'pan' || g.pointerType !== 'mouse' || event.buttons !== 0) {
+      pointercancel(event);
+      return;
+    }
+    // Chrome on macOS can drop capture during release, before pointerup.
+    // The final coordinates may land outside the canvas. Only pointerup commits.
+    if (g.releaseWatch) return;
+    g.releaseWatch = new AbortController();
+    const options = {capture: true, signal: g.releaseWatch.signal};
+    const target = canvas.ownerDocument.defaultView;
+    target.addEventListener('pointerup', pointerup, options);
+    target.addEventListener('pointercancel', pointercancel, options);
+    target.addEventListener('pointerdown', pointercancel, options);
+    // Retire an abandoned gesture if no further input arrives.
+    g.releaseTimeout = setTimeout(cancel, 500);
+  }
+  function contextmenu(event) {
+    if (interaction.pinOnContextMenu && observation.hasSubscribers()) {
+      const sample = observationSample(event);
+      if (sample && observation.pin(sample)) event.preventDefault();
+    }
+  }
+  function blur() {
+    try { cancel(); } finally { if (!disposed) observation.leave(); }
+  }
+  const listeners = {pointerdown, pointermove, pointerup, pointercancel, lostpointercapture,
+    pointerleave: event => observation.leave(event.pointerId), contextmenu};
+
+  return {
+    api: observation.api,
+    wheelEnabled() { return interaction.wheelZoom; },
+    setInteraction(patch) { alive(); interaction = selectionInteraction(patch, interaction); },
+    cancel() { alive(); return cancel(); },
+    mount(element) {
+      canvas = element;
+      for (const [name, fn] of Object.entries(listeners)) canvas.addEventListener(name, fn);
+      canvas.ownerDocument.defaultView.addEventListener('blur', blur);
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      if (active) detach(active);
+      observation.dispose();
+      if (canvas) {
+        for (const [name, fn] of Object.entries(listeners)) canvas.removeEventListener(name, fn);
+        canvas.ownerDocument.defaultView.removeEventListener('blur', blur);
+      }
+      canvas = null; previousClick = null; interaction = null;
+    },
+  };
+}

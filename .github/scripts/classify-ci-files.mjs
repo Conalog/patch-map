@@ -31,7 +31,7 @@ export function requiresContractValidation(path) {
     || path.startsWith(`${JS_PATH}/docs/`)
     || path.startsWith(`${JS_PATH}/src/`)
     || path.startsWith(`${JS_PATH}/tests/`)
-    || [`${JS_PATH}/package.json`, `${JS_PATH}/tsconfig.json`,
+    || [`${JS_PATH}/package.json`, `${JS_PATH}/package-lock.json`, `${JS_PATH}/tsconfig.json`,
       `${JS_PATH}/tsconfig.build.json`].includes(path);
 }
 

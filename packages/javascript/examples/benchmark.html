@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>PatchMap 렌더러 벤치</title>
+  <script type="importmap">
+    {"imports":{"three":"/node_modules/three/build/three.module.js","three/webgpu":"/node_modules/three/build/three.webgpu.js","three/tsl":"/node_modules/three/build/three.tsl.js"}}
+  </script>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: "Instrument Sans", system-ui, sans-serif;
+      color: #18273b;
+      background: #f2f5f9;
+      line-height: 1.55;
+    }
+    body { margin: 0; }
+    main { margin-inline: auto; max-width: 100rem; padding: clamp(1rem, 2.8vw, 2.5rem); }
+    h1 { margin: 0; font-size: clamp(1.65rem, 3vw, 2.25rem); letter-spacing: -.035em; }
+    p { margin: .35rem 0; }
+    header p, .note { color: #495c73; }
+    .layout { display: grid; grid-template-columns: minmax(15rem, 18rem) minmax(0, 1fr); gap: 1rem; margin-top: 1.25rem; }
+    form, .view { border: 1px solid #ccd8e5; border-radius: .75rem; background: #fff; min-width: 0; }
+    form { display: grid; gap: .9rem; align-content: start; padding: 1rem; }
+    fieldset { border: 0; padding: 0; margin: 0; }
+    legend, label[for] { font-weight: 650; }
+    .choices, .actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+    .choices label { display: flex; align-items: center; gap: .375rem; min-height: 3rem; }
+    input { accent-color: #1754a1; }
+    select { display: block; width: 100%; margin-top: .3rem; }
+    select, button {
+      min-height: 3rem; padding: .4rem .75rem; border-radius: .45rem;
+      border: 1px solid #76869a; background: #fff; font: inherit; color: inherit;
+    }
+    button:not(:disabled) { cursor: pointer; }
+    button[type=submit] { background: #164c96; color: #fff; border-color: #164c96; }
+    button:disabled { opacity: .5; }
+    :focus-visible { outline: 3px solid #1754a1; outline-offset: 2px; }
+    .view { overflow: hidden; }
+    .view-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; padding: .75rem 1rem; }
+    .view-header p { margin: 0; }
+    #stage {
+      height: clamp(19rem, 58vh, 50rem); overflow: hidden; background: #edf1f7;
+      border-block: 1px solid #ccd8e5;
+    }
+    dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: .75rem; margin: 0; padding: .85rem 1rem; }
+    dt { color: #435970; font-size: .85rem; }
+    dd { margin: 0; font-size: 1.2rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+    .note { font-size: .875rem; }
+    #selection { padding: 0 1rem .65rem; overflow-wrap: anywhere; }
+    @media (max-width: 46rem) { .layout { grid-template-columns: minmax(0, 1fr); } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>PatchMap 렌더러 벤치</h1>
+      <p>Kuchinashi 실제 맵에서 Three.js와 PixiJS 기반 alpha를 비교합니다.</p>
+    </header>
+    <div class="layout">
+      <form id="settings" action="./benchmark.html" method="get" aria-label="벤치 설정">
+        <div>
+          <label for="engine">비교군</label>
+          <select id="engine" name="engine">
+            <option value="three">Three.js · 현재 구현</option>
+            <option value="alpha">PixiJS · v1.0.0-alpha.12</option>
+          </select>
+        </div>
+        <fieldset>
+          <legend>패널 규모</legend>
+          <div class="choices">
+            <label><input type="radio" name="factor" value="1" checked>×1 · 9,336</label>
+            <label><input type="radio" name="factor" value="2">×2 · 18,672</label>
+          </div>
+        </fieldset>
+        <div>
+          <label for="backend">렌더링 백엔드</label>
+          <select id="backend" name="backend">
+            <option value="auto">자동</option>
+            <option value="webgpu">WebGPU</option>
+            <option value="webgl2">WebGL2</option>
+          </select>
+        </div>
+        <div>
+          <label for="scenario">갱신 부하</label>
+          <select id="scenario" name="mode">
+            <option value="mixed">막대 + 텍스트</option>
+            <option value="bar">막대</option>
+            <option value="text">텍스트</option>
+            <option value="full">전체 가시 · 200ms 전수 갱신</option>
+          </select>
+        </div>
+        <div class="actions">
+          <button type="button" id="apply">장면 적용</button>
+          <button type="submit" id="run">부하 실행</button>
+          <button type="submit" id="run-all">전체 패널 부하 실행</button>
+          <button type="button" id="stop" disabled>정지</button>
+        </div>
+        <p class="note" id="protocol"></p>
+      </form>
+      <section class="view" aria-label="Kuchinashi 벤치 뷰어">
+        <div class="view-header">
+          <div>
+            <p id="status" role="status">장면 불러오는 중…</p>
+            <p class="note" id="scene-info"></p>
+          </div>
+          <div class="actions">
+            <button type="button" id="fit" disabled>전체 보기</button>
+            <button type="button" id="focus" disabled>첫 패널 확대</button>
+          </div>
+        </div>
+        <div id="stage"></div>
+        <dl aria-label="최근 실행 결과">
+          <div><dt>갱신 묶음</dt><dd id="batches">—</dd></div>
+          <div><dt>패널 갱신 건수</dt><dd id="updates">—</dd></div>
+          <div><dt>rAF 간격 p95</dt><dd id="interval">—</dd></div>
+          <div><dt>CPU 프레임 p95</dt><dd id="cpu">—</dd></div>
+          <div><dt>최대 draw 호출</dt><dd id="draws">—</dd></div>
+        </dl>
+        <p class="note" id="selection">선택 없음</p>
+      </section>
+    </div>
+    <p class="note">지금 열린 캔버스와 조작 상태에서 얻은 참고값입니다. CPU 프레임은 준비부터 그리기 제출 반환까지입니다.</p>
+    <p class="note" id="engine-note"></p>
+    <noscript>이 실험 페이지를 실행하려면 JavaScript가 필요합니다.</noscript>
+  </main>
+  <script type="module" src="./benchmark.mjs"></script>
+</body>
+</html>

@@ -1,0 +1,277 @@
+{
+  "structure": [
+    {
+      "kind": "object",
+      "id": "I1",
+      "placement": {
+        "x": 180,
+        "y": 20,
+        "angle": 0
+      },
+      "bounds": {
+        "width": 60,
+        "height": 80
+      }
+    },
+    {
+      "kind": "object",
+      "id": "E1",
+      "placement": {
+        "x": 270,
+        "y": 20,
+        "angle": 0
+      },
+      "bounds": {
+        "width": 40,
+        "height": 70
+      }
+    },
+    {
+      "kind": "grid",
+      "id": "G1",
+      "placement": {
+        "x": 20,
+        "y": 20,
+        "angle": 25
+      },
+      "cellBounds": {
+        "width": 40,
+        "height": 80
+      },
+      "gap": {
+        "x": 4,
+        "y": 4
+      },
+      "rows": 1,
+      "columns": 3,
+      "emptyCells": [
+        [
+          0,
+          1
+        ]
+      ]
+    },
+    {
+      "kind": "connection",
+      "id": "R1",
+      "links": [
+        {
+          "source": "G1.0.0",
+          "target": "I1"
+        },
+        {
+          "source": "G1.0.2",
+          "target": "I1"
+        },
+        {
+          "source": "I1",
+          "target": "E1"
+        }
+      ]
+    },
+    {
+      "id": "divider",
+      "kind": "polyline",
+      "points": [
+        [0, 120],
+        [340, 120]
+      ]
+    }
+  ],
+  "appearance": {
+    "assets": {
+      "battery": {
+        "source": "./battery.svg"
+      },
+      "warning": {
+        "source": "./warning.svg"
+      }
+    },
+    "definitions": {
+      "panel": {
+        "elements": [
+          {
+            "id": "frame",
+            "kind": "rect",
+            "frame": {
+              "width": "100%",
+              "height": "100%"
+            },
+            "radius": 6,
+            "fill": "#ffffff"
+          },
+          {
+            "id": "fill",
+            "kind": "rect",
+            "frame": {
+              "inset": 3,
+              "anchor": "bottom",
+              "heightFraction": 0
+            },
+            "radius": 3,
+            "fill": "#377ad6"
+          },
+          {
+            "id": "value",
+            "kind": "text",
+            "text": "",
+            "frame": {
+              "anchor": "center"
+            }
+          }
+        ]
+      },
+      "inverter": {
+        "elements": [
+          {
+            "id": "frame",
+            "kind": "rect",
+            "frame": {
+              "width": "100%",
+              "height": "100%"
+            },
+            "fill": "#ffffff"
+          },
+          {
+            "id": "fill",
+            "kind": "rect",
+            "frame": {
+              "inset": {
+                "top": 20,
+                "right": 4,
+                "bottom": 4,
+                "left": 4
+              },
+              "anchor": "bottom",
+              "heightFraction": 0
+            },
+            "radius": 3,
+            "fill": "#377ad6"
+          },
+          {
+            "id": "name",
+            "kind": "text",
+            "text": "INV",
+            "frame": {
+              "anchor": "top"
+            }
+          },
+          {
+            "id": "value",
+            "kind": "text",
+            "text": "",
+            "frame": {
+              "anchor": "center"
+            }
+          },
+          {
+            "id": "status",
+            "kind": "image",
+            "asset": "warning",
+            "visible": true,
+            "frame": {
+              "anchor": "center",
+              "width": 20,
+              "height": 20
+            }
+          }
+        ]
+      },
+      "battery": {
+        "elements": [
+          {
+            "id": "shell",
+            "kind": "image",
+            "asset": "battery",
+            "frame": {
+              "width": "100%",
+              "height": "100%"
+            }
+          },
+          {
+            "id": "fill",
+            "kind": "rect",
+            "frame": {
+              "inset": {
+                "top": 7,
+                "right": 4,
+                "bottom": 4,
+                "left": 4
+              },
+              "anchor": "bottom",
+              "heightFraction": 0
+            },
+            "radius": 3,
+            "fill": "#377ad6"
+          },
+          {
+            "id": "value",
+            "kind": "text",
+            "text": "",
+            "frame": {
+              "anchor": "center"
+            }
+          },
+          {
+            "id": "status",
+            "kind": "image",
+            "asset": "warning",
+            "visible": true,
+            "frame": {
+              "anchor": "center",
+              "width": 20,
+              "height": 20
+            }
+          }
+        ]
+      }
+    },
+    "layoutView": {
+      "scene": [
+        {
+          "visible": true,
+          "ref": "R1",
+          "kind": "line",
+          "width": 2,
+          "color": "#808080"
+        },
+        {
+          "children": [
+            {
+              "definition": "panel",
+              "ref": "G1.0.0"
+            },
+            {
+              "definition": "panel",
+              "visible": false,
+              "ref": "G1.0.2"
+            }
+          ],
+          "ref": "G1"
+        },
+        {
+          "definition": "inverter",
+          "ref": "I1",
+          "overrides": {
+            "elements": [
+              {
+                "id": "name",
+                "text": "INV-01"
+              }
+            ]
+          }
+        },
+        {
+          "definition": "battery",
+          "ref": "E1"
+        },
+        {
+          "ref": "divider",
+          "kind": "line",
+          "width": 1,
+          "color": "#aaaaaa"
+        }
+      ]
+    }
+  }
+}

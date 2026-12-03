@@ -3,20 +3,25 @@
 ## Setup
 
 Use Node.js 22 for local repository work, matching `.nvmrc`. JavaScript
-consumer requirements belong to [package compatibility](packages/javascript/docs/compatibility.md).
+setup, implemented APIs and current limits belong to the
+[local package documentation](packages/javascript/docs/README.md).
 Publication toolchains are separate from local development; see
 [release operations](docs/engineering/releases.md).
 
 ```sh
 nvm use
 npm ci
+cd packages/javascript
+npm ci --ignore-scripts
 ```
 
 ## Find the owner
 
 Flutter package work uses the [Flutter package workflow](docs/engineering/flutter-package.md).
-Its SDK pin and checks are independent of the npm package. Both packages use
-the [independent release operations](docs/engineering/releases.md).
+Its SDK pin and checks are independent of the JavaScript rebuild. The
+[independent release operations](docs/engineering/releases.md) preserve the
+Flutter and historical npm process; the private JavaScript rebuild has no
+qualified publication path.
 
 Start with the [engineering fast path](docs/engineering/README.md). Its
 [system map](docs/engineering/system-map.md) routes each feature to the narrow

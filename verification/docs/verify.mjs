@@ -2,6 +2,7 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 const root = process.cwd();
+const viewerArtifacts = path.join(root, 'packages/javascript/artifacts');
 const ignoredDirectories = new Set([
   '.artifacts', '.git', 'coverage', 'dist', 'node_modules',
   '.dart_tool', '.fvm', '.gradle', '.symlinks', 'build', 'Pods',
@@ -27,8 +28,8 @@ console.log(`Documentation verified: ${markdownFiles.length} Markdown files chec
 async function walk(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
   const nested = await Promise.all(entries.flatMap((entry) => {
-    if (entry.isDirectory() && ignoredDirectories.has(entry.name)) return [];
     const target = path.join(directory, entry.name);
+    if (entry.isDirectory() && (ignoredDirectories.has(entry.name) || target === viewerArtifacts)) return [];
     if (entry.isDirectory()) return [walk(target)];
     return entry.isFile() ? [[target]] : [];
   }));
@@ -47,6 +48,8 @@ async function verifyLinks(file, source) {
     ) continue;
     const [pathname] = destination.split('#', 1);
     const target = path.resolve(path.dirname(file), decodeURIComponent(pathname));
+    // Private benchmark results are generated on the machine running the viewer.
+    if (target.startsWith(viewerArtifacts + path.sep)) continue;
     await stat(target).catch(() => {
       failures.push(`${relative(file)} links to missing ${destination}`);
     });
@@ -55,12 +58,12 @@ async function verifyLinks(file, source) {
 
 async function verifyInlineRepositoryPaths(file, source) {
   const paths = source.matchAll(
-    /`((?:(?:src|tests|performance|verification|examples|docs|\.github)\/)[^`]+|(?:package\.json|package-lock\.json|vite\.config\.ts|tsconfig(?:\.build)?\.json|eslint\.config\.js|\.nvmrc))`/gu,
+    /`((?:(?:src|tests|tools|performance|verification|examples|docs|\.github)\/)[^`]+|(?:package\.json|package-lock\.json|vite\.config\.ts|tsconfig(?:\.build)?\.json|eslint\.config\.js|\.nvmrc))`/gu,
   );
   for (const match of paths) {
     const destination = match[1];
     if (/[*?[\]<>]/u.test(destination)) continue;
-    const jsOwned = /^(?:src|tests|performance|examples)\//u.test(destination) || ['vite.config.ts', 'tsconfig.json', 'tsconfig.build.json', 'eslint.config.js'].includes(destination);
+    const jsOwned = /^(?:src|tests|tools|performance|examples)\//u.test(destination) || ['vite.config.ts', 'tsconfig.json', 'tsconfig.build.json', 'eslint.config.js'].includes(destination);
     const packageOwned = relative(file).startsWith('packages/javascript/');
     const repositoryOwned = destination === '.nvmrc' || destination.startsWith('.github/')
       || destination.startsWith('docs/engineering/');
@@ -77,10 +80,12 @@ async function verifyInlineRepositoryPaths(file, source) {
 
 function verifyDocumentSize(file, source) {
   const name = relative(file);
-  if (!name.startsWith('docs/') && !name.startsWith('packages/javascript/docs/')) return;
+  // The engineering guides use short routing and ownership pages. Design
+  // records and the standalone viewer manual are full reference documents.
+  if (!name.startsWith('docs/engineering/')) return;
   const lines = source.split(/\r?\n/u).length;
   const words = source.trim().split(/\s+/u).filter(Boolean).length;
-  const router = name === 'packages/javascript/docs/README.md' || name === 'docs/engineering/README.md';
+  const router = name === 'docs/engineering/README.md';
   const maximumLines = router ? 80 : 120;
   const maximumWords = router ? 600 : 1_200;
   if (lines > maximumLines || words > maximumWords) {

@@ -1,0 +1,21 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><title>PatchMap local vertical slice</title>
+<style>body{font:15px system-ui;margin:0;background:#eef2f8;color:#152b40}header{padding:16px}button{padding:8px;margin:4px}#map{height:65vh;border-block:1px solid #acb7c8}pre{padding:16px;white-space:pre-wrap}</style>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/webgpu":"/node_modules/three/build/three.webgpu.js","three/tsl":"/node_modules/three/build/three.tsl.js"}}</script>
+<header><b>PatchMap · 로컬 뷰어 세로 경로</b> · <a href="./storage-v1.html">v1 배치도</a><div>드래그 이동·휠 확대·클릭 선택.</div>
+<button id="update">값 갱신</button><button id="zero">실제 0</button><button id="missing">결측</button><button id="show">숨긴 셀 토글</button><button id="move">인버터 이동</button><button id="dispose">해제</button></header><div id="map"></div><pre id="info">준비 중</pre>
+<script type="module">
+import {createDiagnosticViewer} from '../src/diagnostics.mjs';
+const [fixture, initial] = await Promise.all(
+  ['./small.json', './small-initial.json'].map(path => fetch(path).then(response => response.json()))
+);
+const backend=new URL(location.href).searchParams.get("backend")??"auto";
+const viewer=createDiagnosticViewer(document.querySelector('#map'),{...fixture,backend,capture:true});
+viewer.on('click', e=>document.querySelector('#info').textContent='클릭 이벤트: '+JSON.stringify(e));
+viewer.objects.updateMany(initial);window.viewer=viewer;window.fixture=fixture;let shown=false,moved=false;
+update.onclick=()=>viewer.objects.updateMany([{objectId:'I1',elements:{update: [{id:'fill',frame:{heightFraction:.85}},{id:'value',text:'85\nkW'},{id:'status',visible:false}]}},{objectId:'E1',elements:{update: [{id:'fill',frame:{heightFraction:.5}},{id:'value',text:'50%'},{id:'status',visible:false}]}}]);
+zero.onclick=()=>viewer.objects.update('I1',{elements:{update: [{id:'fill',frame:{heightFraction:0}},{id:'value',text:'0\nkW'},{id:'status',visible:false}]}});
+missing.onclick=()=>viewer.objects.update('I1',{elements:{update: [{id:'fill',frame:{heightFraction:null}},{id:'value',text:'데이터 없음'},{id:'status',visible:true}]}});
+show.onclick=()=>viewer.objects.update('G1.0.2',{visible:shown=!shown});move.onclick=()=>viewer.objects.update('I1',{placement:{x:(moved=!moved)?210:180}});
+dispose.onclick=()=>{viewer.dispose();document.querySelector('#info').textContent='해제됨';};
+viewer.ready.then(() => { document.querySelector('#info').textContent=viewer.diagnostics.stats.backend+' · ID 갱신 / 배열 순서 / 빈칸·숨김'; }, error => { document.querySelector('#info').textContent=error.message; });
+</script></html>

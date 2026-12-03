@@ -1,0 +1,300 @@
+{
+  "structure": [
+    {
+      "kind": "grid",
+      "id": "roof",
+      "rows": 2,
+      "columns": 3,
+      "emptyCells": [
+        [
+          0,
+          1
+        ]
+      ],
+      "placement": {
+        "x": 18,
+        "y": 18
+      },
+      "cellBounds": {
+        "width": 40,
+        "height": 56
+      },
+      "gap": {
+        "x": 8,
+        "y": 6
+      },
+      "attributes": {
+        "tiltDeg": 18
+      }
+    },
+    {
+      "kind": "object",
+      "id": "inv",
+      "placement": {
+        "x": 186,
+        "y": 40
+      },
+      "bounds": {
+        "width": 56,
+        "height": 70
+      }
+    },
+    {
+      "kind": "object",
+      "id": "mppt",
+      "placement": null
+    },
+    {
+      "kind": "object",
+      "id": "meter",
+      "placement": null
+    },
+    {
+      "kind": "connection",
+      "id": "string",
+      "links": [
+        {
+          "source": "roof.0.2",
+          "target": "roof.1.2"
+        },
+        {
+          "source": "roof.0.0",
+          "target": "roof.0.2"
+        }
+      ]
+    },
+    {
+      "kind": "connection",
+      "id": "splitWire",
+      "links": [
+        {
+          "source": "roof.1.2",
+          "target": "roof.1.0"
+        },
+        {
+          "source": "roof.1.2",
+          "target": "roof.1.1"
+        }
+      ]
+    },
+    {
+      "kind": "hierarchy",
+      "id": "inv-mppt",
+      "source": "inv",
+      "target": "mppt"
+    },
+    {
+      "kind": "hierarchy",
+      "id": "mppt-string",
+      "source": "mppt",
+      "target": "string"
+    },
+    {
+      "kind": "object",
+      "id": "note",
+      "placement": {
+        "x": 15,
+        "y": 142
+      },
+      "bounds": {
+        "width": 65,
+        "height": 20
+      }
+    }
+  ],
+  "appearance": {
+    "assets": {},
+    "definitions": {
+      "panel": {
+        "elements": [
+          {
+            "id": "body",
+            "kind": "rect",
+            "fill": "#d6e4ef",
+            "radius": 3
+          },
+          {
+            "id": "bar",
+            "kind": "rect",
+            "orientation": "readable",
+            "frame": {
+              "inset": 3,
+              "anchor": "bottom",
+              "heightFraction": 0
+            },
+            "fill": "#138476"
+          },
+          {
+            "id": "name",
+            "kind": "text",
+            "orientation": "readable",
+            "frame": {
+              "height": 16,
+              "anchor": "top"
+            },
+            "text": "PV",
+            "fill": "#17324c"
+          }
+        ]
+      },
+      "node": {
+        "elements": [
+          {
+            "id": "box",
+            "kind": "rect",
+            "radius": 4,
+            "fill": "#d6e4ef"
+          },
+          {
+            "id": "name",
+            "kind": "text",
+            "text": "Panel",
+            "font": {
+              "size": {
+                "min": 8,
+                "max": 32
+              }
+            },
+            "frame": {
+              "inset": 4
+            },
+            "fill": "#17324c"
+          }
+        ]
+      },
+      "wire": {
+        "kind": "line",
+        "width": 3,
+        "color": "#276fa1",
+        "cap": "round",
+        "join": "round"
+      }
+    },
+    "layoutView": {
+      "scene": [
+        {
+          "ref": "roof",
+          "definition": "panel",
+          "cellOverrides": [
+            {
+              "cell": [
+                0,
+                2
+              ],
+              "overrides": {
+                "elements": [
+                  {
+                    "id": "body",
+                    "fill": "#e6bd67"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "ref": "string",
+          "definition": "wire"
+        },
+        {
+          "ref": "inv",
+          "definition": "node",
+          "overrides": {
+            "elements": [
+              {
+                "id": "name",
+                "text": "INV"
+              }
+            ]
+          }
+        },
+        {
+          "elements": [
+            {
+              "id": "content",
+              "kind": "text",
+              "text": "Roof A",
+              "fill": "#17324c"
+            }
+          ],
+          "ref": "note",
+          "interactive": false
+        }
+      ]
+    },
+    "treeView": {
+      "direction": "left-to-right",
+      "defaultNode": {
+        "definition": "node",
+        "size": {
+          "width": 80,
+          "height": 28
+        }
+      },
+      "roots": [
+        "meter",
+        "splitWire"
+      ],
+      "nodes": [
+        {
+          "ref": "inv",
+          "overrides": {
+            "elements": [
+              {
+                "id": "name",
+                "text": "INV"
+              }
+            ]
+          }
+        },
+        {
+          "ref": "splitWire",
+          "overrides": {
+            "elements": [
+              {
+                "id": "name",
+                "text": "Branch"
+              }
+            ]
+          }
+        },
+        {
+          "ref": "mppt",
+          "overrides": {
+            "elements": [
+              {
+                "id": "name",
+                "text": "MPPT"
+              }
+            ]
+          }
+        },
+        {
+          "ref": "string",
+          "overrides": {
+            "elements": [
+              {
+                "id": "name",
+                "text": "String 1"
+              }
+            ]
+          }
+        },
+        {
+          "ref": "meter",
+          "size": {
+            "width": 68
+          },
+          "overrides": {
+            "elements": [
+              {
+                "id": "name",
+                "text": "Meter"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

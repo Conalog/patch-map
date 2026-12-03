@@ -5,8 +5,8 @@ import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compareObservations, compareRuns, contractFingerprint, qualify } from './compare.mjs';
 import { verifyApiBindings } from './api-bindings.mjs';
-import { inventoryPublicApi } from './inventory.mjs';
-import { collectPackageFailures } from '../../packages/javascript/verification/package/evidence.mjs';
+import { inventoryLegacyPublicApi } from './inventory.mjs';
+import { collectPackageFailures } from './legacy-js-package-evidence.mjs';
 import { verifyPreparedFlutterAssets } from '../assets/prepare.mjs';
 import { NATIVE_HOST_ROOTS, NATIVE_PACKAGE_INPUTS, SOURCE_SCOPES, isScopedSource } from './inputs.mjs';
 import { dependencyGraph } from '../dependencies/closure.mjs';
@@ -17,6 +17,10 @@ const requireTrue = (value, message) => { if (!value) fail(message); };
 const isSha = (value) => typeof value === 'string' && /^[a-f0-9]{64}$/u.test(value);
 const json = async (path) => JSON.parse(await readFile(path, 'utf8'));
 const portable = (root, path) => relative(root, path.startsWith('file://') ? fileURLToPath(path) : resolve(root, path)).split('\\').join('/');
+const runtimeLocks = {
+  npm: { path: 'packages/javascript/package-lock.json', packagePath: '' },
+  dart: { path: 'package-lock.json', packagePath: 'verification' },
+};
 
 export function analyzerSelectsProbe(root, analyzer, file) {
   if (!Array.isArray(analyzer.command)) return false;
@@ -82,7 +86,7 @@ export async function snapshotSources(root, scope = 'all') {
     if (!selectedInput(`${path}/input`) && path !== 'verification/assets') continue;
     try { await visit(path); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
-  for (const path of ['package.json', 'package-lock.json', '.nvmrc', 'verification/package.json', 'verification/tsconfig.json', 'verification/eslint.config.js', 'packages/javascript/package.json', 'packages/javascript/tsconfig.json', 'packages/javascript/tsconfig.build.json', 'packages/javascript/vite.config.ts', ...NATIVE_PACKAGE_INPUTS]) {
+  for (const path of ['package.json', ...Object.values(runtimeLocks).map(({ path }) => path), '.nvmrc', 'verification/package.json', 'verification/tsconfig.json', 'verification/eslint.config.js', 'packages/javascript/package.json', 'packages/javascript/tsconfig.json', 'packages/javascript/tsconfig.build.json', 'packages/javascript/vite.config.ts', ...NATIVE_PACKAGE_INPUTS]) {
     await includeFile(path);
   }
   for (const directory of NATIVE_HOST_ROOTS) {
@@ -101,14 +105,16 @@ export async function snapshotSources(root, scope = 'all') {
     for (const path of new Set(paths)) await includeFile(path);
   }
   const sorted = Object.fromEntries(Object.entries(files).sort(([a], [b]) => a.localeCompare(b)));
-  const lock = sorted['package-lock.json'] ? await json(resolve(root, 'package-lock.json')) : undefined;
-  const scopes = Object.fromEntries((scope === 'all' ? SOURCE_SCOPES : [scope]).map((scope) => {
-    const selected = Object.fromEntries(Object.entries(sorted).filter(([path]) => isScopedSource(path, scope)));
-    if (lock && (scope === 'npm' || scope === 'dart')) {
-      selected['package-lock.json'] = sha(JSON.stringify(dependencyGraph(lock, scope === 'npm' ? 'packages/javascript' : 'verification')));
+  const scopes = {};
+  for (const scopeName of scope === 'all' ? SOURCE_SCOPES : [scope]) {
+    const selected = Object.fromEntries(Object.entries(sorted).filter(([path]) => isScopedSource(path, scopeName)));
+    const lock = runtimeLocks[scopeName];
+    if (lock && selected[lock.path]) {
+      const data = await json(resolve(root, lock.path));
+      selected[lock.path] = sha(JSON.stringify(dependencyGraph(data, lock.packagePath)));
     }
-    return [scope, { files: selected, fingerprint: sha(JSON.stringify(selected)) }];
-  }));
+    scopes[scopeName] = { files: selected, fingerprint: sha(JSON.stringify(selected)) };
+  }
   return { schemaRevision: 'patch-map-evidence-source-snapshot/2', files: sorted, fingerprint: sha(JSON.stringify(sorted)), scopes };
 }
 
@@ -210,7 +216,7 @@ export async function collectEvidence(root, config) {
   }
   const manifest = await json(resolve(root, 'conformance/manifest.json'));
   const inventory = await json(resolve(root, 'conformance/public-api.json'));
-  compareObservations(inventory, inventoryPublicApi(root), '$.actualPublicApi');
+  compareObservations(inventory, inventoryLegacyPublicApi(root), '$.actualPublicApi');
   const fingerprint = await contractFingerprint(root);
   requireTrue(config.contractFingerprint === fingerprint, 'Evidence contract fingerprint is stale');
   const snapshot = await readRef(config.sourceSnapshot);

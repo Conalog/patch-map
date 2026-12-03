@@ -10,13 +10,17 @@ import { parseVersion, pubspecField } from './release-metadata.mjs';
 const require = createRequire(new URL('../../verification/package.json', import.meta.url));
 import { createReleaseManifest, localCommitChanges, runIndependentReleases } from './release-planner.mjs';
 const { setLogger } = require('release-please/build/src/util/logger.js');
-const { DuplicateReleaseError } = require('release-please/build/src/errors/index.js');
+const { DuplicateReleaseError, FileNotFoundError } = require('release-please/build/src/errors/index.js');
 const quiet = Object.fromEntries(['info', 'warn', 'error', 'debug', 'trace'].map((level) => [level, () => {}]));
 setLogger(quiet);
 
 const root = new URL('../../', import.meta.url);
 const config = JSON.parse(readFileSync(new URL('release-please-config.json', root), 'utf8'));
+const catalogPath = 'verification/assets/catalog.mjs';
+const preparePath = 'verification/assets/prepare.mjs';
+const catalog = readFileSync(new URL(catalogPath, root), 'utf8');
 const npmPath = 'packages/javascript';
+const npmLockPath = `${npmPath}/package-lock.json`;
 const dartPath = 'packages/flutter';
 const dartExampleLock = `${dartPath}/example/pubspec.lock`;
 const npmSha = '6986c632a47d3443ff17903c416291dfe4120340';
@@ -27,13 +31,16 @@ const commit = (message, files, sha = 'c'.repeat(40)) => ({ message, files, sha 
 // run against an in-memory GitHub boundary. No network or repository writes occur.
 // Package artifacts model this fixture's release history, never the checkout's
 // pending release PR. Repository configuration remains the wiring under test.
-async function fixture(changes, { dartReleased = false, jsReleased = false, missingLegacy = false, wrongLegacy = false, missingBoundary = false, betweenReleases = [], historical = [], packagePath, lockHistory = {}, staleBase = false, commitFilePages = {} } = {}) {
+async function fixture(changes, { dartReleased = false, jsReleased = false, missingLegacy = false, wrongLegacy = false, missingBoundary = false, betweenReleases = [], historical = [], packagePath, lockHistory = {}, catalogHistory = {}, staleBase = false, commitFilePages = {} } = {}) {
   const versions = { [npmPath]: jsReleased ? '1.0.0-alpha.10' : '1.0.0-alpha.9' };
   if (dartReleased) versions[dartPath] = '1.0.0-alpha.1';
+  const npmLock = JSON.parse(readFileSync(new URL(npmLockPath, root), 'utf8'));
+  npmLock.version = npmLock.packages[''].version = versions[npmPath];
   const files = {
     'release-please-config.json': JSON.stringify(config),
     '.release-please-manifest.json': JSON.stringify(versions),
     [`${npmPath}/package.json`]: JSON.stringify({ name: '@conalog/patch-map', version: versions[npmPath] }),
+    [npmLockPath]: JSON.stringify(npmLock),
     [`${dartPath}/pubspec.yaml`]: 'name: conalog_patch_map\nversion: 1.0.0-alpha.1\n# Enable publication only after the first functional release is qualified.\npublish_to: none\n',
     [dartExampleLock]: 'packages:\n  conalog_patch_map:\n    dependency: "direct main"\n    description:\n      path: ".."\n      relative: true\n    source: path\n    version: "1.0.0-alpha.1"\n',
     [`${npmPath}/CHANGELOG.md`]: `# Changelog\n\n## ${versions[npmPath]}\n\n- Previous npm release.\n`,
@@ -91,6 +98,10 @@ async function fixture(changes, { dartReleased = false, jsReleased = false, miss
       return new Map(updates.filter(({ path }) => typeof updated[path] === 'string').map(({ path }) => [path, { content: updated[path] }]));
     },
     async getFileContentsOnBranch(path, ref) {
+      if (path === catalogPath && Object.hasOwn(catalogHistory, ref)) {
+        if (catalogHistory[ref] === undefined) throw new FileNotFoundError(path);
+        return { parsedContent: catalogHistory[ref] };
+      }
       const pr = openPullRequests.find((pr) => pr.fixtureHeadSha === ref || pr.headBranchName === ref);
       if (pr) {
         pr.baseFiles ??= structuredClone(files);
@@ -200,11 +211,10 @@ test('a real merge uses the first parent without pulling in the other parent’s
   assert.match(candidateFor(candidates, dartPath).body.toString(), /move Dart content/u);
 });
 
-test('shared-only assets and preparation fixes produce both release candidates once', async () => {
+test('shared package assets produce both release candidates once', async () => {
   for (const files of [
-    ['shared/assets/icons/object.svg'], ['shared/assets/fonts/FiraCode-VF.woff2'],
-    ['shared/assets/fonts/LICENSE.txt'], ['verification/assets/prepare.mjs'],
-    ['shared/assets/icons/object.svg', `${npmPath}/src/index.ts`, `${dartPath}/pubspec.yaml`],
+    ['shared/assets/fonts/FiraCode-VF.woff2'], ['shared/assets/fonts/LICENSE.txt'],
+    ['shared/assets/fonts/LICENSE.txt', `${npmPath}/src/index.ts`, `${dartPath}/pubspec.yaml`],
   ]) {
     const { manifest } = await fixture([commit('fix: repair shared assets', files)]);
     const candidates = await manifest.buildPullRequests();
@@ -215,13 +225,58 @@ test('shared-only assets and preparation fixes produce both release candidates o
   }
 });
 
-test('native font derivation changes release only Dart', async () => {
-  const { manifest } = await fixture([commit('fix: repair native font', [
-    'shared/assets/fonts/FiraCode-VF.ttf', 'shared/assets/fonts/provenance.json',
-  ])], { dartReleased: true, jsReleased: true });
+test('Flutter release planning ignores JavaScript-only asset catalog and preparation changes in a squash', async () => {
+  const sha = 'a'.repeat(40);
+  const original = catalog
+    .replace('targets: { flutter:', 'targets: { javascript: null, flutter:')
+    .replace("  ...['cloud-alert', 'inverter-frame'].map((name) => ({ name: `icons/${name}.svg`, targets: {} })),\n", '');
+  assert.notEqual(original, catalog);
+  const state = await fixture([commit('feat: rebuild the JavaScript viewer', [
+    `${npmPath}/package.json`, catalogPath, preparePath,
+    'shared/assets/icons/cloud-alert.svg', 'shared/assets/icons/inverter-frame.svg', 'conformance/README.md',
+  ], sha)], { dartReleased: true, jsReleased: true, catalogHistory: { [sha]: catalog, [`${sha}-parent`]: original } });
+  const manifestPath = `${npmPath}/package.json`;
+  state.files[manifestPath] = JSON.stringify({ ...JSON.parse(state.files[manifestPath]), private: true });
+  await runIndependentReleases(state.github);
+  assert.deepEqual(state.calls, []);
+});
+
+test('adding the catalog or moving a Flutter asset output still plans a Dart release', async () => {
+  const sha = 'a'.repeat(40);
+  const moved = catalog.replace('/assets/fonts/LICENSE.txt`', '/assets/fonts/Fira-LICENSE.txt`');
+  assert.notEqual(moved, catalog);
+  for (const before of [undefined, catalog]) {
+    const { manifest } = await fixture([commit('fix: update Flutter asset output', [catalogPath], sha)], {
+      dartReleased: true, jsReleased: true, packagePath: dartPath,
+      catalogHistory: { [sha]: moved, [`${sha}-parent`]: before },
+    });
+    const candidates = await manifest.buildPullRequests();
+    assert.equal(candidates.length, 1);
+    assert.match(candidateFor(candidates, dartPath).body.toString(), /update Flutter asset output/u);
+  }
+});
+
+test('a preparation-only change preserves npm release ownership', async () => {
+  const { manifest } = await fixture([commit('fix: improve shared asset preparation', [preparePath])], {
+    dartReleased: true, jsReleased: true,
+  });
   const candidates = await manifest.buildPullRequests();
   assert.equal(candidates.length, 1);
-  assert.equal(candidateFor(candidates, dartPath).version.toString(), '1.0.0-alpha.2');
+  assert.match(candidateFor(candidates, npmPath).body.toString(), /improve shared asset preparation/u);
+});
+
+test('bundled SVG and native font derivation changes release only Dart', async () => {
+  for (const files of [
+    ['shared/assets/icons/object.svg'],
+    ['shared/assets/fonts/FiraCode-VF.ttf', 'shared/assets/fonts/provenance.json'],
+  ]) {
+    const { manifest } = await fixture([commit('fix: repair native assets', files)], {
+      dartReleased: true, jsReleased: true,
+    });
+    const candidates = await manifest.buildPullRequests();
+    assert.equal(candidates.length, 1, files.join(', '));
+    assert.equal(candidateFor(candidates, dartPath).version.toString(), '1.0.0-alpha.2');
+  }
 });
 
 test('repository tooling does not create package releases or consumer notes', async () => {
@@ -286,8 +341,8 @@ test('shared contracts respect the independent published release boundaries', as
 test('shared asset routing respects each independent published boundary', async () => {
   const { manifest } = await fixture([], {
     dartReleased: true, jsReleased: true,
-    betweenReleases: [commit('fix: shared change already shipped in Dart', ['shared/assets/icons/object.svg'], 'a'.repeat(40))],
-    historical: [commit('fix: shared change already shipped in both', ['shared/assets/icons/wifi.svg'], 'e'.repeat(40))],
+    betweenReleases: [commit('fix: shared change already shipped in Dart', ['shared/assets/fonts/FiraCode-VF.woff2'], 'a'.repeat(40))],
+    historical: [commit('fix: shared change already shipped in both', ['shared/assets/fonts/LICENSE.txt'], 'e'.repeat(40))],
   });
   const candidates = await manifest.buildPullRequests();
   assert.equal(candidates.length, 1);
@@ -320,7 +375,7 @@ test('initial peer release bootstrap excludes the former single-package history'
   }
 });
 
-test('npm-only release preserves legacy tag history and updates only the npm version and root lockfile', async () => {
+test('npm release preserves legacy tags and the pinned Pixi alias while updating the standalone lock', async () => {
   const { manifest, files } = await fixture([commit('fix: repair npm selection', [`${npmPath}/src/index.ts`])]);
   const candidates = await manifest.buildPullRequests();
   assert.equal(candidates.length, 1);
@@ -332,7 +387,11 @@ test('npm-only release preserves legacy tag history and updates only the npm ver
   const updated = applyUpdates(npm, files);
   assert.equal(JSON.parse(updated[`${npmPath}/package.json`]).version, '1.0.0-alpha.10');
   assert.ok(updated[`${npmPath}/CHANGELOG.md`].includes(files[`${npmPath}/CHANGELOG.md`].slice('# Changelog\n'.length).trim()));
-  assert.equal(JSON.parse(updated['package-lock.json']).packages[npmPath].version, '1.0.0-alpha.10');
+  const before = JSON.parse(files[npmLockPath]);
+  const after = JSON.parse(updated[npmLockPath]);
+  before.version = before.packages[''].version = '1.0.0-alpha.10';
+  assert.deepEqual(after, before);
+  assert.equal(updated['package-lock.json'], files['package-lock.json']);
   assert.equal(updated[`${dartPath}/pubspec.yaml`], files[`${dartPath}/pubspec.yaml`]);
   assert.deepEqual(JSON.parse(updated['.release-please-manifest.json']), { [npmPath]: '1.0.0-alpha.10' });
 });
@@ -398,8 +457,9 @@ test('shared feature produces two independently mergeable PRs and correctly name
   const npm = candidateFor(candidates, npmPath);
   const dart = candidateFor(candidates, dartPath);
   assert.notEqual(npm.headRefName, dart.headRefName);
-  assert.ok(npm.updates.some(({ path }) => path === 'package-lock.json'));
-  assert.ok(!dart.updates.some(({ path }) => path === 'package-lock.json'));
+  assert.ok(npm.updates.some(({ path }) => path === npmLockPath));
+  assert.ok(!npm.updates.some(({ path }) => path === 'package-lock.json'));
+  assert.ok(!dart.updates.some(({ path }) => path === npmLockPath || path === 'package-lock.json'));
   const npmThenDart = applyUpdates(dart, applyUpdates(npm, state.files));
   const dartThenNpm = applyUpdates(npm, applyUpdates(dart, state.files));
   assert.deepEqual(JSON.parse(npmThenDart['.release-please-manifest.json']), {
@@ -548,6 +608,39 @@ test('immutable lock-only JS dependency patches release JS while private tooling
   await assert.rejects(invalid.manifest.buildPullRequests(), /Invalid workspace lock/);
 });
 
+test('a verifier-only root lock stays outside npm history after the workspace split', async () => {
+  const before = JSON.parse(readFileSync(new URL('package-lock.json', root), 'utf8'));
+  assert.equal(Object.hasOwn(before.packages, npmPath), false);
+  const after = structuredClone(before);
+  after.packages.verification.devDependencies.eslint = '10.8.0';
+  const sha = 'f'.repeat(40);
+  const options = { lockHistory: { [sha]: after, [`${sha}-parent`]: before } };
+  const rootOnly = await fixture([commit('deps: patch verifier', ['package-lock.json'], sha)], options);
+  assert.deepEqual(await rootOnly.manifest.buildPullRequests(), []);
+
+  const standalone = await fixture([commit('deps: patch npm dependency', [`${npmPath}/package-lock.json`])]);
+  const candidates = await standalone.manifest.buildPullRequests();
+  assert.equal(candidates.length, 1);
+  assert.ok(candidateFor(candidates, npmPath));
+});
+
+test('the private JavaScript manifest skips npm planning and permits a Dart release PR', async () => {
+  const state = await fixture([
+    commit('deps: patch verifier', ['package.json', 'package-lock.json'], 'f'.repeat(40)),
+    commit('fix: update Dart runtime', [`${dartPath}/lib/conalog_patch_map.dart`]),
+  ], { missingLegacy: true, lockHistory: { ['f'.repeat(40)]: {} } });
+  const manifestPath = `${npmPath}/package.json`;
+  state.files[manifestPath] = JSON.stringify({ ...JSON.parse(state.files[manifestPath]), private: true });
+  const created = [];
+  state.github.createPullRequest = async (candidate) => {
+    created.push(candidate.title.toString());
+    return { number: 247 };
+  };
+  await runIndependentReleases(state.github);
+  assert.equal(created.length, 1);
+  assert.match(created[0], /^chore: release +dart 1\.0\.0-alpha\.1$/u);
+});
+
 test('pending peer tags do not block scoped planning, but the selected runtime remains guarded', async () => {
   const state = await fixture([commit('feat: add peer feature', [`${npmPath}/src/index.ts`, `${dartPath}/lib/conalog_patch_map.dart`])]);
   const candidates = await state.manifest.buildPullRequests();
@@ -673,7 +766,8 @@ test('both actual Git merge orders regenerate the remaining PR on the peer base 
     const manifest = JSON.parse(refreshedFiles['.release-please-manifest.json']);
     assert.equal(manifest[npmPath], '1.0.0-alpha.10');
     assert.equal(manifest[dartPath], '1.0.0-alpha.1');
-    assert.equal(JSON.parse(refreshedFiles['package-lock.json']).packages[npmPath].version, '1.0.0-alpha.10');
+    assert.equal(JSON.parse(refreshedFiles[npmLockPath]).packages[''].version, '1.0.0-alpha.10');
+    assert.equal(refreshedFiles['package-lock.json'], original['package-lock.json']);
     git('checkout', '-q', '--detach', firstHead);
     const repairedHead = save(refreshedFiles);
     assert.doesNotThrow(() => git('merge-tree', '--write-tree', firstHead, repairedHead));

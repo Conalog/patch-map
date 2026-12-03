@@ -1,23 +1,21 @@
 # Independent npm and Dart releases
 
-This page owns version planning, tags, registry publication, external setup and
-retries for the two peer packages. Flutter SDK and native host setup belong to
-the [development environment](flutter-package.md). Consumer support belongs to
-each package's public documentation; release automation does not qualify it.
+For Flutter setup, see the [development environment](flutter-package.md).
 
 ## Independent release contract
 
 | Owner | Registry/version source | Tag / release PR |
 | --- | --- | --- |
-| `packages/javascript` | npm `@conalog/patch-map` / [package.json](../../packages/javascript/package.json) | `js-v<version>` / `chore: release js <version>` |
+| `packages/javascript` | npm `@conalog/patch-map` / release-branch manifest | `js-v<version>` / `chore: release js <version>` |
 | `packages/flutter` | pub.dev `conalog_patch_map` / [pubspec.yaml](../../packages/flutter/pubspec.yaml) | `dart-v<version>` / `chore: release dart <version>` |
 
 `release-please.yaml` runs on `release/1.0` pushes and plans separate PRs, tags and GitHub Releases.
 The [npm publishing workflow](../../.github/workflows/publish.yaml) pins Node 24 with its bundled npm CLI for Trusted Publishing.
+The npm release PR bumps the [SDK](../../packages/javascript/docs/README.md) manifest and standalone lockfile. The tag workflow audits and tests one tarball before publishing it.
 CI, release planning and Dart publishing read the exact Node 22 version from [`.nvmrc`](../../.nvmrc). Keep historical `v*` releases; the pinned planner uses npm's actual v1.0.0-alpha.9 boundary until its first prefixed
 release. Dart-only releases leave npm and the root lock version unchanged. Dart starts at alpha.1; its manifest entry appears in the first release PR, not
-before planning. Release histories live in the package-local [JavaScript changelog](../../packages/javascript/CHANGELOG.md)
-and [Flutter changelog](../../packages/flutter/CHANGELOG.md); preserve their historical release links.
+before planning. Preserve the historical JavaScript changelog in Git and the
+[Flutter changelog](../../packages/flutter/CHANGELOG.md), including release links.
 
 The planner writes Dart's exact version into `pubspec.yaml` and the example's
 path dependency lock while preserving other YAML bytes. Package versions do not
@@ -29,9 +27,12 @@ both implementations and the intended pair before releasing shared behavior. Cha
 stable to `latest`, rejecting backward movement; pub.dev has no dist-tags.
 
 [Shared asset changes](shared-assets.md) are routed into the consuming package
-histories before their independent release boundaries are applied. SVG, WOFF2,
-license and preparation changes affect both; native TTF/provenance-only changes
-affect Dart. Generated package-local copies are not release-planning inputs.
+histories before their independent release boundaries are applied. WOFF2 and
+its license affect both packages. Bundled Flutter SVGs, native TTF and its
+provenance affect Dart. A catalog change affects Dart when it changes Flutter's
+source-to-output mapping. The planner compares the catalog at the commit and
+its first parent. Preparation code still runs through Flutter CI because it
+copies and validates those declared inputs.
 
 Dart publishing requires tag/package/manifest identity, branch ancestry, verified artifact bytes and executed Android/iOS renderer qualification. The shared
 conformance gate continues to reject full JS/Dart parity at the foundation stage. Private packages with `publish_to: none` cannot publish.
@@ -47,10 +48,9 @@ Repository automation and validation do not assign release ownership:
 engineering guidance do not create consumer release notes by themselves. A JS
 feature that also changes the root lockfile remains JS-only. A tooling-only fix
 does not create a package release or change consumer notes.
-Immutable root lock changes in the JS build/runtime dependency closure feed JS
-notes; private verifier-only changes do not. Unresolvable lock ownership fails
-JS planning explicitly, without blocking Dart. Only the existing `feat`, `fix`, `perf` and `deps` release rules create notes for
-affected packages; `ci`, `docs`, `test` and `chore` remain maintenance.
+The standalone JavaScript lock and historical root JS dependency closure feed npm notes.
+Verifier-only lock changes have no release ownership. Unresolvable ownership fails npm planning
+independently. Only `feat`, `fix`, `perf` and `deps` create release notes.
 
 Release planning ownership and PR CI gate selection are separate decisions.
 Tooling, dependency and workflow changes retain the validation required by
@@ -58,11 +58,9 @@ Tooling, dependency and workflow changes retain the validation required by
 A Dart release PR still runs its own required native checks; unrelated JS work
 must not add a Dart note or cause a needless update of that PR.
 
-The initial peer-release bootstrap starts immediately after the last
-single-package npm release, `v1.0.0-alpha.9`. This includes the peer-package
-foundation and later common changes without presenting historical npm-only
-features as Dart additions. Once published, each package uses its own release
-boundary; the bootstrap does not replace either package's release history.
+Peer-release bootstrap starts after `v1.0.0-alpha.9`, including the foundation and
+later common changes. Historical npm-only features are not Dart additions. After
+publication each package uses its own boundary and preserves its release history.
 
 ## External setup and first Dart publication
 

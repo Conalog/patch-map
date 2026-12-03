@@ -1,7 +1,7 @@
 # Shared behavior targets
 
 This directory owns language-neutral inputs and required behavior targets.
-Current JavaScript declaration identities are recorded in `public-api.json`.
+The preserved Pixi declaration identities are recorded in `public-api.json`.
 The [JavaScript API docs](../packages/javascript/docs/README.md) remain the current
 JavaScript meaning authority; these targets do not establish Flutter support.
 
@@ -19,6 +19,14 @@ node --test verification/conformance/*.test.mjs
 node verification/conformance/compare.mjs npm.json dart.json
 node verification/conformance/qualify.mjs collected-evidence.json
 ```
+
+The inventory command prints the current Three.js declarations from the typed
+package exports. This listing is separate from the preserved Pixi inventory and
+its Dart bindings. To verify those historical identities, run
+`node verification/conformance/inventory.mjs --legacy-root /path/to/pixi-checkout`
+against their original source checkout. `--write` requires that explicit checkout.
+The evidence collector continues to require the Pixi declarations for its
+historical comparison contract.
 
 The comparator accepts exact matching finite observations. Qualification requires
 every semantic/API assertion, exact installed artifact identities and both native

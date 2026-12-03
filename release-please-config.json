@@ -43,12 +43,6 @@
       "versioning": "prerelease"
     }
   },
-  "plugins": [
-    {
-      "merge": false,
-      "type": "node-workspace"
-    }
-  ],
   "pull-request-title-pattern": "chore: release ${component} ${version}",
   "separate-pull-requests": true
 }
