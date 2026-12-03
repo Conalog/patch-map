@@ -100,6 +100,12 @@ export function prepareBenchmarkScene(fixture, mode, {fitPanelLabels = false} = 
   return {panelIds, usesBar, usesText, initial, formatText};
 }
 
+export function initializeBenchmarkScene(viewer, fixture, {initial}) {
+  requireFixture(fixture);
+  viewer.objects.updateMany(fixture.initial);
+  viewer.objects.updateMany(initial);
+}
+
 export function decodeBenchmarkInputs(updates, {panelIds, usesBar, usesText, formatText}) {
   const changes = [];
   for (let offset = 0; offset < updates.length; offset += 2) {

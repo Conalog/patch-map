@@ -1,6 +1,6 @@
 import {createDiagnosticViewer} from '../src/diagnostics.mjs';
 import {createStructure} from '../src/headless.mjs';
-import {decodeBenchmarkInputs, duplicateScene, prepareBenchmarkScene} from '../tools/benchmark-scene.mjs';
+import {decodeBenchmarkInputs, duplicateScene, initializeBenchmarkScene, prepareBenchmarkScene} from '../tools/benchmark-scene.mjs';
 
 const byId = id => document.getElementById(id);
 const settings = byId('settings');
@@ -194,7 +194,7 @@ async function mount(start, {allPanels = false} = {}) {
         ...fixture.document, backend,
         pixelRatio: protocol.dpr, onFrame: recordFrame,
       });
-      viewer.objects.updateMany(data.initial);
+      initializeBenchmarkScene(viewer, fixture, data);
       setCamera(viewer, camera.x, camera.y, camera.zoom);
       await viewer.ready;
     }

@@ -7,7 +7,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import test from 'node:test';
 import {createDocumentCore} from '../src/core.mjs';
-import {decodeBenchmarkInputs,duplicateScene,prepareBenchmarkScene} from '../tools/benchmark-scene.mjs';
+import {decodeBenchmarkInputs,duplicateScene,initializeBenchmarkScene,prepareBenchmarkScene} from '../tools/benchmark-scene.mjs';
 import {convertKuchinashiV1} from '../tools/kuchinashi-v1.mjs';
 import {adaptV1ToAlpha} from '../examples/benchmark-alpha.mjs';
 import {layout} from '../src/element-geometry.mjs';
@@ -98,6 +98,35 @@ test('benchmark helpers reject the removed PoC fixture and fill external inputs 
     {objectId:'G.0.0',elements:{update: [{id:'bar',visible:false,frame:{heightFraction:.5}}]}},
     {objectId:'G.1.2',elements:{update: [{id:'bar',visible:false,frame:{heightFraction:.5}}]}},
   ]);
+});
+
+test('benchmark startup applies external patches once before normalizing workload fields', () => {
+  for (const color of ['#ff0000','#00ff00']) for (const mode of ['bar','text']) {
+    const fixture=storedFixture();
+    fixture.initial=[{objectId:'G.0.0',elements:{
+      add:[{id:'external',kind:'rect',fill:color}],
+      update:[{id:'bar',fill:color,visible:false,frame:{heightFraction:.8}}],
+    }}];
+    const original=structuredClone(fixture.initial);
+    const data=prepareBenchmarkScene(fixture,mode);
+    const core=createDocumentCore(fixture.document);
+    try {
+      initializeBenchmarkScene(core,fixture,data);
+      const {bar,external}=core.elementValues('G.0.0');
+      assert.equal(external.fill,color);
+      assert.equal(bar.fill,color);
+      assert.equal(bar.visible,mode==='bar');
+      assert.equal(bar.frame.heightFraction,.5);
+      assert.deepEqual(fixture.initial,original);
+      assert.equal(core.elementValues('G.1.2').bar.fill,'#123456');
+    } finally {core.dispose();}
+  }
+  const fixture=storedFixture();
+  fixture.initial=[{objectId:'missing',visible:false}];
+  const data=prepareBenchmarkScene(fixture,'bar');
+  const core=createDocumentCore(fixture.document);
+  try {assert.throws(()=>initializeBenchmarkScene(core,fixture,data),/UNKNOWN_OBJECT/);}
+  finally {core.dispose();}
 });
 
 test('published alpha comparison adapts the same v1 occupancy, style, IDs and doubled references', () => {

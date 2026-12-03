@@ -37,8 +37,9 @@ if (identity.root !== await realpath(new URL('..', import.meta.url))) throw new 
 async function measure(page, fixture, mode) {
   const running = page.evaluate(async ({fixture, mode, protocol, requestedBackend, diagnostic}) => {
     const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
-    const {prepareBenchmarkScene} = await import('/tools/benchmark-scene.mjs');
-    const {panelIds, usesBar, usesText, initial} = prepareBenchmarkScene(fixture, mode);
+    const {initializeBenchmarkScene, prepareBenchmarkScene} = await import('/tools/benchmark-scene.mjs');
+    const data = prepareBenchmarkScene(fixture, mode);
+    const {panelIds, usesBar, usesText} = data;
     const workload = mode === 'full' ? protocol.full : protocol.normal;
     const host = document.createElement('div');
     host.style.cssText = `position:absolute;left:0;top:0;width:${protocol.width}px;height:${protocol.height}px`;
@@ -154,7 +155,7 @@ async function measure(page, fixture, mode) {
     }
 
     function delay(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
-    viewer.objects.updateMany(initial);
+    initializeBenchmarkScene(viewer, fixture, data);
     cameraAt(0);
     await viewer.ready;
     viewer.diagnostics.canvas.addEventListener('webglcontextlost', () => { contextLost = true; }, {once: true});

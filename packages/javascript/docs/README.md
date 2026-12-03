@@ -852,6 +852,7 @@ node tools/benchmark-viewer.mjs --protocol tools/benchmark-protocol.json \
 
 Run the local server for the browser and benchmark commands. Results are written under
 `artifacts/benchmark/`. Omit the case and factor filters for the full matrix.
+`--initial` applies external object patches before the workload prepares its bar heights and visibility.
 The 기준 도면 fixture converter assigns the operational rectangle on each
 panel the `bar` ID used by the benchmark. A custom benchmark fixture should
 provide a `bar` element on each panel.
