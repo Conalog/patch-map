@@ -79,6 +79,31 @@ try {
       }
     }
 
+    const startupPage=await pageFor();
+    try {
+      const result=await startupPage.evaluate(async backend=>{
+        const {createDiagnosticViewer}=await import('/src/diagnostics.mjs');
+        const viewer=createDiagnosticViewer(document.getElementById('host'),{
+          backend,pixelRatio:1,camera:{animate:false},
+          structure:[{kind:'object',id:'panel',placement:{x:90,y:0},bounds:{width:20,height:20}}],
+          appearance:{layoutView:{scene:[{ref:'panel',elements:[
+            {kind:'rect',id:'body',fill:'#123456'},
+          ]}]}},
+        });
+        try {
+          viewer.camera.focus('panel');
+          viewer.camera.panBy([20,0]);
+          viewer.camera.configure({zoomLimits:[.2,.5]});
+          await viewer.ready;
+          return {backend:viewer.diagnostics.stats.backend,pose:viewer.camera.getState()};
+        } finally {viewer.dispose();}
+      },backend);
+      assert.deepEqual(result,{backend,pose:{center:[80,10],zoom:.5,rotation:0}});
+      console.log(JSON.stringify({...result,operation:'startup-zoom-limits'}));
+    } finally {
+      await startupPage.close();
+    }
+
     const page=await pageFor();
     try {
       const result=await page.evaluate(async backend=>{

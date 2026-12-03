@@ -195,7 +195,9 @@ export function createViewport(options = {}, {bounds, request, alive, geometryPe
     if (disposed) throw new Error('DISPOSED');
   }
 
-  function clamp(zoom) { return Math.max(minZoom, Math.min(maxZoom, zoom)); }
+  function clamp(zoom, minimum = minZoom, maximum = maxZoom) {
+    return Math.max(minimum, Math.min(maximum, zoom));
+  }
   function includeZoom(zoom) {
     if (configuredLimits) return;
     minZoom = Math.min(minZoom, zoom); maxZoom = Math.max(maxZoom, zoom);
@@ -294,7 +296,7 @@ export function createViewport(options = {}, {bounds, request, alive, geometryPe
     for (const component of result) if (finite(component, 'PADDING') < 0) throw new RangeError('INVALID_PADDING');
     return result;
   }
-  function planFocus(input = {}, fit = false, view = destination()) {
+  function planFocus(input = {}, fit = false, view = destination(), zoomLimits) {
     // The filter is host code and can issue another camera command. This
     // navigation keeps one complete camera basis through measurement and apply.
     view = {...view};
@@ -308,12 +310,14 @@ export function createViewport(options = {}, {bounds, request, alive, geometryPe
     const width = finite(box.right - box.left, 'VIEWPORT_BOUNDS');
     const height = finite(box.bottom - box.top, 'VIEWPORT_BOUNDS');
     if (width < 0 || height < 0) throw new RangeError('INVALID_VIEWPORT_BOUNDS');
-    let zoom = configuredLimits ? clamp(view.zoom) : view.zoom;
+    let zoom = view.zoom;
     if (fit) {
       zoom = Math.min(Math.max(1, view.width - 2 * padX) / Math.max(1, width),
         Math.max(1, view.height - 2 * padY) / Math.max(1, height));
-      zoom = configuredLimits ? clamp(zoom) : positive(zoom, 'ZOOM');
     }
+    if (zoomLimits) zoom = clamp(zoom, ...zoomLimits);
+    else if (zoomLimits === undefined && configuredLimits) zoom = clamp(zoom);
+    else positive(zoom, 'ZOOM');
     const x = view.width / 2 - (box.left / 2 + box.right / 2) * zoom;
     const y = view.height / 2 - (box.top / 2 + box.bottom / 2) * zoom;
     finite(x, 'VIEWPORT'); finite(y, 'VIEWPORT');
@@ -334,6 +338,7 @@ export function createViewport(options = {}, {bounds, request, alive, geometryPe
     const basis = {...destination()};
     const next = planFocus(measuredInput, fit, basis);
     if (!next) return {status: 'empty', changed: false};
+    const zoomLimits = geometryPending && configuredLimits ? [minZoom, maxZoom] : null;
     const {changed} = launch(next, enabled, {fit});
     // Explicit navigation establishes an absolute center even if its current
     // 1×1 placeholder projection happens to be identical to the default view.
@@ -342,7 +347,7 @@ export function createViewport(options = {}, {bounds, request, alive, geometryPe
     firstRawBasis = null;
     if (fit) includeZoom(next.zoom);
     if (fit && !sized) deferredFit = measuredInput;
-    if (geometryPending) startupNavigation = {input: measuredInput, fit, basis, pose: next};
+    if (geometryPending) startupNavigation = {input: measuredInput, fit, basis, pose: next, zoomLimits};
     return {status: 'applied', changed};
   }
   function setRotation(angle, input) {
@@ -521,10 +526,13 @@ export function createViewport(options = {}, {bounds, request, alive, geometryPe
       const navigation = startupNavigation;
       startupNavigation = null;
       if (!navigation) return;
-      const next = planFocus(navigation.input, navigation.fit, navigation.basis);
-      if (!next) return;
-      const before = center(navigation.pose), after = center(next);
-      const scale = navigation.pose.zoom / next.zoom;
+      // Measure the geometry change under the zoom policy that accepted this
+      // navigation. Subsequent commands already applied any newer limits.
+      const {input, fit, basis, pose, zoomLimits} = navigation;
+      const next = planFocus(input, fit, basis, zoomLimits);
+      if (!next || (next.x === pose.x && next.y === pose.y && next.zoom === pose.zoom)) return;
+      const before = center(pose), after = center(next);
+      const scale = pose.zoom / next.zoom;
       const rebase = view => {
         const point = center(view);
         const zoom = configuredLimits ? clamp(view.zoom / scale) : view.zoom / scale;

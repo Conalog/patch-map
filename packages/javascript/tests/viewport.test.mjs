@@ -234,6 +234,35 @@ test('startup focus remeasures prepared text geometry and retains relative camer
   assert.equal(filterCalls,1);
 });
 
+test('startup focus keeps a later pan and zoom-limit change when geometry is unchanged', t => {
+  const {model, camera, publish} = fixture(t, {},
+    {left:90,top:0,right:110,bottom:20}, true);
+  camera.focus('label');
+  camera.panBy([20,0]);
+  camera.configure({zoomLimits:[.2,.5]});
+  model.geometryReady();
+  model.resize(320,200);
+  publish();
+  assert.deepEqual(camera.getState(), {center:[80,10],zoom:.5,rotation:0});
+});
+
+test('startup fit corrects measured geometry using the original zoom policy', t => {
+  let width = 200;
+  const {model, camera, publish} = fixture(t, {},
+    () => ({left:0,top:0,right:width,bottom:20}), true);
+  camera.fit('label');
+  camera.panBy([.1,0]);
+  camera.configure({zoomLimits:[.002,.003]});
+  width = 100;
+  model.geometryReady();
+  model.resize(320,200);
+  publish();
+  const {center,zoom} = camera.getState();
+  close(center[0],40);
+  close(center[1],10);
+  close(zoom,.003);
+});
+
 test('an absolute startup camera state overrides a pending text geometry correction', t => {
   let width = 200;
   const {model, camera, publish} = fixture(t, {initialCamera},
