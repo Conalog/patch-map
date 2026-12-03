@@ -78,10 +78,21 @@ test('Flutter verification and native hosts can run independently while the aggr
 const readWorkflow = (name) => parse(readFileSync(new URL(`../.github/workflows/${name}.yaml`, import.meta.url), 'utf8'));
 const commands = (job) => (job.steps ?? []).flatMap((step) => (step.run ?? '').trim().split('\n'));
 
-test('PR and npm release browser checks use Ubuntu 24.04', () => {
+test('PR and npm release verify the standalone tarball in Chrome on Ubuntu 24.04', () => {
   assert.equal(workflow.jobs.gate['runs-on'], 'ubuntu-24.04');
   assert.ok(commands(workflow.jobs.gate).includes('npx --no-install playwright-core install --with-deps chrome'));
-  assert.equal(readWorkflow('publish').jobs['packed-consumer']['runs-on'], 'ubuntu-24.04');
+  const { jobs } = readWorkflow('publish');
+  const release = jobs['packed-consumer'];
+  assert.equal(release['runs-on'], 'ubuntu-24.04');
+  assert.equal(release.defaults.run['working-directory'], 'packages/javascript');
+  assert.ok(commands(release).includes('npx --no-install playwright-core install --with-deps chrome'));
+  const build = release.steps.find(({ id }) => id === 'package').run;
+  const pack = build.indexOf('npm run pack:local');
+  const verify = build.indexOf('PATCH_MAP_PACKAGE_TARBALL="$artifact_path" npm run test:package');
+  assert.ok(pack >= 0 && verify > pack);
+  assert.ok(build.includes('echo "sha256=$artifact_sha256" >> "$GITHUB_OUTPUT"'));
+  assert.equal(jobs.publish.steps.find(({ id }) => id === 'artifact').env.EXPECTED_SHA256,
+    '${{ needs.packed-consumer.outputs.package-sha256 }}');
 });
 
 test('iOS release qualification starts simulator boot before toolchain setup and waits before testing', () => {
@@ -210,7 +221,7 @@ test('Dart artifact jobs install only verifier dependencies and preserve publica
 });
 
 
-test('readiness CLI accepts repository and Dart checks while blocking private npm publication', () => {
+test('readiness CLI accepts all workflow scopes for the standalone releases', () => {
   for (const owner of [workflow, readWorkflow('publish'), readWorkflow('qualify-dart'), readWorkflow('release-please')]) {
     for (const job of Object.values(owner.jobs)) {
       for (const command of commands(job)) {
@@ -220,8 +231,7 @@ test('readiness CLI accepts repository and Dart checks while blocking private np
         const run = () => execFileSync(process.execPath, argv, {
           cwd: fileURLToPath(new URL('../', import.meta.url)), encoding: 'utf8', stdio: 'pipe',
         });
-        if (argv.at(-1) === 'js') assert.throws(run, /private JavaScript rebuild/u);
-        else assert.equal(run(), 'true');
+        assert.equal(run(), 'true');
       }
     }
   }

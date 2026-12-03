@@ -4,7 +4,7 @@
 and native-font provenance. JavaScript and Flutter publication artifacts include
 their packaged resources and run without the repository or its preparation tools.
 
-The private Three.js tarball bundles the WOFF2 bytes and their SIL Open Font
+The Three.js tarball bundles the WOFF2 bytes and their SIL Open Font
 License. The JavaScript converter maps standard PlantMap image aliases to
 file-service URLs. The original cloud alert and inverter frame SVGs are kept
 in the shared source directory.

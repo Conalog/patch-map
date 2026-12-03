@@ -1,9 +1,6 @@
 # Independent npm and Dart releases
 
-This page owns version planning, publication, setup and retries. Flutter setup belongs to the
-[development environment](flutter-package.md); package docs own consumer support. Automation does not qualify runtime behavior.
-
-Automatic npm planning pauses while the [JavaScript rebuild](../../packages/javascript/docs/README.md) is private.
+For Flutter setup, see the [development environment](flutter-package.md).
 
 ## Independent release contract
 
@@ -14,6 +11,7 @@ Automatic npm planning pauses while the [JavaScript rebuild](../../packages/java
 
 `release-please.yaml` runs on `release/1.0` pushes and plans separate PRs, tags and GitHub Releases.
 The [npm publishing workflow](../../.github/workflows/publish.yaml) pins Node 24 with its bundled npm CLI for Trusted Publishing.
+The npm release PR bumps the [SDK](../../packages/javascript/docs/README.md) manifest and standalone lockfile. The tag workflow audits and tests one tarball before publishing it.
 CI, release planning and Dart publishing read the exact Node 22 version from [`.nvmrc`](../../.nvmrc). Keep historical `v*` releases; the pinned planner uses npm's actual v1.0.0-alpha.9 boundary until its first prefixed
 release. Dart-only releases leave npm and the root lock version unchanged. Dart starts at alpha.1; its manifest entry appears in the first release PR, not
 before planning. Preserve the historical JavaScript changelog in Git and the

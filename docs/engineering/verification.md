@@ -40,8 +40,8 @@ memory or benchmark budgets. Those checks follow the rebuild implementation plan
 
 Repository readiness checks the private verifier workspace and retained Dart
 commands. Dart release readiness remains independent of JavaScript metadata.
-The private JavaScript rebuild fails npm release readiness; passing PR CI does
-not authorize registry publication. The removed alpha API inventory and root
+The npm tag workflow tests and audits the exact tarball before publishing it.
+The removed alpha API inventory and root
 `js:*` commands are not PR gates. Retained release tooling tests still run against
 their historical inputs. See [release operations](releases.md).
 
@@ -80,8 +80,7 @@ their historical inputs. See [release operations](releases.md).
   dependency waiting on successful runs, but host builds may consume runner time
   even when Flutter verification fails.
 - Routers link to one owner instead of copying contracts.
-- For the private JavaScript rebuild, run `npm run test:package` in
+- For the JavaScript SDK, run `npm run test:package` in
   `packages/javascript/` to check the installed ESM tarball and declarations.
-  Release qualification remains pending.
 - Tests, source, engineering docs, performance tooling, verification code, and
   generated artifacts must not enter the published tarball.

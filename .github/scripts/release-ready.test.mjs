@@ -19,8 +19,7 @@ async function withInputs(check) {
     const inputs = Object.fromEntries(await Promise.all(paths.map(async (path) => [
       path, JSON.parse(await readFile(resolve(root, path), 'utf8')),
     ])));
-    // Release witnesses own a publishable candidate. The checkout's private
-    // rebuild must stay blocked and its version can move independently.
+    // Keep fixture versions aligned with the version on the release branch.
     const version = inputs['.release-please-manifest.json']['packages/javascript'];
     inputs['packages/javascript/package.json'] = { ...inputs['packages/javascript/package.json'], private: false, version };
     const npmLock = inputs['packages/javascript/package-lock.json'];
@@ -155,10 +154,20 @@ test('Dart renderer registry readiness is independent of full parity and rejects
 });
 
 
-test('the private rebuild keeps repository and Dart gates available while blocking npm publication', () => {
+test('the checkout is ready for the independent standalone release gates', () => {
   assert.equal(releaseReadiness('repository', root), true);
   assert.equal(releaseReadiness('dart', root), true);
-  assert.throws(() => releaseReadiness('js', root), /private JavaScript rebuild/u);
+  assert.equal(releaseReadiness('js', root), true);
+});
+
+test('a private JavaScript manifest blocks npm publication only', async () => {
+  await withInputs(async ({ inputs, write, run }) => {
+    const path = 'packages/javascript/package.json';
+    await write(path, { ...inputs[path], private: true });
+    assert.equal(run('repository'), 'true');
+    assert.equal(run('dart'), 'true');
+    assert.throws(() => run('js'), /private JavaScript package/u);
+  });
 });
 
 test('JavaScript release readiness verifies its standalone lock identity and version', async () => {

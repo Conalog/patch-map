@@ -1,14 +1,14 @@
-# Local viewer vertical slice
+# PatchMap JavaScript SDK
 
-This worktree contains the private Three.js implementation of `@conalog/patch-map@1.0.0-alpha.12`. It reads the agreed [v1 stored document](../../../docs/rebuild/STORAGE-V1.md). The registry release at the same version uses PixiJS.
-Use `createViewer` from the package root to open a view. For read-only structural queries in Node or the browser, import `createStructure` from `@conalog/patch-map/headless`. The [viewer contract](../../../docs/rebuild/VIEWER-API-PROPOSAL.md) defines the service interface. Package release qualification is pending.
+The Three.js implementation of `@conalog/patch-map` reads the agreed [v1 stored document](../../../docs/rebuild/STORAGE-V1.md). The Three.js prereleases use the npm `next` channel starting with `1.0.0-alpha.13`.
+Use `createViewer` from the package root to open a view. For read-only structural queries in Node or the browser, import `createStructure` from `@conalog/patch-map/headless`. The [viewer contract](../../../docs/rebuild/VIEWER-API-PROPOSAL.md) defines the service interface.
 
 Run `npm run pack:local` in `packages/javascript` to build the ESM entry points
-with TypeScript declarations and create a private npm tarball in
+with TypeScript declarations and create an npm tarball in
 `artifacts/packages`. To install it alongside
 an existing PatchMap version, copy the tarball into the consumer and install it
 under a separate dependency name, for example
-`npm install @conalog/patch-map-three@file:vendor/conalog-patch-map-1.0.0-alpha.12.tgz`.
+`npm install @conalog/patch-map-three@file:vendor/conalog-patch-map-1.0.0-alpha.13.tgz`.
 The tarball declares its exact Three.js dependency.
 
 The root entry exports types such as `StoredDocument`, `ViewerOptions` and
@@ -707,8 +707,7 @@ No server process is started automatically by the browser test.
 `PATCHMAP_TEST_BACKEND=webgpu`, `webgl2`, or `auto-no-webgpu` selects the test
 path. The default test path is forced WebGL2. The demo uses automatic selection.
 
-Standalone package install is intentional; root workspace/release scripts have
-not been reintroduced. Do not publish or treat historical CI as a new SDK gate.
+Run package commands in `packages/javascript/`. See [release operations](../../../docs/engineering/releases.md) for the npm tag workflow.
 
 ## Implemented local contract
 
@@ -820,8 +819,8 @@ public editor transactions, shared-definition replacement, SVG editor,
 custom font registration, asset retry policy or long-run leak
 qualification. The local tarball passes strict TypeScript checks in a fresh
 NodeNext project and a Bundler project. The same consumer runs structure and
-conversion in Node and renders in Chrome WebGL2. Registry release qualification
-is pending.
+conversion in Node and renders in Chrome WebGL2. The tag workflow runs these
+checks on the tarball submitted to npm.
 
 ## Real-map checks
 

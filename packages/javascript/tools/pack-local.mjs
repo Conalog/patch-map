@@ -32,10 +32,12 @@ try {
   const bundlePath = path => path.replace('./src/', './dist/');
   const exports = Object.fromEntries(Object.entries(pkg.exports).map(([key, entry]) =>
     [key, typeof entry === 'string' ? bundlePath(entry) : {...entry, default: bundlePath(entry.default)}]));
-  const manifest = {name: pkg.name, version: pkg.version, private: true, type: pkg.type,
-    exports, dependencies: pkg.dependencies, engines: pkg.engines};
+  const {name, version, description, license, repository, private: isPrivate, type, dependencies, engines} = pkg;
+  const manifest = {name, version, description, license, repository, private: isPrivate, type,
+    exports, dependencies, engines};
   await writeFile(join(staging, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
   await cp(join(root, 'types'), join(staging, 'types'), {recursive: true});
+  await copyFile(join(root, 'README.md'), join(staging, 'README.md'));
   await copyFile(join(root, '../../LICENSE'), join(staging, 'LICENSE'));
   await copyFile(join(fontDirectory, 'LICENSE.txt'), join(staging, 'FiraCode-OFL.txt'));
   await mkdir(output, {recursive: true});

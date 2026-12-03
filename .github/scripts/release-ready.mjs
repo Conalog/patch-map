@@ -31,7 +31,7 @@ export function releaseReadiness(scope = 'all', directory = process.cwd()) {
     throw new Error('workspace, package, lockfile and release versions must match');
   }
   if (config['separate-pull-requests'] !== true ||
-    config.plugins?.length !== 1 || config.plugins[0].type !== 'node-workspace' || config.plugins[0].merge !== false ||
+    config.plugins?.some(plugin => plugin.type === 'node-workspace') ||
     config.packages?.[jsPath]?.['release-type'] !== 'node' ||
     config.packages[jsPath].component !== 'js' ||
     config.packages[jsPath]['include-component-in-tag'] !== true ||
@@ -67,7 +67,7 @@ export function releaseReadiness(scope = 'all', directory = process.cwd()) {
         throw new Error('unexpected workspace or npm package identity');
       }
       if (manifest.private === true) {
-        throw new Error('private JavaScript rebuild is not release ready');
+        throw new Error('private JavaScript package is not release ready');
       }
       if (npmLock.name !== manifest.name || npmLock.version !== manifest.version ||
         npm?.name !== manifest.name || npm?.version !== manifest.version ||

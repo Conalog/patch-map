@@ -3,7 +3,7 @@ import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {cp, mkdtemp, readdir, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {join, resolve} from 'node:path';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
@@ -21,25 +21,36 @@ function run(file, args, cwd) {
 test('installed tarball resolves declarations and runs in Node and Chromium', async t => {
   const consumer = await mkdtemp(join(tmpdir(), 'patch-map-consumer-'));
   t.after(() => rm(consumer, {recursive: true, force: true}));
-  const packer = join(root, 'tools/pack-local.mjs');
-  run(process.execPath, [packer, consumer], root);
-  const archives = (await readdir(consumer)).filter(name => name.endsWith('.tgz'));
-  assert.equal(archives.length, 1);
+  const suppliedTarball = process.env.PATCH_MAP_PACKAGE_TARBALL;
+  let tarball;
+  if (suppliedTarball) {
+    tarball = resolve(suppliedTarball);
+  } else {
+    run(process.execPath, [join(root, 'tools/pack-local.mjs'), consumer], root);
+    const archives = (await readdir(consumer)).filter(name => name.endsWith('.tgz'));
+    assert.equal(archives.length, 1);
+    tarball = join(consumer, archives[0]);
+  }
 
   await writeFile(join(consumer, 'package.json'), JSON.stringify({
     name: 'patch-map-consumer', private: true, type: 'module',
   }));
-  run('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline',
-    join(consumer, archives[0])], consumer);
+  run('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline', tarball], consumer);
+  if (suppliedTarball) run('npm', ['audit', '--omit=dev', '--audit-level=low'], consumer);
   await cp(join(root, 'tests/package-consumer'), consumer, {recursive: true});
 
   const installed = join(consumer, 'node_modules/@conalog/patch-map');
-  assert.deepEqual((await readdir(installed)).sort(), ['FiraCode-OFL.txt', 'LICENSE', 'dist', 'package.json', 'types']);
+  assert.deepEqual((await readdir(installed)).sort(), ['FiraCode-OFL.txt', 'LICENSE', 'README.md', 'dist', 'package.json', 'types']);
   const fontSource = new URL('../../../shared/assets/fonts/', import.meta.url);
   assert.deepEqual(await readFile(join(installed, 'FiraCode-OFL.txt')), await readFile(new URL('LICENSE.txt', fontSource)));
   const manifest = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'));
+  const source = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
   assert.deepEqual(Object.keys(manifest.exports).sort(), ['.', './convert', './diagnostics', './headless']);
-  assert.equal(manifest.private, true);
+  assert.equal(manifest.name, source.name);
+  assert.equal(manifest.version, source.version);
+  assert.equal(manifest.license, 'MIT');
+  assert.deepEqual(manifest.repository, source.repository);
+  assert.notEqual(manifest.private, true);
   assert.equal(manifest.devDependencies, undefined);
 
   await t.test('strict NodeNext consumer without DOM types', () => {
