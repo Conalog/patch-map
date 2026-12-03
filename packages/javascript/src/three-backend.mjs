@@ -38,6 +38,16 @@ async function releaseRenderer(renderer, suppliedContext) {
   }
 }
 
+async function configureGpuCanvas(backend) {
+  backend.device.pushErrorScope('validation');
+  try {
+    backend.getContext();
+  } finally {
+    const error = await backend.device.popErrorScope();
+    if (error) throw new Error(error.message);
+  }
+}
+
 export async function openBackend(requested, capture, pixelRatio, onRuntimeFailure, signal) {
   // Multiple synchronous mount/dispose pairs must not consume live context slots.
   await Promise.resolve();
@@ -67,6 +77,7 @@ export async function openBackend(requested, capture, pixelRatio, onRuntimeFailu
   }
   let initialized = false;
   let initializationFailure;
+  let retryWebGL = false;
   function fail(code, info) {
     const error = new Error(info?.message ? `${code}: ${info.message}` : code);
     if (initialized) onRuntimeFailure(error);
@@ -91,6 +102,17 @@ export async function openBackend(requested, capture, pixelRatio, onRuntimeFailu
     const actual = renderer.backend.isWebGPUBackend ? 'webgpu'
       : renderer.backend.isWebGLBackend ? 'webgl2' : undefined;
     if (!actual || (requested !== 'auto' && requested !== actual)) throw new Error(`BACKEND_UNAVAILABLE:${requested}`);
+    if (actual === 'webgpu') {
+      try {
+        // Three creates and configures the presentation context lazily.
+        await configureGpuCanvas(renderer.backend);
+        if (initializationFailure) throw initializationFailure;
+      } catch (cause) {
+        retryWebGL = requested === 'auto';
+        throw new Error('WEBGPU_CANVAS_UNAVAILABLE', {cause});
+      }
+      signal?.throwIfAborted();
+    }
     // Pack encoded sRGB so both backends composite transparent layers like the WebGL2 reference.
     renderer.outputColorSpace = LinearSRGBColorSpace;
     renderer.setPixelRatio(pixelRatio);
@@ -99,6 +121,8 @@ export async function openBackend(requested, capture, pixelRatio, onRuntimeFailu
     return {renderer, actual, release};
   } catch (error) {
     await release().catch(() => {});
+    signal?.throwIfAborted();
+    if (retryWebGL) return openBackend('webgl2', capture, pixelRatio, onRuntimeFailure, signal);
     throw error;
   }
 }
