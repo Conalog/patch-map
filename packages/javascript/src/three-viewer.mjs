@@ -142,7 +142,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     outlineColor = new THREE.Color(NaN, NaN, NaN);
     if (typeof color === 'string') outlineColor.setStyle(color.trim());
     if (!Number.isFinite(outlineColor.r)) throw new Error('INVALID_SELECTION_OUTLINE_COLOR');
-    viewport = createViewport({initialCamera, camera: options.camera}, {bounds: core.viewBounds,
+    viewport = createViewport({initialCamera, camera: options.camera}, {bounds: core.viewBounds, geometryPending: true,
       request() { viewDirty = true; request(); },
       alive() { if (stats.disposed) throw new Error('DISPOSED'); },
     });
@@ -1254,6 +1254,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     releaseBackend = release;
     await fontReady;
     if (stats.disposed) return;
+    viewport.geometryReady();
     renderer = candidate;
     stats.backend = actual;
     if (capture && (actual === 'webgpu' || !renderer.getContext().getContextAttributes().preserveDrawingBuffer)) {

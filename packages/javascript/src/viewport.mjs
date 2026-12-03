@@ -135,7 +135,7 @@ function state(view) {
 }
 
 /** Camera commands share the viewer's pending state and frame submission loop. */
-export function createViewport(options = {}, {bounds, request, alive}) {
+export function createViewport(options = {}, {bounds, request, alive, geometryPending = false}) {
   const config = options.camera ?? {};
   if (options.camera !== undefined && (!options.camera || typeof options.camera !== 'object' || Array.isArray(options.camera))) {
     throw new TypeError('INVALID_CAMERA_OPTIONS');
@@ -181,6 +181,7 @@ export function createViewport(options = {}, {bounds, request, alive}) {
   let preserveFirstCenter = initial !== undefined;
   let firstRawBasis = null;
   let deferredFit = initial === undefined && initialCamera === undefined ? {padding: 24} : null;
+  let startupNavigation = null;
   let animation = null;
   let frameTime = null;
   let settleTimer = null;
@@ -294,16 +295,20 @@ export function createViewport(options = {}, {bounds, request, alive}) {
     return result;
   }
   function planFocus(input = {}, fit = false, view = destination()) {
+    // The filter is host code and can issue another camera command. This
+    // navigation keeps one complete camera basis through measurement and apply.
+    view = {...view};
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new TypeError('INVALID_VIEWPORT_TARGETS');
     if (input.filter !== undefined && typeof input.filter !== 'function') throw new TypeError('INVALID_VIEWPORT_FILTER');
     const [padX, padY] = padding(input.padding);
     const box = bounds(input, view.angle);
+    check();
     if (!box) return null;
     for (const key of ['left', 'top', 'right', 'bottom']) finite(box[key], 'VIEWPORT_BOUNDS');
     const width = finite(box.right - box.left, 'VIEWPORT_BOUNDS');
     const height = finite(box.bottom - box.top, 'VIEWPORT_BOUNDS');
     if (width < 0 || height < 0) throw new RangeError('INVALID_VIEWPORT_BOUNDS');
-    let zoom = view.zoom;
+    let zoom = configuredLimits ? clamp(view.zoom) : view.zoom;
     if (fit) {
       zoom = Math.min(Math.max(1, view.width - 2 * padX) / Math.max(1, width),
         Math.max(1, view.height - 2 * padY) / Math.max(1, height));
@@ -312,12 +317,22 @@ export function createViewport(options = {}, {bounds, request, alive}) {
     const x = view.width / 2 - (box.left / 2 + box.right / 2) * zoom;
     const y = view.height / 2 - (box.top / 2 + box.bottom / 2) * zoom;
     finite(x, 'VIEWPORT'); finite(y, 'VIEWPORT');
-    return {x, y, zoom};
+    return {...view, x, y, zoom};
   }
   function focus(input, fit) {
     check();
     const enabled = animationChoice(input);
-    const next = planFocus(input, fit);
+    let measuredInput = input;
+    if (geometryPending && input.filter) {
+      const decisions = new Map();
+      measuredInput = {...input, filter(candidate) {
+        if (!decisions.has(candidate.id)) decisions.set(candidate.id, input.filter(candidate));
+        return decisions.get(candidate.id);
+      }};
+    }
+    if (Array.isArray(measuredInput.targets)) measuredInput = {...measuredInput, targets: [...measuredInput.targets]};
+    const basis = {...destination()};
+    const next = planFocus(measuredInput, fit, basis);
     if (!next) return {status: 'empty', changed: false};
     const {changed} = launch(next, enabled, {fit});
     // Explicit navigation establishes an absolute center even if its current
@@ -326,7 +341,8 @@ export function createViewport(options = {}, {bounds, request, alive}) {
     preserveFirstCenter = true;
     firstRawBasis = null;
     if (fit) includeZoom(next.zoom);
-    if (fit && !sized) deferredFit = {...input};
+    if (fit && !sized) deferredFit = measuredInput;
+    if (geometryPending) startupNavigation = {input: measuredInput, fit, basis, pose: next};
     return {status: 'applied', changed};
   }
   function setRotation(angle, input) {
@@ -409,6 +425,7 @@ export function createViewport(options = {}, {bounds, request, alive}) {
       const view = destination();
       const {changed} = launch(centered(view, value.center, zoom, value.rotation), enabled);
       deferredFit = null;
+      startupNavigation = null;
       preserveFirstCenter = true;
       firstRawBasis = null;
       includeZoom(zoom);
@@ -498,6 +515,27 @@ export function createViewport(options = {}, {bounds, request, alive}) {
 
   return {
     pending, camera, onSettled,
+    geometryReady() {
+      if (!geometryPending || disposed) return;
+      geometryPending = false;
+      const navigation = startupNavigation;
+      startupNavigation = null;
+      if (!navigation) return;
+      const next = planFocus(navigation.input, navigation.fit, navigation.basis);
+      if (!next) return;
+      const before = center(navigation.pose), after = center(next);
+      const scale = navigation.pose.zoom / next.zoom;
+      const rebase = view => {
+        const point = center(view);
+        const zoom = configuredLimits ? clamp(view.zoom / scale) : view.zoom / scale;
+        return centered(view, [after[0] + (point[0] - before[0]) * scale,
+          after[1] + (point[1] - before[1]) * scale], zoom, view.angle);
+      };
+      const target = animation && {...animation.to, ...rebase(animation.to)};
+      apply(rebase(pending));
+      if (animation) animation.to = target;
+      includeZoom(pending.zoom);
+    },
     zoomRange: () => [minZoom, maxZoom],
     get wheelActivationModifier() { check(); return activationModifier; },
     dragPanBy: delta => panBy(delta, undefined, true),
@@ -545,6 +583,7 @@ export function createViewport(options = {}, {bounds, request, alive}) {
       // An explicit camera supplies an absolute screen translation, including
       // before measuring the host. Even an identical call overrides auto fit.
       deferredFit = null;
+      startupNavigation = null;
       if (!sized) preserveFirstCenter = false;
       firstRawBasis = null;
       includeZoom(zoom);
@@ -588,6 +627,8 @@ export function createViewport(options = {}, {bounds, request, alive}) {
     dispose(status = 'cancelled') {
       if (disposed) return;
       disposed = true;
+      startupNavigation = null;
+      deferredFit = null;
       clearSettle(); listeners.clear(); stopAnimation(status);
       page?.removeEventListener?.('visibilitychange', visibilityChanged);
     },

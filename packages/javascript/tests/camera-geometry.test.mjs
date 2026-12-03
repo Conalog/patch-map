@@ -19,3 +19,20 @@ test('label culling rejects the empty corners of the rotated viewport envelope',
   assert.equal(intersectsLabelWindow(rect(18,18,5),window),true);
   assert.equal(intersectsLabelWindow(rect(0,0),null),false);
 });
+
+test('label culling requires positive viewport coverage rather than boundary contact', () => {
+  const window = labelWindow({angle:0,cos:1,sin:0,width:100,height:80,x:0,y:0,zoom:1});
+  for (const box of [
+    {left:-10,right:0,top:10,bottom:20},
+    {left:100,right:110,top:10,bottom:20},
+    {left:10,right:20,top:-10,bottom:0},
+    {left:10,right:20,top:80,bottom:90},
+    {left:10,right:10,top:10,bottom:20},
+    {left:10,right:20,top:10,bottom:10},
+  ]) assert.equal(intersectsLabelWindow(box,window),false);
+  assert.equal(intersectsLabelWindow({left:99,right:110,top:10,bottom:20},window),true);
+
+  const rotated = {...window,center:{x:50,y:40},halfWidth:50,halfHeight:40,cos:1,sin:0,ac:1,as:0,
+    left:-100,right:200,top:-100,bottom:200};
+  assert.equal(intersectsLabelWindow({left:100,right:110,top:10,bottom:20},rotated),false);
+});

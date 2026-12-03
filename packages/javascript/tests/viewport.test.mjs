@@ -5,7 +5,7 @@ import {createViewport} from '../src/viewport.mjs';
 // Use the raw diagnostic camera for projection cases; pass {} to test auto fit.
 const initialCamera = {pan: {x: 20, y: 20}, zoom: 1};
 
-function fixture(t, options = {initialCamera}, box = {left: 0, top: 0, right: 100, bottom: 50}) {
+function fixture(t, options = {initialCamera}, box = {left: 0, top: 0, right: 100, bottom: 50}, geometryPending = false) {
   let requests = 0;
   let dead = false;
   const calls = [];
@@ -14,6 +14,7 @@ function fixture(t, options = {initialCamera}, box = {left: 0, top: 0, right: 10
   const configured = options.camera !== undefined && (!options.camera || typeof options.camera !== 'object' || Array.isArray(options.camera))
     ? options : {...options, camera: {animate: false, ...options.camera}};
   const model = createViewport(configured, {
+    geometryPending,
     bounds(input, angle) { calls.push({input, angle}); return typeof box === 'function' ? box(input, angle) : box; },
     request() { requests++; },
     alive() { if (dead) throw new Error('DISPOSED'); },
@@ -189,6 +190,111 @@ test('explicit fit before a nonzero host is deferred and recalculated for the fi
   camera.fit(undefined, {padding: 10});
   model.resize(220, 120);
   close(model.pending.zoom, 2); close(model.pending.x, 10); close(model.pending.y, 10);
+});
+
+test('reentrant focus filters measure and apply a single camera basis', t => {
+  const {model, camera, publish} = fixture(t, {initialCamera}, (input, angle) => {
+    input.filter?.({id:'a',kind:'object',visible:true});
+    assert.equal(angle,0);
+    return {left:90,top:40,right:110,bottom:60};
+  });
+  model.resize(320,200);
+  publish();
+  let calls = 0;
+  assert.deepEqual(camera.focus('a',{filter() {
+    calls++;
+    camera.rotateBy(90);
+    return true;
+  }}),{status:'applied',changed:true});
+  publish();
+  assert.equal(calls,1);
+  assert.deepEqual(camera.getState(),{center:[100,50],zoom:1,rotation:0});
+});
+
+test('startup focus remeasures prepared text geometry and retains relative camera commands', t => {
+  let width = 200;
+  let filterCalls = 0;
+  const {model, camera, publish} = fixture(t, {initialCamera}, input => {
+    assert.equal(input.filter({id:'label',kind:'object',visible:true}),true);
+    return {left:0,top:0,right:width,bottom:20};
+  }, true);
+  camera.focus('label',{filter() { filterCalls++; return true; }});
+  camera.panBy([20,10]);
+  camera.rotateBy(90);
+  width = 100;
+  model.geometryReady();
+  model.resize(320,200);
+  publish();
+  assert.equal(filterCalls,1);
+  const state = camera.getState();
+  close(state.center[0],30);
+  close(state.center[1],0);
+  assert.equal(state.rotation,90);
+  model.geometryReady();
+  assert.equal(filterCalls,1);
+});
+
+test('an absolute startup camera state overrides a pending text geometry correction', t => {
+  let width = 200;
+  const {model, camera, publish} = fixture(t, {initialCamera},
+    () => ({left:0,top:0,right:width,bottom:20}), true);
+  camera.focus('label');
+  camera.setState({center:[13,27],zoom:2,rotation:45});
+  width = 100;
+  model.geometryReady();
+  model.resize(320,200);
+  publish();
+  const state = camera.getState();
+  close(state.center[0],13);
+  close(state.center[1],27);
+  assert.equal(state.zoom,2);
+  assert.equal(state.rotation,45);
+});
+
+test('startup text correction retains a rotation handle until its corrected frame is published', async t => {
+  let width = 200;
+  const {model, camera, publish} = fixture(t, {initialCamera},
+    () => ({left:0,top:0,right:width,bottom:20}), true);
+  camera.focus('label');
+  const rotation = camera.rotateTo(90,{animate:false});
+  width = 100;
+  model.geometryReady();
+  model.resize(320,200);
+  publish();
+  assert.deepEqual(await rotation.finished,{status:'completed',angle:90});
+  const state = camera.getState();
+  close(state.center[0],50);
+  close(state.center[1],10);
+});
+
+test('startup geometry correction keeps a later relative zoom within configured limits', t => {
+  let width = 200;
+  const {model, camera, publish} = fixture(t, {camera:{zoomLimits:[.001,8]}},
+    () => ({left:0,top:0,right:width,bottom:20}), true);
+  camera.fit('label');
+  camera.zoomBy(10000);
+  assert.equal(model.pending.zoom,8);
+  width = 100;
+  model.geometryReady();
+  model.resize(320,200);
+  publish();
+  assert.equal(camera.getState().zoom,8);
+  close(camera.getState().center[0],50);
+});
+
+test('a reentrant focus filter can narrow zoom limits without restoring the old zoom', t => {
+  const {model, camera, publish} = fixture(t, {initialCamera}, input => {
+    input.filter?.({id:'a',kind:'object',visible:true});
+    return {left:90,top:40,right:110,bottom:60};
+  });
+  model.resize(320,200);
+  publish();
+  camera.focus('a',{filter() {
+    camera.configure({zoomLimits:[.2,.5]});
+    return true;
+  }});
+  publish();
+  assert.deepEqual(camera.getState(),{center:[100,50],zoom:.5,rotation:0});
 });
 
 test('configured zoom limits clamp all commands and default v1 limits expand for initial/fit', t => {

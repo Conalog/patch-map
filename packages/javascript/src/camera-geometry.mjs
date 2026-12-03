@@ -17,12 +17,13 @@ export function labelWindow(view) {
 }
 
 export function intersectsLabelWindow(box, window) {
-  if (!window || !box || box.right < window.left || box.left > window.right ||
-      box.bottom < window.top || box.top > window.bottom) return false;
+  if (!window || !box || box.right <= box.left || box.bottom <= box.top ||
+      box.right <= window.left || box.left >= window.right ||
+      box.bottom <= window.top || box.top >= window.bottom) return false;
   if (!window.center) return true;
   // The first test used the world axes. Test the other two (viewport) axes for a rotated window.
   const hx = (box.right - box.left) / 2, hy = (box.bottom - box.top) / 2;
   const dx = box.left + hx - window.center.x, dy = box.top + hy - window.center.y;
-  return Math.abs(window.cos * dx - window.sin * dy) <= window.halfWidth + window.ac * hx + window.as * hy &&
-    Math.abs(window.sin * dx + window.cos * dy) <= window.halfHeight + window.as * hx + window.ac * hy;
+  return Math.abs(window.cos * dx - window.sin * dy) < window.halfWidth + window.ac * hx + window.as * hy &&
+    Math.abs(window.sin * dx + window.cos * dy) < window.halfHeight + window.as * hx + window.ac * hy;
 }
