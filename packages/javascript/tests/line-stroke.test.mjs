@@ -76,3 +76,19 @@ test('moving a distant endpoint preserves single coverage at a self-crossing', (
     }
   }
 });
+
+test('indexed strokes keep separated runs and cover overlapping turns once', () => {
+  const points = [[-10,-10],[10,10],[-10,10],[10,-10],[50,-10]];
+  for (let row = 0; row < 64; row++) {
+    const x = row % 2 === 0 ? 50 : 100_000;
+    const y = 20 + row * 8;
+    points.push([x,y],[100_050 - x,y]);
+  }
+  for (const join of ['round','miter','bevel']) {
+    const quads = stroke(points, {width:2, join});
+    assert.equal(coverageAt(quads,[0.15,0.1]),1);
+    assert.equal(coverageAt(quads,[500.1,20.25]),1);
+    assert.equal(coverageAt(quads,[500.1,24.25]),0);
+    assert.equal(coverageAt(quads,[500.1,524.25]),1);
+  }
+});

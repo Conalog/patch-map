@@ -84,8 +84,54 @@ function subtract(polygon, mask, sign) {
   return remainder;
 }
 
+function overlaps(a, b) {
+  return a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+}
+
+// Index large strokes by both coordinates. A long horizontal span in the
+// sweep must not force every other parallel segment into the clipping loop.
+function strokeIndex(polygons, parent = null) {
+  const bounds = [Infinity, Infinity, -Infinity, -Infinity];
+  const minimum = [Infinity, Infinity], maximum = [-Infinity, -Infinity];
+  for (const polygon of polygons) {
+    const box = polygon.bounds;
+    for (let axis = 0; axis < 2; axis++) {
+      bounds[axis] = Math.min(bounds[axis], box[axis]);
+      bounds[axis + 2] = Math.max(bounds[axis + 2], box[axis + 2]);
+      const center = box[axis] / 2 + box[axis + 2] / 2;
+      minimum[axis] = Math.min(minimum[axis], center);
+      maximum[axis] = Math.max(maximum[axis], center);
+    }
+  }
+  const branch = {bounds, parent, covered: false};
+  if (polygons.length <= 16) {
+    branch.polygons = polygons;
+    for (const polygon of polygons) polygon.branch = branch;
+  } else {
+    const axis = maximum[0] - minimum[0] >= maximum[1] - minimum[1] ? 0 : 1;
+    polygons.sort((a, b) => (a.bounds[axis] / 2 + a.bounds[axis + 2] / 2) -
+      (b.bounds[axis] / 2 + b.bounds[axis + 2] / 2));
+    const middle = Math.floor(polygons.length / 2);
+    branch.left = strokeIndex(polygons.slice(0, middle), branch);
+    branch.right = strokeIndex(polygons.slice(middle), branch);
+  }
+  return branch;
+}
+
+function collectMasks(index, bounds, masks) {
+  if (!index.covered || !overlaps(index.bounds, bounds)) return;
+  if (index.polygons) {
+    for (const polygon of index.polygons) {
+      if (polygon.covered && overlaps(polygon.bounds, bounds)) masks.push(polygon);
+    }
+  } else {
+    collectMasks(index.left, bounds, masks);
+    collectMasks(index.right, bounds, masks);
+  }
+}
+
 // Partition a continuous stroke's coverage so its alpha is applied once.
-// Sweep along its wider axis and clip only against active convex pieces.
+// Keep the same sweep order for clipping, including when using the index.
 function appendUnion(out, quads) {
   const polygons = [];
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
@@ -104,13 +150,22 @@ function appendUnion(out, quads) {
   }
   const axis = right - left >= bottom - top ? 0 : 1;
   polygons.sort((a,b) => a.bounds[axis] - b.bounds[axis]);
+  const index = polygons.length > 64 ? strokeIndex(polygons.slice()) : null;
+  if (index) polygons.forEach((polygon, order) => { polygon.order = order; });
   let covered = [];
-  for (const {polygon, bounds, sign} of polygons) {
-    covered = covered.filter(prior => prior.bounds[axis + 2] > bounds[axis]);
+  const masks = [];
+  for (const current of polygons) {
+    const {polygon, bounds} = current;
+    if (index) {
+      masks.length = 0;
+      collectMasks(index, bounds, masks);
+      masks.sort((a, b) => a.order - b.order);
+    } else {
+      covered = covered.filter(prior => prior.bounds[axis + 2] > bounds[axis]);
+    }
     let pieces = [polygon];
-    for (const prior of covered) {
-      const [left, top, right, bottom] = prior.bounds;
-      if (bounds[0] >= right || left >= bounds[2] || bounds[1] >= bottom || top >= bounds[3]) continue;
+    for (const prior of index ? masks : covered) {
+      if (!index && !overlaps(bounds, prior.bounds)) continue;
       pieces = pieces.flatMap(piece => subtract(piece, prior.polygon, prior.sign));
       if (!pieces.length) break;
     }
@@ -120,7 +175,15 @@ function appendUnion(out, quads) {
         quad(out, piece[j], piece[j + 1], piece[j + 2] ?? piece[j + 1], piece[0]);
       }
     }
-    if (pieces.length) covered.push({polygon, bounds, sign});
+    if (!pieces.length) continue;
+    if (index) {
+      current.covered = true;
+      for (let branch = current.branch; branch && !branch.covered; branch = branch.parent) {
+        branch.covered = true;
+      }
+    } else {
+      covered.push(current);
+    }
   }
 }
 
