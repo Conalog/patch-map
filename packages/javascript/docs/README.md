@@ -407,6 +407,7 @@ Store default colors in nested groups in `appearance.palette`, for example
 `border.color`, and a connection or polyline `color` can use a direct
 color string or a reference such as `{token: 'primary.base'}`.
 Dots separate the path segments and cannot appear in a palette key.
+Line colors accept browser CSS syntax such as `rgb(255 0 0)`. Set line opacity with `alpha`.
 
 Pass `palette: {primary: {base: '#228833'}}` to `createViewer` to override
 just `primary.base`. `primary.dark` still uses the document's color.

@@ -24,6 +24,7 @@ const layer = {side: THREE.DoubleSide, transparent: true, depthTest: false, dept
 const baseLabelTexels = 256;
 const minTexelsPerEm = 32;
 const bulkValueUpdateCount = 1024;
+const opaqueHex = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 
 function intersectsUpdateWindow(node, window) {
   if (!node.visible) return false;
@@ -164,6 +165,7 @@ export function mountViewer(container, options = {}, diagnostics) {
   const batches = createOrderedBatches(plane, imageAtlas, pixelRatio);
   const assets = core.assets();
   const images = new Map();
+  let lineColorContext;
   const unusedImages = new Set();
   const labelTextures = new Map();
   const glyphAtlas = createGlyphAtlas();
@@ -298,6 +300,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     glyphLayouts.clear();
     if (textMeasureContext) textMeasureContext.canvas.width = textMeasureContext.canvas.height = 0;
     textMeasureContext = undefined;
+    lineColorContext = undefined;
     stats.glyphPages = stats.glyphLabels = stats.glyphInstances = 0;
     plane.dispose();
     lifetime.abort();
@@ -503,9 +506,9 @@ export function mountViewer(container, options = {}, diagnostics) {
       } else {
         const links = entry.type === 'relation' ? core.structure.get(entry.id).links : null;
         const points = entry.style.points;
-        const node = {...entry, group, lineGeometryDirty: true, lineColor: entry.style.color};
+        const node = {...entry, group, lineGeometryDirty: true, lineColor: undefined};
         if (links ? links.length > 1 : points.length > 2) {
-          const material = new THREE.MeshBasicMaterial({...layer, color: entry.style.color ?? '#ffffff',
+          const material = new THREE.MeshBasicMaterial({...layer,
             opacity: entry.style.alpha ?? 1});
           const stroke = meshFor(material, group, 'stroke');
           stroke.userData.strokeQuads = [];
@@ -514,7 +517,7 @@ export function mountViewer(container, options = {}, diagnostics) {
         } else {
           node.line = links ? links[0] : {a: points[0], b: points[1]};
           const radius = entry.style.cap === 'round' ? (entry.style.width ?? 1) / 2 : 0;
-          node.mesh = meshFor(rectMaterial(entry.style.color, radius, entry.style.alpha ?? 1), group);
+          node.mesh = meshFor(rectMaterial(undefined, radius, entry.style.alpha ?? 1), group);
         }
         nodes.set(entry.id, node);
       }
@@ -945,12 +948,44 @@ export function mountViewer(container, options = {}, diagnostics) {
     }
   }
 
+  function applyLineColor(output, color = '#ffffff') {
+    if (opaqueHex.test(color)) {
+      output.setStyle(color);
+      return;
+    }
+    if (!lineColorContext) {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      lineColorContext = canvas.getContext('2d', {willReadFrequently: true});
+    }
+    const context = lineColorContext;
+    context.fillStyle = '#010203';
+    context.fillStyle = color;
+    if (context.fillStyle === '#010203') {
+      context.fillStyle = '#040506';
+      context.fillStyle = color;
+      if (context.fillStyle === '#040506') return;
+    }
+    const normalized = context.fillStyle;
+    if (opaqueHex.test(normalized)) {
+      output.setStyle(normalized);
+      return;
+    }
+    // Line opacity belongs to style.alpha. Resolve browser color syntax to
+    // opaque sRGB before it enters Three's shared rectangle/stroke materials.
+    context.fillStyle = `color(from ${normalized} srgb r g b / 1)`;
+    context.clearRect(0, 0, 1, 1);
+    context.fillRect(0, 0, 1, 1);
+    const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+    output.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
+  }
+
   function refreshLines(node) {
     const mesh = node.stroke ?? node.mesh;
     const color = node.style.color;
     if (color !== node.lineColor) {
       const materialColor = mesh.material.userData.rectangle?.color ?? mesh.material.color;
-      materialColor.set(color ?? '#ffffff');
+      applyLineColor(materialColor, color);
       node.lineColor = color;
     }
     if (node.lineGeometryDirty) {
