@@ -10,12 +10,11 @@ Private `@patch-map/verification` owns repository tooling and its dependencies.
 | `verification/conformance/` | Contract inventory, exact comparison and evidence qualification | `npm run verify:tooling` |
 | `.github/scripts/` | Independent release planning, identity and exact publication bytes | `npm run verify:tooling` |
 
-Current JavaScript unit tests, browser checks and performance tools belong to
-`packages/javascript/`; use its [local commands and limits](../packages/javascript/docs/README.md).
-Installed npm-package verification belonged to the removed alpha implementation.
-The retained release and cross-runtime tooling does not qualify the private rebuild.
-Generated evidence lives under ignored `.artifacts/`. Passing definition and asset
-checks cannot qualify Flutter's pending public runtime.
+JavaScript unit tests, browser checks and the installed npm tarball test belong to
+`packages/javascript/`. See its [test commands](../packages/javascript/docs/README.md#run).
+The shared conformance collector checks finite cross-runtime evidence separately
+from the standalone package tests. Generated shared evidence lives under
+`.artifacts/`. Native release qualification uses [executed platform checks](../docs/engineering/flutter-runtime/coverage.md#renderer-release-qualification).
 
 `npm run verify:typecheck` strictly checks the executable asset catalog and
 preparation modules using `checkJs` and JSDoc, without emitting files. Other
