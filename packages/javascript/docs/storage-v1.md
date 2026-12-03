@@ -1,0 +1,154 @@
+# PatchMap 저장 문서 v1
+
+저장 문서의 최상위 필드는 `structure` 배열, `appearance` 객체, 선택적 `metadata` 객체다. 형식이 호환되지 않을 때는 서비스가 데이터를 명시적으로 이관한다. npm 버전과 서비스의 데이터 revision은 각각 관리한다. [전체 v1 예시 JSON](../tests/fixtures/storage-v1.json) · [SDK 사용법](README.md)
+
+## structure와 appearance의 경계
+
+| 영역 | 저장하는 내용 |
+| --- | --- |
+| `structure` | 도면 항목의 ID, 도면상의 위치와 크기, 격자와 셀의 구성, 결선 끝점과 부모·자식 관계를 저장한다. `polyline`의 꼭짓점도 도면 좌표로 저장한다. |
+| `appearance` | 각 뷰에 표시할 항목과 순서를 정하고, 요소의 모양·텍스트·이미지, 선 스타일, 가시성과 객체의 포인터 상호작용 여부를 저장한다. |
+
+도면에 독립적으로 배치하는 항목은 자체 구조 ID를 갖는다. 구역명 텍스트, 배경 이미지, 독립 사각형은 구조의 `object`에 위치와 크기를 두고 해당 표현을 연결한다. 경계선은 구조의 `polyline`에 `points`를 둔다. 패널의 몸체, 출력값 텍스트, 상태 아이콘처럼 객체에 속한 표현은 그 객체의 `elements`에 두고, 요소 위치와 크기를 객체 기준의 `frame`으로 지정한다.
+
+배치도의 `scene[].ref`는 구조 ID 또는 격자의 생성 셀 ID를 가리킨다. 배치도와 결선 트리는 같은 구조를 사용하며, 각각의 표현은 뷰별로 정한다. `createStructure(document)`는 [구조 조회 API](README.md#headless-structure-queries)로 구조만 읽는다.
+
+```json
+{
+  "structure": [
+    { "id": "zone-a", "kind": "object", "placement": { "x": 20, "y": 16 } },
+    {
+      "id": "boundary",
+      "kind": "polyline",
+      "points": [[10, 48], [160, 48], [160, 140]]
+    }
+  ],
+  "appearance": {
+    "layoutView": {
+      "scene": [
+        { "ref": "boundary", "kind": "line", "width": 2, "color": "#94a3b8" },
+        { "ref": "zone-a", "elements": [{ "id": "caption", "kind": "text", "text": "A 구역" }] }
+      ]
+    }
+  }
+}
+```
+
+## 구조를 저장하는 방법
+
+| `kind` | 필드 | 의미 |
+|---|---|---|
+| `object` | `id, label?, placement, bounds?, attributes?` | 명시한 크기 축은 양수다. 텍스트 표현의 내용 맞춤에는 한 축 또는 두 축을 생략할 수 있다. 좌표 없는 설비는 `placement: null`로 저장하고 구조 분석이나 트리에서 참조한다. |
+| `grid` | `id, label?, placement, rows, columns, cellBounds, gap, attributes?` | 양의 정수 행·열 수와 셀 크기를 저장한다. `emptyCells` 또는 `filledCells` 중 하나를 쓸 수 있다. 둘 다 생략하면 전체를 채운다. |
+| `connection` | `id, label?, links: [{source, target}, …], attributes?` | 실제 객체·셀 끝점 사이의 링크를 한 결선 ID로 묶는다. 분기, 순환, 서로 이어지지 않은 링크 묶음을 표현할 수 있다. |
+| `polyline` | `id, label?, points: [[x, y], …]` | 배치도에 독립적으로 놓이는 꺾은선이다. 도면 좌표로 된 유한수 쌍을 두 개 이상 순서대로 저장한다. |
+| `hierarchy` | `id, label?, source, target` | 부모에서 자식으로 향한다. 한 자식에 부모 하나, 여러 루트 허용, 순환 금지. 결선 ID 자체도 노드가 될 수 있다. |
+
+각 구조 레코드의 선택적 `label`은 사람이 읽는 이름인 문자열이다. 생략하면 이름이 없고 빈 문자열과 이름 중복은 허용한다. ID·계층·결선 참조는 label과 무관하다. 격자의 label은 생성 셀에 복사하지 않는다. 이름은 구조 조회와 `objects.get(id).structure.label`에서 읽으며 appearance 텍스트 요소와 자동 연결하지 않는다.
+
+모든 구조 ID와 생성 셀 ID는 같은 이름 공간에서 유일하다. 계층 행의 ID는 불투명 식별자이며, 부모와 자식은 `source`와 `target`으로 읽는다. 참조는 구조 배열에 뒤이어 나오는 행을 가리킬 수 있다. 좌표는 로컬 단위이며 x는 오른쪽, y는 아래쪽이다. 객체와 격자의 `placement` 필드는 `x`, `y`, 선택적 `angle`이다. 회전 기준은 좌상단이고 양의 각도는 시계방향 도다. 객체 크기는 `bounds`, 격자 셀 크기는 `cellBounds`에 저장한다. 자동 트리의 박스 크기는 별도로 정한다.
+
+예를 들어 `{kind:'grid', id:'roof', rows:2, columns:3, emptyCells:[[0,1]], …}`에서 첫 행의 패널은 `roof.0.0`과 `roof.0.2`다. 셀은 0부터 시작하는 `[행, 열]` 정수 쌍으로 지정하며 기본 생성 순서는 행 우선이다. `emptyCells: []`는 모든 셀을 생성하고 `filledCells: []`는 셀을 생성하지 않는다. 두 목록을 함께 지정하거나, 중복·범위 밖 좌표를 지정하거나, 빈칸을 참조하면 검증을 거절한다.
+
+`attributes`는 객체·격자·결선에 속하는 서비스 데이터다. 격자의 속성은 격자 ID로 읽는다. 패널 모델과 도메인 계산은 서비스가 소유한다.
+
+결선 링크는 실제 배선 경로를 저장한다. 배선 순서를 모르는 소속 관계는 계층으로 표현한다. 미배치 설비도 결선 끝점과 계층에 참여할 수 있다. 한 결선에 떨어진 링크 묶음이 있으면 같은 결선 ID를 공유하고 배치도는 각 경로를 따로 그린다.
+
+## 두 뷰의 표현
+
+`appearance` 바로 아래에 `assets`, `palette`, `definitions`, `layoutView`, `treeView`를 둘 수 있다. 표현은 구조 ID를 `ref`로 참조한다. `definition`은 공유 정의의 이름 문자열만 받는다. 공유하지 않는 객체는 `elements`를 직접 작성하고, 결선은 `kind: 'line'`과 스타일을 직접 작성한다. 객체 정의는 순서 있는 `elements`에 `rect`, `text`, `image`를 조합한다. 몸체와 값 막대 모두 `rect`를 사용한다. 외부 이미지는 직접 URL을 적거나 이름을 통해 `assets[name].source`를 참조한다.
+
+```js
+const panel = {elements: [
+  {id:'body', kind:'rect', fill:'#d6e4ef'},
+  {id:'bar', kind:'rect', fill:'#138476', orientation:'readable',
+   frame:{inset:3, anchor:'bottom', heightFraction:0}},
+  {id:'name', kind:'text', text:'PV', orientation:'readable'},
+]};
+
+const layoutView = {scene: [
+  {ref:'roof', definition:'panel', cellOverrides:[
+    {cell:[0,2], overrides:{elements:[{id:'body', fill:'#e6bd67'}]}},
+  ]},
+  {ref:'S1', definition:'wire'},
+]};
+// 함께 저장하는 definitions
+const definitions = {panel, wire:{kind:'line', color:'#276fa1', width:3, cap:'round', join:'round'}};
+```
+
+요소의 `frame.inset`은 소유 객체의 로컬 단위로 표시 영역을 정한다. 숫자는 네 변에 공통이다. `inset: {x:3, y:4}`는 좌우 각각 3, 상하 각각 4를 지정한다. 같은 객체의 `top/right/bottom/left` 값은 그 변의 축 값보다 우선한다. 기준 표현에서 축과 변을 모두 생략한 변은 0이다. 음수는 해당 변 밖으로 확장한다. `width`와 `height`의 퍼센트는 이 영역에 대한 비율이고 `frame.x/y`는 정렬 후 이동량이다. `anchor`는 기본 `center`이며 `top/bottom/left/right`와 `left-top/right-top/left-bottom/right-bottom`으로 변이나 모서리를 지정한다. `none`은 크기 계산에 inset을 쓰고 위치는 객체 원점에서 시작한다. 텍스트의 `align`은 프레임 안에서 각 줄을 가로로 정렬하고 줄 전체를 한 블록으로 세로 정렬한다. 기본은 중앙이며 변·모서리도 지정할 수 있다. 예를 들어 `left-top`이면 모든 줄이 왼쪽에서 시작하고 첫 줄이 위에 놓인다. 긴 줄이 잘려도 짧은 줄은 같은 왼쪽 가장자리에 남는다.
+
+장면·셀·트리의 요소 override는 inset 객체가 지정하는 변만 덮어쓴다. 축 값은 병합 전에 두 변으로 해석한다. 숫자 inset은 네 변을 모두 덮어쓴다.
+
+사각형·텍스트·이미지의 `alpha`는 0부터 1까지의 유한수다. 기본은 1이며 0은 완전 투명이다. 글자색과 이미지 자체 알파에 요소의 `alpha`를 곱한다. 결선과 좌표 선도 같은 범위의 숫자 `alpha`를 지정할 수 있다.
+
+텍스트의 `text`는 빈 문자열을 포함하는 문자열이다. 생략하면 빈 텍스트를 쓴다. `fill`의 기본은 `#10243b`다.
+
+### 색상 팔레트
+
+사각형·텍스트의 `fill`, 사각형의 `border.color`, 결선·폴리라인의 `color`는 직접 색상 문자열 또는 `{token:'primary.base'}` 같은 토큰을 받는다. 선택적인 `appearance.palette`는 `{primary:{base:'#0c73bf', dark:'#083967'}}`처럼 불투명한 `#RRGGBB` 기본색을 중첩된 그룹으로 저장한다. 토큰은 경로의 키를 점으로 잇는다. 개별 키에 점을 쓸 수 없다. 투명도는 기존 `alpha`로 지정한다.
+
+직사각형의 최종 채움색은 `fill`에 저장한다.
+
+뷰어를 열 때 `createViewer(host, {...document, palette:{primary:{base:'#228833'}}})`로 `primary.base`만 덮어쓸 수 있다. 같은 그룹의 나머지 색은 문서 기본색을 사용하며 호스트에만 있는 색 경로는 무시한다. 스타일 예외는 색 필드 전체를 덮어쓴다. 미선언 토큰이나 잘못된 팔레트 값은 초기화에서 거절한다. `objects.update()`와 `updateMany()`의 색 필드도 도면과 같은 `{token:'primary.base'}`를 받는다. 갱신 검증 단계에서 뷰어의 팔레트로 색을 해석하며, 미선언 토큰이 있으면 전체 갱신을 거절한다. `objects.get()`은 실제 적용된 값을 반환한다. `null`은 뷰의 팔레트와 객체별 예외를 적용한 작성색으로 돌아간다.
+
+이미지 `asset`에는 등록 자산 이름, HTTP(S) URL, 루트 상대 경로, 이미지 data URL, blob URL을 쓴다. 새 이미지가 준비되면 해당 요소를 표시한다. 선택 필드 `tint`에는 `#RGB` 또는 `#RRGGBB` 문자열, 24비트 RGB 정수, `{token:'primary.base'}` 같은 팔레트 참조를 쓴다. 원본 픽셀의 RGB에 지정색을 곱한다. 기본 흰색은 원본 색을 유지하고 투명도는 `alpha`가 정한다. 실행 중에도 동일한 색 값을 사용하며 `null`은 도면의 tint를 복원한다.
+
+텍스트 `frame.width`와 `frame.height`는 각 축을 독립적으로 계산한다.
+
+| 축의 값 | 크기 |
+|---|---|
+| 생략 | inset을 적용한 바깥 크기. 바깥 크기도 생략한 축은 내용에 맞춘다. |
+| `'auto'` | 바깥 크기와 관계없이 내용에 맞춘다. |
+| 숫자 또는 퍼센트 | 지정한 크기. 퍼센트에는 해당 축의 바깥 크기가 필요하다. |
+
+자동 너비는 직접 작성한 줄 중 가장 넓은 줄을 기준으로 한다. 너비가 정해져 있으면 `wrap`으로 줄을 나누고, 자동 높이는 모든 줄의 높이를 합친다. 바깥 크기가 있는 축의 배치는 `frame.anchor`를 따르고, 바깥 크기가 없는 축은 inset 시작 변과 `x/y` 오프셋을 기준으로 놓는다. 글자가 바뀌면 자동 크기와 확장 선택 영역을 그리는 프레임에서 함께 갱신한다.
+
+텍스트 요소의 `font.size`는 도면 로컬 단위다. 생략하면 14를 쓴다. 숫자는 고정 크기이며 `{min, max}`는 두 경계 안에서 프레임에 들어가는 가장 큰 크기다. 숫자와 경계는 양의 유한수이고 `min ≤ max`다. 범위 맞춤에는 내용에 의존하지 않고 계산할 수 있는 프레임의 두 축이 필요하다.
+
+`font.weight`는 `300`, `400`, `500`, `600`, `700` 중 하나이며 기본은 `600`이다. 실행 중 `font: {weight: null}`은 해당 요소의 도면 작성값을 복원하며 작성값이 생략된 경우 `600`으로 렌더링한다.
+
+`wrap`의 기본값 `'none'`은 직접 작성한 개행만 적용한다. `'word'`는 직접 작성한 개행을 보존하며 나눌 수 있는 공백에서 자동으로 줄을 바꾼다. 긴 단어는 한 줄에 유지한다. 크기와 줄바꿈을 적용한 후에도 넘치면 `overflow: 'clip'`(기본)은 프레임 경계에서 자르고, `'ellipsis'`는 생략되는 줄의 끝에 `…`를 붙인다. 기호 하나도 들어가지 않는 너비에서는 해당 줄이 비어 보인다.
+
+```js
+{ id: 'power', kind: 'text', text: '0 W',
+  font: {size: {min: 8, max: 14}}, frame: {inset: 4}, wrap: 'none', overflow: 'clip' }
+```
+
+지원하지 않는 요소 필드나 프레임 필드는 문서 검증 시 거절한다.
+
+`frame.heightFraction`은 직사각형 전용이며 프레임 높이에 곱한다. 이미지와 텍스트의 프레임 높이는 `frame.height`로 지정한다. 직사각형 요소의 `animate`는 높이 비율 변경 시 애니메이션을 적용할지 결정한다. 기본값은 `true`다. 요소 또는 적용되는 `overrides.elements`에 `animate: false`를 지정하면 높이가 다음 적용 프레임에 즉시 바뀐다. 갱신 행의 `animate: true` 또는 `animate: false`는 그 행에서 갱신하는 높이 비율에 한해 저장값보다 우선한다.
+
+`scene`, `children`, `elements`는 뒤 항목이 앞 항목 위에 그려진다. 각 객체는 배치도에서 한 번만 바인딩된다. 같은 셀을 격자와 별도 scene 항목에서 동시에 참조하면 중복으로 거절한다. 격자 공통 표현과 `cellOverrides`는 행 우선 순서를 사용한다. 표시할 셀이나 순서를 직접 정하려면 공통 정의와 예외 대신 `{ref:'roof', children:[{ref:'roof.0.2',definition:'panel'}]}`를 사용한다.
+
+객체 참조의 `visible`과 `interactive`는 scene 항목 → 적용할 표현 → `true` 순서로 결정한다. `interactive: false`인 객체는 포인터가 건너뛴다. 이 객체의 화면 표시와 값 갱신은 계속 동작한다.
+
+격자의 `cellOverrides`에서 가시성을 생략하면 셀은 격자 공통 표현에 적용된 `visible`을 상속한다. 셀의 `visible`, `overrides.visible`, 셀에서 지정한 공유 정의의 `visible` 순서로 가시성을 지정할 수 있다. 격자 scene의 `visible:false`는 모든 셀을 숨긴다.
+
+인라인 `elements`와 공유 `definition`은 배타적이다. `overrides`는 공유 또는 상속한 표현에 적용한다. 기존 요소 ID로 병합하고 생략한 필드와 요소 순서를 상속한다. `kind`는 정의와 요소의 유형을 지정하므로 예외에 쓸 수 없다. 저장 표현에서 요소를 추가·삭제·재정렬하거나 종류를 교체하려면 요소 배열을 작성한다.
+
+공유 정의의 테두리를 숨길 셀은 `border: {width: 0}`을 저장한다. 저장 예외의 `border: null`은 검증 오류다. 실행 중 변경한 테두리 두께에 `width: null`을 보내면 예외까지 적용한 작성값으로 복원한다.
+
+격자 셀과 트리 노드는 상위 기본 표현을 상속해 `definition` 없이 `overrides`만 지정할 수 있다. 공유 이미지 정의는 자산을 생략하고 각 사용처의 `overrides.elements`에서 채울 수 있다. 실제 배치에 적용된 이미지는 해석 가능한 `asset`이 필요하다.
+
+텍스트 객체의 `bounds`에서 생략한 축은 표시할 때 내용 크기로 계산하며 카메라 맞춤에도 반영한다. 구조 조회는 작성된 축만 반환하고 계산된 글자 영역을 구조에 덮어쓰지 않는다. 크기가 없는 객체를 결선에서 참조하면 생략한 축의 연결 중심은 객체 원점이다. 비텍스트 요소의 바깥 크기는 두 축 모두 필요하다.
+
+### 선 스타일
+
+좌표 선과 결선은 배치도에서 인라인 선 스타일을 쓰거나 `{ref:'boundary', definition:'wire'}`처럼 공유 선 정의를 참조한다. 결선은 구조의 `connection`을 참조하며 배치된 끝점의 중심을 잇는다. 끝점의 `visible` 상태는 결선의 가시성과 독립적이다.
+
+선 스타일의 `join`은 두 구간이 이어지는 꼭짓점 모양이다. `round`는 둥글게, `bevel`은 직선으로 잘라, `miter`는 바깥 윤곽의 교점까지 뾰족하게 그린다. 기본값은 `miter`다. 꼭짓점에서 뾰족한 팁까지의 거리가 선폭 절반의 네 배를 넘으면 `bevel`을 적용한다. 결선은 같은 끝점 ID에 연결된 링크가 둘일 때 이어서 그린다. 분기점과 미배치 끝점에서는 경로를 나누고 열린 경로 끝에 `cap`을 적용한다. 닫힌 경로는 시작점에서도 `join`을 적용한다. 하나로 이어진 경로의 교차 영역에는 `alpha`를 한 번 적용한다.
+
+### 결선 트리
+
+`treeView.direction`은 `left-to-right`(기본값) 또는 `top-to-bottom`이다. `defaultNode`의 표현과 `size: {width, height}`가 공통 모양과 크기를 주고, `nodes: [{ref, …}]`에서 개별 표현과 크기를 바꾼다. 계층에 속한 루트는 자동으로 나오며 독립 설비는 `roots`로 명시해 포함한다. 트리 좌표는 렌더할 때 계산한다. 결선의 모든 링크가 단일 방향 직렬 경로를 이루면 끝점을 따라 구성원 자식을 파생한다. 분기, 순환, 떨어진 링크 묶음이 있는 결선은 결선 노드까지만 자동으로 만든다. 트리는 처음부터 표시 대상인 하위 패널 노드까지 펼친다. 클릭한 패널은 어느 뷰에서나 같은 구조 ID를 돌려준다.
+
+## 좌표, 선택, 실시간 입력
+
+요소별 `orientation`은 생략 시 `follow`이며, 객체 배치와 카메라의 회전을 그대로 따른다. `readable` 텍스트는 객체 배치와 카메라 회전을 합친 화면 각도를 기준으로 기울기를 유지하면서 거꾸로 된 글자를 반 바퀴 보정한다. 객체 45°와 카메라 50°가 합쳐지면 글자는 화면에서 −85°가 된다. 수직일 때는 −90°로 읽힌다. 보정은 텍스트 프레임 중심을 기준으로 하며 프레임의 위치와 선택 영역은 유지한다.
+
+`readable` 이미지와 사각형은 객체 배치 각도를 도면 좌표에서 반 바퀴 보정한다. 이미지는 크기와 anchor를 적용한 프레임 중심을 유지한다. 작성한 표현에 높이 비율이 있는 사각형 막대는 보정 후에도 하단 anchor 등 지정한 기준 변을 따른다. 저장된 override까지 적용한 표현이 회전 중심을 결정하고, 실행 중 높이 비율을 바꾸거나 복원해도 이 기준을 사용한다.
+
+선택의 기본 도형은 구조 bounds다. 요소의 `extendHitArea`는 기본값이 `false`다. `true`로 지정하면 화면에 표시되는 요소의 사각형 프레임을 그 소유 객체의 선택 영역에 포함한다. 영역 안의 투명한 픽셀도 판정에 포함한다. 실제 포인터는 마지막으로 제출한 프레임의 카메라와 표시 상태를 읽는다. 배치도의 결선 선과 폴리라인은 직접 클릭 선택에서 제외한다.
+
+실행 중에는 [객체 갱신 API](README.md#updating-objects)에 객체 ID와 요소 ID를 전달한다. 저장 문서는 초기 표현을 정의하고, 실행 중 변경과 영구 저장은 호스트가 별도로 관리한다. Pixi blueprint를 읽을 때는 [변환 API](README.md#import-an-existing-blueprint)를 사용한다.

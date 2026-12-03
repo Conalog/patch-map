@@ -37,7 +37,8 @@ source, input, environment, findings and limits; follow-up links record later
 adoption or deferral. They do not redefine current API behavior or qualify a
 later package revision automatically.
 
-JavaScript remains the schema reference except for approved Flutter differences.
-Shared fixtures are inputs, not native compatibility evidence. Keep JavaScript
-qualification intact and distinguish bounded native smoke/profile results from
-release qualification.
+Flutter's [compatibility baseline](compatibility.md) is the PixiJS document
+format with the approved Flutter differences. The Three.js SDK has a separate
+[v1 storage contract](../../../packages/javascript/docs/storage-v1.md).
+Shared fixtures provide inputs for the runtime checks. Qualify releases through
+the executed platform checks in [delivery coverage](coverage.md).

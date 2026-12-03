@@ -1,7 +1,12 @@
 # Compatibility findings
 
-These findings qualify the [accepted contracts](contracts.md). Baseline is
-release/1.0 except explicitly approved main behavior.
+These findings qualify the [accepted contracts](contracts.md). References to
+`release/1.0` and `main` on this page describe the PixiJS implementation used for
+the Flutter comparisons.
+
+The [relation reference fixture](../../../packages/flutter/test/geometry/fixtures/relation_reference.json)
+records the source hash of the [PixiJS relation geometry](https://github.com/Conalog/patch-map/blob/js-v1.0.0-alpha.12/packages/javascript/src/geometry/relation-paths.ts).
+The fixture generator needs that source snapshot for regeneration.
 
 ## Schema and layout
 

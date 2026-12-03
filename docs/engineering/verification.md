@@ -1,11 +1,10 @@
 # Verification policy
 
 Choose checks from changed behavior and resources. JavaScript uses Node 22 and
-standalone commands in `packages/javascript/`; the
-[implementation plan](../rebuild/IMPLEMENTATION-PLAN.md) and
+standalone commands in `packages/javascript/`. The
+[JavaScript runtime guide](javascript-runtime.md) and
 [package documentation](../../packages/javascript/docs/README.md#evidence) identify
-focused tests. The removed alpha TypeScript/PixiJS checks and root `js:*` commands
-are not rebuild gates. Flutter checks remain in the
+focused tests. Flutter checks are documented in the
 [development environment](flutter-package.md) and [runtime qualification](flutter-runtime/coverage.md).
 
 For documentation-only changes, review affected owners and run
@@ -18,16 +17,18 @@ Shared or Flutter tooling changes retain their applicable focused checks.
 - Treat user-visible performance as an invariant, measuring when a hot path changes
   or concrete evidence shows scaling risk. Start with correctness checks.
 - Hold environment, workload, warmup, sampling and concurrency constant between
-  baseline and candidate. For JavaScript, follow the measurement procedure in the
-  [implementation plan](../rebuild/IMPLEMENTATION-PLAN.md#4-재현-가능한-성능-비교).
-  For Flutter, use the owning runtime runner.
+  baseline and candidate. For JavaScript, exercise the viewer through its public
+  update and camera APIs using the same document, assets, viewport and backend.
+  Keep pixel readback off the timed path. For Flutter, use the owning runtime runner.
 - Report absolute milliseconds before percentages. A one-off 1–2 ms delta within
   noise is neutral; repeated comparable regressions that miss a frame, delay input
   or create a long task are material. Small repeated costs can compound.
 - Preserve submitted-frame correctness and final values when comparing speed.
   A command smoke check demonstrates execution, not performance qualification.
 - Store current-run evidence under ignored artifact paths, together with source,
-  input and environment identity. Historical results do not qualify changed code.
+  input and environment identity. Record callback timing, draw submission and
+  resource usage separately. Historical workloads and their limits are available
+  in the [Three.js release snapshot](https://github.com/Conalog/patch-map/blob/5e79697f820f6b6a3a42a425d48ff91a6bcb4cbc/docs/rebuild/STATUS.md#실험에서-얻은-근거와-한계).
 
 ## Pull-request CI and release isolation
 
@@ -36,19 +37,18 @@ JavaScript package gate, shared tooling, selected Flutter checks and native host
 builds. In `packages/javascript/`, CI installs its own lockfile with scripts disabled,
 audits dependencies, runs `npm test`, then `npm run test:package`. The installed tarball is checked with
 strict NodeNext and Bundler consumers, Node execution and Chrome WebGL2. Linux
-uses SwiftShader; this smoke check does not qualify hardware WebGPU, long-running
-memory or benchmark budgets. Those checks follow the rebuild implementation plan.
+uses SwiftShader. Hardware WebGPU, long-running memory and performance budgets
+require their own measurements.
 
 Repository readiness checks the private verifier workspace and retained Dart
 commands. Dart release readiness remains independent of JavaScript metadata.
 The npm tag workflow tests and audits the exact tarball before publishing it.
-The removed alpha API inventory and root
-`js:*` commands are not PR gates. Retained release tooling tests still run against
-their historical inputs. See [release operations](releases.md).
+Release tooling tests use their own publication fixtures. See
+[release operations](releases.md).
 
 ## Documentation and package boundaries
 
-- JavaScript local behavior, commands and qualification limits live in the
+- JavaScript behavior, commands and qualification limits live in the
   [package documentation](../../packages/javascript/docs/README.md). Flutter consumer
   API usage lives in its [package README](../../packages/flutter/README.md);
   runtime contracts and qualification belong to the [runtime owner](flutter-runtime/README.md).
