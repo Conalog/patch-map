@@ -694,6 +694,8 @@ npm run serve
 npm run test:storage-browser
 node tests/alpha-orientation.mjs   # optional comparison with the local alpha.12 Git tag
 npm run test:browser   # server running; installed Google Chrome required
+node tests/camera-readiness-browser.mjs
+node tests/backend-assets-browser.mjs
 # Both highlight backends; optionally set PATCHMAP_TEST_FULL_V1=/artifacts/kuchinashi/full-v1.json.
 node tests/view-highlight-browser.mjs
 ```
