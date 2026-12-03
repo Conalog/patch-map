@@ -1,6 +1,6 @@
 # 진행 상태와 다음 논의
 
-갱신일 2026-11-24. 단일 v1 저장 문서에서 구조 단독 분석, 배치도와 자동 결선 트리 렌더, 공통 셀 ID 선택을 구현했다. D33–35의 격자 점유·모양 예외·초기 시야도 문서 경로에서 사용할 수 있다. 예제·수동 벤치·자동 벤치는 리터럴 속성의 v1 문서와 선택적인 초기 요소 패치를 사용한다. [저장 계약](STORAGE-V1.md) · [실행 예제](../../packages/javascript/examples/storage-v1.html) · [검증 명령](../../packages/javascript/docs/README.md)
+갱신일 2026-11-24. 단일 v1 저장 문서에서 구조 단독 분석, 배치도와 자동 결선 트리 렌더, 공통 셀 ID 선택을 구현했다. D33–35의 격자 점유·모양 예외·초기 시야도 문서 경로에서 사용할 수 있다. 당시 예제와 벤치는 리터럴 속성의 v1 문서와 선택적인 초기 요소 패치를 사용했다. [저장 계약](STORAGE-V1.md) · [당시 배치도 예제](https://github.com/Conalog/patch-map/blob/5e79697f820f6b6a3a42a425d48ff91a6bcb4cbc/packages/javascript/examples/storage-v1.html) · [검증 명령](../../packages/javascript/docs/README.md)
 
 기준 도면 원본을 로컬 변환해 40개 격자·9,336개 패널·389개 결선·8,947개 링크와 인버터 부모 26개를 확인했다. 격자 경계를 넘는 스트링은 15개다. WebGL2와 WebGPU에서 INV01 → STR01의 같은 셀을 배치와 트리에서 실제 클릭하고, 숨기기 전후 픽셀과 원래 구조 좌표를 대조했다. 당시 D47에서 생략한 이미지 tint 29건은 D64에서 지원한다. 원본·이미지·측정 산출물은 로컬에 둔다.
 
@@ -92,7 +92,7 @@ Chrome 158의 WebGL2와 WebGPU에서 인버터 크기·라벨·클릭 영역·�
 
 ## 패널을 선택한 상태의 조회 시점 전환
 
-기준 도면 배치도의 40개 격자와 9,336개 패널에 공통 표현을 적용했다. 정상값 70%, 실제 0·결측·통신 끊김 각 10%로 합성하고 조회 시점마다 대상 셀을 바꿨다. 서비스가 차트 모드의 0을 8% 막대로, 숫자 모드의 0을 `0 W`로 보낸다. 결측·통신 끊김은 고정 배경과 다른 아이콘으로 표현한다. 두 아이콘은 표시 전환 비용을 재현하는 로컬 SVG다. [조회 시점별 입력과 공유 정의](../../packages/javascript/tools/benchmark-panel-states.mjs)
+기준 도면 배치도의 40개 격자와 9,336개 패널에 공통 표현을 적용했다. 정상값 70%, 실제 0·결측·통신 끊김 각 10%로 합성하고 조회 시점마다 대상 셀을 바꿨다. 서비스가 차트 모드의 0을 8% 막대로, 숫자 모드의 0을 `0 W`로 보낸다. 결측·통신 끊김은 고정 배경과 다른 아이콘으로 표현한다. 두 아이콘은 표시 전환 비용을 재현하는 로컬 SVG다. [조회 시점별 입력과 공유 정의](https://github.com/Conalog/patch-map/blob/5e79697f820f6b6a3a42a425d48ff91a6bcb4cbc/packages/javascript/tools/benchmark-panel-states.mjs)
 
 Apple M2, Node 22, Chrome 158 headless, 1280×800, DPR 1에서 백엔드별로 단순 표현과 상태 표현을 각각 새 페이지 두 개로 순서를 바꿔 측정했다. 단순 표현은 몸체·막대·라벨로 상태색을 표시하고, 상태 표현에는 안쪽 배경과 아이콘 두 개를 추가했다. 같은 입력을 750ms 간격으로 12회 전수 갱신하며 네 번째마다 숫자 모드로 전환했다. 전체 맞춤 배율 0.122에서는 모든 패널이 화면에 있고 숫자 라벨은 LOD로 숨겨진다. 표의 범위는 두 실행의 p95다. 패널별 지연은 조회 요청부터 변경이 처음 반영된 프레임의 그리기 제출까지이며, 높이만 보간되는 패널은 처음 높이가 달라진 제출을 사용한다. 첫 화면은 파싱된 문서로 `createViewer`를 호출하고 초기 입력을 보낸 뒤 첫 제출까지다.
 
@@ -111,7 +111,7 @@ Apple M2, Node 22, Chrome 158 headless, 1280×800, DPR 1에서 백엔드별로 �
 
 숫자 라벨이 보이는 배율 1에서도 9,336개 입력을 모두 바꿨다. 화면과 일부라도 겹치는 298개 패널 기준으로, 실행당 변화 3,557건이 모두 제출됐다. 패널 변경 제출 p95는 WebGL2에서 단순 표현 99ms·상태 표현 114–134ms, WebGPU에서 단순 표현 98ms·상태 표현 108–113ms였다. 모든 조합의 rAF 간격 p95는 16.7–16.8ms, 최장 간격은 33.4ms였다. 마지막 숫자 모드에서 중앙 선택 셀의 텍스트가 `840 W`로 표시되는 상태와 시야 유지를 확인했다. [확대 화면 결과](../../packages/javascript/artifacts/panel-states/first-visible-readable.json) · [전체 맞춤 측정 스크립트](../../packages/javascript/artifacts/panel-states/run.mjs) · [확대 화면 측정 스크립트](../../packages/javascript/artifacts/panel-states/run-readable.mjs)
 
-별도 검증에서는 전체 도면을 연 채 2배로 확대해 패널을 클릭하고 같은 스트링을 강조했다. 각 백엔드의 8개 시점에서 선택 이벤트는 최초 클릭 한 번, 시야와 셀 ID는 고정이었으며, 선택 셀의 픽셀 캡처 16장은 개선 전후 모두 동일했다. 숫자 0, 최소 막대, 경고·통신 아이콘, 정상 복귀를 확인했다. [실제 도면 검사](../../packages/javascript/tests/panel-states-browser.mjs) · [중첩·투명도·반사·라벨을 포함한 픽셀 대조](../../packages/javascript/tests/ordered-images.mjs)
+별도 검증에서는 전체 도면을 연 채 2배로 확대해 패널을 클릭하고 같은 스트링을 강조했다. 각 백엔드의 8개 시점에서 선택 이벤트는 최초 클릭 한 번, 시야와 셀 ID는 고정이었으며, 선택 셀의 픽셀 캡처 16장은 개선 전후 모두 동일했다. 숫자 0, 최소 막대, 경고·통신 아이콘, 정상 복귀를 확인했다. [실제 도면 검사](https://github.com/Conalog/patch-map/blob/5e79697f820f6b6a3a42a425d48ff91a6bcb4cbc/packages/javascript/tests/panel-states-browser.mjs) · [중첩·투명도·반사·라벨을 포함한 픽셀 대조](../../packages/javascript/tests/ordered-images.mjs)
 
 기존 9초 프로토콜의 ×1 혼합 갱신과 200ms 전 패널 갱신도 두 백엔드에서 각각 2회씩 총 8회 통과했다. rAF p95는 16.7–16.8ms, 가시 변경 제출 p95는 혼합 78–124ms, 전수 202–204ms였고 미완료율과 최종 불일치는 0이었다. [WebGL2 혼합](../../packages/javascript/artifacts/benchmark/2026-11-20T10-50-29.433Z.json) · [WebGL2 전수](../../packages/javascript/artifacts/benchmark/2026-11-20T10-51-07.393Z.json) · [WebGPU 혼합](../../packages/javascript/artifacts/benchmark/2026-11-20T10-51-43.338Z.json) · [WebGPU 전수](../../packages/javascript/artifacts/benchmark/2026-11-20T10-52-19.816Z.json)
 
@@ -136,7 +136,7 @@ WebGPU에서 먼저 해제하면 12회 모두 빈 호스트 배경이 잡혔다.
 
 ## 뷰별 하이라이트
 
-서비스가 `viewer.highlight.set(ids, {dimMultiplier})`로 선명하게 남길 논리 ID를 전달한다. 선택 테두리·결선 선·독립 장식은 자신의 표현을 유지한다. 배치도 예제의 **패널 결선 설비 강조**는 호스트에서 선택한 패널의 결선 끝점과 상위 설비를 조회한다. [API](../../packages/javascript/docs/README.md#highlighting-objects-in-a-view) · [수동 예제](../../packages/javascript/examples/storage-v1.html)
+서비스가 `viewer.highlight.set(ids, {dimMultiplier})`로 선명하게 남길 논리 ID를 전달한다. 선택 테두리·결선 선·독립 장식은 자신의 표현을 유지한다. 당시 배치도 예제의 **패널 결선 설비 강조**는 호스트에서 선택한 패널의 결선 끝점과 상위 설비를 조회했다. [API](../../packages/javascript/docs/README.md#highlighting-objects-in-a-view) · [당시 수동 예제](https://github.com/Conalog/patch-map/blob/5e79697f820f6b6a3a42a425d48ff91a6bcb4cbc/packages/javascript/examples/storage-v1.html)
 
 Chrome 158의 WebGL2와 WebGPU에서 원래 알파에 배율을 적용한 기준 도면과 픽셀을 비교했다. 사각형·막대·숫자·한글·아이콘이 있는 합성 도면의 최대 채널 차이는 1이었다. 기준 도면에서 두 격자에 걸친 24개 패널의 강조, 배치도와 트리에서 배율 0인 다른 패널을 클릭했을 때의 원래 ID와 시야 유지를 확인했다. [양쪽 백엔드 검사](../../packages/javascript/tests/view-highlight-browser.mjs)
 
@@ -158,7 +158,7 @@ Chrome의 기준 도면 예제에서 같은 패널을 클릭한 뒤 선택 맞�
 
 ## 포인터 선택 검증
 
-데스크톱 Chrome 158에서 WebGL2와 WebGPU로 실제 클릭·박스·페인트·선택 강조를 검사했다. 드래그 중 단축키 해제, 역방향 페인트의 방문 순서, 포인터 캡처 상실·취소, API 변경의 포인터 이벤트 재전송 방지, 제출 전후 좌표·가시성 판정을 포함한다. 배치도 예제에서는 키보드 없이도 모드와 연산을 바꿀 수 있다. [브라우저 회귀 검사](../../packages/javascript/tests/selection-browser.mjs) · [호스트 예제](../../packages/javascript/examples/storage-v1.html)
+데스크톱 Chrome 158에서 WebGL2와 WebGPU로 실제 클릭·박스·페인트·선택 강조를 검사했다. 드래그 중 단축키 해제, 역방향 페인트의 방문 순서, 포인터 캡처 상실·취소, API 변경의 포인터 이벤트 재전송 방지, 제출 전후 좌표·가시성 판정을 포함한다. 당시 배치도 예제에서는 키보드 없이도 모드와 연산을 바꿀 수 있었다. [브라우저 회귀 검사](../../packages/javascript/tests/selection-browser.mjs) · [당시 호스트 예제](https://github.com/Conalog/patch-map/blob/5e79697f820f6b6a3a42a425d48ff91a6bcb4cbc/packages/javascript/examples/storage-v1.html)
 
 기준 도면 9,336패널 배치, WebGL2, 1280×800, DPR 1에서 실제 마우스 입력을 워밍업 1회 후 6회 반복했다. 전체 범위 선택의 포인터 해제 처리 p95는 8.3ms, 이어지는 강조 프레임 준비 p95는 11.2ms였다. 화면을 20번의 이동으로 가로지른 페인트 선택은 186개 패널을 지나갔고 이동 처리 p95는 1.9ms였다. 두 경우 모두 선택으로 인한 객체·요소 본문 갱신은 0건이었다. [입력별 측정](../../packages/javascript/artifacts/selection/real-input.json)
 
@@ -238,7 +238,7 @@ WebGL2의 521종 첫 진입은 후보를 먼저 실행하는 순서로 3쌍을 �
 | WebGL2 | 0/3 | 1/3 | 첫 비교는 양쪽 모두 2초 대기 후에도 표시 값 불일치가 남았다. 실행 순서를 바꾼 재시험에서는 네 번 모두 최종 값이 일치했다. 재시험 프레임 p95는 변경 전 33.3–50.0ms, 변경 후 16.8–33.3ms였다. |
 | WebGPU | 0/2 | 0/2 | 네 번 모두 프레임 p95가 33.4ms였다. 변경 전 한 번은 최종 값 1,885개가 달랐고 변경 후 두 번은 모두 일치했다. |
 
-×2 혼합 갱신은 기준선도 예산을 재현하지 못했으므로 전체 부하에 대한 채택 판정을 보류한다. [갱신 시험 기준선](../../packages/javascript/artifacts/benchmark/lod-stage1-20261118/cli-baseline/) · [구현본](../../packages/javascript/artifacts/benchmark/lod-stage1-20261118/cli-candidate/) · [실행표](../../packages/javascript/tools/benchmark-protocol.json)
+×2 혼합 갱신은 기준선도 예산을 재현하지 못했으므로 전체 부하에 대한 채택 판정을 보류한다. [갱신 시험 기준선](../../packages/javascript/artifacts/benchmark/lod-stage1-20261118/cli-baseline/) · [구현본](../../packages/javascript/artifacts/benchmark/lod-stage1-20261118/cli-candidate/) · [실행표](https://github.com/Conalog/patch-map/blob/5e79697f820f6b6a3a42a425d48ff91a6bcb4cbc/packages/javascript/tools/benchmark-protocol.json)
 
 ## 11월 18일 리뷰 수정과 검증
 

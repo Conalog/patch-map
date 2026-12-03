@@ -60,15 +60,14 @@
 | 공개 blueprint → v1 변환 | `src/convert.mjs` (`@conalog/patch-map/convert`), `src/conversion-precision.mjs`, `src/blueprint-label.mjs`, `src/conversion-definitions.mjs`, `src/conversion-assets.mjs` | `node --test tests/convert.test.mjs`와 패키지 소비 위젯 검증 |
 | 로컬 배포본의 공개 ESM·타입 | `package.json`, `types/`, `tools/pack-local.mjs` | `npm run test:package`로 별도 소비자에 설치하고 Node·Chrome에서 확인 |
 | 기준 도면 기준 fixture 생성 | `tools/kuchinashi.mjs`, `tools/kuchinashi-v1.mjs` | `node --test tests/kuchinashi.test.mjs tests/kuchinashi-v1.test.mjs`와 원본 변환 손실 보고 |
-| 대형 갱신과 성능 계측 | `tools/benchmark-viewer.mjs`, `tools/benchmark-input-worker.mjs`, `tools/benchmark-protocol.json` | 아래 실행표와 패키지 문서의 실제 맵 명령 |
 
 `tests/structure.test.mjs`가 공개 진입점과 구조 단독 조회의 모듈 의존성을 검사한다. 초기화 실패·초기화 중 해제·자동 WebGL2 대체는 브라우저 검증 대상이다. 화면과 hit가 바뀌면 WebGL2와 WebGPU에서 제출 전후 픽셀·포인터를 대조한다. 구체 변경 위험에 맞는 검사만 선택한다.
 
-fixture 생성기와 벤치는 `tools/`에 두고 제품 모듈은 이를 import하지 않는다. Flutter·공용 자산·보존 fixture는 이 뷰어 구현의 변경 범위 밖이다.
+fixture 생성기는 `tools/`, 브라우저 회귀용 입력은 `tests/fixtures/`에 둔다. Flutter·공용 자산·보존 fixture는 이 뷰어 구현의 변경 범위 밖이다.
 
 ## 4. 재현 가능한 성능 비교
 
-초기 요소 값을 담은 v1 문서와 같은 실행표를 사용한다. 입력은 `objects.updateMany`로 전달하며, 카메라 변경은 기존 뷰포트 프레임 경로를 사용한다. 원본 및 ×2의 ID·참조·상대 배치와 계측 경계는 벤치 도구가 소유한다. 전체 스냅샷과 픽셀 readback을 프레임 계측 중 반복하지 않는다. 정확성에 실패하면 대형 측정을 멈추고 수정한다.
+비교할 두 실행에 같은 v1 문서, 초기 요소 값과 입력 일정을 적용한다. 입력은 `objects.updateMany`로 전달하며, 카메라 변경은 기존 뷰포트 프레임 경로를 사용한다. 장면을 증설할 때는 복제한 객체의 ID·참조·상대 배치를 일관되게 유지한다. 프레임 시간을 측정할 때는 전체 스냅샷과 픽셀 readback을 끈다. 정확성에 실패하면 대형 측정을 멈추고 수정한다. 아래 표는 Three.js 재구축 당시 성능 비교에 사용한 조건이다. [당시 실행기와 프로토콜](https://github.com/Conalog/patch-map/tree/5e79697f820f6b6a3a42a425d48ff91a6bcb4cbc/packages/javascript/tools)
 
 | 실행표 항목 | 초기 비교 설정과 통과 기준 |
 | --- | --- |

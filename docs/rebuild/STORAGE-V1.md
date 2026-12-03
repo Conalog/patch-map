@@ -1,6 +1,6 @@
 # PatchMap 저장 문서 v1
 
-2026-11-19 D36에서 확정하고 D70에서 갱신한 1차 저장 계약이다. 저장할 때 하나의 JSON 문서에 `structure` 배열과 `appearance` 객체를 넣으며 선택적 `metadata`를 둘 수 있다. SDK는 현재 구조를 검증하고 읽으며 버전 필드나 버전별 분기를 두지 않는다. 향후 호환되지 않는 저장 형식 변경은 서비스의 명시적 데이터 마이그레이션으로 처리한다. npm 버전과 서비스의 데이터 revision은 별도로 관리한다. 운영 blueprint는 서비스 또는 명시적 변환기를 거쳐 읽는다. [실행 가능한 전체 예제](../../packages/javascript/examples/storage-v1.json) · [배치도 선택 예제](../../packages/javascript/examples/storage-v1.html)
+2026-11-19 D36에서 확정하고 D70에서 갱신한 1차 저장 계약이다. 저장할 때 하나의 JSON 문서에 `structure` 배열과 `appearance` 객체를 넣으며 선택적 `metadata`를 둘 수 있다. SDK는 현재 구조를 검증하고 읽으며 버전 필드나 버전별 분기를 두지 않는다. 향후 호환되지 않는 저장 형식 변경은 서비스의 명시적 데이터 마이그레이션으로 처리한다. npm 버전과 서비스의 데이터 revision은 별도로 관리한다. 운영 blueprint는 서비스 또는 명시적 변환기를 거쳐 읽는다. [전체 v1 예시 JSON](../../packages/javascript/tests/fixtures/storage-v1.json)
 
 ## structure와 appearance의 경계
 

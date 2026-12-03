@@ -430,7 +430,7 @@ async function verifyLifecycle(page) {
     const {create, host} = lifecycleTest;
     host.remove();
     for (let i = 0; i < 3; i++) {
-      const run = create('/examples/warning.svg');
+      const run = create('/tests/fixtures/warning.svg');
       await run.viewer.ready;
       run.host.style.width = '120px';
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -448,7 +448,7 @@ async function verifyLifecycle(page) {
     let initialize;
     window.requestAnimationFrame = callback => { initialize = callback; return 1; };
     window.cancelAnimationFrame = () => {};
-    const broken = create('/examples/warning.svg');
+    const broken = create('/tests/fixtures/warning.svg');
     try {
       await window.waitForCanvas(broken.viewer);
       WebGPURenderer.prototype.render = () => { throw new Error('TEST_RENDER_FAILED'); };
@@ -811,19 +811,35 @@ await page.addInitScript(mode => {
   };
 }, mode);
 try{
- const demo=new URL('/examples/index.html',baseURL);
- demo.searchParams.set('backend',requested);
- await page.goto(demo.href);
- await page.waitForFunction(()=>Boolean(window.viewer));
- await page.evaluate(()=>viewer.ready);
+ await page.goto(new URL('/tests/fixtures/browser.html',baseURL).href);
+ await page.evaluate(async backend => {
+   const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
+   const [fixture, initial] = await Promise.all(['small.json', 'small-initial.json']
+     .map(async path => (await fetch(path)).json()));
+   const viewer = createDiagnosticViewer(document.querySelector('#map'), {...fixture, backend, capture: true});
+   Object.assign(window, {fixture, viewer});
+   viewer.objects.updateMany(initial);
+   await viewer.ready;
+ }, requested);
  await page.waitForTimeout(500);
  assert.equal(await page.evaluate(()=>viewer.diagnostics.stats.backend),actual);
  const initial=await page.evaluate(()=>viewer.diagnostics.snapshot());assert.equal(initial.objects.length,4);assert.equal(initial.objects.find(o=>o.id==='G1.0.2').visible,false);
  await fs.mkdir(artifactDir,{recursive:true});await page.screenshot({path:path.join(artifactDir,'small-viewer.png')});
- await page.click('#update');await page.waitForTimeout(350);let state=await page.evaluate(()=>viewer.diagnostics.snapshot());assert.equal(state.objects.find(o=>o.id==='I1').display.fill.frame.heightFraction,.85);
- await page.click('#zero');await page.waitForTimeout(350);state=await page.evaluate(()=>viewer.diagnostics.snapshot());assert.equal(state.objects.find(o=>o.id==='I1').elements.find(e=>e.id==='fill').height,0);
- await page.click('#missing');await page.waitForTimeout(100);state=await page.evaluate(()=>viewer.diagnostics.snapshot());assert.equal(state.objects.find(o=>o.id==='I1').display.fill.frame.heightFraction,0);assert.equal(state.objects.find(o=>o.id==='I1').elements.find(e=>e.id==='value').text,'데이터 없음');
- await page.click('#show');await page.waitForTimeout(100);state=await page.evaluate(()=>viewer.diagnostics.snapshot());assert.equal(state.objects.find(o=>o.id==='G1.0.2').visible,true);
+ await page.evaluate(() => viewer.objects.updateMany([
+   {objectId: 'I1', elements: {update: [{id: 'fill', frame: {heightFraction: .85}},
+     {id: 'value', text: '85\nkW'}, {id: 'status', visible: false}]}},
+   {objectId: 'E1', elements: {update: [{id: 'fill', frame: {heightFraction: .5}},
+     {id: 'value', text: '50%'}, {id: 'status', visible: false}]}},
+ ]));
+ await page.waitForTimeout(350);let state=await page.evaluate(()=>viewer.diagnostics.snapshot());assert.equal(state.objects.find(o=>o.id==='I1').display.fill.frame.heightFraction,.85);
+ await page.evaluate(() => viewer.objects.update('I1', {elements: {update: [{id: 'fill', frame: {heightFraction: 0}},
+   {id: 'value', text: '0\nkW'}, {id: 'status', visible: false}]}}));
+ await page.waitForTimeout(350);state=await page.evaluate(()=>viewer.diagnostics.snapshot());assert.equal(state.objects.find(o=>o.id==='I1').elements.find(e=>e.id==='fill').height,0);
+ await page.evaluate(() => viewer.objects.update('I1', {elements: {update: [{id: 'fill', frame: {heightFraction: null}},
+   {id: 'value', text: '데이터 없음'}, {id: 'status', visible: true}]}}));
+ await page.waitForTimeout(100);state=await page.evaluate(()=>viewer.diagnostics.snapshot());assert.equal(state.objects.find(o=>o.id==='I1').display.fill.frame.heightFraction,0);assert.equal(state.objects.find(o=>o.id==='I1').elements.find(e=>e.id==='value').text,'데이터 없음');
+ await page.evaluate(() => viewer.objects.update('G1.0.2', {visible: true}));
+ await page.waitForTimeout(100);state=await page.evaluate(()=>viewer.diagnostics.snapshot());assert.equal(state.objects.find(o=>o.id==='G1.0.2').visible,true);
  const box=await page.locator('#map').boundingBox();
  const inverterPoint=await page.evaluate(()=>{const {camera}=viewer.diagnostics.snapshot(),o=viewer.structure.get('I1');return{x:camera.pan.x+(o.placement.x+o.bounds.width/2)*camera.zoom,y:camera.pan.y+(o.placement.y+o.bounds.height/2)*camera.zoom};});
  await page.mouse.click(box.x+inverterPoint.x,box.y+inverterPoint.y);await page.waitForTimeout(100);assert.equal((await page.evaluate(()=>viewer.diagnostics.snapshot())).selected,'I1');
@@ -833,7 +849,7 @@ try{
  const colorPixel=await page.evaluate(async()=>{const {createDiagnosticViewer}=await import('/src/diagnostics.mjs');const h=document.createElement('div');h.style='width:100px;height:100px';document.body.append(h);const v=createDiagnosticViewer(h,{backend:window.patchmapBackend,capture:true,pixelRatio:1,initialCamera:{pan:{x:20,y:20},zoom:1},structure:[{kind:'object',id:'C',placement:{x:0,y:0},bounds:{width:40,height:40}}],appearance:{definitions:{c:{elements:[{id:'bg',kind:'rect',fill:'#377ad6'}]}},layoutView:{scene:[{ref:'C',definition:'c'}]}}});await v.ready;const c=document.createElement('canvas');c.width=c.height=100;const ctx=c.getContext('2d');ctx.drawImage(v.diagnostics.frameCanvas,0,0);const rgba=[...ctx.getImageData(35,35,1,1).data];v.dispose();h.remove();return rgba;});
  assert.ok(Math.abs(colorPixel[0]-55)<=1&&Math.abs(colorPixel[1]-122)<=1&&Math.abs(colorPixel[2]-214)<=1,JSON.stringify(colorPixel));
  assert.equal(pixel.hit,'B');assert.ok(pixel.rgba[0]>70&&pixel.rgba[0]<200&&pixel.rgba[2]>70&&pixel.rgba[2]<200&&pixel.rgba[1]<20,JSON.stringify(pixel));
- const frames=state.stats.frames;await page.click('#dispose');await page.waitForTimeout(150);assert.equal(await page.locator('#map canvas').count(),0);assert.equal(await page.evaluate(()=>viewer.diagnostics.stats.disposed),true);const after=await page.evaluate(()=>viewer.diagnostics.stats.frames);await page.waitForTimeout(100);assert.equal(await page.evaluate(()=>viewer.diagnostics.stats.frames),after);assert.deepEqual(errors,[]);
+ await page.evaluate(() => viewer.dispose());await page.waitForTimeout(150);assert.equal(await page.locator('#map canvas').count(),0);assert.equal(await page.evaluate(()=>viewer.diagnostics.stats.disposed),true);const after=await page.evaluate(()=>viewer.diagnostics.stats.frames);await page.waitForTimeout(100);assert.equal(await page.evaluate(()=>viewer.diagnostics.stats.frames),after);assert.deepEqual(errors,[]);
  await verifyDirectElements(page);
  await verifyConvertedDefaults(page);
  const convertedStructureObjects = await verifyConvertedStructureObjects(page);
@@ -875,5 +891,5 @@ try{
  const kuchinashi=process.env.PATCHMAP_TEST_SCENE
    ? await verifyConvertedSample(page,new URL(process.env.PATCHMAP_TEST_SCENE,baseURL).href) : undefined;
  assert.deepEqual(errors,[]);
- const result={convertedVariants,convertedStructureObjects,viewerInterface,publication,lifecycle,failures,queue,bulkQueue,ownership,backendLifetime,reentry,offscreen,orderedImages,elementMembership,elementOrder,svgDensity,runtimeStyles,elementOpacity,lineStrokes,orderedLabels,glyphLabels,glyphResources,textLayout,autoTextFrames,schemaGeometry,schemaHit,schemaImages,camera,selectionGestures,viewHighlight,kuchinashi,browser:browser.version(),initial,afterInteraction:state,pixel,colorPixel,disposed:true,pageErrors:errors,scope:'Small viewer correctness and optional actual-map sample', actual, mode};await fs.writeFile(path.join(artifactDir,'browser-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({pass:true,browser:result.browser,pixel,colorPixel,frames}));
+ const result={convertedVariants,convertedStructureObjects,viewerInterface,publication,lifecycle,failures,queue,bulkQueue,ownership,backendLifetime,reentry,offscreen,orderedImages,elementMembership,elementOrder,svgDensity,runtimeStyles,elementOpacity,lineStrokes,orderedLabels,glyphLabels,glyphResources,textLayout,autoTextFrames,schemaGeometry,schemaHit,schemaImages,camera,selectionGestures,viewHighlight,kuchinashi,browser:browser.version(),initial,afterInteraction:state,pixel,colorPixel,disposed:true,pageErrors:errors,scope:'Small viewer correctness and optional actual-map sample', actual, mode};await fs.writeFile(path.join(artifactDir,'browser-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({pass:true,browser:result.browser,pixel,colorPixel,frames:state.stats.frames}));
 }finally{await browser.close();}

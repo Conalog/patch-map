@@ -16,11 +16,6 @@ http.createServer(async (req, res) => {
       res.end(JSON.stringify({root: await fs.realpath(root)}));
       return;
     }
-    if (pathname === '/') {
-      res.writeHead(302, {Location: '/examples/index.html'});
-      res.end();
-      return;
-    }
     if (pathname === sharedFont) {
       const asset = await fs.readFile(path.resolve(root, `../..${pathname}`));
       res.setHeader('Content-Type', contentTypes[path.extname(pathname)]);

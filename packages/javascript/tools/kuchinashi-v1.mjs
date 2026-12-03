@@ -50,7 +50,7 @@ function authoredOrder(values) {
     (a.value.attrs?.zIndex ?? a.value.zIndex ?? 0) - (b.value.attrs?.zIndex ?? b.value.zIndex ?? 0) || a.index - b.index).map(entry => entry.value);
 }
 
-/** Explicit legacy import boundary for the local benchmark fixture. Defaults are stored as literals. */
+/** Converts the reference drawing for browser regression tests. Defaults are stored as literals. */
 export function convertKuchinashiV1(records, resources = {}, {only = null, assetPrefix = '/artifacts/kuchinashi/assets/'} = {}) {
   if (!Array.isArray(records)) throw new Error('Expected a legacy record array');
   const subset = only === null ? null : new Set(only);
@@ -177,7 +177,7 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
           color:cssColor(source.borderColor,colors,id,`${field}.source.borderColor`)};
       }
       if (bar) {
-        if (hasBar) fail(id,field,'local benchmark requires one bar per panel');
+        if (hasBar) fail(id,field,'expected at most one operational bar per panel');
         hasBar = true;
         element.frame.heightFraction = 1;
       }

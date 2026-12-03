@@ -30,7 +30,6 @@
     "serve": "node tools/serve.mjs",
     "test:browser": "node tests/browser.mjs",
     "test:storage-browser": "node tests/stored-views-browser.mjs",
-    "build:benchmark-alpha": "esbuild node_modules/@conalog/patch-map-pixi/dist/index.js --bundle --platform=browser --format=esm --minify --outfile=artifacts/benchmark-alpha/index.mjs && node -e \"require('node:fs').copyFileSync('node_modules/@conalog/patch-map-pixi/dist/FiraCode-VF.woff2', 'artifacts/benchmark-alpha/FiraCode-VF.woff2')\"",
     "test:package": "node --test tests/package-consumer.mjs"
   },
   "dependencies": {
@@ -39,9 +38,7 @@
     "three": "0.187.0"
   },
   "devDependencies": {
-    "@conalog/patch-map-pixi": "npm:@conalog/patch-map@1.0.0-alpha.12",
     "esbuild": "0.28.1",
-    "pixi.js": "8.22.0",
     "playwright-core": "1.58.2",
     "typescript": "5.9.3"
   },

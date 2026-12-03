@@ -54,7 +54,7 @@ test('v1 import preserves occupancy, source paint order, rotated placement, per-
   assert.deepEqual(losses,[]);
 });
 
-test('grid operational bars reserve their benchmark element ID', () => {
+test('grid operational bars reserve the element ID used by browser regression tests', () => {
   const source = fixture();
   const [body,bar] = source[0].item.components;
   body.id = 'bar';

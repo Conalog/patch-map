@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createDocumentCore} from '../src/core.mjs';
 
-const fixture = name => JSON.parse(readFileSync(new URL(`../examples/${name}.json`, import.meta.url)));
+const fixture = name => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url)));
 const small = () => {
   return createDocumentCore(fixture('small'));
 };

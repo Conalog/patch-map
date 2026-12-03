@@ -28,7 +28,7 @@ import {createViewer} from '@conalog/patch-map';
 const host = document.getElementById('map');
 if (!host) throw new Error('Missing map container');
 
-const response = await fetch('/examples/storage-v1.json');
+const response = await fetch('/drawings/site.json');
 if (!response.ok) throw new Error('Could not load the drawing');
 const drawing = await response.json();
 const viewer = createViewer(host, {
@@ -51,7 +51,7 @@ await viewer.ready;
 
 Pass the required `structure` and `appearance` fields at the top level of the options. Optional document `metadata` can be passed at the same level. The viewer validates the storage fields before mounting and keeps its runtime state independent of the caller’s object.
 
-Give each host a nonzero size. Use `view: 'treeView'` for a second, independently controlled tree. Each viewer returns `objects`, `structure`, `camera`, `selection`, `interaction`, `highlight`, `on`, `ready` and `dispose`. [Interactive layout example](../examples/storage-v1.html)
+Give each host a nonzero size. Use `view: 'treeView'` for a second, independently controlled tree. Each viewer returns `objects`, `structure`, `camera`, `selection`, `interaction`, `highlight`, `on`, `ready` and `dispose`.
 
 ## Viewer events
 
@@ -647,12 +647,6 @@ the effective operation is `add`. The default `'single'` clears selection.
   `wheelZoom: false` to leave wheel scrolling to the host. Each subscription
   returns a release function.
 
-In the [layout example](../examples/storage-v1.html), Shift+click toggles a
-panel and Shift+drag adds panels. The example keeps a blank click from clearing
-the accumulated selection in add mode. Releasing Shift restores the toolbar
-mode and operation. Alt enables paint, Ctrl/⌘ toggles membership, and Escape
-cancels the active gesture.
-
 ## Highlighting objects in a view
 
 `viewer.highlight.set(ids, {dimMultiplier})` keeps the supplied logical IDs at
@@ -677,9 +671,6 @@ Selection outlines and connecting lines keep their
 original appearance. A dimmed node retains its existing hit behavior even at
 zero opacity. Highlighting is local to each mounted view and leaves selection,
 camera and stored data intact. The next submitted frame uses the latest set.
-The layout example's **패널 결선 설비 강조** checkbox uses the selected panels to
-look up connection endpoints and parent equipment in the host. Unchecking it
-clears the highlight while keeping the selection.
 
 ## Run
 
@@ -690,9 +681,7 @@ npm ci --ignore-scripts
 npm test
 npm run test:package  # fresh tarball install, TypeScript and installed Google Chrome
 npm run serve
-# open http://127.0.0.1:4319/examples/index.html
 npm run test:storage-browser
-node tests/alpha-orientation.mjs   # optional comparison with the local alpha.12 Git tag
 npm run test:browser   # server running; installed Google Chrome required
 node tests/camera-readiness-browser.mjs
 node tests/backend-assets-browser.mjs
@@ -705,7 +694,7 @@ for both commands (or `PATCHMAP_TEST_URL` for the test). Before launching Chrome
 the test checks the server workspace identity and refuses a different worktree.
 No server process is started automatically by the browser test.
 `PATCHMAP_TEST_BACKEND=webgpu`, `webgl2`, or `auto-no-webgpu` selects the test
-path. The default test path is forced WebGL2. The demo uses automatic selection.
+path. The default test path is forced WebGL2.
 
 Run package commands in `packages/javascript/`. See [release operations](../../../docs/engineering/releases.md) for the npm tag workflow.
 
@@ -791,7 +780,7 @@ Run package commands in `packages/javascript/`. See [release operations](../../.
   An interrupted height animation begins from the last rendered value. A hidden
   object's first visible frame and text returning from LOD use the latest value.
   Failed images are omitted and reported by asset ID in `diagnostics.snapshot().assets`.
-- Benchmarks import `createDiagnosticViewer` from `@conalog/patch-map/diagnostics`. It returns the same service handle with an additional `diagnostics` property providing live read-only stats, the mounted canvas, captured frame, core inspection and `snapshot()`. Set `capture` or pass `onFrame` to that factory to enable readback or frame instrumentation. With an `onFrame` observer, `logical` reports the latest
+- Browser verification can import `createDiagnosticViewer` from `@conalog/patch-map/diagnostics`. It returns the same service handle with an additional `diagnostics` property providing live read-only stats, the mounted canvas, captured frame, core inspection and `snapshot()`. Set `capture` or pass `onFrame` to that factory to enable readback or frame instrumentation. With an `onFrame` observer, `logical` reports the latest
   offscreen-only revision per object since the previous frame. These updates
   do not request an extra draw.
 - Basic multiline CanvasTexture text and supplied SVG images. Text LOD below
@@ -837,59 +826,15 @@ node tools/kuchinashi.mjs --source "$PATCHMAP_KUCHINASHI_SOURCE" \
 
 To check the converted sample and its sidecar, run
 `PATCHMAP_TEST_SCENE=/artifacts/kuchinashi/sample-v1.json npm run test:browser`.
-The sample, customer assets, private resource mappings and captures belong in
-the ignored local artifacts directory. After conversion open the [기준 도면 layout example](http://127.0.0.1:4319/examples/storage-v1.html?fixture=kuchinashi). Its panel button centers the representative cell on the layout.
-
-With the converted map and local server ready, run `node tests/panel-states-browser.mjs`
-to exercise time changes while a panel is selected. The monitor fixture sends the value,
-bar height and status flags for each cell. Its shared definition uses a fixed status fill,
-two image elements with bound visibility, and a value label. The check clicks a cell at
-a readable zoom and inspects its pixels, original ID and camera on WebGL2 and WebGPU.
+To check both views of the full map, run the following with the local server
+started.
 
 ```sh
 PATCHMAP_TEST_FULL_V1=/artifacts/kuchinashi/full-v1.json npm run test:storage-browser
-node tools/benchmark-viewer.mjs --protocol tools/benchmark-protocol.json \
-  --input artifacts/kuchinashi/full-v1.json --initial artifacts/kuchinashi/full-v1-initial.json \
-  --backend webgl2 --case mixed --factor 1
 ```
 
-Run the local server for the browser and benchmark commands. Results are written under
-`artifacts/benchmark/`. Omit the case and factor filters for the full matrix.
-`--initial` applies external object patches before the workload prepares its bar heights and visibility.
-The 기준 도면 fixture converter assigns the operational rectangle on each
-panel the `bar` ID used by the benchmark. A custom benchmark fixture should
-provide a `bar` element on each panel.
-Use `--backend webgpu` to compare the native backend. A budget failure produces
-a nonzero exit and preserves the result.
-
-`apiMs` sums row construction, change tracking and synchronous SDK acceptance
-over the measured workload. `apiBuildMs` and `apiAcceptMs` separate those two
-stages; they are cumulative costs, not individual call latency. `--diagnostic`
-also saves a Chrome CPU profile beside the result. Use separate unprofiled runs
-for timing comparisons.
-
-Open [the renderer benchmark page](http://127.0.0.1:4319/examples/benchmark.html)
-with the same server, `artifacts/kuchinashi/full-v1.json` and its external initial updates. It uses the
-same panel duplication, workload configuration and input worker as the CLI.
-Choose ×1 or ×2, a backend and a workload, then start or stop updates while
-exploring the map. The interactive panel labels fit the number and unit on
-two lines. The page reports the active canvas size's interactive
-frame and draw statistics. Use the CLI for the fixed camera and viewport
-comparison.
-
-To enable the PixiJS comparison after `npm ci --ignore-scripts`, run
-`npm run build:benchmark-alpha` in this package. The page loads the npm
-`@conalog/patch-map@1.0.0-alpha.12` release with PixiJS 8.22.0 when selected. The benchmark installs that release under the dev dependency alias `@conalog/patch-map-pixi`.
-Both engines read the same v1 document and initial input array. A benchmark-only adapter
-projects that document into the comparison release’s records. It scales partial static rectangles to their v1 bounds. With unequal horizontal and vertical scales, the Pixi comparison also scales their corner radii and stroke widths. The panel IDs, links, scale, input seed and period are shared. **장면 적용** loads a static view. **부하 실행** uses the selected
-scenario's schedule. **전체 패널 부하 실행** updates every panel on every tick,
-including offscreen panels. Bar, text and mixed scenarios keep their 300 ms
-period. The full-visibility scenario runs every 200 ms with either button.
-With automatic backend selection, alpha uses WebGL2. Choose a specific
-backend for both runs to compare it. Alpha uses its native middle-button pan,
-text layout and 200 ms bar easing. Callback intervals are sampled by the
-page for both renderers. Alpha's public API reports input acceptance and
-does not expose the CPU frame and draw-call metrics displayed for Three.js.
+The sample, customer assets, private resource mappings and captures belong in
+the ignored local artifacts directory.
 
 ## Evidence
 

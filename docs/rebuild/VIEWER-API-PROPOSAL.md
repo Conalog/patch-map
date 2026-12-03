@@ -12,7 +12,7 @@
 | 전체 패널에 값 반영 | 일괄 갱신과 개별 setter가 함께 보여 어느 쪽이 전체 검증과 한 번의 변경 통지를 보장하는지 알아야 한다. | `objects.updateMany()`를 일괄 갱신의 공식 경로로 쓴다. |
 | 프레임 비용 측정 | 렌더러 통계·캔버스·전체 장면 스냅샷과 서비스용 조회가 나란히 보인다. `snapshot()`은 객체와 요소를 순회한다. | 벤치와 픽셀 검증은 별도 진단 도구로 제공한다. |
 
-Chrome WebGL2에서 기본 v1 문서를 두 뷰로 열어 확인했다. 최상위 항목은 양쪽 모두 21개였다. `roof.0.2`의 구조 위치·크기는 두 뷰에서 모두 `(114,18), 40×56`이었다. 트리에 그려진 같은 셀은 `(384,44), 80×28`이었다. 두 뷰 모두 첫 프레임 전에 수락한 입력 `{output: 0}`을 유지했고 빈 칸 `roof.0.1`에는 객체가 없었다. [뷰어 반환부](../../packages/javascript/src/three-viewer.mjs) · [배치도 서비스 사용 예](../../packages/javascript/examples/storage-v1.html) · [기준 문서](../../packages/javascript/examples/storage-v1.json)
+Chrome WebGL2에서 기본 v1 문서를 두 뷰로 열어 확인했다. 최상위 항목은 양쪽 모두 21개였다. `roof.0.2`의 구조 위치·크기는 두 뷰에서 모두 `(114,18), 40×56`이었다. 트리에 그려진 같은 셀은 `(384,44), 80×28`이었다. 두 뷰 모두 첫 프레임 전에 수락한 입력 `{output: 0}`을 유지했고 빈 칸 `roof.0.1`에는 객체가 없었다. [뷰어 반환부](../../packages/javascript/src/three-viewer.mjs) · [당시 배치도 사용 예](https://github.com/Conalog/patch-map/blob/5e79697f820f6b6a3a42a425d48ff91a6bcb4cbc/packages/javascript/examples/storage-v1.html) · [기준 문서](../../packages/javascript/tests/fixtures/storage-v1.json)
 
 ## 참고한 인터페이스와 채택 기준
 

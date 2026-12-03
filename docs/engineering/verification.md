@@ -18,8 +18,9 @@ Shared or Flutter tooling changes retain their applicable focused checks.
 - Treat user-visible performance as an invariant, measuring when a hot path changes
   or concrete evidence shows scaling risk. Start with correctness checks.
 - Hold environment, workload, warmup, sampling and concurrency constant between
-  baseline and candidate. Use the current JavaScript benchmark commands and
-  protocol linked from the implementation plan, or Flutter's owning runtime runner.
+  baseline and candidate. For JavaScript, follow the measurement procedure in the
+  [implementation plan](../rebuild/IMPLEMENTATION-PLAN.md#4-재현-가능한-성능-비교).
+  For Flutter, use the owning runtime runner.
 - Report absolute milliseconds before percentages. A one-off 1–2 ms delta within
   noise is neutral; repeated comparable regressions that miss a frame, delay input
   or create a long task are material. Small repeated costs can compound.

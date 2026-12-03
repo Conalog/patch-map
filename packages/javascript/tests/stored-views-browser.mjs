@@ -6,7 +6,7 @@ const origin = process.env.PATCHMAP_TEST_URL ?? 'http://127.0.0.1:' + (process.e
 const identity = await (await fetch(new URL('/__patchmap_test_identity', origin))).json();
 assert.equal(identity.root, await realpath(new URL('..', import.meta.url)));
 const backend = process.env.PATCHMAP_TEST_BACKEND ?? 'webgl2';
-const cases = [{name:'synthetic', path:'/examples/storage-v1.json', panel:'roof.0.2', connection:'string'}];
+const cases = [{name:'synthetic', path:'/tests/fixtures/storage-v1.json', panel:'roof.0.2', connection:'string'}];
 if (process.env.PATCHMAP_TEST_FULL_V1) cases.push({name:'kuchinashi', path:process.env.PATCHMAP_TEST_FULL_V1,
   panel:'HXuYYJMgaZG2xy9.0.5', connection:'C29ZwIFD7KB7VO9'});
 const browser = await chromium.launch({channel:'chrome', headless:true, args:['--use-gl=angle','--use-angle=metal']});
@@ -14,16 +14,44 @@ const results = [];
 const artifactDir = process.env.PATCHMAP_TEST_ARTIFACT_DIR ?? 'artifacts/storage-v1';
 await mkdir(artifactDir, {recursive:true});
 
-async function verifyExampleLayout() {
+async function verifyLayoutGestures() {
   const viewport = {width: 360, height: 740};
   const page = await browser.newPage({viewport});
   try {
-    await page.goto(new URL('/examples/storage-v1.html', origin).href);
-    await page.waitForFunction(() => !document.querySelector('#focus').disabled);
+    await page.goto(new URL('/tests/fixtures/browser.html', origin).href);
+    await page.evaluate(async ({backend, path}) => {
+      const {createViewer} = await import('/src/index.mjs');
+      const response = await fetch(path);
+      if (!response.ok) throw new Error('Missing input ' + path);
+      const host = document.getElementById('map');
+      document.body.style.cssText = 'display:flex;flex-direction:column;height:100vh';
+      host.style.cssText = 'flex:1;min-height:0;height:auto';
+      const control = document.createElement('select');
+      control.id = 'host-control';
+      control.add(new Option('Host control'));
+      host.before(control);
+      const viewer = createViewer(host, {
+        ...await response.json(),
+        backend,
+        interaction: {
+          resolveGesture: ({drag, operation, modifiers}) =>
+            modifiers.shift ? {drag: 'box', operation: 'add'} : {drag, operation},
+          resolvePointSelection: ({objectId, selected, modifiers}) => {
+            if (!modifiers.shift) return;
+            return selected.includes(objectId) ? selected.filter(id => id !== objectId) : [...selected, objectId];
+          },
+        },
+      });
+      host.addEventListener('pointerdown', event => {
+        viewer.interaction.configure({clearOnBlankClick: event.shiftKey ? 'never' : 'single'});
+      }, {capture: true});
+      window.layoutViewer = viewer;
+      await viewer.ready;
+    }, {backend, path: cases[0].path});
     assert.equal(await page.locator('canvas').count(), 1);
-    const canvas = page.locator('#layoutView canvas');
-    const selection = page.locator('#selection');
-    const empty = await selection.innerText();
+    const canvas = page.locator('#map canvas');
+    const selected = () => page.evaluate(() => layoutViewer.selection.get());
+    const afterFrame = () => page.evaluate(() => new Promise(requestAnimationFrame));
     const box = await canvas.boundingBox();
     assert.equal(box.x, 0);
     assert.equal(box.width, viewport.width);
@@ -33,17 +61,18 @@ async function verifyExampleLayout() {
     await page.mouse.move(2, box.y + 2); await page.mouse.down();
     await page.mouse.move(viewport.width - 2, viewport.height - 2); await page.mouse.up();
     await page.keyboard.up('Shift');
-    assert.match(await selection.innerText(), /roof\.0\.0.*roof\.0\.2/);
+    const fullSelection = await selected();
+    assert.ok(fullSelection.includes('roof.0.0') && fullSelection.includes('roof.0.2'));
     assert.deepEqual(await canvas.boundingBox(), box);
     await page.mouse.click(2, box.y + 2);
-    assert.equal(await selection.innerText(), empty);
+    assert.deepEqual(await selected(), []);
     assert.deepEqual(await canvas.boundingBox(), box);
 
-    const animation = page.getByRole('checkbox', {name: '애니메이션'});
-    assert.equal(await animation.isChecked(), true);
-    await animation.uncheck();
-    await page.locator('#focus').click();
-    await page.evaluate(() => new Promise(requestAnimationFrame));
+    await page.evaluate(() => {
+      layoutViewer.camera.configure({animate: false});
+      layoutViewer.camera.focus('roof.0.2');
+    });
+    await afterFrame();
     // Initial scene spans x=15..242 and y=18..162 in this authored fixture.
     // Focus keeps that scale. Brush two CSS pixels into the left edge of each row.
     const zoom = Math.min((box.width - 48) / (242 - 15), (box.height - 48) / (162 - 18));
@@ -55,55 +84,60 @@ async function verifyExampleLayout() {
       await page.mouse.move(x1, y1); await page.mouse.down();
       await page.mouse.move(x2, y2); await page.mouse.up();
     };
-    await page.locator('#selection-operation').focus();
+    await page.locator('#host-control').focus();
     await page.keyboard.down('Shift');
     await drag(left - 4, firstY, left + 2, firstY + 8);
-    assert.equal(await selection.innerText(), '선택 1개 · roof.0.2');
-    assert.match(await page.locator('#interaction-state').innerText(), /영역 선택 \/ 추가/);
+    assert.deepEqual(await selected(), ['roof.0.2']);
     await drag(left + 2, secondY + 8, left - 4, secondY);
-    const both = '선택 2개 · roof.0.2, roof.1.2';
-    assert.equal(await selection.innerText(), both);
+    const both = ['roof.0.2', 'roof.1.2'];
+    assert.deepEqual(await selected(), both);
     await drag(left - 4, firstY, left + 2, firstY + 8);
-    assert.equal(await selection.innerText(), both, 'a repeated hit adds no duplicate');
+    assert.deepEqual(await selected(), both, 'a repeated hit adds no duplicate');
     await drag(left - 6, firstY, left - 2, firstY + 8);
-    assert.equal(await selection.innerText(), both, 'an empty additive box preserves selection');
+    assert.deepEqual(await selected(), both, 'an empty additive box preserves selection');
     await page.mouse.click(left - 3, firstY);
-    assert.equal(await selection.innerText(), both, 'a blank Shift press below drag threshold preserves selection');
+    assert.deepEqual(await selected(), both, 'a blank Shift press below drag threshold preserves selection');
     await page.mouse.click(centerX, firstY);
-    assert.equal(await selection.innerText(), '선택 1개 · roof.1.2', 'Shift click removes the selected panel');
+    assert.deepEqual(await selected(), ['roof.1.2'], 'Shift click removes the selected panel');
     await page.mouse.click(centerX, firstY);
-    assert.equal(await selection.innerText(), '선택 2개 · roof.1.2, roof.0.2', 'Shift click adds the unselected panel');
+    assert.deepEqual(await selected(), ['roof.1.2', 'roof.0.2'], 'Shift click adds the unselected panel');
     await page.keyboard.up('Shift');
-    assert.match(await page.locator('#interaction-state').innerText(), /화면 이동 \/ 교체/);
     await page.mouse.click(left - 3, firstY);
-    assert.equal(await selection.innerText(), empty);
+    assert.deepEqual(await selected(), []);
 
     await page.mouse.click(centerX, firstY);
-    assert.equal(await selection.innerText(), '선택 1개 · roof.0.2');
-    const clickControl = async id => {
-      await page.locator('#' + id).click();
-      await page.evaluate(() => new Promise(requestAnimationFrame));
-    };
-    for (const id of ['fit-selection','zoom-in','zoom-out','rotate','fit-all']) await clickControl(id);
-    assert.equal(await selection.innerText(), '선택 1개 · roof.0.2');
+    assert.deepEqual(await selected(), ['roof.0.2']);
+    for (const action of [
+      () => layoutViewer.camera.fit(layoutViewer.selection.get()),
+      () => layoutViewer.camera.zoomBy(1.25),
+      () => layoutViewer.camera.zoomBy(1 / 1.25),
+      () => layoutViewer.camera.rotateBy(90),
+      () => layoutViewer.camera.fit(),
+    ]) {
+      await page.evaluate(action);
+      await afterFrame();
+    }
+    assert.deepEqual(await selected(), ['roof.0.2']);
     // At 90 degrees a positive world y offset lies to the left of the viewport center.
     const rotatedZoom = Math.min((box.width - 32) / (162 - 18), (box.height - 32) / (242 - 15));
     await page.mouse.click(centerX - (46 - 90) * rotatedZoom, firstY + (38 - 128.5) * rotatedZoom);
-    assert.equal(await selection.innerText(), '선택 1개 · roof.0.0');
+    assert.deepEqual(await selected(), ['roof.0.0']);
 
-    await animation.check();
-    await page.locator('#focus').click();
-    await animation.uncheck();
-    await page.evaluate(() => new Promise(requestAnimationFrame));
+    await page.evaluate(() => {
+      layoutViewer.camera.configure({animate: true});
+      layoutViewer.camera.focus('roof.0.2');
+      layoutViewer.camera.configure({animate: false});
+    });
+    await afterFrame();
     await page.mouse.click(centerX, firstY);
-    assert.equal(await selection.innerText(), '선택 1개 · roof.0.2');
+    assert.deepEqual(await selected(), ['roof.0.2']);
   } finally {
     await page.close();
   }
 }
 
 try {
-  await verifyExampleLayout();
+  await verifyLayoutGestures();
   for (const specimen of cases) for (const view of ['layoutView','treeView']) {
     const page = await browser.newPage({viewport:{width:600,height:400}, deviceScaleFactor:1});
     const errors = [];

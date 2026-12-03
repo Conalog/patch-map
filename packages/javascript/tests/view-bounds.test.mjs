@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createDocumentCore} from '../src/core.mjs';
 import {createViewBounds} from '../src/view-bounds.mjs';
 
-const fixture = () => JSON.parse(readFileSync(new URL('../examples/storage-v1.json', import.meta.url)));
+const fixture = () => JSON.parse(readFileSync(new URL('./fixtures/storage-v1.json', import.meta.url)));
 const body = {elements: [{id: 'body', kind: 'rect', fill: '#123456'}]};
 const rectangle = (id, x, y, width, height, extra = {}) => ({kind: 'object', id,
   placement: {x, y, ...extra}, bounds: {width, height}});
@@ -27,7 +27,7 @@ test('whole-scene defaults preserve stored document extents, including hidden ge
   core.objects.update('inv', {visible: false});
   assert.deepEqual(core.viewBounds(), {left: 15, top: 18, right: 242, bottom: 162});
   core.dispose();
-  const small = JSON.parse(readFileSync(new URL('../examples/small.json', import.meta.url)));
+  const small = JSON.parse(readFileSync(new URL('./fixtures/small.json', import.meta.url)));
   const sample = createDocumentCore(small);
   const radians = 25 * Math.PI / 180;
   close(sample.viewBounds(), {left: 20 - 80 * Math.sin(radians), top: 20, right: 340,
