@@ -15,10 +15,6 @@ export function blueprintRotation(attrs = {}) {
   return attrs.angle ?? (attrs.rotation ?? 0) * 180 / Math.PI;
 }
 
-export function hasBlueprintScale(attrs) {
-  return (attrs?.scaleX ?? 1) !== 1 || (attrs?.scaleY ?? 1) !== 1;
-}
-
 function normalizeNumber(value) { return isConversionNumber(value) ? roundConversionNumber(value) : value; }
 
 function compactInset(input) {

@@ -15,7 +15,7 @@ export interface BlueprintAttributes {
   y?: number | null;
   angle?: number;
   rotation?: number;
-  /** Legacy input inspected for conversion diagnostics. */
+  /** Pixi scale fields are omitted from the converted placement. */
   scaleX?: number;
   scaleY?: number;
   alpha?: number;

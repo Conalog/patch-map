@@ -314,7 +314,7 @@ export function convertBlueprint(data) {
       if (isImage) {
         addImage(source);
       } else if (component.type === 'text') {
-        const text = blueprintText(style.textStyle ?? component.style ?? {}, naturalSize, false);
+        const text = blueprintText(style.textStyle ?? component.style ?? {}, naturalSize);
         const textAlpha = roundConversionNumber(multiplyConversionDecimals(componentAlpha,text.alpha));
         const align = standaloneText || frame.anchor === 'none' ? 'left-top' : frame.anchor;
         addElement({
@@ -574,12 +574,11 @@ export function convertBlueprint(data) {
   const wiringNodes = [];
   for (const [inverterId, {type, wiring}] of inverterWiring) {
     if (!objectIds.has(inverterId)) continue;
-    for (const node of inverterWiringNodes(inverterId, type, wiring))
-      wiringNodes.push({ ...node, inverterId });
+    for (const node of inverterWiringNodes(inverterId, type, wiring)) wiringNodes.push(node);
   }
   const originalWiringIds = new Set(wiringNodes.map(({id}) => id));
   const nextSuffix = new Map();
-  for (const {id: originalId, path, parent, label, attributes, inverterId} of wiringNodes) {
+  for (const {id: originalId, path, parent, label, attributes} of wiringNodes) {
     let id = originalId;
     if (ids.has(id)) {
       let suffix = nextSuffix.get(originalId) ?? 2;

@@ -10,7 +10,7 @@ export function blueprintTextColor(component, standalone = false) {
 
 // Alpha.11/12 use 16px when fontSize is omitted or invalid, and only
 // interpret numeric fontSize and complete integer autoFont bounds.
-export function blueprintText(style = {}, naturalSize = false, collectDiagnostics = true) {
+export function blueprintText(style = {}, naturalSize = false) {
   const range = style.autoFont;
   const validRange = record(range) && Number.isSafeInteger(range.min) && range.min > 0 &&
     Number.isSafeInteger(range.max) && range.max >= range.min;
@@ -24,28 +24,5 @@ export function blueprintText(style = {}, naturalSize = false, collectDiagnostic
   const wrap = style.wordWrap === true ? 'word' : 'none';
   const overflow = style.overflow === 'ellipsis' ? 'ellipsis' : 'clip';
   const alpha = Number.isFinite(style.alpha) ? Math.max(0, Math.min(1, style.alpha)) : 1;
-  const losses = collectDiagnostics ? [] : undefined;
-  if (losses) {
-    const loss = (field, reason) => losses.push({field, reason});
-    if (!validRange && range !== undefined)
-      loss('autoFont','Invalid alpha autoFont bounds were ignored; both positive integer bounds are required');
-    if (!validRange && style.fontSize !== undefined && !positive(style.fontSize))
-      loss('fontSize','Invalid alpha fontSize uses its 16px parser fallback');
-    if (rawWeight !== undefined && font.weight === undefined)
-      loss('fontWeight','V1 supports weights 300, 400, 500, 600 and 700');
-    if (style.overflow !== 'hidden' && style.overflow !== 'ellipsis')
-      loss('overflow','Alpha visible overflow is clipped to the v1 text frame');
-    if (style.wordWrap === true && style.wordWrapWidth !== undefined && style.wordWrapWidth !== 'auto')
-      loss('wordWrapWidth','V1 wraps at its frame width; a separate alpha wrap width is not preserved');
-    if (wrap === 'word' && style.breakWords === true)
-      loss('breakWords','V1 preserves unbroken words; alpha breakWords can split overflowing words');
-    if (style.alpha !== undefined && !Number.isFinite(style.alpha)) loss('alpha','Invalid text style alpha was ignored');
-    for (const field of ['fontFamily','fontStyle','lineHeight','letterSpacing','align','whiteSpace','leading',
-      'stroke','strokeWidth','dropShadow','padding','trim','textBaseline','fontVariant','tagStyles','filters']) {
-      if (style[field] !== undefined) loss(field,`Authored ${field} is not represented by the v1 text policy`);
-    }
-    loss('metrics','Alpha semantic font metrics and line-breaking decisions can differ from v1 browser text measurement');
-  }
-
-  return {policy:{font,wrap,overflow},alpha,losses};
+  return {policy:{font,wrap,overflow},alpha};
 }
