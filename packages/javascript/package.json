@@ -1,6 +1,6 @@
 {
   "name": "@conalog/patch-map",
-  "version": "1.0.0-alpha.12",
+  "version": "1.0.0-alpha.13",
   "description": "Three.js viewer and document tools for PatchMap diagrams",
   "license": "MIT",
   "repository": {
@@ -10,9 +10,18 @@
   },
   "type": "module",
   "exports": {
-    ".": { "types": "./types/index.d.mts", "default": "./src/index.mjs" },
-    "./convert": { "types": "./types/convert.d.mts", "default": "./src/convert.mjs" },
-    "./headless": { "types": "./types/headless.d.mts", "default": "./src/headless.mjs" },
+    ".": {
+      "types": "./types/index.d.mts",
+      "default": "./src/index.mjs"
+    },
+    "./convert": {
+      "types": "./types/convert.d.mts",
+      "default": "./src/convert.mjs"
+    },
+    "./headless": {
+      "types": "./types/headless.d.mts",
+      "default": "./src/headless.mjs"
+    },
     "./diagnostics": "./src/diagnostics.mjs"
   },
   "scripts": {
@@ -36,5 +45,7 @@
     "playwright-core": "1.58.2",
     "typescript": "5.9.3"
   },
-  "engines": { "node": ">=22" }
+  "engines": {
+    "node": ">=22"
+  }
 }
