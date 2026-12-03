@@ -5,7 +5,7 @@ import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compareObservations, compareRuns, contractFingerprint, qualify } from './compare.mjs';
 import { verifyApiBindings } from './api-bindings.mjs';
-import { inventoryPublicApi } from './inventory.mjs';
+import { inventoryLegacyPublicApi } from './inventory.mjs';
 import { collectPackageFailures } from './legacy-js-package-evidence.mjs';
 import { verifyPreparedFlutterAssets } from '../assets/prepare.mjs';
 import { NATIVE_HOST_ROOTS, NATIVE_PACKAGE_INPUTS, SOURCE_SCOPES, isScopedSource } from './inputs.mjs';
@@ -216,7 +216,7 @@ export async function collectEvidence(root, config) {
   }
   const manifest = await json(resolve(root, 'conformance/manifest.json'));
   const inventory = await json(resolve(root, 'conformance/public-api.json'));
-  compareObservations(inventory, inventoryPublicApi(root), '$.actualPublicApi');
+  compareObservations(inventory, inventoryLegacyPublicApi(root), '$.actualPublicApi');
   const fingerprint = await contractFingerprint(root);
   requireTrue(config.contractFingerprint === fingerprint, 'Evidence contract fingerprint is stale');
   const snapshot = await readRef(config.sourceSnapshot);
