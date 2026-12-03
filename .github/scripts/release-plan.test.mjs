@@ -10,12 +10,15 @@ import { parseVersion, pubspecField } from './release-metadata.mjs';
 const require = createRequire(new URL('../../verification/package.json', import.meta.url));
 import { createReleaseManifest, localCommitChanges, runIndependentReleases } from './release-planner.mjs';
 const { setLogger } = require('release-please/build/src/util/logger.js');
-const { DuplicateReleaseError } = require('release-please/build/src/errors/index.js');
+const { DuplicateReleaseError, FileNotFoundError } = require('release-please/build/src/errors/index.js');
 const quiet = Object.fromEntries(['info', 'warn', 'error', 'debug', 'trace'].map((level) => [level, () => {}]));
 setLogger(quiet);
 
 const root = new URL('../../', import.meta.url);
 const config = JSON.parse(readFileSync(new URL('release-please-config.json', root), 'utf8'));
+const catalogPath = 'verification/assets/catalog.mjs';
+const preparePath = 'verification/assets/prepare.mjs';
+const catalog = readFileSync(new URL(catalogPath, root), 'utf8');
 const npmPath = 'packages/javascript';
 const dartPath = 'packages/flutter';
 const dartExampleLock = `${dartPath}/example/pubspec.lock`;
@@ -27,7 +30,7 @@ const commit = (message, files, sha = 'c'.repeat(40)) => ({ message, files, sha 
 // run against an in-memory GitHub boundary. No network or repository writes occur.
 // Package artifacts model this fixture's release history, never the checkout's
 // pending release PR. Repository configuration remains the wiring under test.
-async function fixture(changes, { dartReleased = false, jsReleased = false, missingLegacy = false, wrongLegacy = false, missingBoundary = false, betweenReleases = [], historical = [], packagePath, lockHistory = {}, staleBase = false, commitFilePages = {} } = {}) {
+async function fixture(changes, { dartReleased = false, jsReleased = false, missingLegacy = false, wrongLegacy = false, missingBoundary = false, betweenReleases = [], historical = [], packagePath, lockHistory = {}, catalogHistory = {}, staleBase = false, commitFilePages = {} } = {}) {
   const versions = { [npmPath]: jsReleased ? '1.0.0-alpha.10' : '1.0.0-alpha.9' };
   if (dartReleased) versions[dartPath] = '1.0.0-alpha.1';
   const files = {
@@ -91,6 +94,10 @@ async function fixture(changes, { dartReleased = false, jsReleased = false, miss
       return new Map(updates.filter(({ path }) => typeof updated[path] === 'string').map(({ path }) => [path, { content: updated[path] }]));
     },
     async getFileContentsOnBranch(path, ref) {
+      if (path === catalogPath && Object.hasOwn(catalogHistory, ref)) {
+        if (catalogHistory[ref] === undefined) throw new FileNotFoundError(path);
+        return { parsedContent: catalogHistory[ref] };
+      }
       const pr = openPullRequests.find((pr) => pr.fixtureHeadSha === ref || pr.headBranchName === ref);
       if (pr) {
         pr.baseFiles ??= structuredClone(files);
@@ -200,10 +207,9 @@ test('a real merge uses the first parent without pulling in the other parent’s
   assert.match(candidateFor(candidates, dartPath).body.toString(), /move Dart content/u);
 });
 
-test('shared-only assets and preparation fixes produce both release candidates once', async () => {
+test('shared package assets produce both release candidates once', async () => {
   for (const files of [
     ['shared/assets/fonts/FiraCode-VF.woff2'], ['shared/assets/fonts/LICENSE.txt'],
-    ['verification/assets/prepare.mjs'],
     ['shared/assets/fonts/LICENSE.txt', `${npmPath}/src/index.ts`, `${dartPath}/pubspec.yaml`],
   ]) {
     const { manifest } = await fixture([commit('fix: repair shared assets', files)]);
@@ -213,6 +219,46 @@ test('shared-only assets and preparation fixes produce both release candidates o
       assert.equal((candidateFor(candidates, path).body.toString().match(/repair shared assets/gu) ?? []).length, 1);
     }
   }
+});
+
+test('Flutter release planning ignores JavaScript-only asset catalog and preparation changes in a squash', async () => {
+  const sha = 'a'.repeat(40);
+  const original = catalog
+    .replace('targets: { flutter:', 'targets: { javascript: null, flutter:')
+    .replace("  ...['cloud-alert', 'inverter-frame'].map((name) => ({ name: `icons/${name}.svg`, targets: {} })),\n", '');
+  assert.notEqual(original, catalog);
+  const state = await fixture([commit('feat: rebuild the JavaScript viewer', [
+    `${npmPath}/package.json`, catalogPath, preparePath,
+    'shared/assets/icons/cloud-alert.svg', 'shared/assets/icons/inverter-frame.svg', 'conformance/README.md',
+  ], sha)], { dartReleased: true, jsReleased: true, catalogHistory: { [sha]: catalog, [`${sha}-parent`]: original } });
+  const manifestPath = `${npmPath}/package.json`;
+  state.files[manifestPath] = JSON.stringify({ ...JSON.parse(state.files[manifestPath]), private: true });
+  await runIndependentReleases(state.github);
+  assert.deepEqual(state.calls, []);
+});
+
+test('adding the catalog or moving a Flutter asset output still plans a Dart release', async () => {
+  const sha = 'a'.repeat(40);
+  const moved = catalog.replace('/assets/fonts/LICENSE.txt`', '/assets/fonts/Fira-LICENSE.txt`');
+  assert.notEqual(moved, catalog);
+  for (const before of [undefined, catalog]) {
+    const { manifest } = await fixture([commit('fix: update Flutter asset output', [catalogPath], sha)], {
+      dartReleased: true, jsReleased: true, packagePath: dartPath,
+      catalogHistory: { [sha]: moved, [`${sha}-parent`]: before },
+    });
+    const candidates = await manifest.buildPullRequests();
+    assert.equal(candidates.length, 1);
+    assert.match(candidateFor(candidates, dartPath).body.toString(), /update Flutter asset output/u);
+  }
+});
+
+test('a preparation-only change preserves npm release ownership', async () => {
+  const { manifest } = await fixture([commit('fix: improve shared asset preparation', [preparePath])], {
+    dartReleased: true, jsReleased: true,
+  });
+  const candidates = await manifest.buildPullRequests();
+  assert.equal(candidates.length, 1);
+  assert.match(candidateFor(candidates, npmPath).body.toString(), /improve shared asset preparation/u);
 });
 
 test('bundled SVG and native font derivation changes release only Dart', async () => {

@@ -66,12 +66,13 @@ it does not regenerate resources after qualification.
 
 Shared sources and preparation tooling select their consuming package CI gates.
 Release planning uses each asset's consumer routing before applying each
-package's published SHA boundary. Only
-`catalog.mjs` and `prepare.mjs` are asset generators for release routing; asset tests
-and documentation do not create consumer release notes. Unknown shared inputs
-conservatively affect both consumers. Native TTF/provenance-only changes affect
-Dart releases. Version and registry operations
-remain [independent](releases.md).
+package's published SHA boundary. Dart release ownership comes from canonical
+Flutter assets and changes to their declared source-to-output mapping. The
+planner reads that mapping as data at both revisions and compares it without
+executing historical catalog modules. `catalog.mjs` and `prepare.mjs` retain npm
+release ownership. Unknown shared inputs conservatively affect both consumers.
+Native TTF/provenance-only changes affect Dart releases. Version and registry
+operations remain [independent](releases.md).
 
 Source evidence fingerprints include canonical assets and preparation tooling,
 excluding generated copies. Artifact hashes separately bind the prepared bytes.

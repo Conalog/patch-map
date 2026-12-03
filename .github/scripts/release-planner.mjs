@@ -5,11 +5,12 @@ import { isDeepStrictEqual } from 'node:util';
 import { assetConsumerPaths } from '../../verification/assets/catalog.mjs';
 import { isContractInput } from '../../verification/conformance/inputs.mjs';
 import { dependencyGraph } from '../../verification/dependencies/closure.mjs';
+import { assetCatalogPath, assetPreparationPath, flutterAssetTargets } from './release-assets.mjs';
 import { parseVersion, pubspecField } from './release-metadata.mjs';
 
 const require = createRequire(new URL('../../verification/package.json', import.meta.url));
 const { GitHub, Manifest } = require('release-please');
-const { DuplicateReleaseError } = require('release-please/build/src/errors/index.js');
+const { DuplicateReleaseError, FileNotFoundError } = require('release-please/build/src/errors/index.js');
 const { ManifestPlugin } = require('release-please/build/src/plugin.js');
 const { TagName } = require('release-please/build/src/util/tag-name.js');
 const { BranchName } = require('release-please/build/src/util/branch-name.js');
@@ -22,6 +23,9 @@ const legacyTag = `v${legacyVersion}`;
 const legacySha = '6986c632a47d3443ff17903c416291dfe4120340';
 
 function releaseConsumerPaths(path) {
+  // Flutter preparation copies declared assets byte for byte. Its tooling can
+  // change without changing the inputs or output paths of the shipped package.
+  if (path === assetCatalogPath || path === assetPreparationPath) return [jsPath];
   const assetConsumers = assetConsumerPaths(path);
   if (assetConsumers.length > 0) return assetConsumers;
   if (isContractInput(path)) return packagePaths;
@@ -97,9 +101,22 @@ function commitChangesReader(github, readLocal) {
 // This changes planner input only; GitHub files and commit history stay intact.
 function withReleaseConsumers(github, packagePath, readChanges) {
   const lockReads = new Map();
+  const flutterAssets = new Map();
   function readLock(ref) {
     if (!lockReads.has(ref)) lockReads.set(ref, github.getFileJson('package-lock.json', ref));
     return lockReads.get(ref);
+  }
+  function readFlutterAssets(ref) {
+    if (!flutterAssets.has(ref)) {
+      flutterAssets.set(ref, github.getFileContentsOnBranch(assetCatalogPath, ref).then(
+        ({ parsedContent }) => flutterAssetTargets(parsedContent),
+        error => {
+          if (error instanceof FileNotFoundError) return undefined;
+          throw error;
+        },
+      ));
+    }
+    return flutterAssets.get(ref);
   }
   return new Proxy(github, {
     get(target, key) {
@@ -125,6 +142,17 @@ function withReleaseConsumers(github, packagePath, readChanges) {
           const consumers = new Set();
           for (const file of files) {
             for (const path of releaseConsumerPaths(file)) consumers.add(path);
+          }
+          if (packagePath !== jsPath && files.includes(assetCatalogPath)) {
+            try {
+              const [before, after] = await Promise.all([
+                parent ? readFlutterAssets(parent) : undefined, readFlutterAssets(commit.sha),
+              ]);
+              if (before === undefined && after === undefined) throw new Error('Missing catalog on both revisions');
+              if (!isDeepStrictEqual(before, after)) consumers.add(dartPath);
+            } catch (cause) {
+              throw new Error(`Cannot resolve Flutter asset targets for ${commit.sha}: ${cause.message}`, { cause });
+            }
           }
           if (packagePath !== dartPath && files.includes('package-lock.json') && !files.some((file) => file.startsWith(`${jsPath}/`))) {
             // Read immutable first-parent bytes, not the current branch lock.
