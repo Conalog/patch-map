@@ -186,6 +186,9 @@ to position its lines within the frame (see [Text elements](#text-elements)).
 
 The importer uses the `primary.light` palette token for connections and polylines
 whose source omits `style.color`. Set `palette.primary.light` to change that default.
+The importer keeps the first link for each directed endpoint pair. Grid cells
+with `1` or a string, including `''`, are visible. A cell with `0` is retained
+as hidden when `inactiveCellStrategy: 'hide'`. Other entries remain empty.
 
 Element layout, IDs and status image variants follow fixed conversion rules.
 An element ID uses its role such as `background`, `bar`, `text` or `icon`. When

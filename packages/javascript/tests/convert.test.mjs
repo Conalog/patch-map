@@ -573,10 +573,106 @@ test('conversion rounds the composed authored alpha at the element and line boun
   createDocumentCore(document).dispose();
 });
 
+test('wrapped legacy records sort by effective z-index before painting at every group level', () => {
+  const item = (id, zIndex) => ({id,type:'item',attrs:{zIndex},size:20});
+  const source = [
+    item('front',10), item('back',-10), item('equal-first',0), item('equal-second',0),
+    {id:'group',type:'group',attrs:{zIndex:20,x:100},children:[
+      item('child-front',10), item('child-back',-10),
+    ]},
+  ];
+  const wrap = record => ({id:'ignored',attrs:{zIndex:1000},props:record});
+  const wrapped = source.map(record => wrap(record.children
+    ? {...record,children:record.children.map(wrap)} : record));
+  const baseline = convertBlueprint(source);
+  const converted = convertBlueprint(wrapped);
+  assert.deepEqual(converted,baseline);
+  assert.deepEqual(converted.appearance.layoutView.scene.map(({ref})=>ref),
+    ['back','equal-first','equal-second','front','child-back','child-front']);
+  const core = createDocumentCore(converted);
+  try {
+    assert.equal(core.hit(10,10),'front');
+    assert.equal(core.hit(110,10),'child-front');
+  } finally { core.dispose(); }
+});
+
+test('legacy grid values retain visible string cells, hide only zero and skip unsupported values', () => {
+  for (const strategy of [undefined,'hide','destroy']) {
+    const source = [{id:'grid',type:'grid',item:{size:20},
+      cells:[[1,0,null,'',2,false,'named',undefined,{},[],NaN],[1]],
+      ...(strategy === undefined ? {} : {inactiveCellStrategy:strategy}),
+    }];
+    const original = structuredClone(source);
+    const document = convertBlueprint(source);
+    assert.deepEqual(source,original);
+    const core = createDocumentCore(document);
+    try {
+      const columns = strategy === 'hide' ? [0,1,3,6] : [0,3,6];
+      assert.deepEqual(core.structure.cellsOf('grid'),
+        [...columns.map(column => `grid.0.${column}`),'grid.1.0']);
+      assert.equal(core.structure.get('grid').columns,11);
+      assert.equal(core.structure.get('grid.0.3').placement.x,60);
+      assert.equal(core.visible('grid.0.3'),true);
+      assert.equal(core.visible('grid.0.6'),true);
+      if (strategy === 'hide') assert.equal(core.visible('grid.0.1'),false);
+      const entry = document.appearance.layoutView.scene[0];
+      assert.deepEqual(entry.cellOverrides,strategy === 'hide' ? [{cell:[0,1],visible:false}] : undefined);
+      for (const column of [2,4,5,7,8,9,10]) assert.equal(core.structure.get(`grid.0.${column}`),undefined);
+      assert.equal(core.structure.get('grid.1.1'),undefined);
+    } finally { core.dispose(); }
+  }
+});
+
+test('normalized duplicate links preserve their first order, serial members and singleton removal', () => {
+  const source = [
+    {id:'grid',type:'grid',cells:[[1,1,1]],item:{size:20}},
+    {id:'parent',type:'item'},
+    {id:'string',type:'relations',attrs:{display:'string',metadata:{parent:'parent'}},links:[
+      {source:{id:'grid.0.1'},target:'grid.0.2'},
+      {source:'grid.0.0',target:{id:'grid.0.1'}},
+      {source:'grid.0.1',target:{id:'grid.0.2'}},
+      {source:{id:'grid.0.0'},target:'grid.0.1'},
+    ]},
+    {id:'cycle',type:'relations',links:[
+      {source:'grid.0.0',target:'grid.0.1'},
+      {source:'grid.0.1',target:'grid.0.0'},
+      {source:{id:'grid.0.0'},target:{id:'grid.0.1'}},
+    ]},
+    {id:'singleton',type:'relations',attrs:{display:'string'},links:[
+      {source:'grid.0.0',target:'grid.0.0'},
+      {source:{id:'grid.0.0'},target:{id:'grid.0.0'}},
+    ]},
+  ];
+  const original = structuredClone(source);
+  const document = convertBlueprint(source);
+  assert.deepEqual(source,original);
+  document.appearance.treeView = {defaultNode:{size:{width:20,height:20},elements:[
+    {id:'body',kind:'rect',fill:'#ffffff'},
+  ]}};
+  for (const view of ['layoutView','treeView']) {
+    const core = createDocumentCore(document,view);
+    try {
+      assert.deepEqual(core.structure.get('string').links,[
+        {source:'grid.0.1',target:'grid.0.2'}, {source:'grid.0.0',target:'grid.0.1'},
+      ]);
+      assert.deepEqual(core.structure.serialMembersOf('string'),['grid.0.0','grid.0.1','grid.0.2']);
+      assert.equal(core.structure.parentOf('string'),'parent');
+      assert.deepEqual(core.structure.get('cycle').links,[
+        {source:'grid.0.0',target:'grid.0.1'}, {source:'grid.0.1',target:'grid.0.0'},
+      ]);
+      assert.equal(core.structure.get('singleton'),undefined);
+      if (view === 'treeView') {
+        assert.deepEqual(core.sequence().filter(row=>row.type==='object').map(row=>row.id),
+          ['parent','string','grid.0.0','grid.0.1','grid.0.2']);
+      }
+    } finally { core.dispose(); }
+  }
+});
+
 test('converted grid shares input definitions and preserves connections and locally placed cells', () => {
   const source = [
     {id: 'group', type: 'group', attrs: {x: 30, y: -15}, children: [
-      {id: 'grid', type: 'grid', attrs: {x: 10, y: 5}, cells: [[1, null, 2]], gap: 2,
+      {id: 'grid', type: 'grid', attrs: {x: 10, y: 5}, cells: [[1, null, 'panel']], gap: 2,
         item: {size: 20, components: [
           {id: 'panel-shell', type: 'background', source: {fill: 'white'}},
           {id: 'power-bar', type: 'bar', tint: 'red.base'},

@@ -16,7 +16,19 @@ export function blueprintLinks(links = []) {
     const id = typeof endpoint === 'string' ? endpoint : endpoint?.id;
     return typeof id === 'string' ? id : undefined;
   }
-  return links.map(link => ({source: endpointId(link?.source), target: endpointId(link?.target)}));
+  const unique = [];
+  const targetsBySource = new Map();
+  for (const link of links) {
+    const source = endpointId(link?.source), target = endpointId(link?.target);
+    if (source !== undefined && target !== undefined) {
+      let targets = targetsBySource.get(source);
+      if (!targets) targetsBySource.set(source, targets = new Set());
+      if (targets.has(target)) continue;
+      targets.add(target);
+    }
+    unique.push({source, target});
+  }
+  return unique;
 }
 
 export function isLegacySingletonString(links, attributes, isCell) {

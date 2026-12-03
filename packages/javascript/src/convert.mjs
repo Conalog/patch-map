@@ -383,8 +383,8 @@ export function convertBlueprint(data) {
     alpha = 1,
     ancestorInteractive = rootSource.locked !== true,
   ) {
-    for (const original of order(items)) {
-      const item = original.props ? { ...original, ...original.props } : original;
+    for (const item of order(items.map(original =>
+      original.props ? { ...original, ...original.props } : original))) {
       const id = item.id;
       reserve(id);
       authoredOrder.push(id);
@@ -507,7 +507,9 @@ export function convertBlueprint(data) {
         for (let r = 0; r < item.cells.length; r++)
           for (let c = 0; c < columns; c++) {
             const value = item.cells[r][c];
-            if (c >= item.cells[r].length || (!value && item.inactiveCellStrategy !== 'hide')) {
+            const occupied = value === 1 || typeof value === 'string' ||
+              (value === 0 && item.inactiveCellStrategy === 'hide');
+            if (!occupied) {
               emptyCells.push([r, c]);
               continue;
             }
@@ -516,7 +518,7 @@ export function convertBlueprint(data) {
             objectIds.add(cellId);
             cellIds.add(cellId);
             filledCells.push([r, c]);
-            if (!value) hidden.push({ cell: [r, c], visible: false });
+            if (value === 0) hidden.push({ cell: [r, c], visible: false });
             recordParent(cellId, template.attrs);
           }
         const gap =
