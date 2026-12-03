@@ -62,12 +62,12 @@ test('only non-packaged engineering documentation uses lightweight validation', 
   assert.equal(isLightweightValidationPath('docs/engineering/README.md'), true);
 });
 
-test('packaged public documentation and assets require the full release gate', () => {
+test('public documentation and font assets require the full validation gate', () => {
   for (const path of [
     'README.md',
     'packages/javascript/docs/README.md',
-    'packages/javascript/docs/api/data-and-targets.md',
-    'packages/javascript/docs/assets/fira-code-6.2-license.txt',
+    'packages/javascript/docs/storage-v1.md',
+    'shared/assets/fonts/LICENSE.txt',
   ]) {
     assert.equal(classifyChangedPaths([path]).fullValidation, true, path);
   }
@@ -75,10 +75,10 @@ test('packaged public documentation and assets require the full release gate', (
 
 test('product, package, verification, and workflow changes require the full release gate', () => {
   for (const path of [
-    'packages/javascript/src/index.ts',
+    'packages/javascript/src/index.mjs',
     'package.json',
     'package-lock.json',
-    'packages/javascript/verification/package/run.mjs',
+    'packages/javascript/tools/pack-local.mjs',
     '.github/workflows/ci.yaml',
   ]) {
     assert.equal(classifyChangedPaths([path]).fullValidation, true, path);
@@ -90,7 +90,7 @@ test('empty and mixed diffs fail closed to full validation', () => {
   assert.equal(
     classifyChangedPaths([
       'docs/engineering/verification.md',
-      'packages/javascript/src/index.ts',
+      'packages/javascript/src/index.mjs',
     ]).fullValidation,
     true,
   );
@@ -145,9 +145,9 @@ test('mixed Markdown changes retain all gates required by native, shared or work
     { fullValidation: true, contractValidation: true, flutterValidation: false });
 });
 
-test('JavaScript documentation assets stay with their consumer', () => {
-  for (const path of ['packages/javascript/docs/assets/fira-code-6.2-license.txt',
-    'packages/javascript/docs/assets/unreviewed.svg', 'packages/javascript/docs/new-file']) {
+test('JavaScript documentation and new documentation inputs stay with their consumer', () => {
+  for (const path of ['packages/javascript/docs/storage-v1.md',
+    'packages/javascript/docs/assets/new-image.svg', 'packages/javascript/docs/new-file']) {
     assert.deepEqual(classifyChangedPaths([path]),
       { fullValidation: true, contractValidation: true, flutterValidation: false }, path);
   }
@@ -169,10 +169,9 @@ test('Shared assets and preparation select both package gates', () => {
   }
 });
 
-test('npm-only build and measurement changes stay in the npm gate', () => {
-  for (const path of ['packages/javascript/vite.config.ts',
-    'packages/javascript/performance/runners/benchmark.mjs',
-    'packages/javascript/verification/package/run.mjs']) {
+test('npm-only package and test tools stay in the npm gate', () => {
+  for (const path of ['packages/javascript/tools/pack-local.mjs',
+    'packages/javascript/tools/serve.mjs', 'packages/javascript/tools/kuchinashi.mjs']) {
     assert.deepEqual(classifyChangedPaths([path]), { fullValidation: true, flutterValidation: false, contractValidation: false });
   }
 });

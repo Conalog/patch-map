@@ -5,7 +5,7 @@ import test from 'node:test';
 import {createStructure} from '@conalog/patch-map/headless';
 import {createDocumentCore} from '../src/core.mjs';
 
-const fixture = () => JSON.parse(readFileSync(new URL('../examples/small.json', import.meta.url), 'utf8'));
+const fixture = () => JSON.parse(readFileSync(new URL('./fixtures/small.json', import.meta.url), 'utf8'));
 
 test('structure alone preserves cell positions, connection links and inverse lookup', () => {
   const document = fixture();

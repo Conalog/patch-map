@@ -8,7 +8,6 @@ import {fileURLToPath} from 'node:url';
 import test from 'node:test';
 import {createStructure} from '../src/structure.mjs';
 import {convertKuchinashiV1} from '../tools/kuchinashi-v1.mjs';
-import {duplicateScene} from '../tools/benchmark-scene.mjs';
 
 const px = value => ({unit: 'px', value});
 const percent = value => ({unit: '%', value});
@@ -93,15 +92,4 @@ test('CLI emits only v1 documents, external inputs and a reproducible asset mani
     assert.equal(await readFile(path.join(output,'assets',manifest.assets[0].asset),'utf8'),'<svg xmlns="http://www.w3.org/2000/svg"/>');
     assert.equal(manifest.full.panels,2);
   } finally { await rm(directory,{recursive:true,force:true}); }
-});
-
-test('the second benchmark copy shifts the v1 map and namespaces cells and connection references', () => {
-  const {document,initial}=convertKuchinashiV1(records(),resources);
-  const doubled=duplicateScene({document,initial});
-  const result=createStructure(doubled.document);
-  assert.deepEqual(result.get('cells.0.1'),createStructure(document).get('cells.0.1'));
-  assert.ok(result.get('copy2/cells.0.1').placement.x>result.get('device').placement.x);
-  assert.deepEqual(result.get('copy2/link').links,[{source:'copy2/cells.0.1',target:'copy2/device'}]);
-  assert.deepEqual(doubled.initial,[]);
-  assert.equal(doubled.document.appearance.layoutView.scene[4].definition,'cells');
 });

@@ -79,7 +79,7 @@ export async function verifyViewerInterface(page) {
   await verifyViewerListenerFailures(page);
   const mounted = await page.evaluate(async () => {
     const {createViewer} = await import('/src/index.mjs');
-    const doc = await fetch('/examples/storage-v1.json').then(r => r.json());
+    const doc = await fetch('/tests/fixtures/storage-v1.json').then(r => r.json());
     const id = 'roof.0.2', backend = window.patchmapBackend;
     const host = document.createElement('div');
     host.id = 'd37-layout';

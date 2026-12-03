@@ -12,7 +12,7 @@ export const ASSET_CATALOG = Object.freeze([
   ...['cloud-alert', 'inverter-frame'].map((name) => ({ name: `icons/${name}.svg`, targets: {} })),
   { name: 'fonts/FiraCode-VF.woff2', targets: { javascript: null, flutter: `${ASSET_PACKAGES.flutter}/assets/fonts/FiraCode-VF.woff2` } },
   { name: 'fonts/LICENSE.txt', targets: {
-    javascript: `${ASSET_PACKAGES.javascript}/docs/assets/fira-code-6.2-license.txt`,
+    javascript: null,
     flutter: `${ASSET_PACKAGES.flutter}/assets/fonts/LICENSE.txt`,
   } },
   ...['FiraCode-VF.ttf', 'provenance.json'].map((name) => ({

@@ -2,19 +2,18 @@
 
 PatchMap separates service policy, authoritative runtime state and concrete
 rendering. The current JavaScript source ownership and change flow live in the
-[rebuild implementation plan](../rebuild/IMPLEMENTATION-PLAN.md); the native runtime
+[JavaScript runtime guide](javascript-runtime.md). The native runtime
 has its own [architecture](flutter-runtime/architecture.md).
 
 ## Repository roots
 
 | Root | Owner |
 | --- | --- |
-| `.github/` | preserved pull-request, release, dependency and workflow automation |
-| `packages/javascript/` | private Three.js viewer, v1 reader, local docs, examples, tests and performance tools |
+| `.github/` | pull-request, release, dependency and workflow automation |
+| `packages/javascript/` | Three.js SDK, document reader and converter, package docs and tests |
 | `packages/flutter/` | native runtime, generated assets and development hosts; [qualification status](flutter-runtime/coverage.md) |
 | `shared/assets/` | canonical SVG/font sources, license and native provenance; [shared assets](shared-assets.md) |
-| `docs/rebuild/` | current JavaScript requirements, decisions and implementation status |
-| `docs/engineering/` | engineering navigation, verification, environment and preserved release operations |
+| `docs/engineering/` | runtime ownership, verification, development environments and release operations |
 | `conformance/` | shared behavior targets and pending runtime qualification inputs |
 | `verification/` | private asset preparation, documentation, Flutter artifact and cross-runtime qualification tooling |
 | `.artifacts/`, `packages/javascript/artifacts/` | ignored build and measurement output |
@@ -23,7 +22,11 @@ Production code never imports tests, verification or performance tooling. Tests
 and tools may import product code and explicitly owned fixtures. The JavaScript
 `/headless` entry exposes read-only structure queries and runs without the DOM,
 Three.js or view compilation. The root viewer entry owns renderer loading and
-uses the internal document core for object updates. Flutter and shared assets retain their existing owners.
+uses the internal document core for object updates.
+Flutter dataset and geometry tests consume the
+[large-grid fixture](../../packages/javascript/tests/fixtures/large-grid-scene.json)
+at its current path. Update those tests and the Flutter verification workspace
+mapping together if the fixture moves.
 
 ## State, publication and resources
 

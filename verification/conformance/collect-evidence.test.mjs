@@ -218,10 +218,10 @@ test('public documentation changes invalidate the collected source identity', as
   }
 });
 
-test('scoped receipts reuse unchanged native and Dart inputs after JS changes, without qualifying another scope', async (t) => {
+test('npm packing changes invalidate npm evidence and preserve unchanged native and Dart receipts', async (t) => {
   const { directory } = await nativeInputFixture(t);
   for (const [path, bytes] of Object.entries({
-    'packages/javascript/tests/unit.test.ts': '// original',
+    'packages/javascript/tools/pack-local.mjs': '// original packing tool',
     'packages/flutter/lib/conalog_patch_map.dart': '// native runtime',
     'packages/flutter/example/lib/shared_fixtures.dart': '// producer',
     'conformance/manifest.json': '{"contract":1}',
@@ -232,7 +232,8 @@ test('scoped receipts reuse unchanged native and Dart inputs after JS changes, w
   }
   const before = await snapshotSources(directory);
   const ios = { exitCode: 0, sourceScope: 'ios', sourceFingerprint: before.scopes.ios.fingerprint };
-  await writeFile(resolve(directory, 'packages/javascript/tests/unit.test.ts'), '// changed JS test');
+  assert.ok(before.scopes.npm.files['packages/javascript/tools/pack-local.mjs']);
+  await writeFile(resolve(directory, 'packages/javascript/tools/pack-local.mjs'), '// changed packing tool');
   await writeFile(resolve(directory, 'conformance/README.md'), '# revised guidance');
   const after = await snapshotSources(directory);
   assert.notEqual(after.fingerprint, before.fingerprint);

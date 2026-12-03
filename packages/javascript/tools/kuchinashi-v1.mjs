@@ -6,12 +6,39 @@ import {
 import {createDocumentCore} from '../src/core.mjs';
 import {blueprintImageTint, blueprintRectangleFill, blueprintRectangleOpacity} from '../src/blueprint-color.mjs';
 import {connectionStrokePaths} from '../src/line-stroke.mjs';
-import {BlueprintPercentage, blueprintFrame, blueprintRotation, hasBlueprintScale, normalizeBlueprintFrame} from '../src/blueprint-frame.mjs';
+import {BlueprintPercentage, blueprintFrame, blueprintRotation, normalizeBlueprintFrame} from '../src/blueprint-frame.mjs';
 import {frameAnchors} from '../src/element-geometry.mjs';
 import {blueprintText, blueprintTextColor} from '../src/blueprint-text.mjs';
 import {allocateHierarchyId} from '../src/hierarchy-id.mjs';
 
 const sides = ['top', 'right', 'bottom', 'left'];
+
+function hasBlueprintScale(attrs) {
+  return (attrs?.scaleX ?? 1) !== 1 || (attrs?.scaleY ?? 1) !== 1;
+}
+
+function reportTextLosses(style, {font, wrap}, report) {
+  const hasRange = typeof font.size === 'object';
+  if (!hasRange && style.autoFont !== undefined)
+    report('autoFont','Invalid alpha autoFont bounds were ignored; both positive integer bounds are required');
+  if (!hasRange && style.fontSize !== undefined && !(Number.isFinite(style.fontSize) && style.fontSize > 0))
+    report('fontSize','Invalid alpha fontSize uses its 16px parser fallback');
+  if (style.fontWeight !== undefined && font.weight === undefined)
+    report('fontWeight','V1 supports weights 300, 400, 500, 600 and 700');
+  if (style.overflow !== 'hidden' && style.overflow !== 'ellipsis')
+    report('overflow','Alpha visible overflow is clipped to the v1 text frame');
+  if (wrap === 'word' && style.wordWrapWidth !== undefined && style.wordWrapWidth !== 'auto')
+    report('wordWrapWidth','V1 wraps at its frame width; a separate alpha wrap width is not preserved');
+  if (wrap === 'word' && style.breakWords === true)
+    report('breakWords','V1 preserves unbroken words; alpha breakWords can split overflowing words');
+  if (style.alpha !== undefined && !Number.isFinite(style.alpha))
+    report('alpha','Invalid text style alpha was ignored');
+  for (const field of ['fontFamily','fontStyle','lineHeight','letterSpacing','align','whiteSpace','leading',
+    'stroke','strokeWidth','dropShadow','padding','trim','textBaseline','fontVariant','tagStyles','filters']) {
+    if (style[field] !== undefined) report(field,`Authored ${field} is not represented by the v1 text policy`);
+  }
+  report('metrics','Alpha semantic font metrics and line-breaking decisions can differ from v1 browser text measurement');
+}
 
 function fail(id, field, message) {
   throw new Error(`${id}.${field}: ${message}`);
@@ -50,7 +77,7 @@ function authoredOrder(values) {
     (a.value.attrs?.zIndex ?? a.value.zIndex ?? 0) - (b.value.attrs?.zIndex ?? b.value.zIndex ?? 0) || a.index - b.index).map(entry => entry.value);
 }
 
-/** Explicit legacy import boundary for the local benchmark fixture. Defaults are stored as literals. */
+/** Converts the reference drawing for browser regression tests. Defaults are stored as literals. */
 export function convertKuchinashiV1(records, resources = {}, {only = null, assetPrefix = '/artifacts/kuchinashi/assets/'} = {}) {
   if (!Array.isArray(records)) throw new Error('Expected a legacy record array');
   const subset = only === null ? null : new Set(only);
@@ -158,7 +185,7 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
         const style = component.style ?? {};
         const text = blueprintText(style);
         const textAlpha = roundConversionNumber(multiplyConversionDecimals(authoredAlpha,text.alpha));
-        for (const entry of text.losses) loss(id,`${field}.style.${entry.field}`,entry.reason);
+        reportTextLosses(style, text.policy, (key, reason) => loss(id,`${field}.style.${key}`,reason));
         if (component.split) loss(id,`${field}.split`,'Alpha fixed-character split is not represented by the v1 wrap policy');
         return {...base,kind:'text',text:component.text ?? '',fill:cssColor(blueprintTextColor(component),colors,id,`${field}.style.fill`),
           ...(textAlpha !== 1 ? {alpha: textAlpha} : {}),
@@ -177,7 +204,7 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
           color:cssColor(source.borderColor,colors,id,`${field}.source.borderColor`)};
       }
       if (bar) {
-        if (hasBar) fail(id,field,'local benchmark requires one bar per panel');
+        if (hasBar) fail(id,field,'expected at most one operational bar per panel');
         hasBar = true;
         element.frame.heightFraction = 1;
       }

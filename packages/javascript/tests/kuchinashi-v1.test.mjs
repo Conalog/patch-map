@@ -54,7 +54,7 @@ test('v1 import preserves occupancy, source paint order, rotated placement, per-
   assert.deepEqual(losses,[]);
 });
 
-test('grid operational bars reserve their benchmark element ID', () => {
+test('grid operational bars reserve the element ID used by browser regression tests', () => {
   const source = fixture();
   const [body,bar] = source[0].item.components;
   body.id = 'bar';
@@ -122,20 +122,42 @@ test('legacy text corner and unanchored placement retains fitted glyph alignment
 test('fixture text writer preserves numeric and service auto-font policies with truthful remaining losses',()=>{
   const source=[{id:'item',type:'item',attrs:{x:0,y:0},size:{width:40,height:80},components:[
     {id:'fixed',type:'text',text:'INV01',fontSize:99,style:{fontSize:9}},
-    {id:'value',type:'text',text:'317 W',style:{fontSize:'auto',autoFont:{min:8,max:14},
+    {id:'value',type:'text',text:'317 W',style:{fontFamily:'FiraCode',fontWeight:'600',fontSize:'auto',autoFont:{min:8,max:14},
       wordWrap:true,breakWords:false,wordWrapWidth:'auto',overflow:'hidden'}},
     {id:'default',type:'text',text:'Default',fontSize:99},
   ]}];
   const {document,losses}=convertKuchinashiV1(source);
   const [fixed,value,defaultText]=document.appearance.definitions.item.elements;
   assert.deepEqual(fixed.font,{size:9});
-  assert.deepEqual(value.font,{size:{min:8,max:14}});
+  assert.deepEqual(value.font,{size:{min:8,max:14},weight:600});
   assert.equal(value.wrap,'word');
   assert.equal(value.overflow,'clip');
   assert.deepEqual(defaultText.font,{size:16});
   assert.ok([fixed,value,defaultText].every(element=>!Object.hasOwn(element,'fit')&&!Object.hasOwn(element,'fontSize')));
-  assert.ok(losses.some(row=>row.field.endsWith('.metrics')));
-  assert.ok(!losses.some(row=>row.field==='components.1.style.fontSize'||row.field==='components.1.style.wordWrapWidth'));
+  assert.deepEqual(losses.filter(row=>row.field.startsWith('components.1.style.')).map(row=>row.field),
+    ['components.1.style.fontFamily','components.1.style.metrics']);
+});
+
+test('fixture manifest records unsupported text fields and invalid authored values', () => {
+  const source = [{
+    id: 'item', type: 'item', attrs: {x: 0, y: 0}, size: {width: 40, height: 80},
+    components: [
+      {id: 'label', type: 'text', text: 'A', style: {
+        fontSize: '12', autoFont: {min: 9, max: 4}, fontWeight: 900,
+        wordWrap: true, breakWords: true, wordWrapWidth: 100, overflow: 'visible',
+        lineHeight: 15, letterSpacing: 2, fontStyle: 'italic', alpha: '0.5',
+      }},
+      {id: 'unwrapped', type: 'text', text: 'B', style: {
+        fontWeight: 'bold', overflow: 'hidden', breakWords: true, wordWrapWidth: 100,
+      }},
+    ],
+  }];
+  const {losses} = convertKuchinashiV1(source);
+  assert.deepEqual(losses.map(({field}) => field), [
+    ...['autoFont', 'fontSize', 'fontWeight', 'overflow', 'wordWrapWidth', 'breakWords', 'alpha',
+      'fontStyle', 'lineHeight', 'letterSpacing', 'metrics'].map(field => `components.0.style.${field}`),
+    'components.1.style.metrics',
+  ]);
 });
 
 test('fixture text tint and style alpha follow the shared Pixi component policy',()=>{

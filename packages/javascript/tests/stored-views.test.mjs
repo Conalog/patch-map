@@ -171,7 +171,7 @@ test('cell overrides inherit grid scene visibility unless they specify visibilit
   document.appearance.layoutView.scene[0].visible = false;
   assert.deepEqual(visibility(), [false,false,false,false,false,false]);
 });
-const fixture = () => JSON.parse(readFileSync(new URL('../examples/storage-v1.json', import.meta.url)));
+const fixture = () => JSON.parse(readFileSync(new URL('./fixtures/storage-v1.json', import.meta.url)));
 const grid = d => d.appearance.layoutView.scene[0];
 const ids = core => core.sequence().filter(e=>e.type==='object').map(e=>e.id);
 

@@ -1,4 +1,4 @@
-export function collectPackagePublicationFailures(packageArtifact) {
+function collectPackagePublicationFailures(packageArtifact) {
   const failures = [];
   if (
     packageArtifact.missingDocs.length !== 0
@@ -130,59 +130,4 @@ export function collectPackageFailures({
     failures.push('packed browser consumer emitted errors');
   }
   return failures;
-}
-
-export function createPackageConsumerEvidence({
-  browserAliasProbe,
-  browserVersion,
-  cjs,
-  codeCommit,
-  errors,
-  esm,
-  examples,
-  fontArtifacts,
-  failures,
-  generatedAt,
-  packageArtifact,
-  productionAliasProbe,
-  productionBuild,
-  supplyChain,
-  types,
-}) {
-  return {
-    schemaVersion: 6,
-    generatedAt,
-    package: '@conalog/patch-map',
-    pixi: '8.22.0',
-    provenance: {
-      codeCommit,
-      packedPackageSha256: packageArtifact.sha256,
-    },
-    environment: {
-      browserVersion,
-      strictTypeScript: true,
-      offlineInstall: true,
-      installMode: 'npm-offline-cache',
-      productionBundler: productionBuild.productionBundler,
-    },
-    artifact: packageArtifact,
-    supplyChain,
-    types,
-    productionBuild,
-    packageBoundary: {
-      production: productionAliasProbe,
-      browser: browserAliasProbe,
-    },
-    examples,
-    fontArtifacts,
-    esm,
-    cjs,
-    errors,
-    status: failures.length > 0
-      ? 'fail'
-      : supplyChain.status === 'pass'
-        ? 'pass'
-        : 'pending-external-audit',
-    failures,
-  };
 }

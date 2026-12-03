@@ -74,6 +74,7 @@ export async function snapshotSources(root, scope = 'all') {
     await verifyDirectory(path);
     for (const entry of (await readdir(resolve(root, path), { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
       const child = `${path}/${entry.name}`;
+      // Historical Pixi source snapshots exclude this generated license copy.
       if (child === 'packages/javascript/docs/assets/fira-code-6.2-license.txt') continue;
       if (entry.isSymbolicLink() && selectedInput(child)) fail(`Source snapshot rejects symlink: ${child}`);
       if (entry.isDirectory()) await visit(child);
@@ -86,7 +87,11 @@ export async function snapshotSources(root, scope = 'all') {
     if (!selectedInput(`${path}/input`) && path !== 'verification/assets') continue;
     try { await visit(path); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
-  for (const path of ['package.json', ...Object.values(runtimeLocks).map(({ path }) => path), '.nvmrc', 'verification/package.json', 'verification/tsconfig.json', 'verification/eslint.config.js', 'packages/javascript/package.json', 'packages/javascript/tsconfig.json', 'packages/javascript/tsconfig.build.json', 'packages/javascript/vite.config.ts', ...NATIVE_PACKAGE_INPUTS]) {
+  for (const path of ['package.json', ...Object.values(runtimeLocks).map(({ path }) => path),
+    '.nvmrc', 'verification/package.json', 'verification/tsconfig.json', 'verification/eslint.config.js',
+    'packages/javascript/package.json', 'packages/javascript/tools/pack-local.mjs',
+    'packages/javascript/tsconfig.json', 'packages/javascript/tsconfig.build.json', 'packages/javascript/vite.config.ts',
+    ...NATIVE_PACKAGE_INPUTS]) {
     await includeFile(path);
   }
   for (const directory of NATIVE_HOST_ROOTS) {

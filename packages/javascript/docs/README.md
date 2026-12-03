@@ -1,7 +1,9 @@
 # PatchMap JavaScript SDK
 
-The Three.js implementation of `@conalog/patch-map` reads the agreed [v1 stored document](../../../docs/rebuild/STORAGE-V1.md). The Three.js prereleases use the npm `next` channel starting with `1.0.0-alpha.13`.
-Use `createViewer` from the package root to open a view. For read-only structural queries in Node or the browser, import `createStructure` from `@conalog/patch-map/headless`. The [viewer contract](../../../docs/rebuild/VIEWER-API-PROPOSAL.md) defines the service interface.
+`@conalog/patch-map` renders [v1 documents](storage-v1.md) with Three.js on WebGL2
+or WebGPU. Install prereleases with `npm install @conalog/patch-map@next`.
+Use `createViewer` to open a view or `createStructure` from
+`@conalog/patch-map/headless` for read-only structural queries in Node or the browser.
 
 Run `npm run pack:local` in `packages/javascript` to build the ESM entry points
 with TypeScript declarations and create an npm tarball in
@@ -20,7 +22,7 @@ at runtime. Use `BlueprintInput` when authoring legacy fixtures in TypeScript.
 
 ## Open a stored document
 
-See [the structure and appearance boundary](../../../docs/rebuild/STORAGE-V1.md#structure와-appearance의-경계) for the rules and a complete JSON example.
+See [the structure and appearance boundary](storage-v1.md#structure와-appearance의-경계) for the rules and a complete JSON example.
 
 ```js
 import {createViewer} from '@conalog/patch-map';
@@ -28,7 +30,7 @@ import {createViewer} from '@conalog/patch-map';
 const host = document.getElementById('map');
 if (!host) throw new Error('Missing map container');
 
-const response = await fetch('/examples/storage-v1.json');
+const response = await fetch('/drawings/site.json');
 if (!response.ok) throw new Error('Could not load the drawing');
 const drawing = await response.json();
 const viewer = createViewer(host, {
@@ -51,7 +53,18 @@ await viewer.ready;
 
 Pass the required `structure` and `appearance` fields at the top level of the options. Optional document `metadata` can be passed at the same level. The viewer validates the storage fields before mounting and keeps its runtime state independent of the caller’s object.
 
-Give each host a nonzero size. Use `view: 'treeView'` for a second, independently controlled tree. Each viewer returns `objects`, `structure`, `camera`, `selection`, `interaction`, `highlight`, `on`, `ready` and `dispose`. [Interactive layout example](../examples/storage-v1.html)
+Give each host a nonzero size. Use `view: 'treeView'` for a second, independently controlled tree. Each viewer returns `objects`, `structure`, `camera`, `selection`, `interaction`, `highlight`, `on`, `ready` and `dispose`.
+
+The handle is available immediately and accepts updates during startup.
+`ready` resolves after the first successful frame submission. Views containing
+text load the bundled font once per document before that frame. `backend: 'auto'`
+prefers WebGPU and falls back to WebGL2 during startup. Choose `'webgpu'` or
+`'webgl2'` to require that backend. Startup failure or early disposal rejects
+`ready`. Device loss closes the running viewer.
+
+`dispose()` detaches the canvas and releases subscriptions synchronously. It
+also initiates release of the owned graphics resources and can be called more
+than once.
 
 ## Viewer events
 
@@ -130,6 +143,8 @@ Stored placement contains `x`, `y` and an optional nonzero `angle`. Legacy `attr
 `attrs.scaleY` are omitted during import. Set dimensions through object `bounds` or grid `cellBounds`.
 Metadata fields are written directly to the converted object or grid
 `attributes`. An existing attribute takes precedence for a duplicate key.
+The importer chooses the structural label from `label`, `attrs.label` or
+`attrs.metadata.label`, in that order, and removes the duplicate attribute.
 For `display: 'panelGroup'`, imported metadata omits `size` and `spec.model`.
 For `display: 'inverter'`, the importer omits the model and cached string list.
 DC switches and MPPTs become unplaced objects in `structure` with their original
@@ -201,7 +216,7 @@ The importer applies the inverter label, bar and frame layout and prepares the
 status image variants. The converter resolves standard PlantMap aliases to the
 file-service SVG URLs and writes those URLs into the v1 document. For custom
 images, put the URL in the legacy `source` field as a string or `{src}`.
-Runtime element patches take final color strings and v1 image references.
+Runtime element patches take v1 image references and accept color strings or palette tokens.
 The importer writes a source used once directly into its inline element or
 element override. When multiple serialized fields reference the same source,
 it registers the source once under a readable role name such as `edge` or
@@ -397,7 +412,7 @@ changing the source document does not modify an already open viewer.
 
 `join` shapes each continuous turn in polylines and connections. Use `round`
 for a rounded corner, `bevel` for a clipped corner, or `miter` for a pointed
-corner. See the [v1 line style contract](../../../docs/rebuild/STORAGE-V1.md#두-뷰의-표현)
+corner. See the [v1 line style contract](storage-v1.md#선-스타일)
 for defaults, sharp turns and connection branches.
 
 ### Color palette
@@ -647,12 +662,6 @@ the effective operation is `add`. The default `'single'` clears selection.
   `wheelZoom: false` to leave wheel scrolling to the host. Each subscription
   returns a release function.
 
-In the [layout example](../examples/storage-v1.html), Shift+click toggles a
-panel and Shift+drag adds panels. The example keeps a blank click from clearing
-the accumulated selection in add mode. Releasing Shift restores the toolbar
-mode and operation. Alt enables paint, Ctrl/⌘ toggles membership, and Escape
-cancels the active gesture.
-
 ## Highlighting objects in a view
 
 `viewer.highlight.set(ids, {dimMultiplier})` keeps the supplied logical IDs at
@@ -677,9 +686,6 @@ Selection outlines and connecting lines keep their
 original appearance. A dimmed node retains its existing hit behavior even at
 zero opacity. Highlighting is local to each mounted view and leaves selection,
 camera and stored data intact. The next submitted frame uses the latest set.
-The layout example's **패널 결선 설비 강조** checkbox uses the selected panels to
-look up connection endpoints and parent equipment in the host. Unchecking it
-clears the highlight while keeping the selection.
 
 ## Run
 
@@ -690,9 +696,7 @@ npm ci --ignore-scripts
 npm test
 npm run test:package  # fresh tarball install, TypeScript and installed Google Chrome
 npm run serve
-# open http://127.0.0.1:4319/examples/index.html
 npm run test:storage-browser
-node tests/alpha-orientation.mjs   # optional comparison with the local alpha.12 Git tag
 npm run test:browser   # server running; installed Google Chrome required
 node tests/camera-readiness-browser.mjs
 node tests/backend-assets-browser.mjs
@@ -705,122 +709,36 @@ for both commands (or `PATCHMAP_TEST_URL` for the test). Before launching Chrome
 the test checks the server workspace identity and refuses a different worktree.
 No server process is started automatically by the browser test.
 `PATCHMAP_TEST_BACKEND=webgpu`, `webgl2`, or `auto-no-webgpu` selects the test
-path. The default test path is forced WebGL2. The demo uses automatic selection.
+path. The default test path is forced WebGL2.
 
 Run package commands in `packages/javascript/`. See [release operations](../../../docs/engineering/releases.md) for the npm tag workflow.
 
-## Implemented local contract
+## Diagnostics
 
-- A viewer's structural queries reflect accepted moves. A disposed viewer rejects queries with `DISPOSED`.
-- The viewer requires the selected appearance view. Grids generate IDs from zero-based positions. Hidden cells retain their IDs, connections and input state.
-- `scene`/grid `children`/definition `elements` array order is hierarchical;
-  numeric `order`/`zIndex` input is rejected rather than silently ignored.
-- One logical object is a paint unit. Only bound, visible, interactive objects
-  participate in pointer selection. The owner bounds supply the default area.
-  `extendHitArea` defaults to `false`. Set it to `true` to include a visible
-  element's rectangular frame in its owner's hit area. Transparent pixels
-  within these rectangles count toward the hit area.
-  Pointer selection uses the placement, visibility, order and camera submitted
-  by the last successful frame. The diagnostic `core.hit` reads current core state.
-  The current PoC checks repeated scene entries during admission. The public policy for multiple bindings of one ref is open.
-- `objects.updateMany([{objectId, elements: {add, update, remove, move}}])` validates the whole batch,
-  merges nested fields, preserves omitted properties and restores authored
-  fields with `null`. Changed element IDs identify renderer work.
-  Reentrant subscribers retain revision order and detached notification data.
-- Shared element definitions retain per-object runtime changes.
-  Stored `overrides.elements` matches by element ID and preserves order.
-- Runtime visibility overrides are removed when an object returns to its
-  authored visibility. The service owns the original structure and appearance
-  documents for editing and persistence. `paintPlan()` returns a detached
-  drawing sequence and effective bindings. Flattening consumes grid groups
-  and omits unused definitions.
-- Changed element IDs invalidate their corresponding elements. The renderer merges
-  pending changes per object and processes them in queue order with a 2 ms
-  value-preparation budget. A stationary frame starting with more than 1,024
-  pending objects uses 5 ms to drain a bulk update. Placement also marks attached
-  relations. On camera, placement or visibility changes, labels entering the
-  viewport consume the object's pending input before the first visible draw.
-  A bar already visible continues its current interpolation.
-- Each painter-order block uses instanced rectangles. When at least two visible
-  labels share a texture and they form a majority of the block's visible labels,
-  their quads occupy their original positions in the rectangle runs. A block can
-  also bind up to two ready textures for image pages or ordinary images in use
-  by multiple elements. Each instance keeps its original paint position, source colors, alpha and highlight.
-  Toggling a repeated icon updates its instance slot. Other visible images
-  and labels with separate textures interrupt the run at their paint position.
-  The atlas can rasterize small SVG URL and SVG data URL sources at a higher
-  resolution once per resident image. It uses the visible image frames at
-  admission, the viewer pixel ratio and the camera range to choose a size with
-  enough room for safe minification. The existing page and copy limits apply.
-  Zooming reuses the uploaded raster. Images outside the atlas use their
-  ordinary source texture.
-  Blocks using the same label texture share one mixed material. Each run stores
-  its five instance attributes in one interleaved buffer and uploads the changed
-  range once. Offscreen labels release their references and
-  the last block to stop using a whole-string texture releases its mixed material.
-- Numeric labels can share a viewer-owned 512×512 bitmap glyph page. The atlas
-  uses the existing 600-weight system sans-serif. The renderer measures whole
-  lines, preserves their draw order and writes each glyph into its label's
-  position in the existing instance runs. It admits numeric labels of up to 32
-  characters including line breaks, with a budget of 3,072 new glyph slots per
-  768-element block. If reordering brings more admitted glyphs into one block,
-  the renderer divides them into draw runs with at most 3,072 glyphs each.
-  Other scripts, unsupported CSS fills, clipped text, highly magnified or
-  very small glyphs, and labels exceeding the slot budget use the whole-string
-  Canvas path. Hiding a label drops its layout reference. The page is created
-  on demand, reused across zoom changes, and released with the viewer.
-  `stats.glyphPages`, `glyphLabels` and `glyphInstances` count active pages,
-  visible atlas labels and their current glyphs. `textUploads` counts created
-  text textures, including the page.
-- Three WebGPU and WebGL2 share ordered, transparent, depth-disabled 2D
-  materials. Rounded bars clamp the analytic radius to the actual size.
-  Eligible 0–1 height slots interpolate on the GPU using the viewer's frame
-  timestamp. A new goal starts at the height of the last submitted frame.
-- `createViewer` returns a handle immediately. Views containing text load the
-  bundled font once per document before the initial fit and frame. `ready`
-  resolves after the first successful submitted frame. Input during startup is
-  accepted. `backend: 'auto'`
-  tries WebGPU and uses WebGL2 when unavailable during startup. Explicit
-  `webgpu` or `webgl2` requires that backend. Initialization failure or early
-  disposal rejects `ready`. Device loss or uncaptured GPU error closes the view.
-- `viewer.dispose()` releases its subscriptions and detaches the canvas synchronously.
-  Backend teardown releases the owned WebGL2 context or WebGPU device and
-  canvas configuration.
-- Browser pan/wheel zoom, structural object selection event, selection outline,
-  resize and idempotent dispose.
-  An interrupted height animation begins from the last rendered value. A hidden
-  object's first visible frame and text returning from LOD use the latest value.
-  Failed images are omitted and reported by asset ID in `diagnostics.snapshot().assets`.
-- Benchmarks import `createDiagnosticViewer` from `@conalog/patch-map/diagnostics`. It returns the same service handle with an additional `diagnostics` property providing live read-only stats, the mounted canvas, captured frame, core inspection and `snapshot()`. Set `capture` or pass `onFrame` to that factory to enable readback or frame instrumentation. With an `onFrame` observer, `logical` reports the latest
-  offscreen-only revision per object since the previous frame. These updates
-  do not request an extra draw.
-- Basic multiline CanvasTexture text and supplied SVG images. Text LOD below
-  zoom .4 is a local threshold. Stored elements follow the object by default.
-  See [Text elements](#text-elements) for readable orientation, frame sizing, wrapping and overflow.
-- Relation lines connect object centers, including hidden endpoints. Decoration
-  lines are not relations. An unplaced endpoint omits its segment. Ports and custom endpoint anchors remain open.
-- In diagnostic runs, `diagnostics.setCamera({pan: {x, y}, zoom})` sets the raw canvas translation for reproducible pixel checks. `diagnostics.frameCanvas` exposes the latest submitted image when capture is enabled. Rectangles accept `border: {width, color}` and converted links may use `cap: 'round'`.
+Import `createDiagnosticViewer` from `@conalog/patch-map/diagnostics` for browser
+verification. The handle also exposes read-only live `diagnostics.stats`, the
+mounted canvas, a core inspector, and `diagnostics.snapshot()`. Failed images
+are omitted from the view and reported by asset ID in the snapshot.
 
-## Local qualification and limits
+Enable `capture` to read the latest submitted image from
+`diagnostics.frameCanvas`. Use `diagnostics.setCamera({pan: {x, y}, zoom})` to
+set raw canvas translation for a reproducible pixel check. An `onFrame`
+observer enables frame instrumentation. Its `logical` field reports the latest
+offscreen-only revision per object since the previous frame. Those updates
+do not request an extra draw.
 
-The local renderer keeps one description per element. Hit testing uses the
-published order in a reverse linear scan. Numeric labels can use the shared
-glyph page. Other labels use CanvasTexture entries keyed by string, color and
-frame dimensions and text policy. Wide frames sample the fitted glyph size and
-crop the Canvas texture to the visible ink. Zoom and pan reuse the texture.
-Each Canvas raster is limited to 4,096 texels per side and one megapixel
-(1,048,576 texels) for unusually long or multiline text. The rebuild status records measured scenarios
-and qualification results.
+## SDK scope
 
-Live backend switching, full alpha round-trip conversion, editing/Undo and grid mutation
-are out of the local scope, along with
-shape-general geometry, overflow/image-alpha precise hit, relation selection,
-public editor transactions, shared-definition replacement, SVG editor,
-custom font registration, asset retry policy or long-run leak
-qualification. The local tarball passes strict TypeScript checks in a fresh
-NodeNext project and a Bundler project. The same consumer runs structure and
-conversion in Node and renders in Chrome WebGL2. The tag workflow runs these
-checks on the tarball submitted to npm.
+The SDK supports viewing, selection, and runtime updates to a mounted view.
+The host owns stored-document editing, persistence, and map replacement. To
+swap drawings, open a viewer for the new document, wait for its `ready`,
+then show the new view and dispose the previous one. Store and restore
+the camera pose through the [camera API](#camera-and-viewport).
+
+The installed-package check verifies the ESM tarball and TypeScript declarations
+with NodeNext and Bundler consumers, a Node structure query, and a Chrome
+WebGL2 render. Use [the verification policy](../../../docs/engineering/verification.md)
+to qualify other rendering paths and performance scenarios.
 
 ## Real-map checks
 
@@ -837,59 +755,15 @@ node tools/kuchinashi.mjs --source "$PATCHMAP_KUCHINASHI_SOURCE" \
 
 To check the converted sample and its sidecar, run
 `PATCHMAP_TEST_SCENE=/artifacts/kuchinashi/sample-v1.json npm run test:browser`.
-The sample, customer assets, private resource mappings and captures belong in
-the ignored local artifacts directory. After conversion open the [기준 도면 layout example](http://127.0.0.1:4319/examples/storage-v1.html?fixture=kuchinashi). Its panel button centers the representative cell on the layout.
-
-With the converted map and local server ready, run `node tests/panel-states-browser.mjs`
-to exercise time changes while a panel is selected. The monitor fixture sends the value,
-bar height and status flags for each cell. Its shared definition uses a fixed status fill,
-two image elements with bound visibility, and a value label. The check clicks a cell at
-a readable zoom and inspects its pixels, original ID and camera on WebGL2 and WebGPU.
+To check both views of the full map, run the following with the local server
+started.
 
 ```sh
 PATCHMAP_TEST_FULL_V1=/artifacts/kuchinashi/full-v1.json npm run test:storage-browser
-node tools/benchmark-viewer.mjs --protocol tools/benchmark-protocol.json \
-  --input artifacts/kuchinashi/full-v1.json --initial artifacts/kuchinashi/full-v1-initial.json \
-  --backend webgl2 --case mixed --factor 1
 ```
 
-Run the local server for the browser and benchmark commands. Results are written under
-`artifacts/benchmark/`. Omit the case and factor filters for the full matrix.
-`--initial` applies external object patches before the workload prepares its bar heights and visibility.
-The 기준 도면 fixture converter assigns the operational rectangle on each
-panel the `bar` ID used by the benchmark. A custom benchmark fixture should
-provide a `bar` element on each panel.
-Use `--backend webgpu` to compare the native backend. A budget failure produces
-a nonzero exit and preserves the result.
-
-`apiMs` sums row construction, change tracking and synchronous SDK acceptance
-over the measured workload. `apiBuildMs` and `apiAcceptMs` separate those two
-stages; they are cumulative costs, not individual call latency. `--diagnostic`
-also saves a Chrome CPU profile beside the result. Use separate unprofiled runs
-for timing comparisons.
-
-Open [the renderer benchmark page](http://127.0.0.1:4319/examples/benchmark.html)
-with the same server, `artifacts/kuchinashi/full-v1.json` and its external initial updates. It uses the
-same panel duplication, workload configuration and input worker as the CLI.
-Choose ×1 or ×2, a backend and a workload, then start or stop updates while
-exploring the map. The interactive panel labels fit the number and unit on
-two lines. The page reports the active canvas size's interactive
-frame and draw statistics. Use the CLI for the fixed camera and viewport
-comparison.
-
-To enable the PixiJS comparison after `npm ci --ignore-scripts`, run
-`npm run build:benchmark-alpha` in this package. The page loads the npm
-`@conalog/patch-map@1.0.0-alpha.12` release with PixiJS 8.22.0 when selected. The benchmark installs that release under the dev dependency alias `@conalog/patch-map-pixi`.
-Both engines read the same v1 document and initial input array. A benchmark-only adapter
-projects that document into the comparison release’s records. It scales partial static rectangles to their v1 bounds. With unequal horizontal and vertical scales, the Pixi comparison also scales their corner radii and stroke widths. The panel IDs, links, scale, input seed and period are shared. **장면 적용** loads a static view. **부하 실행** uses the selected
-scenario's schedule. **전체 패널 부하 실행** updates every panel on every tick,
-including offscreen panels. Bar, text and mixed scenarios keep their 300 ms
-period. The full-visibility scenario runs every 200 ms with either button.
-With automatic backend selection, alpha uses WebGL2. Choose a specific
-backend for both runs to compare it. Alpha uses its native middle-button pan,
-text layout and 200 ms bar easing. Callback intervals are sampled by the
-page for both renderers. Alpha's public API reports input acceptance and
-does not expose the CPU frame and draw-call metrics displayed for Three.js.
+The sample, customer assets, private resource mappings and captures belong in
+the ignored local artifacts directory.
 
 ## Evidence
 
@@ -901,7 +775,5 @@ does not expose the CPU frame and draw-call metrics displayed for Three.js.
   zero/missing, visibility, selected owner, alpha-composite pixel, sRGB fill color pixel, dispose.
 - `artifacts/browser-result.json`, `artifacts/small-viewer.png`: latest run.
   Set `PATCHMAP_TEST_ARTIFACT_DIR` to keep results from separate runs.
-- Pixel test catches missing rendering, not just positive geometry dimensions.
-  Initial backface culling and custom-shader output color-space defects were caught and fixed before the passing run.
 - Browser tests are automated browser input, not OS/hardware input or a benchmark.
   A successful dispose assertion does not prove absence of long-duration leaks.

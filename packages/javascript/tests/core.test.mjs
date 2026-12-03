@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import {createDocumentCore} from '../src/core.mjs';
 import {layout} from '../src/element-geometry.mjs';
 import {transformPoint} from '../src/structure.mjs';
-const fixture=()=>JSON.parse(fs.readFileSync(new URL('../examples/small.json',import.meta.url),'utf8'));
+const fixture=()=>JSON.parse(fs.readFileSync(new URL('./fixtures/small.json',import.meta.url),'utf8'));
 
 test('rectangle, text and image alpha accept fixed numeric alpha', () => {
   const kinds = ['rect', 'text', 'image'];
