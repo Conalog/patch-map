@@ -41,16 +41,14 @@ changes apply to the active view and the other view keeps its authored appearanc
 The snapshot requires plain, finite JSON data for storage. The host chooses where
 to save the resulting document.
 
-Set `compactAppearance: true` after verifying that the save path preserves
-[editor sharing metadata](storage-v1.md#편집기에서-정의-공유를-저장하는-방법).
-The snapshot compares inline, exact shared, and shared-with-overrides encodings
+With `compactAppearance: true`, the snapshot compares inline, exact shared, and shared-with-overrides encodings
 across layout objects, grid presentations and cells, lines, and tree nodes and
 defaults. It derives shared values and differences from each presentation and
 applies the stored override rules to check reconstruction. It adopts an
-encoding only when the full compact JSON, including metadata, becomes smaller.
-The original encoding wins ties. Existing definitions listed in
-`storageDefinitions` can be re-encoded across views. Grid cells and tree nodes
-that inherit a presentation keep their inheritance.
+encoding only when the full compact JSON becomes smaller. The original encoding
+wins ties. Existing definitions can be re-encoded across views, and unused
+definitions can be removed. Grid cells and tree nodes that inherit a
+presentation keep their inheritance. Updates remain local to each object.
 
 ```js
 const snapshot = viewer.snapshot({compactAppearance: true});

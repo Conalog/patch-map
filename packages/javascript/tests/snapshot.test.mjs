@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {snapshotDocument} from '../src/snapshot.mjs';
-import {readSnapshotDefinitionSharing} from '../src/snapshot-sharing.mjs';
 import {createDocumentCore} from '../src/core.mjs';
 import {createDefinitionOverride, overrideDefinition} from '../src/stored-appearance.mjs';
 
@@ -50,28 +49,6 @@ test('snapshots reject values that cannot be stored as plain JSON', () => {
   }
 });
 
-test('the stored JSON retains the distinction between linked and storage-only definitions', () => {
-  const input = storedDocument();
-  const [linked, storage] = Object.keys(input.appearance.definitions);
-  const absent = readSnapshotDefinitionSharing(input);
-  assert.equal(absent, undefined);
-
-  const sharing = {version: 1, linkedDefinitions: [linked], storageDefinitions: [storage]};
-  input.metadata = {patchMapEditor: sharing};
-  const reopened = JSON.parse(JSON.stringify(snapshotDocument(input)));
-  const read = readSnapshotDefinitionSharing(reopened);
-  assert.deepEqual(read, sharing);
-  read.linkedDefinitions.pop();
-  assert.deepEqual(reopened.metadata.patchMapEditor.linkedDefinitions, [linked]);
-
-  for (const invalid of [{...sharing, version: 2}, {...sharing, storageDefinitions: [linked]},
-    {...sharing, linkedDefinitions: ['not-a-definition']}]) {
-    input.metadata.patchMapEditor = invalid;
-    assert.equal(readSnapshotDefinitionSharing(input), undefined);
-    assert.deepEqual(snapshotDocument(input).metadata.patchMapEditor, invalid);
-  }
-});
-
 function textDocument(count = 10) {
   const structure = Array.from({length: count}, (_, index) => ({
     id: `label-${index}`, kind: 'object', placement: {x: index * 80, y: 0}, bounds: {width: 80, height: 40},
@@ -96,8 +73,9 @@ test('text variations share an authored style and reopen with independent update
   const result = compact(input);
   assert.deepEqual(input, original);
   assert.ok(bytes(result) < bytes(input));
-  const [name] = readSnapshotDefinitionSharing(result).storageDefinitions;
+  const [name] = Object.keys(result.appearance.definitions);
   assert.equal(Object.keys(result.appearance.definitions).length, 1);
+  assert.equal(Object.hasOwn(result, 'metadata'), false);
   assert.deepEqual(result.appearance.definitions[name].elements[0].fill, {token: 'black'});
   assert.ok(result.appearance.layoutView.scene.every(row => row.definition === name));
   const reopened = assertLayoutEquals(input, result);
@@ -105,6 +83,20 @@ test('text variations share an authored style and reopen with independent update
   assert.equal(reopened.objects.get('label-1').appearance.elements[0].text, '한 객체만 수정');
   assert.equal(reopened.objects.get('label-2').appearance.elements[0].text, 'label-2');
   assert.equal(JSON.stringify(compact(JSON.parse(JSON.stringify(result)))), JSON.stringify(result));
+});
+
+test('two differently sized captions can share one definition without metadata', () => {
+  const input = textDocument(2);
+  input.appearance.layoutView.scene[1].elements[0].font.size = 32;
+  const result = compact(input);
+  const [first, second] = result.appearance.layoutView.scene;
+  assert.ok(first.definition);
+  assert.equal(second.definition, first.definition);
+  assert.equal(second.overrides.elements[0].font.size, 32);
+  assert.equal(Object.hasOwn(result, 'metadata'), false);
+  assert.ok(bytes(result) < bytes(input));
+  assertLayoutEquals(input, result);
+  assert.deepEqual(compact(result), result);
 });
 
 test('exact definition matches compete with shared definitions and overrides', () => {
@@ -146,10 +138,9 @@ test('definition diffs preserve nested fields and reject deletion by inheritance
   assert.equal(createDefinitionOverride(base, uncolored), undefined);
 });
 
-test('known storage definitions are reused, merged or inlined after the edits', () => {
+test('existing definitions are reused, merged or inlined after the edits', () => {
   const input = textDocument();
   const {appearance} = input;
-  const names = ['first', 'second', 'single', 'unused'];
   appearance.definitions = {};
   const rows = appearance.layoutView.scene;
   rows.forEach((row, index) => {
@@ -162,16 +153,14 @@ test('known storage definitions are reused, merged or inlined after the edits', 
     row.overrides = {elements: [{id: 'caption', text: element.text}]};
   });
   appearance.definitions.unused = {elements: [{id: 'decoration', kind: 'text'}]};
-  input.metadata = {patchMapEditor: {version: 1, linkedDefinitions: [], storageDefinitions: names}};
   const result = compact(input);
-  assert.deepEqual(readSnapshotDefinitionSharing(result).storageDefinitions, ['first']);
   assert.deepEqual(Object.keys(result.appearance.definitions), ['first']);
   assert.equal(result.appearance.layoutView.scene.at(-1).overrides.elements[0].font.size, 48);
   assertLayoutEquals(input, result);
   assert.deepEqual(compact(result), result);
 });
 
-test('a storage definition can be reused across layout and tree without touching linked or unknown references', () => {
+test('existing definitions can be consolidated across layout and tree without changing host metadata', () => {
   const input = textDocument(16);
   const {appearance} = input;
   const rows = appearance.layoutView.scene;
@@ -179,7 +168,7 @@ test('a storage definition can be reused across layout and tree without touching
     row.elements.push({id: 'icon', kind: 'image', asset: `/images/${index}.svg`, frame: {width: 18, height: 18, inset: 2}});
   }
   appearance.definitions = {};
-  for (const name of ['linked', 'tree', 'unknown', 'd4']) {
+  for (const name of ['layout', 'tree', 'extra', 'd4']) {
     const row = rows[Object.keys(appearance.definitions).length];
     appearance.definitions[name] = {elements: row.elements};
     delete row.elements;
@@ -187,26 +176,22 @@ test('a storage definition can be reused across layout and tree without touching
   }
   appearance.definitions.d5 = {elements: [{id: 'reserved', kind: 'text'}]};
   appearance.treeView = {roots: ['label-0'], defaultNode: {definition: 'tree', size: {width: 80, height: 40}}};
-  input.metadata = {otherEditorData: 'preserved', patchMapEditor: {version: 1, linkedDefinitions: ['linked'], storageDefinitions: ['tree']}};
+  input.metadata = {otherEditorData: 'preserved'};
   const result = compact(input);
   assert.ok(bytes(result) < bytes(input));
-  assert.deepEqual(result.appearance.treeView, appearance.treeView);
-  assert.deepEqual(result.appearance.layoutView.scene.slice(0, 4), rows.slice(0, 4));
-  for (const name of Object.keys(appearance.definitions)) assert.deepEqual(result.appearance.definitions[name], appearance.definitions[name]);
-  assert.equal(result.metadata.otherEditorData, 'preserved');
-  assert.deepEqual(readSnapshotDefinitionSharing(result).linkedDefinitions, ['linked']);
-  assert.deepEqual(readSnapshotDefinitionSharing(result).storageDefinitions, ['tree']);
-  assert.ok(result.appearance.layoutView.scene.slice(4).every(row => row.definition === 'tree'));
+  assert.deepEqual(result.metadata, input.metadata);
+  assert.equal(Object.keys(result.appearance.definitions).length, 1);
+  assert.ok(result.appearance.layoutView.scene.every(row => row.definition === result.appearance.treeView.defaultNode.definition));
   assertLayoutEquals(input, result);
+  assert.deepEqual(createDocumentCore(result, 'treeView').objects.get('label-0'),
+    createDocumentCore(input, 'treeView').objects.get('label-0'));
   assert.deepEqual(compact(result), result);
 });
 
-test('no gain and unknown metadata keep the authored representation', () => {
+test('no gain keeps the authored representation', () => {
   const input = textDocument(2);
+  for (const row of input.appearance.layoutView.scene) row.elements = [{id: 'caption', kind: 'text', text: row.ref}];
   assert.deepEqual(compact(input), input);
-  const future = textDocument();
-  future.metadata = {patchMapEditor: {version: 2, linkedDefinitions: [], storageDefinitions: []}};
-  assert.deepEqual(compact(future), future);
 });
 
 test('cell bindings and lines participate in compaction while definition flags keep their effect', () => {
@@ -227,14 +212,13 @@ test('cell bindings and lines participate in compaction while definition flags k
     {id: 'edge', kind: 'polyline', points: [[0, 0], [20, 0]]},
   );
   appearance.layoutView.scene.push({ref: 'grid.0.0', definition: 'guarded'}, {ref: 'edge', definition: 'line'});
-  input.metadata = {patchMapEditor: {version: 1, linkedDefinitions: [], storageDefinitions: ['guarded', 'flagged', 'line']}};
   const result = compact(input);
   assert.ok(bytes(result) < bytes(input));
   const reopened = assertLayoutEquals(input, result);
   const before = createDocumentCore(input);
   assert.equal(reopened.objects.get('label-1').appearance.visible, false);
   assert.deepEqual(reopened.objects.get('grid.0.0'), before.objects.get('grid.0.0'));
-  assert.deepEqual(readSnapshotDefinitionSharing(result).storageDefinitions, ['guarded']);
+  assert.deepEqual(Object.keys(result.appearance.definitions), ['guarded']);
 });
 
 test('many line styles share a definition when nested document encoding is smaller', () => {
@@ -312,7 +296,6 @@ test('large expanded storage definitions return the already validated original e
     delete row.elements;
     row.definition = 'large';
   }
-  input.metadata = {patchMapEditor: {version: 1, linkedDefinitions: [], storageDefinitions: ['large', 'unused']}};
   assert.deepEqual(compact(input), input);
 });
 

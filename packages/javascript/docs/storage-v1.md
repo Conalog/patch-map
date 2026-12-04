@@ -34,13 +34,11 @@
 }
 ```
 
-## 편집기에서 정의 공유를 저장하는 방법
+## 스냅샷에서 정의를 공유하는 방법
 
-`metadata.patchMapEditor`에는 선택적으로 `{version: 1, linkedDefinitions: [], storageDefinitions: []}`를 둔다. 두 배열은 `appearance.definitions`에 있는 이름을 담으며 중복이나 교집합을 허용하지 않는다. `linkedDefinitions`는 사용자가 함께 편집하도록 연결한 정의다. `storageDefinitions`는 개별 편집이 가능한 사용처가 저장할 때 표현만 공유하는 정의다. 어느 목록에도 없는 이름의 편집 의도는 알 수 없다.
+공유 정의는 여러 객체의 초기 표현을 저장하는 데 쓰인다. 객체가 같은 정의를 참조해도 뷰어의 객체 편집은 해당 객체에만 적용된다.
 
-편집기는 정의를 함께 수정하는 작업과 장면 항목의 개별 수정을 구분한다. 개별 수정은 그 항목의 표현이나 override에 적용한다. 문서를 다시 열 때 편집기는 `metadata.patchMapEditor`의 목록에서 원래 의도를 확인할 수 있다. 스냅샷은 지원하지 않는 버전이나 유효하지 않은 목록이 있으면 기존 정의를 유지한다. 저장 경로는 이 메타데이터와 `appearance`를 함께 보존해야 한다.
-
-`viewer.snapshot({compactAppearance: true})`는 배치 객체, 격자와 셀의 표현, 선과 결선, 트리 기본값과 노드에서 반복되는 표현을 찾는다. 정의 종류, 요소 ID·종류·순서가 같은 표현을 비교하고, 저장 `overrides`를 적용한 값이 원래 값과 같은 후보만 사용한다. 문서 전체 JSON이 줄어들면 새 공유 이름을 `storageDefinitions`에 기록한다. 명시적으로 공유 편집하는 정의와 출처를 알 수 없는 기존 정의, 격자나 트리의 상속 관계는 보존한다. [SDK 사용법](README.md#snapshot-an-edited-document)
+`viewer.snapshot({compactAppearance: true})`는 배치 객체, 격자와 셀의 표현, 선과 결선, 트리 기본값과 노드에서 반복되는 표현을 찾는다. 정의 종류와 요소의 ID·종류·순서가 같은 표현을 비교하고, 저장 `overrides`를 적용한 값이 원래 값과 같은 후보만 사용한다. 문서 전체 JSON이 줄어들면 기존 정의를 재사용하거나, 여러 정의를 하나로 합치거나, 한 사용처에 표현을 직접 저장할 수 있다. 격자와 트리의 상속 관계는 보존한다. [SDK 사용법](README.md#snapshot-an-edited-document)
 
 ## 구조를 저장하는 방법
 

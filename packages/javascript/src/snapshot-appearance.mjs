@@ -1,4 +1,3 @@
-import {readSnapshotDefinitionSharing, sharingKey} from './snapshot-sharing.mjs';
 import {createDefinitionOverride, overrideDefinition, requiresImageAsset, sameStoredAppearance, storedAppearanceKey} from './stored-appearance.mjs';
 
 const encoder = new TextEncoder();
@@ -37,7 +36,7 @@ function readBinding(row, definitions) {
   return {binding: fields, base};
 }
 
-function collectGroups(appearance, definitions, storageNames) {
+function collectGroups(appearance, definitions) {
   const groups = new Map();
   const signatures = new WeakMap();
   const variants = new WeakMap();
@@ -47,10 +46,7 @@ function collectGroups(appearance, definitions, storageNames) {
   for (const row of authoredBindings(appearance)) {
     if (++index > maxBindings) return;
     const {definition, overrides} = row;
-    if (definition !== undefined) {
-      used.add(definition);
-      if (!storageNames.has(definition)) continue;
-    }
+    if (definition !== undefined) used.add(definition);
     const presentation = readBinding(row, definitions);
     if (!presentation) continue;
     let value = presentation.base;
@@ -95,8 +91,7 @@ function referenceRow({binding}, name, override) {
 function representationCost(rows, definitions) {
   let cost = rows.reduce((total, row) => total + size(row), 0);
   for (const [name, definition] of definitions) {
-    // One dictionary entry and one name in the storage metadata list.
-    cost += size(name) * 2 + size(definition) + 3;
+    cost += size(name) + size(definition) + 2;
   }
   return cost;
 }
@@ -277,11 +272,10 @@ function copyBindings(appearance) {
   return copy;
 }
 
-function compactOnce(document, sharing) {
+function compactOnce(document) {
   const appearance = copyBindings(document.appearance);
   const definitions = {...appearance.definitions};
-  const storageNames = new Set(sharing.storageDefinitions);
-  const collected = collectGroups(appearance, definitions, storageNames);
+  const collected = collectGroups(appearance, definitions);
   if (!collected) return document;
   const {groups, used} = collected;
   let changed = false;
@@ -294,11 +288,9 @@ function compactOnce(document, sharing) {
     for (const name of selected.names) {
       if (chosenNames.has(name)) continue;
       delete definitions[name];
-      storageNames.delete(name);
     }
     for (const [name, definition] of selected.entries) {
       definitions[name] = definition;
-      storageNames.add(name);
       used.add(name);
     }
     items.forEach(({row}, offset) => {
@@ -306,37 +298,29 @@ function compactOnce(document, sharing) {
       Object.assign(row, selected.rows[offset]);
     });
   }
-  for (const name of storageNames) {
+  for (const name of Object.keys(definitions)) {
     if (used.has(name)) continue;
     changed = true;
     delete definitions[name];
-    storageNames.delete(name);
   }
   if (!changed) return document;
   if (Object.keys(definitions).length) appearance.definitions = definitions;
   else delete appearance.definitions;
-  const metadata = {...document.metadata, [sharingKey]: {...sharing, storageDefinitions: [...storageNames]}};
-  return {...document, appearance, metadata};
+  return {...document, appearance};
 }
 
 export function compactSnapshotAppearance(document) {
-  const hasSharing = Object.hasOwn(document.metadata ?? {}, sharingKey);
-  let sharing = readSnapshotDefinitionSharing(document);
-  if (hasSharing && !sharing) return document;
-  sharing ??= {version: 1, linkedDefinitions: [], storageDefinitions: []};
-
   let current = document;
   let currentSize = size(document);
   if (currentSize > maxDocumentBytes) return document;
   for (let pass = 0; pass <= maxPasses; pass++) {
-    const candidate = compactOnce(current, sharing);
+    const candidate = compactOnce(current);
     if (candidate === current) return current;
     const candidateSize = size(candidate);
     if (candidateSize >= currentSize) return current;
     if (pass === maxPasses) return document;
     current = candidate;
     currentSize = candidateSize;
-    sharing = current.metadata[sharingKey];
   }
   return document;
 }

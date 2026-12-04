@@ -29,7 +29,7 @@
 | --- | --- | --- |
 | 구조, 격자, 결선, 계층 | `src/structure.mjs` | `tests/storage-structure.test.mjs`, `tests/structure.test.mjs` |
 | 표현, 트리, 객체 갱신 | `src/stored-appearance.mjs`, `src/tree-view.mjs`, `src/core.mjs`, `src/geometry-reader.mjs` | `tests/stored-views.test.mjs`, `tests/schema-geometry.test.mjs`, `tests/object-updates.test.mjs`, `npm run test:storage-browser` |
-| 문서 스냅샷 | `src/viewer-snapshot.mjs`, `src/snapshot.mjs`, `src/snapshot-sharing.mjs`, `src/snapshot-appearance.mjs` | `tests/snapshot.test.mjs`, `npm run test:package` |
+| 문서 스냅샷 | `src/viewer-snapshot.mjs`, `src/snapshot.mjs`, `src/snapshot-appearance.mjs` | `tests/snapshot.test.mjs`, `npm run test:package` |
 | 카메라와 화면 맞춤 | `src/viewport.mjs`, `src/camera-geometry.mjs`, `src/view-bounds.mjs` | `tests/viewport.test.mjs`, `tests/camera-browser.mjs` |
 | 포인터, 선택, 강조 | `src/selection-*.mjs`, `src/pointer-observation.mjs`, `src/view-highlight.mjs` | `tests/selection-browser.mjs`, `tests/view-highlight-browser.mjs` |
 | 프레임, 배칭, 이미지·글리프, 백엔드 수명 | `src/three-viewer.mjs`, `src/rect-batch.mjs`, `src/glyph-atlas.mjs`, `src/image-atlas.mjs`, `src/three-backend.mjs` | `npm run test:browser`, `tests/frame-reentry.mjs`, `tests/ordered-images.mjs` |
