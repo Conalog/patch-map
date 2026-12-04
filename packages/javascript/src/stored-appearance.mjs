@@ -29,9 +29,9 @@ function mergeFields(base, patch) {
   return result;
 }
 
-// Admission-only cache keys preserve field presence and never normalize invalid
-// JS values into a valid JSON patch. Unsupported values take the uncached path.
-function overrideKey(value, ancestors = new Set()) {
+// Keys compare authored data without changing field presence or array order.
+// Unsupported values take the uncached path during admission.
+export function storedAppearanceKey(value, ancestors = new Set()) {
   if (value === null || typeof value === 'string' || typeof value === 'boolean') return JSON.stringify(value);
   if (typeof value === 'number') return Number.isFinite(value) ? (Object.is(value, -0) ? '-0' : String(value)) : undefined;
   if (!record(value) && !Array.isArray(value)) return undefined;
@@ -40,7 +40,7 @@ function overrideKey(value, ancestors = new Set()) {
   const keys = Array.isArray(value) ? Array.from({length:value.length}, (_, i) => String(i)) : Object.keys(value).toSorted();
   const parts = [];
   for (const key of keys) {
-    const child = Object.hasOwn(value, key) ? overrideKey(value[key], ancestors) : undefined;
+    const child = Object.hasOwn(value, key) ? storedAppearanceKey(value[key], ancestors) : undefined;
     if (child === undefined) { ancestors.delete(value); return undefined; }
     parts.push(Array.isArray(value) ? child : JSON.stringify(key) + ':' + child);
   }
@@ -62,7 +62,7 @@ export function validateElementContext(element, bounds) {
   }
 }
 
-function overrideDefinition(base, patch) {
+export function overrideDefinition(base, patch) {
   check(record(patch), 'INVALID_OVERRIDES');
   const {elements, ...fields} = patch;
   check(!Object.hasOwn(fields, 'kind'), 'OVERRIDE_KIND_CHANGE');
@@ -161,7 +161,7 @@ export function compileStoredAppearance(input, graph, selectedView, paletteOverr
     let def = typeof reference === 'string' ? (Object.hasOwn(definitions, reference) && definitions[reference]) : reference;
     check(record(def), 'UNKNOWN_DEFINITION');
     if (patch !== undefined) {
-      const key = overrideKey(patch);
+      const key = storedAppearanceKey(patch);
       let variants = overridesByBase.get(def);
       if (key !== undefined && variants?.has(key)) def = variants.get(key);
       else {

@@ -12,4 +12,7 @@ export interface SnapshotDefinitionSharing {
 export function readSnapshotDefinitionSharing(document: StoredDocument): SnapshotDefinitionSharing | undefined;
 
 /** Validate and detach a complete authored PatchMap v1 document for persistence. */
-export function snapshotDocument(document: StoredDocument): StoredDocument;
+export function snapshotDocument(document: StoredDocument, options?: {
+  /** Re-encode eligible appearances when the resulting document is smaller. */
+  compactAppearance?: boolean;
+}): StoredDocument;

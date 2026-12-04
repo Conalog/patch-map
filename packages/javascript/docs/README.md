@@ -39,6 +39,23 @@ arrays, class instances and circular references are rejected. Palette tokens,
 assets, scene order and both authored views are retained. The host supplies the
 committed edits and decides where to save the resulting JSON.
 
+Set `compactAppearance: true` after verifying that the save path preserves
+[editor sharing metadata](storage-v1.md#편집기에서-정의-공유를-저장하는-방법).
+The snapshot then compares inline, exact shared, and shared-with-overrides
+encodings for eligible layout objects. Text and image asset values may vary.
+It adopts an encoding only when the full compact JSON, including metadata,
+becomes smaller. The original encoding wins ties. Existing definitions are
+eligible when they are listed in `storageDefinitions` and their uses are all
+within the supported layout objects.
+
+```js
+const snapshot = snapshotDocument(editedDocument, {compactAppearance: true});
+```
+
+Compaction runs only on export. It skips oversized input and limits work on
+repeated definitions and candidate passes. If no smaller valid stable document
+is found within those limits, the original encoding is returned.
+
 ## Open a stored document
 
 See [the structure and appearance boundary](storage-v1.md#structure와-appearance의-경계) for the rules and a complete JSON example.

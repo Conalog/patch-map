@@ -40,6 +40,8 @@
 
 편집기는 정의를 함께 수정하는 작업과 장면 항목의 개별 수정을 구분한다. 개별 수정은 그 항목의 표현이나 override에 적용한다. 문서를 다시 열 때 `readSnapshotDefinitionSharing(document)`로 분류를 읽을 수 있다. 지원하지 않는 버전이나 유효하지 않은 목록은 분류 없이 반환된다. 저장 경로는 이 메타데이터와 `appearance`를 함께 보존해야 한다.
 
+`snapshotDocument(document, {compactAppearance: true})`는 반복 표현을 공유할 때 새 이름을 `storageDefinitions`에 추가한다. 명시적으로 공유 편집하는 정의와 출처를 알 수 없는 기존 정의는 보존한다. 초기 재구성 범위는 `layoutView.scene`에서 작성된 `object`를 직접 참조하는 항목이다. 격자·셀·결선·트리에서 사용하는 정의, 정의 수준 가시성·상호작용과 같은 상속이 있는 정의도 보호한다. 글꼴이나 색처럼 문구와 이미지 이외의 차이는 공유 후보를 나눈다. 편집기가 저장 표현을 선택하는 방법은 [SDK 사용법](README.md#snapshot-an-edited-document)에 있다.
+
 ## 구조를 저장하는 방법
 
 | `kind` | 필드 | 의미 |

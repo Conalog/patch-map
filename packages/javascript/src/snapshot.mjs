@@ -1,4 +1,5 @@
 import {createDocumentCore} from './core.mjs';
+import {compactSnapshotAppearance} from './snapshot-appearance.mjs';
 
 export {readSnapshotDefinitionSharing} from './snapshot-sharing.mjs';
 
@@ -33,9 +34,18 @@ function validateStoredDocument(document) {
   for (const view of views) createDocumentCore(document, view);
 }
 
-export function snapshotDocument(document) {
+export function snapshotDocument(document, {compactAppearance = false} = {}) {
   checkJSON(document, new Set());
   const snapshot = JSON.parse(JSON.stringify(document));
   validateStoredDocument(snapshot);
-  return snapshot;
+  if (compactAppearance !== true) return snapshot;
+  const compacted = compactSnapshotAppearance(snapshot);
+  if (compacted !== snapshot) {
+    try {
+      validateStoredDocument(compacted);
+    } catch {
+      return snapshot;
+    }
+  }
+  return compacted;
 }

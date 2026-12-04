@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {readSnapshotDefinitionSharing, snapshotDocument} from '../src/snapshot.mjs';
+import {createDocumentCore} from '../src/core.mjs';
 
 const fixture = new URL('./fixtures/storage-v1.json', import.meta.url);
 const storedDocument = () => JSON.parse(readFileSync(fixture, 'utf8'));
+const compact = document => snapshotDocument(document, {compactAppearance: true});
+const bytes = document => Buffer.byteLength(JSON.stringify(document));
 
 test('snapshots detach the authored document and preserve omitted views', () => {
   const input = storedDocument();
@@ -65,4 +68,153 @@ test('the stored JSON retains the distinction between linked and storage-only de
     assert.equal(readSnapshotDefinitionSharing(input), undefined);
     assert.deepEqual(snapshotDocument(input).metadata.patchMapEditor, invalid);
   }
+});
+
+function textDocument(count = 10) {
+  const structure = Array.from({length: count}, (_, index) => ({
+    id: `label-${index}`, kind: 'object', placement: {x: index * 80, y: 0}, bounds: {width: 80, height: 40},
+  }));
+  const scene = structure.map(({id}) => ({
+    ref: id, elements: [{id: 'caption', kind: 'text', text: id, fill: {token: 'black'}, font: {size: 24, weight: 400},
+      frame: {width: '100%', height: '100%'}, align: 'left-top', wrap: 'word'}],
+  }));
+  return {structure, appearance: {palette: {black: '#000000'}, layoutView: {scene}}};
+}
+
+function assertLayoutEquals(original, compacted) {
+  const expected = createDocumentCore(original, 'layoutView');
+  const reopened = createDocumentCore(JSON.parse(JSON.stringify(compacted)), 'layoutView');
+  for (const {id} of original.structure) assert.deepEqual(reopened.objects.get(id), expected.objects.get(id));
+  return reopened;
+}
+
+test('text variations share an authored style and reopen with independent updates', () => {
+  const input = textDocument();
+  const original = structuredClone(input);
+  const result = compact(input);
+  assert.deepEqual(input, original);
+  assert.ok(bytes(result) < bytes(input));
+  const [name] = readSnapshotDefinitionSharing(result).storageDefinitions;
+  assert.equal(Object.keys(result.appearance.definitions).length, 1);
+  assert.deepEqual(result.appearance.definitions[name].elements[0].fill, {token: 'black'});
+  assert.ok(result.appearance.layoutView.scene.every(row => row.definition === name));
+  const reopened = assertLayoutEquals(input, result);
+  reopened.objects.update('label-1', {elements: {update: [{id: 'caption', text: '한 객체만 수정'}]}});
+  assert.equal(reopened.objects.get('label-1').appearance.elements[0].text, '한 객체만 수정');
+  assert.equal(reopened.objects.get('label-2').appearance.elements[0].text, 'label-2');
+  assert.equal(JSON.stringify(compact(JSON.parse(JSON.stringify(result)))), JSON.stringify(result));
+});
+
+test('exact variants compete with text overrides and different fonts stay separate', () => {
+  const input = textDocument(16);
+  input.appearance.layoutView.scene.forEach((row, index) => {
+    const element = row.elements[0];
+    element.font.size = index < 8 ? 24 : 36;
+    element.text = index % 8 < 4 ? '태양광 설비 제목 A' : '태양광 설비 제목 B';
+  });
+  const result = compact(input);
+  assert.ok(bytes(result) < bytes(input));
+  assert.equal(Object.keys(result.appearance.definitions).length, 4);
+  assert.ok(result.appearance.layoutView.scene.every(row => row.definition && !row.overrides));
+  assertLayoutEquals(input, result);
+  assert.deepEqual(compact(result), result);
+});
+
+test('known storage definitions are reused, merged or inlined after the edits', () => {
+  const input = textDocument();
+  const {appearance} = input;
+  const names = ['first', 'second', 'single', 'unused'];
+  appearance.definitions = {};
+  const rows = appearance.layoutView.scene;
+  rows.forEach((row, index) => {
+    const name = index < 5 ? 'first' : index < 9 ? 'second' : 'single';
+    const element = row.elements[0];
+    if (name === 'single') element.font.size = 48;
+    appearance.definitions[name] ??= {elements: [element]};
+    delete row.elements;
+    row.definition = name;
+    row.overrides = {elements: [{id: 'caption', text: element.text}]};
+  });
+  appearance.definitions.unused = {elements: [{id: 'decoration', kind: 'text'}]};
+  input.metadata = {patchMapEditor: {version: 1, linkedDefinitions: [], storageDefinitions: names}};
+  const result = compact(input);
+  assert.deepEqual(readSnapshotDefinitionSharing(result).storageDefinitions, ['first']);
+  assert.deepEqual(Object.keys(result.appearance.definitions), ['first']);
+  assert.equal(result.appearance.layoutView.scene.at(-1).elements[0].font.size, 48);
+  assertLayoutEquals(input, result);
+  assert.deepEqual(compact(result), result);
+});
+
+test('image asset variations preserve both views and protect authored references', () => {
+  const input = textDocument(16);
+  const {appearance} = input;
+  const rows = appearance.layoutView.scene;
+  for (const [index, row] of rows.entries()) {
+    row.elements.push({id: 'icon', kind: 'image', asset: `/images/${index}.svg`, frame: {width: 18, height: 18, inset: 2}});
+  }
+  appearance.definitions = {};
+  for (const name of ['linked', 'tree', 'unknown', 'd4']) {
+    const row = rows[Object.keys(appearance.definitions).length];
+    appearance.definitions[name] = {elements: row.elements};
+    delete row.elements;
+    row.definition = name;
+  }
+  // The first generated name would otherwise overlap an existing definition.
+  appearance.definitions.d5 = {elements: [{id: 'reserved', kind: 'text'}]};
+  appearance.treeView = {roots: ['label-0'], defaultNode: {definition: 'tree', size: {width: 80, height: 40}}};
+  input.metadata = {otherEditorData: 'preserved', patchMapEditor: {version: 1, linkedDefinitions: ['linked'], storageDefinitions: ['tree']}};
+  const result = compact(input);
+  assert.ok(bytes(result) < bytes(input));
+  assert.deepEqual(result.appearance.treeView, appearance.treeView);
+  assert.deepEqual(result.appearance.layoutView.scene.slice(0, 4), rows.slice(0, 4));
+  for (const name of Object.keys(appearance.definitions)) assert.deepEqual(result.appearance.definitions[name], appearance.definitions[name]);
+  assert.equal(result.metadata.otherEditorData, 'preserved');
+  assert.deepEqual(readSnapshotDefinitionSharing(result).linkedDefinitions, ['linked']);
+  assert.deepEqual(readSnapshotDefinitionSharing(result).storageDefinitions, ['tree', 'd5_2']);
+  assertLayoutEquals(input, result);
+  assert.deepEqual(compact(result), result);
+});
+
+test('no gain and unknown metadata keep the authored representation', () => {
+  const input = textDocument(2);
+  assert.deepEqual(compact(input), input);
+  const future = textDocument();
+  future.metadata = {patchMapEditor: {version: 2, linkedDefinitions: [], storageDefinitions: []}};
+  assert.deepEqual(compact(future), future);
+});
+
+test('definitions referenced by a grid or direct cell binding keep their authored encoding', () => {
+  const input = textDocument(2);
+  const {appearance} = input;
+  const [object, flagged] = appearance.layoutView.scene;
+  appearance.definitions = {
+    guarded: {elements: object.elements},
+    flagged: {visible: false, elements: flagged.elements},
+    line: {kind: 'line', color: '#000000'},
+  };
+  object.definition = 'guarded';
+  flagged.definition = 'flagged';
+  delete object.elements;
+  delete flagged.elements;
+  input.structure.push(
+    {id: 'grid', kind: 'grid', placement: {x: 200, y: 0}, rows: 1, columns: 2, cellBounds: {width: 80, height: 40}},
+    {id: 'edge', kind: 'polyline', points: [[0, 0], [20, 0]]},
+  );
+  appearance.layoutView.scene.push({ref: 'grid.0.0', definition: 'guarded'}, {ref: 'edge', definition: 'line'});
+  input.metadata = {patchMapEditor: {version: 1, linkedDefinitions: [], storageDefinitions: ['guarded', 'flagged', 'line']}};
+  assert.deepEqual(compact(input), input);
+});
+
+test('large expanded storage definitions return the already validated original encoding', () => {
+  const input = textDocument(34);
+  const {appearance} = input;
+  appearance.definitions = {large: {elements: [
+    {kind: 'text', id: 'caption', text: 'x'.repeat(1024 * 1024)},
+  ]}, unused: {elements: [{kind: 'text', id: 'caption', text: 'unused'}]}};
+  for (const row of appearance.layoutView.scene) {
+    delete row.elements;
+    row.definition = 'large';
+  }
+  input.metadata = {patchMapEditor: {version: 1, linkedDefinitions: [], storageDefinitions: ['large', 'unused']}};
+  assert.deepEqual(compact(input), input);
 });

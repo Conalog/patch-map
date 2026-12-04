@@ -27,6 +27,20 @@ const reopened: StoredDocument = JSON.parse(JSON.stringify(snapshotDocument({
   ...converted, metadata: {patchMapEditor: {version: 1, linkedDefinitions: [], storageDefinitions: []}},
 })));
 if (readSnapshotDefinitionSharing(reopened)?.version !== 1) throw new Error('Missing editor metadata from installed package');
+
+const labels: StoredDocument = {
+  structure: Array.from({length: 10}, (_, index) => ({
+    kind: 'object', id: `text-${index}`, placement: {x: index * 40, y: 0}, bounds: {width: 40, height: 40},
+  })),
+  appearance: {layoutView: {scene: Array.from({length: 10}, (_, index) => ({
+    ref: `text-${index}`, elements: [{id: 'label', kind: 'text', text: `Title ${index}`,
+      font: {size: 24}, frame: {width: 40, height: 30}, align: 'center', fill: '#000000'}],
+  }))}},
+};
+const compacted = snapshotDocument(labels, {compactAppearance: true});
+if (readSnapshotDefinitionSharing(compacted)?.storageDefinitions.length !== 1) {
+  throw new Error('Missing compacted text definition from installed package');
+}
 const document: StructureDocument = converted;
 const structure = createStructure(document);
 const cell = structure.get('roof.0.2');
