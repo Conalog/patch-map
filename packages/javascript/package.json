@@ -22,10 +22,6 @@
       "types": "./types/headless.d.mts",
       "default": "./src/headless.mjs"
     },
-    "./snapshot": {
-      "types": "./types/snapshot.d.mts",
-      "default": "./src/snapshot.mjs"
-    },
     "./diagnostics": "./src/diagnostics.mjs"
   },
   "scripts": {

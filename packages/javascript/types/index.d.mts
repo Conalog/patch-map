@@ -1,9 +1,7 @@
 import type {Coordinate, Point, Structure, StructureQueries} from './headless.mjs';
 import type {ColorPalette, ElementDefinition, LineStyle, ObjectPatch, ObjectUpdate, StoredColor, StoredDocument} from './document.mjs';
-import type {SnapshotOptions} from './snapshot.mjs';
 
 export type * from './document.mjs';
-export type {SnapshotOptions};
 export type {
   Bounds, CellCoordinate, Coordinate, Placement, Point, StoredPolyline, StoredStructure,
   Structure, StructureDocument, StructureQueries,
@@ -25,6 +23,11 @@ export interface ViewerOptions extends StoredDocument {
 }
 
 export function createViewer(host: HTMLElement, options: ViewerOptions): Viewer;
+
+export interface SnapshotOptions {
+  /** Re-encode eligible appearances when the resulting document is smaller. */
+  compactAppearance?: boolean;
+}
 
 export interface Viewer {
   readonly objects: ViewerObjects;

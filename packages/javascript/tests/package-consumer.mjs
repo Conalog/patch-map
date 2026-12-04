@@ -45,7 +45,7 @@ test('installed tarball resolves declarations and runs in Node and Chromium', as
   assert.deepEqual(await readFile(join(installed, 'FiraCode-OFL.txt')), await readFile(new URL('LICENSE.txt', fontSource)));
   const manifest = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'));
   const source = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
-  assert.deepEqual(Object.keys(manifest.exports).sort(), ['.', './convert', './diagnostics', './headless', './snapshot']);
+  assert.deepEqual(Object.keys(manifest.exports).sort(), ['.', './convert', './diagnostics', './headless']);
   assert.equal(manifest.name, source.name);
   assert.equal(manifest.version, source.version);
   assert.equal(manifest.license, 'MIT');

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {readSnapshotDefinitionSharing, snapshotDocument} from '../src/snapshot.mjs';
+import {snapshotDocument} from '../src/snapshot.mjs';
+import {readSnapshotDefinitionSharing} from '../src/snapshot-sharing.mjs';
 import {createDocumentCore} from '../src/core.mjs';
 
 const fixture = new URL('./fixtures/storage-v1.json', import.meta.url);

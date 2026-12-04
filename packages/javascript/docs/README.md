@@ -38,10 +38,8 @@ view settings. The stored palette and untouched tokens remain in the document.
 Colors changed through object updates use their resolved values. Appearance
 changes apply to the active view and the other view keeps its authored appearance.
 
-If you already have a complete authored v1 document, import `snapshotDocument`
-from `@conalog/patch-map/snapshot` to validate and detach it without a viewer. Both
-methods require plain, finite JSON data for storage. The host chooses where to
-save the resulting document.
+The snapshot requires plain, finite JSON data for storage. The host chooses where
+to save the resulting document.
 
 Set `compactAppearance: true` after verifying that the save path preserves
 [editor sharing metadata](storage-v1.md#편집기에서-정의-공유를-저장하는-방법).
