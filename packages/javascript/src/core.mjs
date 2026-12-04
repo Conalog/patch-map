@@ -9,6 +9,7 @@ import {frameAnchors, containsElement, layout, usesOwnerPivot} from './element-g
 import {layoutTextFrame, usesAutoTextFrame} from './text-layout.mjs';
 import {isTextWeight} from './default-font.mjs';
 import {writeViewerSnapshot} from './viewer-snapshot.mjs';
+import {cloneSnapshotJSON} from './snapshot-json.mjs';
 
 function record(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -170,7 +171,7 @@ function runtimeCore(admitted, projection, view, measureText, source) {
   const queries = Object.freeze(structureQueries(admitted, alive));
   let snapshotSource, snapshotSourceError;
   if (source) {
-    try { snapshotSource = structuredClone(source); }
+    try { snapshotSource = cloneSnapshotJSON(source); }
     catch (error) { snapshotSourceError = error; }
   }
   let subscriptions = [];

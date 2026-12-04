@@ -475,3 +475,30 @@ test('revealing an explicit grid child keeps child order and definition referenc
     {ref: 'roof.0.2', definition: 'panel', visible: true},
   ]);
 });
+
+test('mounted snapshots reject non-JSON metadata before cloning or invoking accessors', () => {
+  let reads = 0;
+  const invalid = [
+    {get value() { reads++; return 1; }},
+    {[Symbol('extra')]: 2},
+    Object.defineProperty({}, 'hidden', {value: 3}),
+  ];
+  for (const metadata of invalid) {
+    const input = {...storedDocument(), metadata};
+    const core = createDocumentCore(input, 'layoutView', undefined, undefined, true);
+    assert.throws(() => snapshots(core), /INVALID_SNAPSHOT_JSON/);
+  }
+  assert.equal(reads, 0);
+});
+
+test('snapshot metadata preserves JSON keys and detaches repeated records', () => {
+  const record = JSON.parse('{"__proto__":{"stored":true},"zero":-0}');
+  const input = {...storedDocument(), metadata: {left: record, right: record}};
+  const core = createDocumentCore(input, 'layoutView', undefined, undefined, true);
+  record.__proto__.stored = false;
+  const [saved] = snapshots(core);
+  const {left, right} = saved.metadata;
+  assert.deepEqual(left, JSON.parse('{"__proto__":{"stored":true},"zero":0}'));
+  assert.deepEqual(right, left);
+  assert.notEqual(left, right);
+});
