@@ -2,7 +2,7 @@ import {convertBlueprint} from '@conalog/patch-map/convert';
 import type {BlueprintInput, ConvertedDocument} from '@conalog/patch-map/convert';
 import {createStructure} from '@conalog/patch-map/headless';
 import type {StructureDocument} from '@conalog/patch-map/headless';
-import {snapshotDocument} from '@conalog/patch-map/snapshot';
+import {readSnapshotDefinitionSharing, snapshotDocument} from '@conalog/patch-map/snapshot';
 import type {StoredDocument} from '@conalog/patch-map/snapshot';
 
 const blueprint = {data: {children: [
@@ -23,6 +23,10 @@ const snapshot: StoredDocument = snapshotDocument(converted);
 if (snapshot.structure === converted.structure || JSON.stringify(snapshot) !== JSON.stringify(converted)) {
   throw new Error('Unexpected authored document snapshot from installed package');
 }
+const reopened: StoredDocument = JSON.parse(JSON.stringify(snapshotDocument({
+  ...converted, metadata: {patchMapEditor: {version: 1, linkedDefinitions: [], storageDefinitions: []}},
+})));
+if (readSnapshotDefinitionSharing(reopened)?.version !== 1) throw new Error('Missing editor metadata from installed package');
 const document: StructureDocument = converted;
 const structure = createStructure(document);
 const cell = structure.get('roof.0.2');

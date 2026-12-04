@@ -1,5 +1,7 @@
 import {createDocumentCore} from './core.mjs';
 
+export {readSnapshotDefinitionSharing} from './snapshot-sharing.mjs';
+
 function invalidJSON() {
   throw new TypeError('INVALID_SNAPSHOT_JSON');
 }

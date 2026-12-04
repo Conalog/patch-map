@@ -34,6 +34,12 @@
 }
 ```
 
+## 편집기에서 정의 공유를 저장하는 방법
+
+`metadata.patchMapEditor`에는 선택적으로 `{version: 1, linkedDefinitions: [], storageDefinitions: []}`를 둔다. 두 배열은 `appearance.definitions`에 있는 이름을 담으며 중복이나 교집합을 허용하지 않는다. `linkedDefinitions`는 사용자가 함께 편집하도록 연결한 정의다. `storageDefinitions`는 개별 편집이 가능한 사용처가 저장할 때 표현만 공유하는 정의다. 어느 목록에도 없는 이름의 편집 의도는 알 수 없다.
+
+편집기는 정의를 함께 수정하는 작업과 장면 항목의 개별 수정을 구분한다. 개별 수정은 그 항목의 표현이나 override에 적용한다. 문서를 다시 열 때 `readSnapshotDefinitionSharing(document)`로 분류를 읽을 수 있다. 지원하지 않는 버전이나 유효하지 않은 목록은 분류 없이 반환된다. 저장 경로는 이 메타데이터와 `appearance`를 함께 보존해야 한다.
+
 ## 구조를 저장하는 방법
 
 | `kind` | 필드 | 의미 |
