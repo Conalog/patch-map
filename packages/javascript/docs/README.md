@@ -20,6 +20,25 @@ be used in a Node project without DOM types. The converter validates legacy data
 at runtime. Use `BlueprintInput` when authoring legacy fixtures in TypeScript.
 `/diagnostics` remains an untyped entry for local instrumentation.
 
+## Snapshot an edited document
+
+Call `snapshotDocument` with the complete authored v1 document from one committed
+editor revision. It returns a detached document ready for JSON serialization and
+validates each view present in the input. You can use this entry point in Node or
+the browser without mounting a viewer.
+
+```js
+import {snapshotDocument} from '@conalog/patch-map/snapshot';
+
+const snapshot = snapshotDocument(editedDocument);
+const payload = JSON.stringify(snapshot);
+```
+
+Pass plain JSON data with finite numbers. Properties set to `undefined`, sparse
+arrays, class instances and circular references are rejected. Palette tokens,
+assets, scene order and both authored views are retained. The host supplies the
+committed edits and decides where to save the resulting JSON.
+
 ## Open a stored document
 
 See [the structure and appearance boundary](storage-v1.md#structure와-appearance의-경계) for the rules and a complete JSON example.
@@ -729,7 +748,7 @@ do not request an extra draw.
 
 ## SDK scope
 
-The SDK supports viewing, selection, and runtime updates to a mounted view.
+The SDK supports viewing, selection, runtime updates, and authored document snapshots.
 The host owns stored-document editing, persistence, and map replacement. To
 swap drawings, open a viewer for the new document, wait for its `ready`,
 then show the new view and dispose the previous one. Store and restore
