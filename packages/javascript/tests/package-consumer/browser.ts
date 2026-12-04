@@ -1,5 +1,5 @@
 import {createViewer} from '@conalog/patch-map';
-import type {StoredDocument, ViewerEvents} from '@conalog/patch-map';
+import type {ElementDefinition, StoredDocument, ViewerEvents} from '@conalog/patch-map';
 import {convertBlueprint} from '@conalog/patch-map/convert';
 
 const iconNames = ['device', 'loading', 'object', 'warning', 'wifi', 'cloud_alert', 'inverter_frame'];
@@ -28,6 +28,69 @@ const document = {
     ]}, {ref: 'guide', kind: 'line', color: '#112233'}]},
   },
 } as const satisfies StoredDocument;
+
+function documentValue(value: unknown) {
+  return JSON.stringify(value, (_, field: unknown) => field && typeof field === 'object' && !Array.isArray(field)
+    ? Object.fromEntries(Object.keys(field).sort().map(key => [key, (field as Record<string, unknown>)[key]])) : field);
+}
+
+async function verifySnapshotRoundTrip(host: HTMLElement) {
+  const panels = Array.from({length: 12}, (_, index) => ({kind: 'object' as const, id: 'board-' + index,
+    placement: {x: index * 66, y: 0}, bounds: {width: 60, height: 52}}));
+  const elements = (index: number): ElementDefinition[] => [
+    {id: 'card', kind: 'rect', fill: {token: 'accent'}, radius: 4, border: {width: 2, color: '#3355aa'}},
+    {id: 'caption', kind: 'text', text: 'Board ' + index, font: {size: 18 + (index % 2) * 4},
+      frame: {width: '100%', height: 22, inset: {top: 3, left: 4}}},
+    {id: 'icon', kind: 'image', asset: index % 2 ? 'device' : 'wifi', frame: {width: 20, height: 24, y: 24}},
+  ];
+  const source: StoredDocument = {
+    structure: [...panels, {kind: 'connection', id: 'wire', links: [{source: panels[0].id, target: panels[1].id}]}],
+    appearance: {
+      palette: {accent: '#dbdfff'}, assets: {device: {source: imageUrl('device')}, wifi: {source: imageUrl('wifi')}},
+      layoutView: {scene: [...panels.map(({id}, index) => ({ref: id, elements: elements(index)})),
+        {ref: 'wire', kind: 'line', width: 2, color: '#223366'}]},
+      treeView: {roots: panels.map(({id}) => id), defaultNode: {size: {width: 60, height: 52}, elements: elements(0)}},
+    },
+  };
+  const options = {compactAppearance: true};
+  const first = createViewer(host, {...source, backend: 'webgl2'});
+  let stored: StoredDocument;
+  let expected: string[];
+  try {
+    await first.ready;
+    first.objects.updateMany([
+      {objectId: 'board-0', placement: {y: 12}, elements: {update: [{id: 'caption', text: 'Edited'}]}},
+      {objectId: 'board-4', visible: false},
+      {objectId: 'wire', style: {color: '#662233'}},
+    ]);
+    first.selection.set(['board-0']);
+    stored = JSON.parse(JSON.stringify(first.snapshot(options))) as StoredDocument;
+    expected = stored.structure.map(({id}) => documentValue(first.objects.get(id)));
+    if (JSON.stringify(stored).length >= JSON.stringify(first.snapshot()).length || !stored.appearance.definitions) {
+      throw new Error('Snapshot did not compact repeated mixed appearances');
+    }
+  } finally {
+    first.dispose();
+  }
+
+  const reopened = createViewer(host, {...stored, backend: 'webgl2'});
+  try {
+    await reopened.ready;
+    const reopenedObjects = stored.structure.map(({id}) => documentValue(reopened.objects.get(id)));
+    if (reopenedObjects.some((value, index) => value !== expected[index]) ||
+        JSON.stringify(reopened.snapshot(options)) !== JSON.stringify(stored)) {
+      throw new Error('Reopened snapshot changed an object or produced a different saved document');
+    }
+    if (reopened.selection.get().length) throw new Error('Snapshot carried over the previous viewer selection');
+    const neighbor = documentValue(reopened.objects.get('board-1'));
+    reopened.objects.update('board-0', {elements: {update: [{id: 'caption', text: 'Edited again'}]}});
+    if (documentValue(reopened.objects.get('board-1')) !== neighbor) {
+      throw new Error('Editing one object changed its neighbor after reopening the snapshot');
+    }
+  } finally {
+    reopened.dispose();
+  }
+}
 
 async function run() {
   const host = window.document.querySelector<HTMLElement>('#map');
@@ -131,6 +194,7 @@ async function run() {
     viewer.dispose();
   }
   if (host.querySelector('canvas')) throw new Error('Disposal left the canvas attached');
+  await verifySnapshotRoundTrip(host);
   host.dataset.result = 'passed';
 }
 
