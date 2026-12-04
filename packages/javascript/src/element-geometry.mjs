@@ -7,10 +7,9 @@ export const frameAnchors = Object.freeze({
   'left-top': [0, 0], 'right-top': [1, 0], 'left-bottom': [0, 1], 'right-bottom': [1, 1],
   none: [0, 0],
 });
-// An authored height fraction identifies a rectangle bar, independently of
-// the effective fraction used to lay out any particular frame.
 export function usesOwnerPivot(authored) {
-  return authored.kind === 'rect' && authored.frame?.heightFraction !== undefined;
+  return authored.kind === 'rect' &&
+    (authored.readablePivot === undefined ? authored.frame?.heightFraction !== undefined : authored.readablePivot === 'owner');
 }
 
 export function needsReadableHalfTurn(cosine, sine) {

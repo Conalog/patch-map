@@ -1,4 +1,4 @@
-import {resolveColorToken} from './color-palette.mjs';
+import {usesOwnerPivot} from './element-geometry.mjs';
 import {sameElement} from './element-patch.mjs';
 import {createDefinitionOverride, normalizeStoredElement, overrideDefinition} from './stored-appearance.mjs';
 
@@ -35,31 +35,34 @@ function readPresentation(row, definitions, inherited) {
 
 export function writeViewerSnapshot(source, view, graph, bindings, lines, visibility, colors, aliases) {
   const appearance = source.appearance;
-  const definitions = appearance.definitions ?? {};
-  function writeObject(row, id, inherited, forceInline = false) {
+  let definitions = appearance.definitions ?? {};
+  function writeObject(row, id, inherited, visible = visibility.get(id)) {
     const binding = bindings.get(id);
-    if (!binding) return row;
-    const visible = visibility.get(id);
     const flags = visible === undefined ? {} : {visible};
-    if (!forceInline && !binding.snapshotMembershipChanged && binding.elements === binding.authored) {
+    if (!binding || (!binding.snapshotAuthored && binding.elements === binding.authored)) {
       return visible === undefined ? row : {...row, ...flags};
     }
     const {base, effective} = readPresentation(row, definitions, inherited);
     const originals = new Map(effective.elements.map(element => [element.id, element]));
     let changed = binding.elements.length !== effective.elements.length;
     const elements = binding.elements.map((element, index) => {
+      const baseline = binding.authored[index];
+      const replaced = binding.snapshotAuthored && !binding.snapshotAuthored.has(baseline);
       const original = originals.get(element.id);
-      if (!original || original.kind !== element.kind) {
-        changed = true;
-        return element;
+      let authored = element;
+      if (!replaced && original) {
+        const normalized = normalizeStoredElement({...original}, colors, 'snapshot');
+        authored = keepAuthoredFields(original, normalized, element);
       }
-      const normalized = normalizeStoredElement({...original}, colors, 'snapshot');
-      const authored = keepAuthoredFields(original, normalized, element);
+      const ownerPivot = usesOwnerPivot(baseline);
+      if (ownerPivot !== usesOwnerPivot(authored)) {
+        authored = {...authored, readablePivot: ownerPivot ? 'owner' : 'element'};
+      }
       changed ||= authored !== effective.elements[index];
       return authored;
     });
-    if (!changed && !forceInline) return visible === undefined ? row : {...row, ...flags};
-    if (!forceInline && !row.elements) {
+    if (!changed) return visible === undefined ? row : {...row, ...flags};
+    if (!row.elements) {
       const patch = createDefinitionOverride(base, {...base, elements});
       if (patch) {
         const {elements: previous, ...overrides} = row.overrides ?? {};
@@ -73,33 +76,42 @@ export function writeViewerSnapshot(source, view, graph, bindings, lines, visibi
     const {definition, overrides, ...inline} = row;
     const effectiveVisible = visible ?? binding.visible;
     return {...inline, elements, ...flags,
-      ...(forceInline || (visible === undefined && !effectiveVisible) ? {visible: effectiveVisible} : {}),
-      ...(inline.interactive === undefined && !binding.interactive ? {interactive: false} : {})};
+      ...(inherited || (visible === undefined && !effectiveVisible) ? {visible: effectiveVisible} : {}),
+      ...(inherited || (inline.interactive === undefined && !binding.interactive) ? {interactive: binding.interactive} : {})};
+  }
+
+  function withHiddenGridDefault(row) {
+    const {visible, elements, ...common} = row;
+    if (elements === undefined) return {...common, overrides: {...row.overrides, visible: false}};
+    let name = 'grid';
+    let suffix = 2;
+    while (Object.hasOwn(definitions, name)) name = 'grid' + suffix++;
+    if (definitions === appearance.definitions) definitions = {...definitions};
+    definitions[name] = {elements, visible: false};
+    return {...common, definition: name};
   }
 
   function writeGrid(row, grid) {
     const ids = row.children ? row.children.map(child => child.ref) : grid.members;
     const reveal = row.visible === false && ids.some(id => visibility.get(id) === true);
     if (row.children) {
-      const children = row.children.map(child => writeObject(child, child.ref, undefined, reveal));
+      const children = row.children.map(child => writeObject(child, child.ref, undefined,
+        reveal ? visibility.get(child.ref) ?? false : undefined));
       return reveal ? {ref: row.ref, children} : {...row, children};
     }
     const {effective} = readPresentation(row, definitions);
     const overrides = new Map((row.cellOverrides ?? []).map(entry => [grid.cells[entry.cell[0]][entry.cell[1]], entry]));
-    if (reveal) {
-      return {ref: row.ref, children: ids.map(id => {
-        const {cell, ...entry} = overrides.get(id) ?? {};
-        return writeObject({...entry, ref: id}, id, effective, true);
-      })};
-    }
+    const common = reveal ? withHiddenGridDefault(row) : row;
     for (const id of ids) {
       const {row: r, column} = graph.objects.get(id);
       const prior = overrides.get(id);
       const entry = prior ?? {cell: [r, column]};
-      const next = writeObject(entry, id, effective);
+      // Once the grid-wide gate is removed, an existing exception can supply
+      // its own visibility. Preserve the previous hidden value explicitly.
+      const next = writeObject(entry, id, effective, reveal && prior ? visibility.get(id) ?? false : undefined);
       if (next !== entry) overrides.set(id, next);
     }
-    return overrides.size ? {...row, cellOverrides: [...overrides.values()]} : row;
+    return overrides.size ? {...common, cellOverrides: [...overrides.values()]} : common;
   }
 
   function writeLayout(row) {
@@ -115,7 +127,9 @@ export function writeViewerSnapshot(source, view, graph, bindings, lines, visibi
   const structure = source.structure.map(row => writeStructure(row, graph.objects));
   if (view === 'layoutView') {
     const scene = appearance.layoutView.scene.map(writeLayout);
-    return {...source, structure, appearance: {...appearance, layoutView: {...appearance.layoutView, scene}}};
+    return {...source, structure, appearance: {...appearance,
+      ...(definitions === appearance.definitions || !Object.keys(definitions).length ? {} : {definitions}),
+      layoutView: {...appearance.layoutView, scene}}};
   }
 
   const tree = appearance.treeView;

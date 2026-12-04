@@ -353,3 +353,125 @@ test('tree edits save a logical node and leave layout and structural placement a
   const reopened = createDocumentCore(result, 'treeView');
   assert.deepEqual(reopened.objects.get('roof.0.2'), core.objects.get('roof.0.2'));
 });
+
+function placedObject(id = 'a', angle = 0) {
+  return {id, kind: 'object', placement: {x: 0, y: 0, angle}, bounds: {width: 20, height: 20}};
+}
+
+function snapshots(core) {
+  const edited = core.readStoredDocument();
+  return [snapshotDocument(edited), compact(edited)];
+}
+
+test('membership edits keep visibility and interaction over hidden grid and tree defaults', () => {
+  const body = {id: 'body', kind: 'rect', fill: '#123456'};
+  const definitions = {
+    shown: {elements: [body], visible: true, interactive: true},
+    hidden: {elements: [body], visible: false, interactive: false},
+  };
+  const grid = {id: 'grid', kind: 'grid', rows: 1, columns: 2, placement: {x: 0, y: 0},
+    cellBounds: {width: 20, height: 20}};
+  const cases = [
+    {view: 'treeView', id: 'a', structure: [placedObject()], appearance: {
+      treeView: {roots: ['a'], defaultNode: {definition: 'hidden', size: {width: 20, height: 20}},
+        nodes: [{ref: 'a', definition: 'shown'}]},
+    }},
+    {view: 'layoutView', id: 'grid.0.0', structure: [grid], appearance: {layoutView: {scene: [{
+      ref: 'grid', definition: 'hidden', cellOverrides: [{cell: [0, 0], definition: 'shown'}],
+    }]}}},
+  ];
+  for (const {view, id, structure, appearance} of cases) {
+    const core = createDocumentCore({structure, appearance: {definitions, ...appearance}}, view, undefined, undefined, true);
+    core.objects.update(id, {elements: {add: [{id: 'name', kind: 'text', text: 'Active'}]}});
+    assert.equal(core.hit(10, 10), id);
+    for (const saved of snapshots(core)) {
+      const reopened = createDocumentCore(saved, view);
+      assert.deepEqual(reopened.objects.get(id), core.objects.get(id));
+      assert.equal(reopened.hit(10, 10), id);
+    }
+  }
+});
+
+test('snapshot preserves the readable rotation pivot when a height fraction is first added', () => {
+  const rect = {id: 'body', kind: 'rect', fill: '#ff0000', orientation: 'readable', extendHitArea: true,
+    frame: {anchor: 'none', x: 30, y: 15, width: 10, height: 10}};
+  const input = {structure: [placedObject('a', 180)], appearance: {
+    definitions: {bar: {elements: [rect]}}, layoutView: {scene: [{ref: 'a', definition: 'bar'}]},
+  }};
+  const mount = document => createDocumentCore(document, 'layoutView', undefined, undefined, true);
+  const resize = (viewer, heightFraction) => viewer.objects.update('a', {elements: {update: [{id: 'body', frame: {heightFraction}}]}});
+  const hits = viewer => [viewer.hit(-35, -17.5), viewer.hit(15, -2.5)];
+  const core = mount(input);
+  resize(core, .5);
+  assert.deepEqual(hits(core), ['a', null]);
+  for (const saved of snapshots(core)) {
+    const reopened = mount(saved);
+    const [element] = reopened.objects.get('a').appearance.elements;
+    assert.equal(element.frame.heightFraction, .5);
+    assert.equal(element.readablePivot, 'element');
+    assert.deepEqual(hits(reopened), hits(core));
+    resize(reopened, .75);
+    const edited = mount(input);
+    resize(edited, .75);
+    assert.deepEqual(hits(reopened), hits(edited));
+  }
+});
+
+test('snapshot retains a replacement literal and untouched tokens with the same resolved color', () => {
+  const ink = {token: 'ink'};
+  const body = {id: 'body', kind: 'rect', fill: ink};
+  const other = {...body, id: 'other'};
+  const input = {structure: [placedObject()], appearance: {palette: {ink: '#112233'},
+    layoutView: {scene: [{ref: 'a', elements: [body, other]}]},
+  }};
+  const core = createDocumentCore(input, 'layoutView', undefined, {ink: '#445566'}, true);
+  core.objects.update('a', {elements: {remove: ['body']}});
+  core.objects.update('a', {elements: {add: [{...body, fill: '#445566'}], move: [{id: 'body', before: 'other'}]}});
+  for (const saved of snapshots(core)) {
+    const {elements} = saved.appearance.layoutView.scene[0];
+    assert.deepEqual(elements.map(({fill}) => fill), ['#445566', ink]);
+    const reopened = createDocumentCore(saved);
+    assert.deepEqual(reopened.objects.get('a').appearance.elements.map(({fill}) => fill), ['#445566', '#112233']);
+  }
+});
+
+test('revealing one cell keeps the common template and shows only the edited cell', () => {
+  const elements = [{id: 'name', kind: 'text', text: 'x'.repeat(1000)}];
+  for (const presentation of [{definition: 'template'}, {elements}]) {
+    const input = {structure: [{id: 'grid', kind: 'grid', rows: 1, columns: 70, placement: {x: 0, y: 0},
+      cellBounds: {width: 20, height: 20}}],
+      appearance: {definitions: {template: {elements, interactive: false}}, layoutView: {scene: [{
+        ref: 'grid', ...presentation, visible: false, cellOverrides: [{cell: [0, 2], visible: true}],
+      }]}},
+    };
+    const core = createDocumentCore(input, 'layoutView', undefined, undefined, true);
+    core.objects.update('grid.0.1', {visible: true});
+    for (const saved of snapshots(core)) {
+      const [row] = saved.appearance.layoutView.scene;
+      assert.ok(row.definition);
+      assert.equal(row.children, undefined);
+      assert.equal(row.cellOverrides.length, 2);
+      assert.ok(bytes(saved) < bytes(input) + 1200);
+      const reopened = createDocumentCore(saved);
+      for (const cell of ['grid.0.0', 'grid.0.1', 'grid.0.2', 'grid.0.69']) {
+        assert.deepEqual(reopened.objects.get(cell), core.objects.get(cell));
+      }
+      assert.equal(reopened.hit(30, 10), presentation.elements ? 'grid.0.1' : null);
+    }
+  }
+});
+
+test('revealing an explicit grid child keeps child order and definition references', () => {
+  const fixture = storedDocument();
+  fixture.appearance.layoutView.scene[0] = {ref: 'roof', visible: false, children: [
+    {ref: 'roof.1.2', definition: 'panel'},
+    {ref: 'roof.0.2', definition: 'panel'},
+  ]};
+  const core = createDocumentCore(fixture, 'layoutView', undefined, undefined, true);
+  core.objects.update('roof.0.2', {visible: true});
+  const [saved] = snapshots(core);
+  assert.deepEqual(saved.appearance.layoutView.scene[0].children, [
+    {ref: 'roof.1.2', definition: 'panel', visible: false},
+    {ref: 'roof.0.2', definition: 'panel', visible: true},
+  ]);
+});

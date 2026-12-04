@@ -16,7 +16,7 @@ function record(value) {
 
 const commonFields = ['id', 'kind', 'frame', 'visible', 'orientation', 'extendHitArea', 'alpha'];
 const elementFields = {
-  rect: new Set([...commonFields, 'fill', 'border', 'radius', 'animate']),
+  rect: new Set([...commonFields, 'fill', 'border', 'radius', 'animate', 'readablePivot']),
   text: new Set([...commonFields, 'text', 'fill', 'font', 'wrap', 'overflow', 'align']),
   image: new Set([...commonFields, 'asset', 'tint']),
 };
@@ -93,6 +93,9 @@ function validateElement(element, assets, previous, template = false) {
     if (typeof element.kind !== 'string' || !Object.hasOwn(elementFields, element.kind)) throw new Error('UNSUPPORTED_ELEMENT');
     if (Object.keys(element).some(key => !elementFields[element.kind].has(key))) throw new Error('INVALID_ELEMENT_FIELDS');
     if (element.animate !== undefined && typeof element.animate !== 'boolean') throw new Error('INVALID_ELEMENT_ANIMATE');
+    if (element.readablePivot !== undefined && !['element', 'owner'].includes(element.readablePivot)) {
+      throw new Error('INVALID_RECT_READABLE_PIVOT');
+    }
   }
   if (element.orientation !== previous?.orientation && element.orientation !== undefined && !['follow', 'readable'].includes(element.orientation)) throw new Error('INVALID_ORIENTATION');
   if (element.extendHitArea !== previous?.extendHitArea && element.extendHitArea !== undefined && typeof element.extendHitArea !== 'boolean') throw new Error('INVALID_EXTENDED_HIT');
@@ -424,7 +427,7 @@ function runtimeCore(admitted, projection, view, measureText, source) {
         return binding.authored[index] === element ? binding.elements[index] : element;
       });
       const next = elementBinding(authored, elements);
-      if (snapshotSource) binding.snapshotMembershipChanged = true;
+      if (snapshotSource) binding.snapshotAuthored ??= new Set(binding.authored);
       // Equal lists can share storage until their first value update.
       if (elements.every((element, index) => element === authored[index])) next.elements = authored;
       Object.assign(binding, next);
