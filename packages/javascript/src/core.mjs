@@ -8,6 +8,7 @@ import {admitStoredStructure, contains, finite, readBounds, structureQueries} fr
 import {frameAnchors, containsElement, layout, usesOwnerPivot} from './element-geometry.mjs';
 import {layoutTextFrame, usesAutoTextFrame} from './text-layout.mjs';
 import {isTextWeight} from './default-font.mjs';
+import {writeViewerSnapshot} from './viewer-snapshot.mjs';
 
 function record(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -144,17 +145,17 @@ function bindAppearance({assets, definitions, scene}, indexLines) {
   return {assets, bindings, lines, sequence};
 }
 
-export function createDocumentCore(document, view = 'layoutView', measureText, palette) {
+export function createDocumentCore(document, view = 'layoutView', measureText, palette, retainSnapshotSource = false) {
   if (!record(document) || Object.keys(document).some(key => !['structure','appearance','metadata'].includes(key))) {
     throw new Error('INVALID_STORED_DOCUMENT_FIELDS');
   }
   if (document.metadata !== undefined && !record(document.metadata)) throw new Error('INVALID_DOCUMENT_METADATA');
   const admitted = admitStoredStructure(document.structure);
   const projection = compileStoredAppearance(document.appearance, admitted, view, palette);
-  return runtimeCore(admitted, projection, view, measureText);
+  return runtimeCore(admitted, projection, view, measureText, retainSnapshotSource ? document : undefined);
 }
 
-function runtimeCore(admitted, projection, view, measureText) {
+function runtimeCore(admitted, projection, view, measureText, source) {
   const {grids, relations, reverseRelations} = admitted;
   const {objects, aliases, duplicates, colors} = projection;
   const separateObjects = objects !== admitted.objects;
@@ -164,6 +165,11 @@ function runtimeCore(admitted, projection, view, measureText) {
   const {assets, bindings, lines, sequence} = bindAppearance(projection.appearance, view === 'layoutView');
   const visibilityOverrides = new Map();
   const queries = Object.freeze(structureQueries(admitted, alive));
+  let snapshotSource, snapshotSourceError;
+  if (source) {
+    try { snapshotSource = structuredClone(source); }
+    catch (error) { snapshotSourceError = error; }
+  }
   let subscriptions = [];
   const notifications = [];
   let dispatching = false;
@@ -418,6 +424,7 @@ function runtimeCore(admitted, projection, view, measureText) {
         return binding.authored[index] === element ? binding.elements[index] : element;
       });
       const next = elementBinding(authored, elements);
+      if (snapshotSource) binding.snapshotMembershipChanged = true;
       // Equal lists can share storage until their first value update.
       if (elements.every((element, index) => element === authored[index])) next.elements = authored;
       Object.assign(binding, next);
@@ -637,6 +644,12 @@ function runtimeCore(admitted, projection, view, measureText) {
     get revision() { return revision; },
     get disposed() { return disposed; },
     get structure() { return queries; },
+    readStoredDocument() {
+      alive();
+      if (snapshotSourceError) throw snapshotSourceError;
+      if (!snapshotSource) throw new Error('SNAPSHOT_SOURCE_REQUIRED');
+      return writeViewerSnapshot(snapshotSource, view, admitted, bindings, lines, visibilityOverrides, colors, aliases);
+    },
     resolveColorToken(reference, path) { alive(); return resolveColorToken(colors, reference, path); },
     objects: Object.freeze({
       get: getObject,
@@ -721,6 +734,8 @@ function runtimeCore(admitted, projection, view, measureText) {
       for (const key of Object.keys(assets)) delete assets[key];
       colors.clear();
       visibilityOverrides.clear();
+      snapshotSource = undefined;
+      snapshotSourceError = undefined;
       reverseRelations.clear();
       sequence.length = 0;
     },

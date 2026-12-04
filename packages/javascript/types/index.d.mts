@@ -1,7 +1,9 @@
 import type {Coordinate, Point, Structure, StructureQueries} from './headless.mjs';
 import type {ColorPalette, ElementDefinition, LineStyle, ObjectPatch, ObjectUpdate, StoredColor, StoredDocument} from './document.mjs';
+import type {SnapshotOptions} from './snapshot.mjs';
 
 export type * from './document.mjs';
+export type {SnapshotOptions};
 export type {
   Bounds, CellCoordinate, Coordinate, Placement, Point, StoredPolyline, StoredStructure,
   Structure, StructureDocument, StructureQueries,
@@ -32,6 +34,8 @@ export interface Viewer {
   readonly interaction: ViewerInteraction;
   readonly highlight: ViewerHighlight;
   readonly ready: Promise<void>;
+  /** Return the latest accepted object state as a detached v1 document. */
+  snapshot(options?: SnapshotOptions): StoredDocument;
   on<E extends keyof ViewerEvents>(type: E, listener: (event: ViewerEvents[E]) => void): () => void;
   dispose(): void;
 }

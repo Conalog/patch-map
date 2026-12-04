@@ -4,6 +4,7 @@ import {intersectsLabelWindow, labelWindow} from './camera-geometry.mjs';
 import {readElementMembership, readElementValues, readObjectGeometry} from './geometry-reader.mjs';
 import * as THREE from 'three';
 import {createDocumentCore} from './core.mjs';
+import {snapshotDocument} from './snapshot.mjs';
 import {transformPoint} from './structure.mjs';
 import {frameAnchors, layout, needsReadableHalfTurn, projectElement, usesOwnerPivot} from './element-geometry.mjs';
 import {createOrderedBatches, meshBounds} from './rect-batch.mjs';
@@ -132,7 +133,7 @@ export function mountViewer(container, options = {}, diagnostics) {
   const core = createDocumentCore({
     structure, appearance,
     ...(metadata === undefined ? {} : {metadata}),
-  }, options.view ?? 'layoutView', measureText, options.palette);
+  }, options.view ?? 'layoutView', measureText, options.palette, true);
   let viewDirty = true;
   let viewport, outlineColor;
   try {
@@ -1352,6 +1353,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     selection: selection.api,
     interaction: Object.freeze({configure: pointer.setInteraction, cancelGesture: pointer.cancel}),
     highlight: highlight.api,
+    snapshot(options) { return snapshotDocument(core.readStoredDocument(), options); },
     /**
      * @template {keyof import('../types/index.mjs').ViewerEvents} E
      * @param {E} type

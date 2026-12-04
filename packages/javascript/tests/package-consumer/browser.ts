@@ -53,9 +53,16 @@ async function run() {
     ]}});
     viewer.objects.updateMany(['panel'], {elements:{update: [{id:'label',alpha:0}]}});
     viewer.objects.updateMany([
-      {objectId:'panel',elements:{update: [{id:'label',alpha:null,font:{weight:null}}]}},
+      {objectId:'panel',placement:{x: 200},elements:{update: [{id:'label',alpha:null,font:{weight:null}}]}},
       {objectId:'guide',style:{color:{token:'primary.base'}}},
     ]);
+    const saved = JSON.parse(JSON.stringify(viewer.snapshot({compactAppearance: true}))) as StoredDocument;
+    const savedPanel = saved.structure.find(row => row.id === 'panel');
+    const savedRow = saved.appearance.layoutView?.scene.find(row => row.ref === 'panel');
+    const savedLabel = savedRow && 'elements' in savedRow ? savedRow.elements?.find(element => element.id === 'label') : undefined;
+    if (savedPanel?.kind !== 'object' || savedPanel.placement?.x !== 200 || savedLabel?.kind !== 'text' || savedLabel.text !== 'ON') {
+      throw new Error('Snapshot omitted accepted geometry or text before the first frame');
+    }
     stop();
     await viewer.ready;
     const [font] = await window.document.fonts.load('600 64px "PatchMap Fira Code"', 'ON');

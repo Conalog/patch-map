@@ -218,3 +218,58 @@ test('large expanded storage definitions return the already validated original e
   input.metadata = {patchMapEditor: {version: 1, linkedDefinitions: [], storageDefinitions: ['large', 'unused']}};
   assert.deepEqual(compact(input), input);
 });
+
+test('a mounted layout snapshots the latest accepted edits and retains inactive tree and palette data', () => {
+  const input = storedDocument();
+  input.metadata = {editor: {name: 'Plant'}};
+  input.appearance.palette = {ink: '#222222'};
+  input.appearance.definitions.node.elements[0].fill = {token: 'ink'};
+  const initial = structuredClone(input);
+  const core = createDocumentCore(input, 'layoutView', undefined, {ink: '#111111'}, true);
+  assert.deepEqual(snapshotDocument(core.readStoredDocument()), initial);
+
+  input.appearance.treeView.direction = 'top-to-bottom';
+  input.metadata.editor.name = 'Caller change';
+  core.objects.updateMany([
+    {objectId: 'inv', placement: {x: 200}, bounds: {width: 70, height: 80},
+      elements: {update: [{id: 'name', text: 'Edited'}]}},
+    {objectId: 'roof.0.2', visible: false, elements: {move: [{id: 'bar', before: 'body'}]}},
+    {objectId: 'string', style: {color: '#aa3333'}},
+  ]);
+  assert.throws(() => core.objects.updateMany([
+    {objectId: 'inv', placement: {x: 900}}, {objectId: 'missing', placement: {x: 1000}},
+  ]), /UNKNOWN_OBJECT/);
+  const result = snapshotDocument(core.readStoredDocument());
+  assert.equal(result.structure.find(row => row.id === 'inv').placement.x, 200);
+  assert.deepEqual(result.appearance.treeView, initial.appearance.treeView);
+  assert.deepEqual(result.metadata, initial.metadata);
+  assert.deepEqual(result.appearance.definitions.node.elements[0].fill, {token: 'ink'});
+  const reopened = createDocumentCore(result, 'layoutView', undefined, {ink: '#111111'});
+  for (const id of ['inv', 'roof.0.2', 'roof.0.0', 'string']) {
+    assert.deepEqual(reopened.objects.get(id), core.objects.get(id));
+  }
+  core.dispose();
+  assert.throws(() => core.readStoredDocument(), /DISPOSED/);
+});
+
+test('a runtime-visible cell can reopen inside a grid authored as hidden', () => {
+  const input = storedDocument();
+  input.appearance.layoutView.scene[0].visible = false;
+  const core = createDocumentCore(input, 'layoutView', undefined, undefined, true);
+  core.objects.update('roof.0.2', {visible: true});
+  const result = snapshotDocument(core.readStoredDocument());
+  const reopened = createDocumentCore(result);
+  for (const id of ['roof.0.2', 'roof.0.0', 'roof.1.2']) assert.deepEqual(reopened.objects.get(id), core.objects.get(id));
+});
+
+test('tree edits save a logical node and leave layout and structural placement alone', () => {
+  const input = storedDocument();
+  const core = createDocumentCore(input, 'treeView', undefined, undefined, true);
+  core.objects.update('roof.0.2', {elements: {add: [{id: 'tag', kind: 'text', text: 'Tree only'}]}});
+  const result = snapshotDocument(core.readStoredDocument());
+  assert.deepEqual(result.structure, input.structure);
+  assert.deepEqual(result.appearance.layoutView, input.appearance.layoutView);
+  assert.equal(result.appearance.treeView.nodes.filter(node => node.ref === 'roof.0.2').length, 1);
+  const reopened = createDocumentCore(result, 'treeView');
+  assert.deepEqual(reopened.objects.get('roof.0.2'), core.objects.get('roof.0.2'));
+});

@@ -11,8 +11,10 @@ export interface SnapshotDefinitionSharing {
 /** Reads recognized sharing metadata. Unlisted definitions have unknown intent. */
 export function readSnapshotDefinitionSharing(document: StoredDocument): SnapshotDefinitionSharing | undefined;
 
-/** Validate and detach a complete authored PatchMap v1 document for persistence. */
-export function snapshotDocument(document: StoredDocument, options?: {
+export interface SnapshotOptions {
   /** Re-encode eligible appearances when the resulting document is smaller. */
   compactAppearance?: boolean;
-}): StoredDocument;
+}
+
+/** Validate and detach a complete authored PatchMap v1 document for persistence. */
+export function snapshotDocument(document: StoredDocument, options?: SnapshotOptions): StoredDocument;

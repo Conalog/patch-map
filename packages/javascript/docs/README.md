@@ -22,22 +22,26 @@ at runtime. Use `BlueprintInput` when authoring legacy fixtures in TypeScript.
 
 ## Snapshot an edited document
 
-Call `snapshotDocument` with the complete authored v1 document from one committed
-editor revision. It returns a detached document ready for JSON serialization and
-validates each view present in the input. You can use this entry point in Node or
-the browser without mounting a viewer.
+Call `viewer.snapshot()` after applying edits through `viewer.objects`. It returns
+a detached v1 document with the latest accepted placement, size, visibility,
+element order and values, and line colors. The method can run before the next
+rendered frame and validates each view present in the result.
 
 ```js
-import {snapshotDocument} from '@conalog/patch-map/snapshot';
-
-const snapshot = snapshotDocument(editedDocument);
-const payload = JSON.stringify(snapshot);
+viewer.objects.update('inverter-1', {placement: {x: 200}});
+const payload = JSON.stringify(viewer.snapshot());
 ```
 
-Pass plain JSON data with finite numbers. Properties set to `undefined`, sparse
-arrays, class instances and circular references are rejected. Palette tokens,
-assets, scene order and both authored views are retained. The host supplies the
-committed edits and decides where to save the resulting JSON.
+The snapshot includes all accepted object updates, including values written by
+a live data feed. Camera, selection, highlights and viewer palette overrides are
+view settings. The stored palette and untouched tokens remain in the document.
+Colors changed through object updates use their resolved values. Appearance
+changes apply to the active view and the other view keeps its authored appearance.
+
+If you already have a complete authored v1 document, import `snapshotDocument`
+from `@conalog/patch-map/snapshot` to validate and detach it without a viewer. Both
+methods require plain, finite JSON data for storage. The host chooses where to
+save the resulting document.
 
 Set `compactAppearance: true` after verifying that the save path preserves
 [editor sharing metadata](storage-v1.md#편집기에서-정의-공유를-저장하는-방법).
@@ -49,7 +53,7 @@ eligible when they are listed in `storageDefinitions` and their uses are all
 within the supported layout objects.
 
 ```js
-const snapshot = snapshotDocument(editedDocument, {compactAppearance: true});
+const snapshot = viewer.snapshot({compactAppearance: true});
 ```
 
 Compaction runs only on export. It skips oversized input and limits work on
@@ -765,8 +769,8 @@ do not request an extra draw.
 
 ## SDK scope
 
-The SDK supports viewing, selection, runtime updates, and authored document snapshots.
-The host owns stored-document editing, persistence, and map replacement. To
+The SDK supports viewing, selection, object updates, and document snapshots.
+The host owns persistence and map replacement. To
 swap drawings, open a viewer for the new document, wait for its `ready`,
 then show the new view and dispose the previous one. Store and restore
 the camera pose through the [camera API](#camera-and-viewport).
