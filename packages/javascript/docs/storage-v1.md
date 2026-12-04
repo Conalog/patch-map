@@ -40,7 +40,7 @@
 
 편집기는 정의를 함께 수정하는 작업과 장면 항목의 개별 수정을 구분한다. 개별 수정은 그 항목의 표현이나 override에 적용한다. 문서를 다시 열 때 편집기는 `metadata.patchMapEditor`의 목록에서 원래 의도를 확인할 수 있다. 스냅샷은 지원하지 않는 버전이나 유효하지 않은 목록이 있으면 기존 정의를 유지한다. 저장 경로는 이 메타데이터와 `appearance`를 함께 보존해야 한다.
 
-`viewer.snapshot({compactAppearance: true})`는 반복 표현을 공유할 때 새 이름을 `storageDefinitions`에 추가한다. 명시적으로 공유 편집하는 정의와 출처를 알 수 없는 기존 정의는 보존한다. 초기 재구성 범위는 `layoutView.scene`에서 작성된 `object`를 직접 참조하는 항목이다. 격자·셀·결선·트리에서 사용하는 정의, 정의 수준 가시성·상호작용과 같은 상속이 있는 정의도 보호한다. 글꼴이나 색처럼 문구와 이미지 이외의 차이는 공유 후보를 나눈다. 편집기가 저장 표현을 선택하는 방법은 [SDK 사용법](README.md#snapshot-an-edited-document)에 있다.
+`viewer.snapshot({compactAppearance: true})`는 배치 객체, 격자와 셀의 표현, 선과 결선, 트리 기본값과 노드에서 반복되는 표현을 찾는다. 정의 종류, 요소 ID·종류·순서가 같은 표현을 비교하고, 저장 `overrides`를 적용한 값이 원래 값과 같은 후보만 사용한다. 문서 전체 JSON이 줄어들면 새 공유 이름을 `storageDefinitions`에 기록한다. 명시적으로 공유 편집하는 정의와 출처를 알 수 없는 기존 정의, 격자나 트리의 상속 관계는 보존한다. [SDK 사용법](README.md#snapshot-an-edited-document)
 
 ## 구조를 저장하는 방법
 

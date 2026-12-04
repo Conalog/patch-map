@@ -85,6 +85,66 @@ export function overrideDefinition(base, patch) {
   return result;
 }
 
+export function sameStoredAppearance(left, right) {
+  if (left === right) return true;
+  if (Array.isArray(left)) {
+    return Array.isArray(right) && left.length === right.length && left.every((value, index) => sameStoredAppearance(value, right[index]));
+  }
+  if (!record(left) || !record(right) || Array.isArray(right)) return false;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length && keys.every(key =>
+    Object.hasOwn(right, key) && sameStoredAppearance(left[key], right[key]));
+}
+
+function changedFields(base, target) {
+  const changes = [];
+  for (const [key, value] of Object.entries(target)) {
+    const previous = Object.hasOwn(base, key) ? base[key] : undefined;
+    if (previous === value) continue;
+    if (record(previous) && record(value)) {
+      const nested = changedFields(previous, value);
+      if (Object.keys(nested).length) changes.push([key, nested]);
+      else if (Object.keys(previous).some(field => !Object.hasOwn(value, field))) changes.push([key, value]);
+    } else if (!Array.isArray(value) || !sameStoredAppearance(previous, value)) {
+      changes.push([key, value]);
+    }
+  }
+  return Object.fromEntries(changes);
+}
+
+function scalarChangesPreserveFields(base, target, changes) {
+  return Object.keys(base).every(key => Object.hasOwn(target, key)) &&
+    Object.values(changes).every(value => value === null || typeof value !== 'object');
+}
+
+export function createDefinitionOverride(base, target) {
+  const {kind, elements, ...fields} = target;
+  if (base.kind !== kind || Array.isArray(base.elements) !== Array.isArray(elements)) return;
+  const patch = changedFields(base, fields);
+  let scalarChanges = scalarChangesPreserveFields(base, target, patch);
+  if (elements) {
+    if (base.elements.length !== elements.length) return;
+    const changes = [];
+    for (const [index, {id, kind, ...fields}] of elements.entries()) {
+      const previous = base.elements[index];
+      if (previous.id !== id || previous.kind !== kind) return;
+      const changed = changedFields(previous, fields);
+      scalarChanges &&= scalarChangesPreserveFields(previous, elements[index], changed);
+      if (Object.keys(changed).length) changes.push({id, ...changed});
+    }
+    if (changes.length) patch.elements = changes;
+  }
+  // Scalar writes replace their values. The merge path below also verifies
+  // compound changes and cases where the target omits an inherited field.
+  if (scalarChanges) return patch;
+  // Stored overrides cannot remove inherited keys and may normalize nested fields.
+  if (sameStoredAppearance(overrideDefinition(base, patch), target)) return patch;
+}
+
+export function requiresImageAsset(element) {
+  return element?.kind === 'image' && element.asset === undefined;
+}
+
 function validateLine(line) {
   check(line.kind === 'line' && (line.width === undefined || (Number.isFinite(line.width) && line.width >= 0)) &&
     (line.color === undefined || typeof line.color === 'string') &&
@@ -147,7 +207,7 @@ export function compileStoredAppearance(input, graph, selectedView, paletteOverr
     }
     for (const element of def.elements) {
       normalizeStoredElement(element, colors, `${path}.elements[${element?.id}]`);
-      if (element?.kind === 'image' && element.asset === undefined) missingAssets.add(name);
+      if (requiresImageAsset(element)) missingAssets.add(name);
     }
     registered[name] = def;
     byValue.set(def, name);

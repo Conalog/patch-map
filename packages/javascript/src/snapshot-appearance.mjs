@@ -1,116 +1,189 @@
 import {readSnapshotDefinitionSharing, sharingKey} from './snapshot-sharing.mjs';
-import {overrideDefinition, storedAppearanceKey} from './stored-appearance.mjs';
+import {createDefinitionOverride, overrideDefinition, requiresImageAsset, sameStoredAppearance, storedAppearanceKey} from './stored-appearance.mjs';
 
 const encoder = new TextEncoder();
-const maxSceneEntries = 25_000;
+const byteBuffer = new Uint8Array(4096);
+const maxBindings = 25_000;
 const maxDocumentBytes = 16 * 1024 * 1024;
 const maxExpandedBytes = 32 * 1024 * 1024;
 const maxPasses = 4;
-const size = value => encoder.encode(JSON.stringify(value)).length;
-const varyingFields = {text: 'text', image: 'asset'};
-const variantField = element => varyingFields[element.kind];
-
-function compositionKey(elements) {
-  return storedAppearanceKey(elements.map(element => {
-    const field = variantField(element);
-    return field && Object.hasOwn(element, field) ? {...element, [field]: null} : element;
-  }));
+function size(value) {
+  const json = JSON.stringify(value);
+  return json.length * 3 <= byteBuffer.length ? encoder.encodeInto(json, byteBuffer).written : encoder.encode(json).length;
 }
 
-function collectGroups(document, storageNames) {
-  const {appearance, structure} = document;
-  const {definitions = {}, layoutView, treeView} = appearance;
-  const objectIds = new Set(structure.filter(row => row.kind === 'object').map(row => row.id));
-  const groups = new Map();
-  const groupByName = new Map();
-  const retained = new Set();
-  const used = new Set();
-  const signatures = new WeakMap();
-  let expandedBytes = 0;
-  function protect(binding) {
-    if (binding?.definition === undefined) return;
-    retained.add(binding.definition);
-    used.add(binding.definition);
+function* authoredBindings({layoutView, treeView}) {
+  for (const row of layoutView?.scene ?? []) {
+    if (!row.children) yield row;
+    yield* row.children ?? [];
+    yield* row.cellOverrides ?? [];
   }
-  protect(treeView?.defaultNode);
-  for (const node of treeView?.nodes ?? []) protect(node);
+  if (treeView) {
+    yield treeView.defaultNode;
+    yield* treeView.nodes ?? [];
+  }
+}
 
-  for (const [index, row] of layoutView.scene.entries()) {
-    for (const child of row.children ?? []) protect(child);
-    for (const cell of row.cellOverrides ?? []) protect(cell);
-    if (!objectIds.has(row.ref) || row.cellOverrides) {
-      protect(row);
-      continue;
+function readBinding(row, definitions) {
+  const {definition, overrides, elements, ...fields} = row;
+  if (definition === undefined && elements === undefined && row.kind !== 'line') return;
+  if (row.kind === 'line' || (definition !== undefined && definitions[definition].kind === 'line')) {
+    const {ref, visible, ...inline} = fields;
+    const binding = visible === undefined ? {ref} : {ref, visible};
+    const base = definition === undefined ? inline : definitions[definition];
+    return {binding, base};
+  }
+  const base = definition === undefined ? {elements} : definitions[definition];
+  return {binding: fields, base};
+}
+
+function collectGroups(appearance, definitions, storageNames) {
+  const groups = new Map();
+  const signatures = new WeakMap();
+  const variants = new WeakMap();
+  const used = new Set();
+  let index = 0;
+  let expandedBytes = 0;
+  for (const row of authoredBindings(appearance)) {
+    if (++index > maxBindings) return;
+    const {definition, overrides} = row;
+    if (definition !== undefined) {
+      used.add(definition);
+      if (!storageNames.has(definition)) continue;
     }
-    const name = row.definition;
-    const definition = name === undefined ? undefined : definitions[name];
-    const hasSimpleDefinition = storageNames.has(name) && definition.elements && Object.keys(definition).length === 1 &&
-      (!row.overrides || Object.keys(row.overrides).every(key => key === 'elements'));
-    const elements = row.elements ?? (hasSimpleDefinition ?
-      (row.overrides ? overrideDefinition(definition, row.overrides) : definition).elements : undefined);
-    if (!elements || elements.some(element => element.kind === 'image' && element.asset === undefined)) {
-      protect(row);
-      continue;
+    const presentation = readBinding(row, definitions);
+    if (!presentation) continue;
+    let value = presentation.base;
+    if (overrides) {
+      // Repeated exceptions can share their expanded signature.
+      const base = presentation.base;
+      let byOverride = variants.get(base);
+      if (!byOverride) variants.set(base, byOverride = new Map());
+      const key = storedAppearanceKey(overrides);
+      value = byOverride.get(key);
+      if (!value) byOverride.set(key, value = overrideDefinition(base, overrides));
     }
-    let signature = signatures.get(elements);
+    let signature = signatures.get(value);
     if (!signature) {
-      signature = {bytes: size(elements)};
-      signatures.set(elements, signature);
+      const bytes = size(value);
+      if (expandedBytes + bytes > maxExpandedBytes) return;
+      // Kind and ordered element identities are the parts stored overrides cannot change.
+      signature = {bytes, composition: storedAppearanceKey([value.kind ?? null,
+        value.elements?.map(({id, kind}) => [id, kind]) ?? null]), exact: storedAppearanceKey(value)};
+      signatures.set(value, signature);
     }
     expandedBytes += signature.bytes;
-    // Stored definitions can expand many times beyond the size of the input.
     if (expandedBytes > maxExpandedBytes) return;
-    signature.composition ??= compositionKey(elements);
-    signature.exact ??= storedAppearanceKey(elements);
-    const key = signature.composition;
-    if (name !== undefined) {
-      used.add(name);
-      if (groupByName.has(name) && groupByName.get(name) !== key) retained.add(name);
-      groupByName.set(name, key);
-    }
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push({index, row, elements, exact: signature.exact});
+    if (!groups.has(signature.composition)) groups.set(signature.composition, []);
+    groups.get(signature.composition).push({index, row, binding: presentation.binding, value, exact: signature.exact});
   }
-  return {groups, retained, used};
+  return {groups, used};
 }
 
-function inlineRow(item) {
-  const {definition, overrides, ...row} = item.row;
-  return {...row, elements: item.elements};
+function inlineRow({binding, value}) {
+  if (value.kind === 'line') return {...value, ...binding};
+  // Object inline bindings carry only elements; moving definition flags into the
+  // binding can change the precedence of tree and grid inheritance.
+  if (Object.keys(value).length !== 1 || value.elements.some(requiresImageAsset)) return;
+  return {...binding, elements: value.elements};
 }
 
-function referenceRow(item, name, base) {
-  const {elements, overrides, definition, ...row} = item.row;
-  const changes = [];
-  for (const [index, element] of item.elements.entries()) {
-    const field = variantField(element);
-    if (field && element[field] !== base[index][field]) changes.push({id: element.id, [field]: element[field]});
-  }
-  return {...row, definition: name, ...(changes.length ? {overrides: {elements: changes}} : {})};
+function referenceRow({binding}, name, override) {
+  return {...binding, definition: name, ...(Object.keys(override).length ? {overrides: override} : {})};
 }
 
 function representationCost(rows, definitions) {
   let cost = rows.reduce((total, row) => total + size(row), 0);
   for (const [name, definition] of definitions) {
-    // One definition entry and one storage metadata entry, including separators.
+    // One dictionary entry and one name in the storage metadata list.
     cost += size(name) * 2 + size(definition) + 3;
   }
   return cost;
 }
 
 function resolveName(item, names, definitions) {
-  const match = names.find(name => storedAppearanceKey(definitions[name].elements) === item.exact);
+  const match = names.find(name => storedAppearanceKey(definitions[name]) === item.exact);
   if (match !== undefined) return match;
   if (names.length) return names[0];
-  const base = 'd' + (item.index + 1);
+  const base = 'd' + item.index;
   let name = base;
   let suffix = 2;
   while (Object.hasOwn(definitions, name)) name = base + '_' + suffix++;
   return name;
 }
 
+function commonFields(left, right) {
+  return Object.fromEntries(Object.entries(left).filter(([key, value]) =>
+    Object.hasOwn(right, key) && sameStoredAppearance(right[key], value)));
+}
+
+function sharedFields(left, right) {
+  const {elements, ...fields} = left;
+  const result = commonFields(fields, right);
+  // Keep compound fields intact. A partially intersected field may violate
+  // the same schema that admits its two original values.
+  if (elements) result.elements = elements.map((element, index) => commonFields(element, right.elements[index]));
+  return result;
+}
+
+function repeatedVariation(partitions, items, common) {
+  const fields = new Map();
+  for (const partition of partitions.values()) {
+    const {elements, ...fieldsAtDefinition} = partition[0].value;
+    for (const [index, fieldsAtSlot] of [fieldsAtDefinition, ...(elements ?? [])].entries()) {
+      const commonSlot = index === 0 ? common : common.elements[index - 1];
+      for (const [key, value] of Object.entries(fieldsAtSlot)) {
+        if (Object.hasOwn(commonSlot, key)) continue;
+        const path = index + ':' + key;
+        let counts = fields.get(path);
+        if (!counts) fields.set(path, counts = new Map());
+        const signature = storedAppearanceKey(value);
+        counts.set(signature, (counts.get(signature) ?? 0) + partition.length);
+      }
+    }
+  }
+  let bestPath, bestScore = 0;
+  for (const [path, counts] of fields) {
+    const present = [...counts.values()].reduce((sum, count) => sum + count, 0);
+    const absent = items.length - present;
+    const repeated = [...counts.values(), absent].filter(count => count > 1);
+    if (repeated.length < 2) continue;
+    // Prefer a small number of recurring alternatives over IDs and other
+    // nearly unique values, without choosing fields by name or element kind.
+    const score = repeated.reduce((sum, count) => sum + count, 0) / (counts.size + Number(absent > 0));
+    if (score <= bestScore) continue;
+    bestScore = score;
+    bestPath = path;
+  }
+  if (!bestPath) return;
+  const separator = bestPath.indexOf(':');
+  const index = Number(bestPath.slice(0, separator));
+  const key = bestPath.slice(separator + 1);
+  const subgroups = new Map();
+  for (const item of items) {
+    const slot = index === 0 ? item.value : item.value.elements[index - 1];
+    const signature = storedAppearanceKey(slot[key]);
+    if (!subgroups.has(signature)) subgroups.set(signature, []);
+    subgroups.get(signature).push(item);
+  }
+  return subgroups;
+}
+
+function sharedRows(items, name, base, cache) {
+  let overrides = cache.get(base);
+  if (!overrides) {
+    overrides = new Map([[storedAppearanceKey(base), {}]]);
+    cache.set(base, overrides);
+  }
+  return items.map(item => {
+    if (!overrides.has(item.exact)) overrides.set(item.exact, createDefinitionOverride(base, item.value));
+    const override = overrides.get(item.exact);
+    return override && referenceRow(item, name, override);
+  });
+}
+
 function chooseRepresentation(items, definitions) {
-  const names = [...new Set(items.flatMap(({row}) => row.definition === undefined ? [] : [row.definition]))];
+  const names = [...new Set(items.map(({row}) => row.definition).filter(name => name !== undefined))];
   const existing = names.map(name => [name, definitions[name]]);
   const partitions = new Map();
   for (const item of items) {
@@ -122,6 +195,7 @@ function chooseRepresentation(items, definitions) {
   let bestCost = representationCost(items.map(item => item.row), existing);
   let best;
   const compare = (rows, entries) => {
+    if (rows.includes(undefined)) return;
     const cost = representationCost(rows, entries);
     if (cost >= bestCost) return;
     bestCost = cost;
@@ -137,36 +211,82 @@ function chooseRepresentation(items, definitions) {
   for (const partition of partitions.values()) {
     if (partition.length > mostRepeated.length) mostRepeated = partition;
     if (partition.length < 2) continue;
-    const sharedBase = partition[0];
+    const [first] = partition;
     const reusable = [...new Set(partition.map(item => item.row.definition).filter(name => available.has(name)))];
-    const name = resolveName(sharedBase, reusable, definitions);
-    const rows = partition.map(item => referenceRow(item, name, sharedBase.elements));
-    const entry = [name, {elements: sharedBase.elements}];
-    if (representationCost(rows, [entry]) >= representationCost(partition.map(inlineRow), [])) continue;
+    const name = resolveName(first, reusable, definitions);
+    const rows = partition.map(item => referenceRow(item, name, {}));
+    const entry = [name, first.value];
+    const inlines = partition.map(inlineRow);
+    if (!inlines.includes(undefined) && representationCost(rows, [entry]) >= representationCost(inlines, [])) continue;
     available.delete(name);
     exactDefinitions.push(entry);
     partition.forEach(({index}, offset) => exactRows.set(index, rows[offset]));
   }
   if (exactDefinitions.length) compare(items.map(({index}, offset) => exactRows.get(index) ?? inline[offset]), exactDefinitions);
 
-  const sharedBase = mostRepeated[0];
-  const name = resolveName(sharedBase, names, definitions);
-  compare(items.map(item => referenceRow(item, name, sharedBase.elements)), [[name, {elements: sharedBase.elements}]]);
+  const [first] = mostRepeated;
+  const name = resolveName(first, names, definitions);
+  if (partitions.size === 1) {
+    compare(items.map(item => referenceRow(item, name, {})), [[name, first.value]]);
+  } else {
+    const variants = [...partitions.values()].map(([item]) => item.value);
+    const common = variants.reduce(sharedFields);
+    const cache = new WeakMap();
+    const representative = sharedRows(items, name, first.value, cache);
+    if (representative.includes(undefined)) compare(sharedRows(items, name, common, cache), [[name, common]]);
+    else compare(representative, [[name, first.value]]);
+
+    const subgroups = repeatedVariation(partitions, items, common);
+    if (subgroups) {
+      const byIndex = new Map();
+      const entries = [];
+      const reusable = new Set(names);
+      for (const subgroup of subgroups.values()) {
+        if (subgroup.length < 2) continue;
+        const [sample] = subgroup;
+        const localNames = [...new Set(subgroup.map(item => item.row.definition).filter(id => reusable.has(id)))];
+        const name = resolveName(sample, localNames, definitions);
+        const rows = sharedRows(subgroup, name, sample.value, cache);
+        const inlines = subgroup.map(inlineRow);
+        const entry = [name, sample.value];
+        if (rows.includes(undefined) ||
+            (!inlines.includes(undefined) && representationCost(rows, [entry]) >= representationCost(inlines, []))) continue;
+        reusable.delete(name);
+        entries.push(entry);
+        subgroup.forEach(({index}, offset) => byIndex.set(index, rows[offset]));
+      }
+      if (entries.length) compare(items.map(({index}, offset) => byIndex.get(index) ?? inline[offset]), entries);
+    }
+  }
   return best;
 }
 
+function copyBindings(appearance) {
+  const copy = {...appearance};
+  if (appearance.layoutView) {
+    const scene = appearance.layoutView.scene.map(row => ({...row,
+      ...(row.children && {children: row.children.map(child => ({...child}))}),
+      ...(row.cellOverrides && {cellOverrides: row.cellOverrides.map(cell => ({...cell}))}),
+    }));
+    copy.layoutView = {...appearance.layoutView, scene};
+  }
+  if (appearance.treeView) {
+    const {defaultNode, nodes, ...tree} = appearance.treeView;
+    copy.treeView = {...tree, defaultNode: {...defaultNode}, ...(nodes && {nodes: nodes.map(node => ({...node}))})};
+  }
+  return copy;
+}
+
 function compactOnce(document, sharing) {
-  const storageNames = new Set(sharing.storageDefinitions);
-  const collected = collectGroups(document, storageNames);
-  if (!collected) return document;
-  const {groups, retained, used} = collected;
-  const appearance = document.appearance;
+  const appearance = copyBindings(document.appearance);
   const definitions = {...appearance.definitions};
-  const scene = [...appearance.layoutView.scene];
+  const storageNames = new Set(sharing.storageDefinitions);
+  const collected = collectGroups(appearance, definitions, storageNames);
+  if (!collected) return document;
+  const {groups, used} = collected;
   let changed = false;
-  for (const group of groups.values()) {
-    const items = group.filter(item => !retained.has(item.row.definition));
-    if (!items.length || (items.length === 1 && items[0].row.definition === undefined)) continue;
+  for (const items of groups.values()) {
+    if (items.length === 1 && items[0].row.definition === undefined) continue;
     const selected = chooseRepresentation(items, definitions);
     if (!selected) continue;
     changed = true;
@@ -181,7 +301,10 @@ function compactOnce(document, sharing) {
       storageNames.add(name);
       used.add(name);
     }
-    items.forEach(({index}, offset) => { scene[index] = selected.rows[offset]; });
+    items.forEach(({row}, offset) => {
+      for (const key of Object.keys(row)) delete row[key];
+      Object.assign(row, selected.rows[offset]);
+    });
   }
   for (const name of storageNames) {
     if (used.has(name)) continue;
@@ -190,18 +313,13 @@ function compactOnce(document, sharing) {
     storageNames.delete(name);
   }
   if (!changed) return document;
-
-  const nextAppearance = {...appearance, layoutView: {...appearance.layoutView, scene}};
-  if (Object.keys(definitions).length) nextAppearance.definitions = definitions;
-  else delete nextAppearance.definitions;
-  const nextSharing = {...sharing, storageDefinitions: [...storageNames]};
-  const metadata = {...document.metadata, [sharingKey]: nextSharing};
-  return {...document, appearance: nextAppearance, metadata};
+  if (Object.keys(definitions).length) appearance.definitions = definitions;
+  else delete appearance.definitions;
+  const metadata = {...document.metadata, [sharingKey]: {...sharing, storageDefinitions: [...storageNames]}};
+  return {...document, appearance, metadata};
 }
 
 export function compactSnapshotAppearance(document) {
-  const scene = document.appearance.layoutView?.scene;
-  if (!scene || scene.length > maxSceneEntries) return document;
   const hasSharing = Object.hasOwn(document.metadata ?? {}, sharingKey);
   let sharing = readSnapshotDefinitionSharing(document);
   if (hasSharing && !sharing) return document;

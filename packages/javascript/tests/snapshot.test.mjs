@@ -4,6 +4,7 @@ import test from 'node:test';
 import {snapshotDocument} from '../src/snapshot.mjs';
 import {readSnapshotDefinitionSharing} from '../src/snapshot-sharing.mjs';
 import {createDocumentCore} from '../src/core.mjs';
+import {createDefinitionOverride, overrideDefinition} from '../src/stored-appearance.mjs';
 
 const fixture = new URL('./fixtures/storage-v1.json', import.meta.url);
 const storedDocument = () => JSON.parse(readFileSync(fixture, 'utf8'));
@@ -106,7 +107,7 @@ test('text variations share an authored style and reopen with independent update
   assert.equal(JSON.stringify(compact(JSON.parse(JSON.stringify(result)))), JSON.stringify(result));
 });
 
-test('exact variants compete with text overrides and different fonts stay separate', () => {
+test('exact definition matches compete with shared definitions and overrides', () => {
   const input = textDocument(16);
   input.appearance.layoutView.scene.forEach((row, index) => {
     const element = row.elements[0];
@@ -119,6 +120,30 @@ test('exact variants compete with text overrides and different fonts stay separa
   assert.ok(result.appearance.layoutView.scene.every(row => row.definition && !row.overrides));
   assertLayoutEquals(input, result);
   assert.deepEqual(compact(result), result);
+});
+
+test('recurring field values can split a shape with unique text into smaller shared definitions', () => {
+  const input = textDocument(30);
+  input.appearance.layoutView.scene.forEach((row, index) => {
+    row.elements.push({kind: 'rect', id: 'body', fill: index % 2 ? '#442266' : '#006644',
+      frame: {width: 20, height: 10}, radius: 3});
+  });
+  const result = compact(input);
+  assert.ok(bytes(result) < bytes(input));
+  assert.equal(Object.keys(result.appearance.definitions).length, 2);
+  const rows = result.appearance.layoutView.scene;
+  assert.equal(rows[0].definition, rows[2].definition);
+  assert.notEqual(rows[0].definition, rows[1].definition);
+  assertLayoutEquals(input, result);
+  assert.deepEqual(compact(result), result);
+});
+
+test('definition diffs preserve nested fields and reject deletion by inheritance', () => {
+  const base = {elements: [{id: 'body', kind: 'rect', border: {width: 2, color: '#112233'}}]};
+  const thinner = {elements: [{id: 'body', kind: 'rect', border: {width: 1, color: '#112233'}}]};
+  const uncolored = {elements: [{id: 'body', kind: 'rect', border: {width: 2}}]};
+  assert.deepEqual(overrideDefinition(base, createDefinitionOverride(base, thinner)), thinner);
+  assert.equal(createDefinitionOverride(base, uncolored), undefined);
 });
 
 test('known storage definitions are reused, merged or inlined after the edits', () => {
@@ -141,12 +166,12 @@ test('known storage definitions are reused, merged or inlined after the edits', 
   const result = compact(input);
   assert.deepEqual(readSnapshotDefinitionSharing(result).storageDefinitions, ['first']);
   assert.deepEqual(Object.keys(result.appearance.definitions), ['first']);
-  assert.equal(result.appearance.layoutView.scene.at(-1).elements[0].font.size, 48);
+  assert.equal(result.appearance.layoutView.scene.at(-1).overrides.elements[0].font.size, 48);
   assertLayoutEquals(input, result);
   assert.deepEqual(compact(result), result);
 });
 
-test('image asset variations preserve both views and protect authored references', () => {
+test('a storage definition can be reused across layout and tree without touching linked or unknown references', () => {
   const input = textDocument(16);
   const {appearance} = input;
   const rows = appearance.layoutView.scene;
@@ -160,7 +185,6 @@ test('image asset variations preserve both views and protect authored references
     delete row.elements;
     row.definition = name;
   }
-  // The first generated name would otherwise overlap an existing definition.
   appearance.definitions.d5 = {elements: [{id: 'reserved', kind: 'text'}]};
   appearance.treeView = {roots: ['label-0'], defaultNode: {definition: 'tree', size: {width: 80, height: 40}}};
   input.metadata = {otherEditorData: 'preserved', patchMapEditor: {version: 1, linkedDefinitions: ['linked'], storageDefinitions: ['tree']}};
@@ -171,7 +195,8 @@ test('image asset variations preserve both views and protect authored references
   for (const name of Object.keys(appearance.definitions)) assert.deepEqual(result.appearance.definitions[name], appearance.definitions[name]);
   assert.equal(result.metadata.otherEditorData, 'preserved');
   assert.deepEqual(readSnapshotDefinitionSharing(result).linkedDefinitions, ['linked']);
-  assert.deepEqual(readSnapshotDefinitionSharing(result).storageDefinitions, ['tree', 'd5_2']);
+  assert.deepEqual(readSnapshotDefinitionSharing(result).storageDefinitions, ['tree']);
+  assert.ok(result.appearance.layoutView.scene.slice(4).every(row => row.definition === 'tree'));
   assertLayoutEquals(input, result);
   assert.deepEqual(compact(result), result);
 });
@@ -184,7 +209,7 @@ test('no gain and unknown metadata keep the authored representation', () => {
   assert.deepEqual(compact(future), future);
 });
 
-test('definitions referenced by a grid or direct cell binding keep their authored encoding', () => {
+test('cell bindings and lines participate in compaction while definition flags keep their effect', () => {
   const input = textDocument(2);
   const {appearance} = input;
   const [object, flagged] = appearance.layoutView.scene;
@@ -203,7 +228,78 @@ test('definitions referenced by a grid or direct cell binding keep their authore
   );
   appearance.layoutView.scene.push({ref: 'grid.0.0', definition: 'guarded'}, {ref: 'edge', definition: 'line'});
   input.metadata = {patchMapEditor: {version: 1, linkedDefinitions: [], storageDefinitions: ['guarded', 'flagged', 'line']}};
-  assert.deepEqual(compact(input), input);
+  const result = compact(input);
+  assert.ok(bytes(result) < bytes(input));
+  const reopened = assertLayoutEquals(input, result);
+  const before = createDocumentCore(input);
+  assert.equal(reopened.objects.get('label-1').appearance.visible, false);
+  assert.deepEqual(reopened.objects.get('grid.0.0'), before.objects.get('grid.0.0'));
+  assert.deepEqual(readSnapshotDefinitionSharing(result).storageDefinitions, ['guarded']);
+});
+
+test('many line styles share a definition when nested document encoding is smaller', () => {
+  const structure = Array.from({length: 24}, (_, index) => ({
+    id: `edge-${index}`, kind: 'polyline', points: [[0, index * 4], [30, index * 4]],
+  }));
+  const scene = structure.map(({id}, index) => ({
+    ref: id, kind: 'line', width: 3, alpha: 0.8, join: 'round', cap: 'square',
+    color: index % 2 ? '#99cc33' : '#22ac44', ...(index % 3 ? {} : {visible: false}),
+  }));
+  const input = {structure, appearance: {layoutView: {scene}}};
+  const result = compact(input);
+  assert.ok(bytes(result) < bytes(input));
+  assert.ok(result.appearance.layoutView.scene.every(row => row.definition));
+  assertLayoutEquals(input, result);
+  assert.deepEqual(compact(result), result);
+});
+
+test('tree-only documents infer differences in text, frame and rect style without changing node sizes', () => {
+  const input = textDocument(18);
+  const original = input.appearance.layoutView.scene;
+  const nodes = original.map(({ref, elements}, index) => ({ref, size: {width: 80 + index}, elements: [
+    {...elements[0], font: {size: 20 + index, weight: 400}},
+    {id: 'badge', kind: 'rect', fill: '#f0aa33', border: {width: 1 + index / 10, color: '#122365'},
+      frame: {width: 50, height: 20}, extendHitArea: true},
+  ]}));
+  input.appearance.treeView = {roots: nodes.map(node => node.ref), nodes, defaultNode: {
+    size: {width: 80, height: 40}, elements: nodes[0].elements,
+  }};
+  delete input.appearance.layoutView;
+  const result = compact(input);
+  assert.ok(bytes(result) < bytes(input));
+  assert.equal(result.appearance.layoutView, undefined);
+  assert.ok(result.appearance.treeView.nodes.every(node => node.definition));
+  const before = createDocumentCore(input, 'treeView');
+  const after = createDocumentCore(result, 'treeView');
+  for (const {id} of input.structure) assert.deepEqual(after.objects.get(id), before.objects.get(id));
+  assert.deepEqual(result.appearance.treeView.nodes.map(node => node.size), nodes.map(node => node.size));
+  assert.deepEqual(compact(result), result);
+});
+
+test('the grid base, explicit cells and tree defaults participate with inherited exceptions intact', () => {
+  const input = textDocument(14);
+  const scene = input.appearance.layoutView.scene;
+  const template = structuredClone(scene[0].elements);
+  input.structure.push({id: 'grid', kind: 'grid', rows: 1, columns: 3, placement: {x: 200, y: 180},
+    cellBounds: {width: 80, height: 40}});
+  const inherited = {cell: [0, 0], overrides: {elements: [{id: 'caption', text: 'Inherited'}]}};
+  const explicit = {cell: [0, 1], elements: structuredClone(template)};
+  // The independent inline cell has a different default caption position.
+  explicit.elements[0].align = 'center';
+  scene.push({ref: 'grid', elements: template, cellOverrides: [inherited, explicit], interactive: false});
+  input.appearance.treeView = {roots: ['label-0'], defaultNode: {size: {width: 80, height: 40}, elements: template}};
+  const result = compact(input);
+  assert.ok(bytes(result) < bytes(input));
+  const grid = result.appearance.layoutView.scene.at(-1);
+  assert.ok(grid.definition && result.appearance.treeView.defaultNode.definition && grid.cellOverrides[1].definition);
+  assert.deepEqual(grid.cellOverrides[0], inherited);
+  const reopened = assertLayoutEquals(input, result);
+  const before = createDocumentCore(input);
+  for (const id of ['grid.0.0', 'grid.0.1', 'grid.0.2']) {
+    assert.deepEqual(reopened.objects.get(id), before.objects.get(id));
+    assert.equal(reopened.paintPlan().bindings.get(id).interactive, false);
+  }
+  assert.deepEqual(compact(result), result);
 });
 
 test('large expanded storage definitions return the already validated original encoding', () => {

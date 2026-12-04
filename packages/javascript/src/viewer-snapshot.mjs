@@ -1,6 +1,6 @@
 import {resolveColorToken} from './color-palette.mjs';
 import {sameElement} from './element-patch.mjs';
-import {normalizeStoredElement, overrideDefinition} from './stored-appearance.mjs';
+import {createDefinitionOverride, normalizeStoredElement, overrideDefinition} from './stored-appearance.mjs';
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -33,21 +33,6 @@ function readPresentation(row, definitions, inherited) {
   };
 }
 
-function elementOverrides(base, elements) {
-  if (base.elements.length !== elements.length) return;
-  const patches = [];
-  for (const [index, element] of elements.entries()) {
-    const original = base.elements[index];
-    if (original.id !== element.id || original.kind !== element.kind) return;
-    const changes = Object.entries(element).filter(([key, value]) => !sameElement(original[key], value));
-    if (changes.length) patches.push({id: element.id, ...Object.fromEntries(changes)});
-  }
-  // Overrides merge nested fields. If an edit removed an inherited field,
-  // use an inline array so that applying the stored document cannot restore it.
-  if (!overrideDefinition(base, {elements: patches}).elements.every((element, index) => sameElement(element, elements[index]))) return;
-  return patches;
-}
-
 export function writeViewerSnapshot(source, view, graph, bindings, lines, visibility, colors, aliases) {
   const appearance = source.appearance;
   const definitions = appearance.definitions ?? {};
@@ -75,10 +60,10 @@ export function writeViewerSnapshot(source, view, graph, bindings, lines, visibi
     });
     if (!changed && !forceInline) return visible === undefined ? row : {...row, ...flags};
     if (!forceInline && !row.elements) {
-      const patches = elementOverrides(base, elements);
-      if (patches) {
+      const patch = createDefinitionOverride(base, {...base, elements});
+      if (patch) {
         const {elements: previous, ...overrides} = row.overrides ?? {};
-        if (patches.length) overrides.elements = patches;
+        if (patch.elements?.length) overrides.elements = patch.elements;
         const result = {...row, ...flags};
         if (Object.keys(overrides).length) result.overrides = overrides;
         else delete result.overrides;

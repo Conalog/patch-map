@@ -43,12 +43,14 @@ to save the resulting document.
 
 Set `compactAppearance: true` after verifying that the save path preserves
 [editor sharing metadata](storage-v1.md#편집기에서-정의-공유를-저장하는-방법).
-The snapshot then compares inline, exact shared, and shared-with-overrides
-encodings for eligible layout objects. Text and image asset values may vary.
-It adopts an encoding only when the full compact JSON, including metadata,
-becomes smaller. The original encoding wins ties. Existing definitions are
-eligible when they are listed in `storageDefinitions` and their uses are all
-within the supported layout objects.
+The snapshot compares inline, exact shared, and shared-with-overrides encodings
+across layout objects, grid presentations and cells, lines, and tree nodes and
+defaults. It derives shared values and differences from each presentation and
+applies the stored override rules to check reconstruction. It adopts an
+encoding only when the full compact JSON, including metadata, becomes smaller.
+The original encoding wins ties. Existing definitions listed in
+`storageDefinitions` can be re-encoded across views. Grid cells and tree nodes
+that inherit a presentation keep their inheritance.
 
 ```js
 const snapshot = viewer.snapshot({compactAppearance: true});
