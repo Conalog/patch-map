@@ -96,9 +96,16 @@ function representationCost(rows, definitions) {
   return cost;
 }
 
-function resolveName(item, names, definitions) {
-  const match = names.find(name => storedAppearanceKey(definitions[name]) === item.exact);
-  if (match !== undefined) return match;
+function resolveName(item, names, definitions, definitionKeys) {
+  for (const name of names) {
+    const definition = definitions[name];
+    let key = definitionKeys.get(definition);
+    if (key === undefined) {
+      key = storedAppearanceKey(definition);
+      definitionKeys.set(definition, key);
+    }
+    if (key === item.exact) return name;
+  }
   if (names.length) return names[0];
   const base = 'd' + item.index;
   let name = base;
@@ -177,7 +184,7 @@ function sharedRows(items, name, base, cache) {
   });
 }
 
-function chooseRepresentation(items, definitions) {
+function chooseRepresentation(items, definitions, definitionKeys) {
   const names = [...new Set(items.map(({row}) => row.definition).filter(name => name !== undefined))];
   const existing = names.map(name => [name, definitions[name]]);
   const partitions = new Map();
@@ -208,7 +215,7 @@ function chooseRepresentation(items, definitions) {
     if (partition.length < 2) continue;
     const [first] = partition;
     const reusable = [...new Set(partition.map(item => item.row.definition).filter(name => available.has(name)))];
-    const name = resolveName(first, reusable, definitions);
+    const name = resolveName(first, reusable, definitions, definitionKeys);
     const rows = partition.map(item => referenceRow(item, name, {}));
     const entry = [name, first.value];
     const inlines = partition.map(inlineRow);
@@ -220,7 +227,7 @@ function chooseRepresentation(items, definitions) {
   if (exactDefinitions.length) compare(items.map(({index}, offset) => exactRows.get(index) ?? inline[offset]), exactDefinitions);
 
   const [first] = mostRepeated;
-  const name = resolveName(first, names, definitions);
+  const name = resolveName(first, names, definitions, definitionKeys);
   if (partitions.size === 1) {
     compare(items.map(item => referenceRow(item, name, {})), [[name, first.value]]);
   } else {
@@ -240,7 +247,7 @@ function chooseRepresentation(items, definitions) {
         if (subgroup.length < 2) continue;
         const [sample] = subgroup;
         const localNames = [...new Set(subgroup.map(item => item.row.definition).filter(id => reusable.has(id)))];
-        const name = resolveName(sample, localNames, definitions);
+        const name = resolveName(sample, localNames, definitions, definitionKeys);
         const rows = sharedRows(subgroup, name, sample.value, cache);
         const inlines = subgroup.map(inlineRow);
         const entry = [name, sample.value];
@@ -278,10 +285,11 @@ function compactOnce(document) {
   const collected = collectGroups(appearance, definitions);
   if (!collected) return document;
   const {groups, used} = collected;
+  const definitionKeys = new WeakMap();
   let changed = false;
   for (const items of groups.values()) {
     if (items.length === 1 && items[0].row.definition === undefined) continue;
-    const selected = chooseRepresentation(items, definitions);
+    const selected = chooseRepresentation(items, definitions, definitionKeys);
     if (!selected) continue;
     changed = true;
     const chosenNames = new Set(selected.entries.map(([name]) => name));
