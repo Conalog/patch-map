@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {createEditor} from '@conalog/patch-map/editor';
+import {createEditor} from '@conalog/patch-map';
 import {createStructure} from '@conalog/patch-map/headless';
 import {createDocumentCore} from '../src/core.mjs';
 

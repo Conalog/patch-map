@@ -22,12 +22,12 @@ at runtime. Use `BlueprintInput` when authoring legacy fixtures in TypeScript.
 
 ## Edit a v1 document
 
-Use `createEditor` from `@conalog/patch-map/editor` to edit an authored v1
-document in Node or in the browser. Create the editor from the stored document.
+Use `createEditor` from `@conalog/patch-map` to edit an authored v1 document.
+Create the editor from the stored document.
 Its history and exports contain the editing session's accepted changes.
 
 ```js
-import {createEditor} from '@conalog/patch-map/editor';
+import {createEditor} from '@conalog/patch-map';
 
 const editor = createEditor(drawing);
 editor.transaction([{type: 'move', id: 'inverter-1', x: 200, y: 80}]);

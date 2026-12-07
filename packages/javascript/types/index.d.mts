@@ -2,6 +2,8 @@ import type {Coordinate, Point, Structure, StructureQueries} from './headless.mj
 import type {ColorPalette, ElementDefinition, LineStyle, ObjectPatch, ObjectUpdate, StoredColor, StoredDocument} from './document.mjs';
 
 export type * from './document.mjs';
+export {createEditor} from './editor.mjs';
+export type {Editor, EditorOperation} from './editor.mjs';
 export type {
   Bounds, CellCoordinate, Coordinate, Placement, Point, StoredPolyline, StoredStructure,
   Structure, StructureDocument, StructureQueries,

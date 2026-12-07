@@ -141,7 +141,7 @@ async function verifyEditorRoundTrip() {
   try {
     await page.goto(new URL('/tests/fixtures/browser.html', origin).href);
     const frames = await page.evaluate(async backend => {
-      const {createEditor} = await import('/src/editor.mjs');
+      const {createEditor} = await import('/src/index.mjs');
       const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
       const host = document.getElementById('map');
       host.style.cssText = 'position:fixed;left:0;top:0;width:260px;height:150px';
