@@ -28,7 +28,10 @@ export function preserveUndefinedOverrides({structure, appearance}) {
   let definitionNumber = 0;
   function materialize(row, effective, flags = {}, keepDefinition = false) {
     const {definition, overrides, ...fields} = row;
-    if (effective.kind === 'line') return {...effective, ...fields, visible: row.visible ?? effective.visible};
+    if (effective.kind === 'line') {
+      const {kind, visible, ...line} = fields;
+      return visible === undefined ? {...effective, ...line} : {...effective, ...line, visible};
+    }
     if (keepDefinition || effective.elements.some(requiresImageAsset)) {
       let name;
       do { name = 'snapshot' + ++definitionNumber; } while (Object.hasOwn(definitions, name));

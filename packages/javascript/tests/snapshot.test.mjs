@@ -555,7 +555,7 @@ test('snapshot preserves fields cleared by undefined overrides in both views', (
     layoutView: {scene: [
       {ref: 'a', definition: 'd', visible: true, overrides: erase},
       {ref: 'grid', definition: 'd', visible: undefined, overrides: erase, cellOverrides: [{cell: [0, 0], visible: true}]},
-      {ref: 'wire', definition: 'wire', visible: undefined, overrides: {color: undefined}},
+      {ref: 'wire', definition: 'wire', kind: undefined, visible: undefined, overrides: {color: undefined}},
     ]},
     treeView: {roots: ['a'], defaultNode: {size: {width: 20, height: 20}, definition: 'd', visible: true},
       nodes: [{ref: 'a', overrides: erase}]},
@@ -577,6 +577,7 @@ test('snapshot preserves fields cleared by undefined overrides in both views', (
         assert.deepEqual(read(layout, 'grid.0.1'), [undefined, undefined, 'bottom', false, false]);
         const wire = layout.objects.get('wire').appearance;
         assert.equal(wire.style.color, undefined);
+        assert.equal(wire.style.width, 2);
         assert.equal(wire.visible, false);
         assert.deepEqual(read(tree, 'a'), [undefined, undefined, 'bottom', true, false]);
       } finally {
