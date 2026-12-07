@@ -23,6 +23,14 @@ function* authoredBindings({layoutView, treeView}) {
   }
 }
 
+function exceedsBindingLimit(appearance) {
+  let count = 0;
+  for (const _ of authoredBindings(appearance)) {
+    if (++count > maxBindings) return true;
+  }
+  return false;
+}
+
 function readBinding(row, definitions) {
   const {definition, overrides, elements, ...fields} = row;
   if (definition === undefined && elements === undefined && row.kind !== 'line') return;
@@ -44,7 +52,7 @@ function collectGroups(appearance, definitions) {
   let index = 0;
   let expandedBytes = 0;
   for (const row of authoredBindings(appearance)) {
-    if (++index > maxBindings) return;
+    index++;
     const {definition, overrides} = row;
     if (definition !== undefined) used.add(definition);
     const presentation = readBinding(row, definitions);
@@ -337,6 +345,8 @@ function compactOnce(document) {
 }
 
 export function compactSnapshotAppearance(document) {
+  // Re-encoding preserves the number of bindings across passes.
+  if (exceedsBindingLimit(document.appearance)) return document;
   let current = document;
   let currentSize = size(document);
   if (currentSize > maxDocumentBytes) return document;
