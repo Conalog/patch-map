@@ -38,8 +38,10 @@ view settings. The stored palette and untouched tokens remain in the document.
 Colors changed through object updates use their resolved values. Appearance
 changes apply to the active view and the other view keeps its authored appearance.
 
-The snapshot requires plain, finite JSON data for storage. The host chooses where
-to save the resulting document.
+The snapshot returns plain, finite JSON data for storage. It omits object
+properties set to `undefined` and stores valid `Date` values inside metadata as
+ISO strings. Undefined array entries and invalid dates cause snapshot errors.
+The host chooses where to save the resulting document.
 
 When saving without compaction, revealing a cell in a hidden inline grid
 keeps the grid's inline elements and records hidden cells as visibility

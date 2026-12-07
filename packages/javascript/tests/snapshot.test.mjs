@@ -44,7 +44,7 @@ test('snapshots reject values that cannot be stored as plain JSON', () => {
   const cyclic = {};
   cyclic.self = cyclic;
   const input = storedDocument();
-  for (const invalid of [undefined, Infinity, NaN, 1n, new Date(), new Map(), new Array(1), cyclic]) {
+  for (const invalid of [[undefined], Infinity, NaN, 1n, new Date(NaN), new Map(), new Array(1), cyclic]) {
     input.metadata = {invalid};
     assert.throws(() => snapshotDocument(input), /INVALID_SNAPSHOT_JSON/);
   }
@@ -64,7 +64,7 @@ test('mounted snapshots accept arrays and records parsed in another realm', () =
 });
 
 test('opening a document does not make non-JSON metadata safe to snapshot', () => {
-  const invalid = runInNewContext('[new Date(), undefined, new (class Record {})(), new (class List extends Array {})(1, 2)]');
+  const invalid = runInNewContext('[new Date(NaN), [undefined], new (class Record {})(), new (class List extends Array {})(1, 2)]');
   for (const value of invalid) {
     const core = createDocumentCore({...storedDocument(), metadata: {value}}, 'layoutView', undefined, undefined, true);
     try {
@@ -73,6 +73,45 @@ test('opening a document does not make non-JSON metadata safe to snapshot', () =
     } finally {
       core.dispose();
     }
+  }
+});
+
+test('mounted snapshots omit undefined properties and serialize metadata dates', () => {
+  const input = storedDocument();
+  const element = input.appearance.definitions.node.elements[0];
+  element.alpha = undefined;
+  input.metadata = {
+    createdAt: new Date(0),
+    note: undefined,
+    events: [{at: runInNewContext('new Date(1000)'), description: undefined}],
+  };
+  const expected = storedDocument();
+  expected.metadata = {
+    createdAt: '1970-01-01T00:00:00.000Z',
+    events: [{at: '1970-01-01T00:00:01.000Z'}],
+  };
+
+  const core = createDocumentCore(input, 'layoutView', undefined, undefined, true);
+  try {
+    const [plain, compressed] = snapshots(core);
+    assert.deepEqual(plain, expected);
+    assert.deepEqual(compressed, compact(expected));
+    assert.ok(Object.hasOwn(element, 'alpha'));
+    assert.ok(input.metadata.createdAt instanceof Date);
+  } finally {
+    core.dispose();
+  }
+});
+
+test('a record shared with metadata cannot carry a date into other document fields', () => {
+  const shared = {createdAt: new Date(0)};
+  const input = {metadata: {shared}, ...storedDocument()};
+  input.structure.find(row => row.kind === 'object').attributes = shared;
+  const core = createDocumentCore(input, 'layoutView', undefined, undefined, true);
+  try {
+    assert.throws(() => core.readStoredDocument(), /INVALID_SNAPSHOT_JSON/);
+  } finally {
+    core.dispose();
   }
 });
 

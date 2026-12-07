@@ -141,11 +141,13 @@ async function verifyIframeSnapshot(host: HTMLElement) {
     const realm = frame.contentWindow as (Window & typeof globalThis) | null;
     if (!realm) throw new Error('Missing iframe realm');
     const input = realm.JSON.parse(JSON.stringify(source)) as StoredDocument;
-    const viewer = createViewer(host, {...input, backend: 'webgl2'});
+    const viewer = createViewer(host, {...input, backend: 'webgl2',
+      metadata: {...input.metadata, createdAt: new realm.Date(0), note: undefined}});
+    const expected = {...source, metadata: {...source.metadata, createdAt: '1970-01-01T00:00:00.000Z'}};
     try {
       await viewer.ready;
       for (const compactAppearance of [false, true]) {
-        if (documentValue(viewer.snapshot({compactAppearance})) !== documentValue(source)) {
+        if (documentValue(viewer.snapshot({compactAppearance})) !== documentValue(expected)) {
           throw new Error('Snapshot changed a document parsed in an iframe');
         }
       }

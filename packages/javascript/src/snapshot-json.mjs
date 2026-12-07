@@ -22,10 +22,10 @@ function isJSONPrototype(prototype, array, foreignPrototypes) {
 }
 
 export function cloneSnapshotJSON(input, {forExport = false} = {}) {
-  return copy(input, new Map(), new WeakMap(), forExport);
+  return copy(input, new Map(), new WeakMap(), forExport, 'document');
 }
 
-function copy(value, seen, foreignPrototypes, forExport) {
+function copy(value, seen, foreignPrototypes, forExport, scope) {
   if (value === null || typeof value === 'boolean' || typeof value === 'string') return value;
   if (Number.isFinite(value)) return forExport && value === 0 ? 0 : value;
   if (typeof value !== 'object') invalidJSON();
@@ -34,19 +34,29 @@ function copy(value, seen, foreignPrototypes, forExport) {
   if (previous !== undefined) return previous;
   const array = Array.isArray(value);
   const prototype = Object.getPrototypeOf(value);
-  if (!isJSONPrototype(prototype, array, foreignPrototypes)) invalidJSON();
+  if (!isJSONPrototype(prototype, array, foreignPrototypes)) {
+    if (scope !== 'metadata-value') invalidJSON();
+    try { return Date.prototype.toISOString.call(value); }
+    catch { invalidJSON(); }
+  }
 
   seen.set(value, null);
   const keys = Reflect.ownKeys(value);
   const count = array ? keys.length - 1 : keys.length;
   if (array && count !== value.length) invalidJSON();
   const result = array ? new Array(count) : {};
+  const childScope = scope === 'metadata' || scope === 'metadata-value' ? 'metadata-value' : undefined;
   for (let index = 0; index < count; index++) {
     const key = keys[index];
     if (array && key !== String(index)) invalidJSON();
     const field = Object.getOwnPropertyDescriptor(value, key);
     if (typeof key !== 'string' || !field?.enumerable || !Object.hasOwn(field, 'value')) invalidJSON();
-    const child = copy(field.value, seen, foreignPrototypes, forExport);
+    if (!array && field.value === undefined) continue;
+    // Metadata can normalize dates, so its copies cannot be reused by other
+    // fields that reference the same input objects.
+    const child = scope === 'document' && key === 'metadata'
+      ? copy(field.value, new Map(), foreignPrototypes, forExport, 'metadata')
+      : copy(field.value, seen, foreignPrototypes, forExport, childScope);
     if (key === '__proto__') {
       Object.defineProperty(result, key, {value: child, enumerable: true, configurable: true, writable: true});
     } else {
