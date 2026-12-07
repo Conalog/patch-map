@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import {createDocumentCore} from './core.mjs';
 import {snapshotDocument} from './snapshot.mjs';
 import {transformPoint} from './structure.mjs';
-import {frameAnchors, layout, needsReadableHalfTurn, projectElement, usesOwnerPivot} from './element-geometry.mjs';
+import {frameAnchors, layout, needsReadableHalfTurn, projectElement} from './element-geometry.mjs';
 import {createOrderedBatches, meshBounds} from './rect-batch.mjs';
 import {createGlyphAtlas} from './glyph-atlas.mjs';
 import {createImageAtlas} from './image-atlas.mjs';
@@ -430,7 +430,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     const element = {authored, definition, mesh, image,
       autoFrame: kind === 'text' && usesAutoTextFrame(definition.frame, object),
       textPolicy: kind === 'text' ? resolveTextPolicy(definition) : null,
-      alignY: frameAnchors[definition.frame?.anchor ?? 'center'][1], ownerPivot: usesOwnerPivot(authored),
+      alignY: frameAnchors[definition.frame?.anchor ?? 'center'][1],
       text: undefined, textColor: undefined};
     if (image?.named === false) element.initialImage = image;
     if (kind === 'text') {
@@ -775,17 +775,16 @@ export function mountViewer(container, options = {}, diagnostics) {
     element.mesh.material.needsUpdate = true;
   }
 
-  function orientMesh(mesh, object, definition, ownerPivot) {
+  function orientMesh(mesh, object, definition) {
     if (definition.orientation !== 'readable' || (object.angle ?? 0) === 0) {
       mesh.rotation.z = 0;
-      return 1;
+      return;
     }
     const rectangle = {x: mesh.position.x - mesh.scale.x / 2, y: mesh.position.y + mesh.scale.y / 2,
       width: mesh.scale.x, height: -mesh.scale.y};
-    const projected = projectElement(object, definition, rectangle, ownerPivot);
+    const projected = projectElement(object, definition, rectangle);
     mesh.position.set(projected.x, projected.y, 0);
     mesh.rotation.z = projected.angle;
-    return projected.heightDirection;
   }
 
   function refreshElement(node, element) {
@@ -857,9 +856,9 @@ export function mountViewer(container, options = {}, diagnostics) {
       mesh.visible = definition.visible !== false && rect.width > 0 && (height > 0 || targetHeight > 0);
       mesh.position.set(rect.x + rect.width / 2, y + height / 2, 0);
       mesh.scale.set(rect.width, -height, 1);
-      const heightDirection = orientMesh(mesh, node.placement, definition, element.ownerPivot);
+      orientMesh(mesh, node.placement, definition);
       const alignment = .5 - element.alignY;
-      mesh.userData.heightMotion = gpuMotion ? {height: targetHeight, shiftY: (targetHeight - height) * alignment * heightDirection,
+      mesh.userData.heightMotion = gpuMotion ? {height: targetHeight, shiftY: (targetHeight - height) * alignment,
         start: gpuMotion.start, end: gpuMotion.start + heightAnimationMs} : null;
       const value = definition.fill;
       const color = typeof value === 'string' ? value : '#ffffff';

@@ -80,8 +80,6 @@ interface ElementFields<Size extends FrameSize | 'auto' = FrameSize> {
 export interface RectangleElement<Color extends StoredColor = StoredColor> extends ElementFields {
   kind: 'rect';
   frame?: ElementFrame & {heightFraction?: number};
-  /** Pivot for readable rotation. Defaults to owner when the authored frame defines heightFraction, otherwise element. */
-  readablePivot?: 'element' | 'owner';
   /** Animate changes to frame.heightFraction by default. Defaults to true. */
   animate?: boolean;
   fill?: Color;

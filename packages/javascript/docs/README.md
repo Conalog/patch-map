@@ -563,8 +563,8 @@ A patch only changes this viewer's runtime. The host owns persistence.
 Repeated rows merge in order by object ID, element ID and nested field.
 `frame.heightFraction` applies to rectangles. The last row supplying the fraction or resetting the rectangle's frame controls its animation. Style-only patches keep an active height animation running.
 Rectangles accept `animate: false` in `appearance` to apply height fraction changes on the update frame. The authored default is `true`, which uses a fixed 200 ms quadratic ease-out. A boolean `animate` on the update row takes precedence for that update. Use `frame.height` to resize an image or text frame on the update frame.
-For readable rectangles, the effective authored frame selects the rotation
-pivot for all runtime height patches, including resets.
+Readable rectangles correct a half-turn around the owning object's center.
+Changing or resetting the height fraction uses the same center.
 Input binding expressions and `inputs` updates are rejected.
 
 Subscribe with `viewer.on('objectschange', ({revision, ids}) => …)` to refresh

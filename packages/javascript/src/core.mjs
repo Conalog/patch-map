@@ -5,7 +5,7 @@ import {createViewBounds} from './view-bounds.mjs';
 import {isImageTint, resolveColorToken} from './color-palette.mjs';
 import {compileStoredAppearance, normalizeStoredElement, validateElementContext} from './stored-appearance.mjs';
 import {admitStoredStructure, contains, finite, readBounds, structureQueries} from './structure.mjs';
-import {frameAnchors, containsElement, layout, usesOwnerPivot} from './element-geometry.mjs';
+import {frameAnchors, containsElement, layout} from './element-geometry.mjs';
 import {layoutTextFrame, usesAutoTextFrame} from './text-layout.mjs';
 import {isTextWeight} from './default-font.mjs';
 import {writeViewerSnapshot} from './viewer-snapshot.mjs';
@@ -17,7 +17,7 @@ function record(value) {
 
 const commonFields = ['id', 'kind', 'frame', 'visible', 'orientation', 'extendHitArea', 'alpha'];
 const elementFields = {
-  rect: new Set([...commonFields, 'fill', 'border', 'radius', 'animate', 'readablePivot']),
+  rect: new Set([...commonFields, 'fill', 'border', 'radius', 'animate']),
   text: new Set([...commonFields, 'text', 'fill', 'font', 'wrap', 'overflow', 'align']),
   image: new Set([...commonFields, 'asset', 'tint']),
 };
@@ -94,9 +94,6 @@ function validateElement(element, assets, previous, template = false) {
     if (typeof element.kind !== 'string' || !Object.hasOwn(elementFields, element.kind)) throw new Error('UNSUPPORTED_ELEMENT');
     if (Object.keys(element).some(key => !elementFields[element.kind].has(key))) throw new Error('INVALID_ELEMENT_FIELDS');
     if (element.animate !== undefined && typeof element.animate !== 'boolean') throw new Error('INVALID_ELEMENT_ANIMATE');
-    if (element.readablePivot !== undefined && !['element', 'owner'].includes(element.readablePivot)) {
-      throw new Error('INVALID_RECT_READABLE_PIVOT');
-    }
   }
   if (element.orientation !== previous?.orientation && element.orientation !== undefined && !['follow', 'readable'].includes(element.orientation)) throw new Error('INVALID_ORIENTATION');
   if (element.extendHitArea !== previous?.extendHitArea && element.extendHitArea !== undefined && typeof element.extendHitArea !== 'boolean') throw new Error('INVALID_EXTENDED_HIT');
@@ -697,7 +694,7 @@ function runtimeCore(admitted, projection, view, measureText, source) {
         const object = objects.get(id);
         if (contains(object, x, y)) return selectedRef(id);
         if (object.placement === null) continue;
-        for (const [index, element] of binding.elements.entries()) {
+        for (const element of binding.elements) {
           if (!element.extendHitArea || element.visible === false) continue;
           let rectangle;
           if (element.kind === 'text') {
@@ -710,7 +707,7 @@ function runtimeCore(admitted, projection, view, measureText, source) {
           }
           rectangle ??= layout(element.frame, object);
           if (rectangle.width > 0 && rectangle.height > 0 &&
-              containsElement(object, element, rectangle, x, y, usesOwnerPivot(binding.authored[index]))) return selectedRef(id);
+              containsElement(object, element, rectangle, x, y)) return selectedRef(id);
         }
       }
       return null;

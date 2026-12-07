@@ -303,7 +303,8 @@ async function verifySparseImmediateHeights(page) {
 }
 
 async function verifyReadableRectangleHeight(page) {
-  await page.evaluate(async () => {
+  const points = [[10, 24], [10, 42], [80, 45]];
+  await page.evaluate(async points => {
     const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const host = document.body.appendChild(document.createElement('div'));
     host.style.cssText = 'position:fixed;left:0;top:0;width:100px;height:80px;z-index:60000';
@@ -314,7 +315,6 @@ async function verifyReadableRectangleHeight(page) {
         {id: 'rect', kind: 'rect', fill: '#00ff00', orientation: 'readable', extendHitArea: true,
           frame: {anchor: 'left-top', x: -25, width: 10, height: 25}},
       ]}]}}});
-    const points = [[80, 45], [80, 30], [10, 42]];
     const canvas = document.createElement('canvas');
     canvas.width = 100;
     canvas.height = 80;
@@ -352,13 +352,13 @@ async function verifyReadableRectangleHeight(page) {
         delete window.readableHeight;
       },
     };
-  });
+  }, points);
   try {
     const fullHits = ['panel', 'panel', null], halfHits = ['panel', null, null];
     const green = [0, 255, 0, 255], background = [237, 241, 247, 255];
     const fullPixels = [green, green, background], halfPixels = [green, background, background];
     async function assertPicks(expected) {
-      for (const [x, y] of [[80, 45], [80, 30], [10, 42]]) await page.mouse.click(x, y);
+      for (const [x, y] of points) await page.mouse.click(x, y);
       assert.deepEqual(await page.evaluate(() => readableHeight.picks.splice(0)), expected);
     }
     assert.deepEqual(await page.evaluate(() => readableHeight.sample()), {pixels: fullPixels, accepted: fullHits, height: 25});

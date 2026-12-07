@@ -392,7 +392,7 @@ test('membership edits keep visibility and interaction over hidden grid and tree
   }
 });
 
-test('snapshot preserves the readable rotation pivot when a height fraction is first added', () => {
+test('readable rectangles pivot around the owner before and after editing and saving their height', () => {
   const rect = {id: 'body', kind: 'rect', fill: '#ff0000', orientation: 'readable', extendHitArea: true,
     frame: {anchor: 'none', x: 30, y: 15, width: 10, height: 10}};
   const input = {structure: [placedObject('a', 180)], appearance: {
@@ -402,13 +402,13 @@ test('snapshot preserves the readable rotation pivot when a height fraction is f
   const resize = (viewer, heightFraction) => viewer.objects.update('a', {elements: {update: [{id: 'body', frame: {heightFraction}}]}});
   const hits = viewer => [viewer.hit(-35, -17.5), viewer.hit(15, -2.5)];
   const core = mount(input);
+  assert.deepEqual(hits(core), [null, 'a']);
   resize(core, .5);
-  assert.deepEqual(hits(core), ['a', null]);
+  assert.deepEqual(hits(core), [null, 'a']);
   for (const saved of snapshots(core)) {
     const reopened = mount(saved);
     const [element] = reopened.objects.get('a').appearance.elements;
-    assert.equal(element.frame.heightFraction, .5);
-    assert.equal(element.readablePivot, 'element');
+    assert.deepEqual(element, {...rect, frame: {...rect.frame, heightFraction: .5}});
     assert.deepEqual(hits(reopened), hits(core));
     resize(reopened, .75);
     const edited = mount(input);

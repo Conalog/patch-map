@@ -1,4 +1,3 @@
-import {usesOwnerPivot} from './element-geometry.mjs';
 import {sameElement} from './element-patch.mjs';
 import {createDefinitionOverride, normalizeStoredElement, overrideDefinition} from './stored-appearance.mjs';
 
@@ -53,10 +52,6 @@ export function writeViewerSnapshot(source, view, graph, bindings, lines, visibi
       if (!replaced && original) {
         const normalized = normalizeStoredElement({...original}, colors, 'snapshot');
         authored = keepAuthoredFields(original, normalized, element);
-      }
-      const ownerPivot = usesOwnerPivot(baseline);
-      if (ownerPivot !== usesOwnerPivot(authored)) {
-        authored = {...authored, readablePivot: ownerPivot ? 'owner' : 'element'};
       }
       changed ||= authored !== effective.elements[index];
       return authored;
