@@ -110,6 +110,9 @@ async function verifyInlineGridSnapshot(host: HTMLElement) {
         documentValue(owner.snapshot({compactAppearance: false})) !== documentValue(plain)) {
       throw new Error('Plain snapshot did not keep the hidden grid inline');
     }
+    if (JSON.stringify(compressed) !== JSON.stringify(plain)) {
+      throw new Error('Compaction replaced the smaller inline grid');
+    }
     saved = [plain, compressed];
   } finally {
     owner.dispose();

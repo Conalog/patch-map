@@ -3,6 +3,8 @@ import {createDefinitionOverride, normalizeStoredElement} from './stored-appeara
 import {readPresentation} from './snapshot-overrides.mjs';
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const encoder = new TextEncoder();
+const jsonBytes = value => encoder.encode(JSON.stringify(value)).length;
 
 function keepAuthoredFields(authored, normalized, current) {
   if (sameElement(current, normalized)) return authored;
@@ -73,36 +75,9 @@ export function writeViewerSnapshot(source, view, graph, bindings, lines, visibi
       ...(inherited || (inline.interactive === undefined && !binding.interactive) ? {interactive: binding.interactive} : {})};
   }
 
-  function withHiddenGridDefault(row) {
-    const {visible, elements, ...common} = row;
-    if (elements === undefined) return {...common, overrides: {...row.overrides, visible: false}};
-    let name = 'grid';
-    let suffix = 2;
-    while (Object.hasOwn(definitions, name)) name = 'grid' + suffix++;
-    if (definitions === appearance.definitions) definitions = {...definitions};
-    definitions[name] = {elements, visible: false};
-    return {...common, definition: name};
-  }
-
-  function writeGrid(row, grid) {
-    const ids = row.children ? row.children.map(child => child.ref) : grid.members;
-    const reveal = row.visible === false && ids.some(id => visibility.get(id) === true);
-    if (row.children) {
-      const children = row.children.map(child => writeObject(child, child.ref, undefined,
-        reveal ? visibility.get(child.ref) ?? false : undefined));
-      return reveal ? {ref: row.ref, children} : {...row, children};
-    }
-    const {effective} = readPresentation(row, definitions);
-    const overrides = new Map((row.cellOverrides ?? []).map(entry => [grid.cells[entry.cell[0]][entry.cell[1]], entry]));
-    const keepInline = reveal && row.elements !== undefined && !compactAppearance;
-    let common = row;
-    if (keepInline) {
-      const {visible, cellOverrides, ...inline} = row;
-      common = inline;
-    } else if (reveal) {
-      common = withHiddenGridDefault(row);
-    }
-    for (const id of ids) {
+  function writeGridCells(common, cells, grid, effective, reveal, keepInline) {
+    const overrides = new Map(cells.map(entry => [grid.cells[entry.cell[0]][entry.cell[1]], entry]));
+    for (const id of grid.members) {
       const {row: r, column} = graph.objects.get(id);
       const prior = overrides.get(id);
       const entry = prior ?? {cell: [r, column]};
@@ -125,6 +100,39 @@ export function writeViewerSnapshot(source, view, graph, bindings, lines, visibi
       if (next !== entry) overrides.set(id, next);
     }
     return overrides.size ? {...common, cellOverrides: [...overrides.values()]} : common;
+  }
+
+  function writeGrid(row, grid) {
+    const ids = row.children ? row.children.map(child => child.ref) : grid.members;
+    const reveal = row.visible === false && ids.some(id => visibility.get(id) === true);
+    if (row.children) {
+      const children = row.children.map(child => writeObject(child, child.ref, undefined,
+        reveal ? visibility.get(child.ref) ?? false : undefined));
+      return reveal ? {ref: row.ref, children} : {...row, children};
+    }
+    const {effective} = readPresentation(row, definitions);
+    if (!reveal) return writeGridCells(row, row.cellOverrides ?? [], grid, effective, false, false);
+    const {cellOverrides = [], ...common} = row;
+    const {visible, elements, ...hidden} = common;
+    if (elements === undefined) {
+      return writeGridCells({...hidden, overrides: {...row.overrides, visible: false}}, cellOverrides, grid, effective, true, false);
+    }
+    const inline = writeGridCells({...hidden, elements}, cellOverrides, grid, effective, true, true);
+    if (!compactAppearance) return inline;
+
+    let name = 'grid';
+    let suffix = 2;
+    while (Object.hasOwn(definitions, name)) name = 'grid' + suffix++;
+    const definition = {elements, visible: false};
+    const reference = writeGridCells({...hidden, definition: name}, cellOverrides, grid, effective, true, false);
+    const entryBytes = jsonBytes({[name]: definition}) - 2;
+    const definitionBytes = Object.keys(definitions).length > 0 ? entryBytes + 1 :
+      appearance.definitions ? entryBytes : jsonBytes({definitions: {[name]: definition}}) - 1;
+    if (jsonBytes(reference) + definitionBytes >= jsonBytes(inline)) return inline;
+
+    if (definitions === appearance.definitions) definitions = {...definitions};
+    definitions[name] = definition;
+    return reference;
   }
 
   function writeLayout(row) {
