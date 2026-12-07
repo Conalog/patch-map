@@ -73,26 +73,26 @@ test('rotated structural bounds and extended element hit retain the owner ID', (
   }
 });
 
-test('rotated rectangles keep the pivot of their authored height policy through live changes', () => {
+test('readable rectangles use the owner center with or without an authored height fraction', () => {
   const structure = [{kind: 'object', id: 'panel', placement: {x: 60, y: 50, angle: 180}, bounds: {width: 30, height: 30}}];
-  for (const authoredBar of [false, true]) {
-    const frame = {anchor: 'left-top', x: -25, width: 10, height: 25, ...(authoredBar ? {heightFraction: 1} : {})};
+  for (const hasHeightFraction of [false, true]) {
+    const frame = {anchor: 'left-top', x: -25, width: 10, height: 25, ...(hasHeightFraction ? {heightFraction: 1} : {})};
     const appearance = {layoutView: {scene: [{ref: 'panel', elements: [
       {id: 'rect', kind: 'rect', orientation: 'readable', extendHitArea: true, frame},
     ]}]}};
     const core = createDocumentCore({structure, appearance});
     try {
-      const x = authoredBar ? 10 : 80;
       const originalBounds = core.viewBounds({targets: 'panel'});
-      assert.equal(core.hit(x, 30), 'panel');
-      assert.equal(core.hit(x, 45), 'panel');
+      assert.equal(core.hit(10, 30), 'panel');
+      assert.equal(core.hit(10, 42), 'panel');
+      assert.equal(core.hit(80, 42), null);
       core.objects.update('panel', {elements: {update: [{id: 'rect', frame: {heightFraction: .5}}]}});
-      assert.equal(core.hit(x, 30), authoredBar ? 'panel' : null);
-      assert.equal(core.hit(x, 45), authoredBar ? null : 'panel');
-      assert.equal(core.hit(authoredBar ? 80 : 10, 42), null);
+      assert.equal(core.hit(10, 30), 'panel');
+      assert.equal(core.hit(10, 42), null);
+      assert.equal(core.hit(80, 42), null);
       core.objects.update('panel', {elements: {update: [{id: 'rect', frame: {heightFraction: null}}]}});
-      assert.equal(core.hit(x, 30), 'panel');
-      assert.equal(core.hit(x, 45), 'panel');
+      assert.equal(core.hit(10, 30), 'panel');
+      assert.equal(core.hit(10, 42), 'panel');
       assert.deepEqual(core.viewBounds({targets: 'panel'}), originalBounds);
     } finally { core.dispose(); }
   }

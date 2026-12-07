@@ -20,6 +20,52 @@ be used in a Node project without DOM types. The converter validates legacy data
 at runtime. Use `BlueprintInput` when authoring legacy fixtures in TypeScript.
 `/diagnostics` remains an untyped entry for local instrumentation.
 
+## Snapshot an edited document
+
+Call `viewer.snapshot()` after applying edits through `viewer.objects`. It returns
+a detached v1 document with the latest accepted placement, size, visibility,
+element order and values, and line colors. The method can run before the next
+rendered frame and validates each view present in the result.
+
+```js
+viewer.objects.update('inverter-1', {placement: {x: 200}});
+const payload = JSON.stringify(viewer.snapshot());
+```
+
+The snapshot includes all accepted object updates, including values written by
+a live data feed. Camera, selection, highlights and viewer palette overrides are
+view settings. The stored palette and untouched tokens remain in the document.
+Colors changed through object updates use their resolved values. Appearance
+changes apply to the active view and the other view keeps its authored appearance.
+
+The snapshot returns plain, finite JSON data for storage. It omits object
+properties set to `undefined` and stores valid `Date` values inside metadata as
+ISO strings. Undefined array entries and invalid dates cause snapshot errors.
+The host chooses where to save the resulting document.
+
+When saving without compaction, revealing a cell in a hidden inline grid
+keeps the grid's inline elements and records hidden cells as visibility
+overrides.
+
+With `compactAppearance: true`, the snapshot compares inline, exact shared, and shared-with-overrides encodings
+across layout objects, grid presentations and cells, lines, and tree nodes and
+defaults. It derives shared values and differences from each presentation and
+applies the stored override rules to check reconstruction. It adopts an
+encoding only when the full compact JSON becomes smaller. The original encoding
+wins ties. Existing definitions can be re-encoded across views, and unused
+definitions can be removed. Grid cells and tree nodes that inherit a
+presentation keep their inheritance. Updates remain local to each object.
+Editing an `overrides` value in the returned document changes only its own row.
+
+```js
+const snapshot = viewer.snapshot({compactAppearance: true});
+```
+
+Compaction runs only on export. It keeps applying smaller encodings until
+another pass no longer reduces the JSON size, then returns the last accepted
+encoding. If that result fails v1 document validation, the pre-compaction
+snapshot is returned.
+
 ## Open a stored document
 
 See [the structure and appearance boundary](storage-v1.md#structure와-appearance의-경계) for the rules and a complete JSON example.
@@ -525,8 +571,8 @@ A patch only changes this viewer's runtime. The host owns persistence.
 Repeated rows merge in order by object ID, element ID and nested field.
 `frame.heightFraction` applies to rectangles. The last row supplying the fraction or resetting the rectangle's frame controls its animation. Style-only patches keep an active height animation running.
 Rectangles accept `animate: false` in `appearance` to apply height fraction changes on the update frame. The authored default is `true`, which uses a fixed 200 ms quadratic ease-out. A boolean `animate` on the update row takes precedence for that update. Use `frame.height` to resize an image or text frame on the update frame.
-For readable rectangles, the effective authored frame selects the rotation
-pivot for all runtime height patches, including resets.
+Readable rectangles correct a half-turn around the owning object's center.
+Changing or resetting the height fraction uses the same center.
 Input binding expressions and `inputs` updates are rejected.
 
 Subscribe with `viewer.on('objectschange', ({revision, ids}) => …)` to refresh
@@ -729,8 +775,8 @@ do not request an extra draw.
 
 ## SDK scope
 
-The SDK supports viewing, selection, and runtime updates to a mounted view.
-The host owns stored-document editing, persistence, and map replacement. To
+The SDK supports viewing, selection, object updates, and document snapshots.
+The host owns persistence and map replacement. To
 swap drawings, open a viewer for the new document, wait for its `ready`,
 then show the new view and dispose the previous one. Store and restore
 the camera pose through the [camera API](#camera-and-viewport).

@@ -7,38 +7,29 @@ export const frameAnchors = Object.freeze({
   'left-top': [0, 0], 'right-top': [1, 0], 'left-bottom': [0, 1], 'right-bottom': [1, 1],
   none: [0, 0],
 });
-// An authored height fraction identifies a rectangle bar, independently of
-// the effective fraction used to lay out any particular frame.
-export function usesOwnerPivot(authored) {
-  return authored.kind === 'rect' && authored.frame?.heightFraction !== undefined;
-}
-
 export function needsReadableHalfTurn(cosine, sine) {
   // A vertical label has one stable reading direction: -90°.
   return cosine < -1e-7 || (Math.abs(cosine) <= 1e-7 && sine >= 0);
 }
 
-export function projectElement(object, definition, rectangle, ownerPivot = usesOwnerPivot(definition)) {
+export function projectElement(object, definition, rectangle) {
   const x = rectangle.x + rectangle.width / 2;
   const y = rectangle.y + rectangle.height / 2;
   const {width, height} = rectangle;
   if (definition.orientation !== 'readable' || (object.angle ?? 0) === 0) {
-    return {x, y, angle: 0, width, height, heightDirection: 1};
+    return {x, y, angle: 0, width, height};
   }
 
   const radians = object.angle * Math.PI / 180;
   const halfTurn = needsReadableHalfTurn(Math.cos(radians), Math.sin(radians));
-  if (halfTurn && ownerPivot) {
-    // Rotate the bar about the owner center to keep its bottom anchor.
-    return {x: object.width - x, y: object.height - y, angle: Math.PI, width, height, heightDirection: 1};
+  if (halfTurn && definition.kind === 'rect') {
+    return {x: object.width - x, y: object.height - y, angle: Math.PI, width, height};
   }
-  // The center follows the owner's anchor. The mesh-local height shift must
-  // counter its half turn when the rectangle itself supplies the pivot.
-  return {x, y, angle: halfTurn ? Math.PI : 0, width, height, heightDirection: halfTurn ? -1 : 1};
+  return {x, y, angle: halfTurn ? Math.PI : 0, width, height};
 }
 
-export function containsElement(object, definition, rectangle, x, y, ownerPivot) {
-  const projection = projectElement(object, definition, rectangle, ownerPivot);
+export function containsElement(object, definition, rectangle, x, y) {
+  const projection = projectElement(object, definition, rectangle);
   return containsProjection(object, projection, x, y);
 }
 

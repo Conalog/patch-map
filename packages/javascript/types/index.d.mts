@@ -24,6 +24,11 @@ export interface ViewerOptions extends StoredDocument {
 
 export function createViewer(host: HTMLElement, options: ViewerOptions): Viewer;
 
+export interface SnapshotOptions {
+  /** Re-encode eligible appearances when the resulting document is smaller. */
+  compactAppearance?: boolean;
+}
+
 export interface Viewer {
   readonly objects: ViewerObjects;
   readonly structure: StructureQueries;
@@ -32,6 +37,8 @@ export interface Viewer {
   readonly interaction: ViewerInteraction;
   readonly highlight: ViewerHighlight;
   readonly ready: Promise<void>;
+  /** Return the latest accepted object state as a detached v1 document. */
+  snapshot(options?: SnapshotOptions): StoredDocument;
   on<E extends keyof ViewerEvents>(type: E, listener: (event: ViewerEvents[E]) => void): () => void;
   dispose(): void;
 }

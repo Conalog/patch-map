@@ -21,6 +21,6 @@
     "assets:prepare": "node verification/assets/prepare.mjs flutter"
   },
   "overrides": {
-    "minimatch": "11.0.8"
+    "minimatch": "11.0.10"
   }
 }

@@ -16,6 +16,8 @@ const fields = {
   size: new Set(['min', 'max']),
 };
 
+export const colorFields = {fill: 1, tint: 2, border: 4};
+
 // The authored value is also the reset destination. Element membership stays fixed at runtime.
 export function patchElement(current, patch, authored, colors, shape = current.kind) {
   let result = current;
