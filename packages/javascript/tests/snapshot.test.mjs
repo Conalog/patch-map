@@ -181,6 +181,23 @@ test('text variations share an authored style and reopen with independent update
   assert.equal(JSON.stringify(compact(JSON.parse(JSON.stringify(result)))), JSON.stringify(result));
 });
 
+test('editing a returned compact override leaves other rows independent', () => {
+  const texts = ['a', 'a', 'a', 'b', 'b', 'c', 'd', 'e'];
+  const input = textDocument(texts.length);
+  input.appearance.layoutView.scene.forEach(({elements}, index) => { elements[0].text = texts[index]; });
+  const saved = compact(input);
+  assert.ok(bytes(saved) < bytes(input));
+  const first = saved.appearance.layoutView.scene[3];
+  const second = saved.appearance.layoutView.scene[4];
+  assert.equal(first.definition, second.definition);
+  const originalOverride = {elements: [{id: 'caption', text: 'b'}]};
+  assert.deepEqual(first.overrides, originalOverride);
+  assert.deepEqual(second.overrides, originalOverride);
+  first.overrides.elements[0].text = 'edited';
+  assert.deepEqual(second.overrides, originalOverride);
+  assert.equal(input.appearance.layoutView.scene[3].elements[0].text, 'b');
+});
+
 test('two differently sized captions can share one definition without metadata', () => {
   const input = textDocument(2);
   input.appearance.layoutView.scene[1].elements[0].font.size = 32;

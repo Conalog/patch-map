@@ -55,6 +55,7 @@ encoding only when the full compact JSON becomes smaller. The original encoding
 wins ties. Existing definitions can be re-encoded across views, and unused
 definitions can be removed. Grid cells and tree nodes that inherit a
 presentation keep their inheritance. Updates remain local to each object.
+Editing an `overrides` value in the returned document changes only its own row.
 
 ```js
 const snapshot = viewer.snapshot({compactAppearance: true});

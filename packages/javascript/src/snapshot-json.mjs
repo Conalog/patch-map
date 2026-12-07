@@ -39,6 +39,23 @@ export function cloneSnapshotJSON(input, {forExport = false, undefinedOverrides}
   return copy(input, new Map(), new WeakMap(), forExport, 'document', undefinedOverrides);
 }
 
+export function detachSharedSnapshotValues(root) {
+  const seen = new WeakSet([root]);
+  function visit(record) {
+    for (const key of Object.keys(record)) {
+      const child = record[key];
+      if (child === null || typeof child !== 'object') continue;
+      if (seen.has(child)) {
+        record[key] = cloneSnapshotJSON(child, {forExport: true});
+      } else {
+        seen.add(child);
+        visit(child);
+      }
+    }
+  }
+  visit(root);
+}
+
 function copy(value, seen, foreignPrototypes, forExport, scope, undefinedOverrides) {
   if (value === null || typeof value === 'boolean' || typeof value === 'string') return value;
   if (Number.isFinite(value)) return forExport && value === 0 ? 0 : value;

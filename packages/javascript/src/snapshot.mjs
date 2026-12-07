@@ -1,6 +1,6 @@
 import {createDocumentCore} from './core.mjs';
 import {compactSnapshotAppearance} from './snapshot-appearance.mjs';
-import {cloneSnapshotJSON} from './snapshot-json.mjs';
+import {cloneSnapshotJSON, detachSharedSnapshotValues} from './snapshot-json.mjs';
 import {preserveUndefinedOverrides} from './snapshot-overrides.mjs';
 
 function validateStoredDocument(document) {
@@ -25,6 +25,9 @@ export function snapshotDocument(document, {compactAppearance = false} = {}) {
     } catch {
       return snapshot;
     }
+    // Compaction can reuse cached overrides and nested values. Detach only
+    // repeated objects in the accepted appearance before returning it.
+    detachSharedSnapshotValues(compacted.appearance);
   }
   return compacted;
 }
