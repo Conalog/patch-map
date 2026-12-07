@@ -1,5 +1,6 @@
-import {sameElement} from './element-patch.mjs';
-import {createDefinitionOverride, normalizeStoredElement, overrideDefinition} from './stored-appearance.mjs';
+import {colorFields, sameElement} from './element-patch.mjs';
+import {createDefinitionOverride, normalizeStoredElement} from './stored-appearance.mjs';
+import {readPresentation} from './snapshot-overrides.mjs';
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -23,22 +24,13 @@ function writeStructure(row, objects) {
   return {...row, placement, ...(bounds === undefined ? {} : {bounds})};
 }
 
-function readPresentation(row, definitions, inherited) {
-  const base = row.elements ? {elements: row.elements} :
-    row.definition === undefined ? inherited : definitions[row.definition];
-  return {
-    base,
-    effective: row.overrides ? overrideDefinition(base, row.overrides) : base,
-  };
-}
-
 export function writeViewerSnapshot(source, view, graph, bindings, lines, visibility, colors, aliases, compactAppearance) {
   const appearance = source.appearance;
   let definitions = appearance.definitions ?? {};
   function writeObject(row, id, inherited, visible = visibility.get(id)) {
     const binding = bindings.get(id);
     const flags = visible === undefined ? {} : {visible};
-    if (!binding || (!binding.snapshotAuthored && binding.elements === binding.authored)) {
+    if (!binding || (!binding.snapshotAuthored && !binding.snapshotColors?.size && binding.elements === binding.authored)) {
       return visible === undefined ? row : {...row, ...flags};
     }
     const {base, effective} = readPresentation(row, definitions, inherited);
@@ -52,6 +44,12 @@ export function writeViewerSnapshot(source, view, graph, bindings, lines, visibi
       if (!replaced && original) {
         const normalized = normalizeStoredElement({...original}, colors, 'snapshot');
         authored = keepAuthoredFields(original, normalized, element);
+        const explicit = binding.snapshotColors?.get(baseline) ?? 0;
+        if ((explicit & colorFields.fill) && authored.fill !== element.fill) authored = {...authored, fill: element.fill};
+        if ((explicit & colorFields.tint) && authored.tint !== element.tint) authored = {...authored, tint: element.tint};
+        if ((explicit & colorFields.border) && authored.border?.color !== element.border.color) {
+          authored = {...authored, border: {...authored.border, color: element.border.color}};
+        }
       }
       changed ||= authored !== effective.elements[index];
       return authored;
@@ -134,7 +132,11 @@ export function writeViewerSnapshot(source, view, graph, bindings, lines, visibi
     if (grid) return writeGrid(row, grid);
     const line = lines.get(row.ref);
     if (!line) return writeObject(row, row.ref);
-    if (line.style.color === line.authoredColor) return row;
+    if (!line.snapshotColorExplicit) return row;
+    if (line.style.color === line.authoredColor) {
+      const stored = row.definition === undefined ? row.color : row.overrides?.color ?? definitions[row.definition].color;
+      if (!record(stored)) return row;
+    }
     return row.definition === undefined ? {...row, color: line.style.color} :
       {...row, overrides: {...row.overrides, color: line.style.color}};
   }

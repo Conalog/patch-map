@@ -1,6 +1,7 @@
 import {createDocumentCore} from './core.mjs';
 import {compactSnapshotAppearance} from './snapshot-appearance.mjs';
 import {cloneSnapshotJSON} from './snapshot-json.mjs';
+import {preserveUndefinedOverrides} from './snapshot-overrides.mjs';
 
 function validateStoredDocument(document) {
   const views = ['layoutView', 'treeView'].filter(view => Object.hasOwn(document?.appearance ?? {}, view));
@@ -9,7 +10,12 @@ function validateStoredDocument(document) {
 }
 
 export function snapshotDocument(document, {compactAppearance = false} = {}) {
-  const snapshot = cloneSnapshotJSON(document, {forExport: true});
+  const normalization = {needed: false};
+  let snapshot = cloneSnapshotJSON(document, {forExport: true, normalization});
+  if (normalization.needed) {
+    preserveUndefinedOverrides(snapshot);
+    snapshot = cloneSnapshotJSON(snapshot, {forExport: true});
+  }
   validateStoredDocument(snapshot);
   if (compactAppearance !== true) return snapshot;
   const compacted = compactSnapshotAppearance(snapshot);

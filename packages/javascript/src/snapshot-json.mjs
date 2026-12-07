@@ -21,11 +21,11 @@ function isJSONPrototype(prototype, array, foreignPrototypes) {
   return true;
 }
 
-export function cloneSnapshotJSON(input, {forExport = false} = {}) {
-  return copy(input, new Map(), new WeakMap(), forExport, 'document');
+export function cloneSnapshotJSON(input, {forExport = false, normalization} = {}) {
+  return copy(input, new Map(), new WeakMap(), forExport, 'document', normalization);
 }
 
-function copy(value, seen, foreignPrototypes, forExport, scope) {
+function copy(value, seen, foreignPrototypes, forExport, scope, normalization) {
   if (value === null || typeof value === 'boolean' || typeof value === 'string') return value;
   if (Number.isFinite(value)) return forExport && value === 0 ? 0 : value;
   if (typeof value !== 'object') invalidJSON();
@@ -51,12 +51,18 @@ function copy(value, seen, foreignPrototypes, forExport, scope) {
     if (array && key !== String(index)) invalidJSON();
     const field = Object.getOwnPropertyDescriptor(value, key);
     if (typeof key !== 'string' || !field?.enumerable || !Object.hasOwn(field, 'value')) invalidJSON();
-    if (!array && field.value === undefined) continue;
-    // Metadata can normalize dates, so its copies cannot be reused by other
-    // fields that reference the same input objects.
-    const child = scope === 'document' && key === 'metadata'
-      ? copy(field.value, new Map(), foreignPrototypes, forExport, 'metadata')
-      : copy(field.value, seen, foreignPrototypes, forExport, childScope);
+    let child;
+    if (!array && field.value === undefined) {
+      if (forExport && (!normalization || childScope === 'metadata-value')) continue;
+      // A stored override can remove a value before undefined is omitted.
+      if (normalization) normalization.needed = true;
+    } else {
+      // Metadata can normalize dates, so its copies cannot be reused by other
+      // fields that reference the same input objects.
+      child = scope === 'document' && key === 'metadata'
+        ? copy(field.value, new Map(), foreignPrototypes, forExport, 'metadata', normalization)
+        : copy(field.value, seen, foreignPrototypes, forExport, childScope, normalization);
+    }
     if (key === '__proto__') {
       Object.defineProperty(result, key, {value: child, enumerable: true, configurable: true, writable: true});
     } else {

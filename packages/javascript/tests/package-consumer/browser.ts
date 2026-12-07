@@ -177,6 +177,7 @@ async function run() {
     const stop = viewer.on('objectschange', event => { revision = event.revision; });
     viewer.on('selectionchange', event => { selected = event.selected; });
     viewer.objects.update('panel', {elements: {update: [
+      {id:'body',fill:'#228833'},
       {id:'label',text:'ON',alpha:.5,align:'right-bottom',font:{weight:700},fill:{token:'primary.base'},
         frame:{inset:{x:null, y:3, bottom:2}}},
       {id:'dynamic',asset:imageUrl('wifi'),tint:{token:'primary.base'}},
@@ -190,8 +191,12 @@ async function run() {
     const savedPanel = saved.structure.find(row => row.id === 'panel');
     const savedRow = saved.appearance.layoutView?.scene.find(row => row.ref === 'panel');
     const savedLabel = savedRow && 'elements' in savedRow ? savedRow.elements?.find(element => element.id === 'label') : undefined;
+    const savedBody = savedRow && 'elements' in savedRow ? savedRow.elements?.find(element => element.id === 'body') : undefined;
     if (savedPanel?.kind !== 'object' || savedPanel.placement?.x !== 200 || savedLabel?.kind !== 'text' || savedLabel.text !== 'ON') {
       throw new Error('Snapshot omitted accepted geometry or text before the first frame');
+    }
+    if (savedBody?.kind !== 'rect' || savedBody.fill !== '#228833') {
+      throw new Error('Snapshot did not retain the explicitly assigned palette color');
     }
     stop();
     await viewer.ready;

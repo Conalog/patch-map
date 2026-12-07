@@ -504,6 +504,89 @@ test('snapshot retains a replacement literal and untouched tokens with the same 
   }
 });
 
+test('an explicit color that matches the viewer palette survives saving and null restores the token', () => {
+  const ink = {token: 'ink'};
+  const input = {structure: [placedObject(), {kind: 'polyline', id: 'wire', points: [[0, 0], [20, 20]]}],
+    appearance: {palette: {ink: '#112233'}, layoutView: {scene: [
+      {ref: 'a', elements: [
+        {id: 'body', kind: 'rect', fill: ink, border: {width: 1, color: ink}},
+        {id: 'image', kind: 'image', tint: ink, asset: '/icon.svg'},
+      ]},
+      {ref: 'wire', kind: 'line', color: ink, width: 1},
+    ]}},
+  };
+  const core = createDocumentCore(input, 'layoutView', undefined, {ink: '#445566'}, true);
+  const edits = color => [
+    {objectId: 'a', elements: {update: [
+      {id: 'body', fill: color, border: color === null ? null : {color}},
+      {id: 'image', tint: color},
+    ]}},
+    {objectId: 'wire', style: {color}},
+  ];
+  const savedColors = () => snapshots(core).map(saved => {
+    const reopened = createDocumentCore(saved);
+    try {
+      const [body, image] = reopened.objects.get('a').appearance.elements;
+      return [body.fill, body.border.color, image.tint, reopened.objects.get('wire').appearance.style.color];
+    } finally { reopened.dispose(); }
+  });
+  const expectColors = color => assert.deepEqual(savedColors(), Array.from({length: 2}, () => Array(4).fill(color)));
+  try {
+    assert.throws(() => core.objects.updateMany([...edits('#445566'), {objectId: 'missing', visible: true}]), /UNKNOWN_OBJECT/);
+    expectColors('#112233');
+    core.objects.updateMany(edits('#445566'));
+    expectColors('#445566');
+    core.objects.updateMany([...edits('#778899'), ...edits('#445566')]);
+    expectColors('#445566');
+    core.objects.updateMany(edits(null));
+    expectColors('#112233');
+  } finally { core.dispose(); }
+});
+
+test('snapshot preserves fields cleared by undefined overrides in both views', () => {
+  const erase = {elements: [{id: 'body', fill: undefined, frame: {heightFraction: undefined}}]};
+  const source = {structure: [placedObject(),
+    {id: 'grid', kind: 'grid', rows: 1, columns: 2, placement: {x: 30, y: 0}, cellBounds: {width: 20, height: 20}},
+    {id: 'wire', kind: 'polyline', points: [[0, 0], [20, 20]]},
+  ], appearance: {
+    definitions: {d: {visible: false, interactive: false, elements: [
+      {id: 'body', kind: 'rect', fill: '#123456', frame: {anchor: 'bottom', heightFraction: .2}},
+    ]}, wire: {kind: 'line', color: '#123456', width: 2, visible: false}},
+    layoutView: {scene: [
+      {ref: 'a', definition: 'd', visible: true, overrides: erase},
+      {ref: 'grid', definition: 'd', visible: undefined, overrides: erase, cellOverrides: [{cell: [0, 0], visible: true}]},
+      {ref: 'wire', definition: 'wire', visible: undefined, overrides: {color: undefined}},
+    ]},
+    treeView: {roots: ['a'], defaultNode: {size: {width: 20, height: 20}, definition: 'd', visible: true},
+      nodes: [{ref: 'a', overrides: erase}]},
+  }};
+  const core = createDocumentCore(source, 'layoutView', undefined, undefined, true);
+  const read = (mounted, ref) => {
+    const {elements, visible} = mounted.objects.get(ref).appearance;
+    const [body] = elements;
+    return [body.fill, body.frame.heightFraction, body.frame.anchor, visible, mounted.paintPlan().bindings.get(ref).interactive];
+  };
+  try {
+    for (const saved of snapshots(core)) {
+      assert.deepEqual(saved, JSON.parse(JSON.stringify(saved)));
+      const layout = createDocumentCore(saved);
+      const tree = createDocumentCore(saved, 'treeView');
+      try {
+        assert.deepEqual(read(layout, 'a'), [undefined, undefined, 'bottom', true, false]);
+        assert.deepEqual(read(layout, 'grid.0.0'), [undefined, undefined, 'bottom', true, false]);
+        assert.deepEqual(read(layout, 'grid.0.1'), [undefined, undefined, 'bottom', false, false]);
+        const wire = layout.objects.get('wire').appearance;
+        assert.equal(wire.style.color, undefined);
+        assert.equal(wire.visible, false);
+        assert.deepEqual(read(tree, 'a'), [undefined, undefined, 'bottom', true, false]);
+      } finally {
+        layout.dispose();
+        tree.dispose();
+      }
+    }
+  } finally { core.dispose(); }
+});
+
 test('revealing one cell keeps the common template and shows only the edited cell', () => {
   const elements = [{id: 'name', kind: 'text', text: 'x'.repeat(1000)}];
   for (const presentation of [{definition: 'template'}, {elements}]) {
