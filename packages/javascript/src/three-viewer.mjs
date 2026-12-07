@@ -1352,7 +1352,9 @@ export function mountViewer(container, options = {}, diagnostics) {
     selection: selection.api,
     interaction: Object.freeze({configure: pointer.setInteraction, cancelGesture: pointer.cancel}),
     highlight: highlight.api,
-    snapshot(options) { return snapshotDocument(core.readStoredDocument(), options); },
+    snapshot({compactAppearance = false} = {}) {
+      return snapshotDocument(core.readStoredDocument(compactAppearance === true), {compactAppearance});
+    },
     /**
      * @template {keyof import('../types/index.mjs').ViewerEvents} E
      * @param {E} type

@@ -100,7 +100,7 @@ test('snapshot round-trips mixed generated layouts, trees and accepted object ed
           ]);
         }
         const plain = snapshotDocument(active.readStoredDocument());
-        const compressed = snapshotDocument(active.readStoredDocument(), compact);
+        const compressed = snapshotDocument(active.readStoredDocument(true), compact);
         assertReopens(active, plain, view);
         assertReopens(active, compressed, view);
         for (const inactive of views.filter(name => name !== view)) {
@@ -138,7 +138,7 @@ test('snapshot preserves a rotated sparse grid with explicit child order and iso
   const core = createDocumentCore(input, 'layoutView', undefined, undefined, true);
   core.objects.update('roof.0.2', {elements: {remove: ['bar'], add: [{id: 'note', kind: 'text', text: 'Inspection'}]}});
   const plain = snapshotDocument(core.readStoredDocument());
-  const result = snapshotDocument(core.readStoredDocument(), compact);
+  const result = snapshotDocument(core.readStoredDocument(true), compact);
   assert.deepEqual(result.appearance.layoutView.scene[0].children.map(row => row.ref), ['roof.1.2', 'roof.0.2', 'roof.0.0']);
   assertReopens(core, result, 'layoutView');
   assert.ok(bytes(result) <= bytes(plain));
@@ -183,7 +183,7 @@ test('snapshot stores one logical tree edit when a cell appears under multiple b
     core.objects.update('roof.0.2', {visible: false, elements: {update: [{id: 'name', text: 'Same cell'}]}});
     const expected = inspect(core).filter(row => row.selectedId === 'roof.0.2');
     assert.ok(expected.every(row => !row.visible && row.elements.some(element => element.text === 'Same cell')));
-    const result = snapshotDocument(core.readStoredDocument(), compact);
+    const result = snapshotDocument(core.readStoredDocument(true), compact);
     assert.equal(result.appearance.treeView.nodes.filter(row => row.ref === 'roof.0.2').length, 1);
     assertReopens(core, result, 'treeView');
   } finally {

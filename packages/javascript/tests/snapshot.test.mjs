@@ -363,8 +363,7 @@ function placedObject(id = 'a', angle = 0) {
 }
 
 function snapshots(core) {
-  const edited = core.readStoredDocument();
-  return [snapshotDocument(edited), compact(edited)];
+  return [snapshotDocument(core.readStoredDocument()), compact(core.readStoredDocument(true))];
 }
 
 test('membership edits keep visibility and interaction over hidden grid and tree defaults', () => {
@@ -450,12 +449,21 @@ test('revealing one cell keeps the common template and shows only the edited cel
     };
     const core = createDocumentCore(input, 'layoutView', undefined, undefined, true);
     core.objects.update('grid.0.1', {visible: true});
-    for (const saved of snapshots(core)) {
+    for (const [mode, saved] of snapshots(core).entries()) {
       const [row] = saved.appearance.layoutView.scene;
-      assert.ok(row.definition);
       assert.equal(row.children, undefined);
-      assert.equal(row.cellOverrides.length, 2);
-      assert.ok(bytes(saved) < bytes(input) + 1200);
+      if (mode === 0 && presentation.elements) {
+        assert.deepEqual(saved.appearance.definitions, input.appearance.definitions);
+        assert.deepEqual(row.elements, elements);
+        assert.equal(row.definition, undefined);
+        assert.equal(row.visible, undefined);
+        assert.equal(row.cellOverrides.length, 69);
+        assert.ok(row.cellOverrides.every(entry => entry.cell[1] !== 1 && entry.visible === false));
+      } else {
+        assert.ok(row.definition);
+        assert.equal(row.cellOverrides.length, 2);
+        assert.ok(bytes(saved) < bytes(input) + 1200);
+      }
       const reopened = createDocumentCore(saved);
       for (const cell of ['grid.0.0', 'grid.0.1', 'grid.0.2', 'grid.0.69']) {
         assert.deepEqual(reopened.objects.get(cell), core.objects.get(cell));
@@ -463,6 +471,27 @@ test('revealing one cell keeps the common template and shows only the edited cel
       assert.equal(reopened.hit(30, 10), presentation.elements ? 'grid.0.1' : null);
     }
   }
+});
+
+test('plain snapshots omit redundant visibility while keeping required overrides for revealed cells', () => {
+  const elements = [{id: 'body', kind: 'rect', fill: '#123456'}];
+  const input = {structure: [{id: 'grid', kind: 'grid', rows: 1, columns: 2, placement: {x: 0, y: 0},
+    cellBounds: {width: 20, height: 20}}], appearance: {
+    definitions: {hidden: {elements, visible: false}},
+    layoutView: {scene: [{ref: 'grid', elements, visible: false, cellOverrides: [
+      {cell: [0, 0], visible: false},
+      {cell: [0, 1], definition: 'hidden'},
+    ]}]},
+  }};
+  const core = createDocumentCore(input, 'layoutView', undefined, undefined, true);
+  core.objects.updateMany(['grid.0.0', 'grid.0.1'], {visible: true});
+  const saved = snapshotDocument(core.readStoredDocument());
+  assert.deepEqual(saved.appearance.definitions, input.appearance.definitions);
+  assert.deepEqual(saved.appearance.layoutView.scene, [{ref: 'grid', elements, cellOverrides: [
+    {cell: [0, 1], definition: 'hidden', visible: true},
+  ]}]);
+  const reopened = createDocumentCore(saved);
+  for (const id of ['grid.0.0', 'grid.0.1']) assert.equal(reopened.objects.get(id).appearance.visible, true);
 });
 
 test('revealing an explicit grid child keeps child order and definition references', () => {

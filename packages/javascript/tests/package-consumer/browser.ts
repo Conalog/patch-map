@@ -92,6 +92,42 @@ async function verifySnapshotRoundTrip(host: HTMLElement) {
   }
 }
 
+async function verifyInlineGridSnapshot(host: HTMLElement) {
+  const elements: ElementDefinition[] = [{kind: 'rect', id: 'body', fill: '#123456'}];
+  const source: StoredDocument = {
+    structure: [{kind: 'grid', id: 'g', rows: 1, columns: 2, placement: {x: 0, y: 0}, cellBounds: {width: 20, height: 20}}],
+    appearance: {layoutView: {scene: [{ref: 'g', elements, visible: false}]}},
+  };
+  const owner = createViewer(host, {...source, backend: 'webgl2'});
+  let saved: StoredDocument[];
+  try {
+    await owner.ready;
+    owner.objects.update('g.0.1', {visible: true});
+    const plain = owner.snapshot();
+    const compressed = owner.snapshot({compactAppearance: true});
+    const expected = {layoutView: {scene: [{ref: 'g', elements, cellOverrides: [{cell: [0, 0], visible: false}]}]}};
+    if (documentValue(plain.appearance) !== documentValue(expected) ||
+        documentValue(owner.snapshot({compactAppearance: false})) !== documentValue(plain)) {
+      throw new Error('Plain snapshot did not keep the hidden grid inline');
+    }
+    saved = [plain, compressed];
+  } finally {
+    owner.dispose();
+  }
+  for (const document of saved) {
+    const reopened = createViewer(host, {...document, backend: 'webgl2'});
+    try {
+      await reopened.ready;
+      if (reopened.objects.get('g.0.0')?.appearance?.visible !== false ||
+          reopened.objects.get('g.0.1')?.appearance?.visible !== true) {
+        throw new Error('Snapshot did not preserve cell visibility after reopening');
+      }
+    } finally {
+      reopened.dispose();
+    }
+  }
+}
+
 async function run() {
   const host = window.document.querySelector<HTMLElement>('#map');
   if (!host) throw new Error('Missing host');
@@ -195,6 +231,7 @@ async function run() {
   }
   if (host.querySelector('canvas')) throw new Error('Disposal left the canvas attached');
   await verifySnapshotRoundTrip(host);
+  await verifyInlineGridSnapshot(host);
   host.dataset.result = 'passed';
 }
 

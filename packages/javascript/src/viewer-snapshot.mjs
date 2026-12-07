@@ -32,7 +32,7 @@ function readPresentation(row, definitions, inherited) {
   };
 }
 
-export function writeViewerSnapshot(source, view, graph, bindings, lines, visibility, colors, aliases) {
+export function writeViewerSnapshot(source, view, graph, bindings, lines, visibility, colors, aliases, compactAppearance) {
   const appearance = source.appearance;
   let definitions = appearance.definitions ?? {};
   function writeObject(row, id, inherited, visible = visibility.get(id)) {
@@ -96,14 +96,34 @@ export function writeViewerSnapshot(source, view, graph, bindings, lines, visibi
     }
     const {effective} = readPresentation(row, definitions);
     const overrides = new Map((row.cellOverrides ?? []).map(entry => [grid.cells[entry.cell[0]][entry.cell[1]], entry]));
-    const common = reveal ? withHiddenGridDefault(row) : row;
+    const keepInline = reveal && row.elements !== undefined && !compactAppearance;
+    let common = row;
+    if (keepInline) {
+      const {visible, cellOverrides, ...inline} = row;
+      common = inline;
+    } else if (reveal) {
+      common = withHiddenGridDefault(row);
+    }
     for (const id of ids) {
       const {row: r, column} = graph.objects.get(id);
       const prior = overrides.get(id);
       const entry = prior ?? {cell: [r, column]};
+      const visible = visibility.get(id);
       // Once the grid-wide gate is removed, an existing exception can supply
       // its own visibility. Preserve the previous hidden value explicitly.
-      const next = writeObject(entry, id, effective, reveal && prior ? visibility.get(id) ?? false : undefined);
+      const next = writeObject(entry, id, effective, reveal && (keepInline || prior) ? visible ?? false : visible);
+      if (keepInline && visible === true) {
+        // The inline grid is visible by default. A cell with a hidden
+        // replacement definition or override still needs its own true flag.
+        const fallback = next.overrides?.visible ??
+          (next.definition === undefined ? undefined : definitions[next.definition].visible);
+        if (fallback !== false) {
+          const {visible, ...cell} = next;
+          if (Object.keys(cell).length === 1) overrides.delete(id);
+          else overrides.set(id, cell);
+          continue;
+        }
+      }
       if (next !== entry) overrides.set(id, next);
     }
     return overrides.size ? {...common, cellOverrides: [...overrides.values()]} : common;

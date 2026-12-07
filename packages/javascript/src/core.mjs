@@ -645,11 +645,12 @@ function runtimeCore(admitted, projection, view, measureText, source) {
     get revision() { return revision; },
     get disposed() { return disposed; },
     get structure() { return queries; },
-    readStoredDocument() {
+    readStoredDocument(compactAppearance = false) {
       alive();
       if (snapshotSourceError) throw snapshotSourceError;
       if (!snapshotSource) throw new Error('SNAPSHOT_SOURCE_REQUIRED');
-      return writeViewerSnapshot(snapshotSource, view, admitted, bindings, lines, visibilityOverrides, colors, aliases);
+      return writeViewerSnapshot(snapshotSource, view, admitted, bindings, lines, visibilityOverrides, colors, aliases,
+        compactAppearance);
     },
     resolveColorToken(reference, path) { alive(); return resolveColorToken(colors, reference, path); },
     objects: Object.freeze({

@@ -41,6 +41,10 @@ changes apply to the active view and the other view keeps its authored appearanc
 The snapshot requires plain, finite JSON data for storage. The host chooses where
 to save the resulting document.
 
+When saving without compaction, revealing a cell in a hidden inline grid
+keeps the grid's inline elements and records hidden cells as visibility
+overrides.
+
 With `compactAppearance: true`, the snapshot compares inline, exact shared, and shared-with-overrides encodings
 across layout objects, grid presentations and cells, lines, and tree nodes and
 defaults. It derives shared values and differences from each presentation and
