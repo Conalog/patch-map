@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0-alpha.14](https://github.com/Conalog/patch-map/compare/js-v1.0.0-alpha.13...js-v1.0.0-alpha.14) (2026-12-07)
+
+
+### Added
+
+* export v1 snapshots from the Three.js viewer ([#291](https://github.com/Conalog/patch-map/issues/291)) ([4e195b8](https://github.com/Conalog/patch-map/commit/4e195b8954c898ab8bc1196f07c1a5f42d8d9c4d))
+
 ## [1.0.0-alpha.13](https://github.com/Conalog/patch-map/compare/js-v1.0.0-alpha.12...js-v1.0.0-alpha.13) (2026-12-03)
 
 
