@@ -71,7 +71,9 @@ function collectGroups(appearance, definitions) {
     expandedBytes += signature.bytes;
     if (expandedBytes > maxExpandedBytes) return;
     if (!groups.has(signature.composition)) groups.set(signature.composition, []);
-    groups.get(signature.composition).push({index, row, binding: presentation.binding, value, exact: signature.exact});
+    groups.get(signature.composition).push({
+      index, row, binding: presentation.binding, value, valueBytes: signature.bytes, exact: signature.exact,
+    });
   }
   return {groups, used};
 }
@@ -88,8 +90,8 @@ function referenceRow({binding}, name, override) {
   return {...binding, definition: name, ...(Object.keys(override).length ? {overrides: override} : {})};
 }
 
-function representationCost(rows, definitions) {
-  let cost = rows.reduce((total, row) => total + size(row), 0);
+function representationCost(rows, definitions, inlineCosts) {
+  let cost = rows.reduce((total, row) => total + (inlineCosts.get(row) ?? size(row)), 0);
   for (const [name, definition] of definitions) {
     cost += size(name) + size(definition) + 2;
   }
@@ -193,12 +195,27 @@ function chooseRepresentation(items, definitions, definitionKeys) {
     partitions.get(item.exact).push(item);
   }
 
-  const inline = items.map(inlineRow);
-  let bestCost = representationCost(items.map(item => item.row), existing);
+  const inlineCosts = new WeakMap();
+  const inline = items.map(item => {
+    const row = item.inline = inlineRow(item);
+    if (row === undefined) return;
+    if (item.value.kind === 'line') {
+      inlineCosts.set(row, size(row));
+    } else {
+      // Inline object values contain only elements. Inserting that property
+      // into the binding reuses its serialized bytes, minus the outer braces.
+      const bindingBytes = size(item.binding);
+      const bytes = bindingBytes + item.valueBytes - 2 + (bindingBytes > 2 ? 1 : 0);
+      inlineCosts.set(row, bytes);
+      if (item.row.elements === row.elements) inlineCosts.set(item.row, bytes);
+    }
+    return row;
+  });
+  let bestCost = representationCost(items.map(item => item.row), existing, inlineCosts);
   let best;
   const compare = (rows, entries) => {
     if (rows.includes(undefined)) return;
-    const cost = representationCost(rows, entries);
+    const cost = representationCost(rows, entries, inlineCosts);
     if (cost >= bestCost) return;
     bestCost = cost;
     best = {rows, entries, names};
@@ -218,8 +235,9 @@ function chooseRepresentation(items, definitions, definitionKeys) {
     const name = resolveName(first, reusable, definitions, definitionKeys);
     const rows = partition.map(item => referenceRow(item, name, {}));
     const entry = [name, first.value];
-    const inlines = partition.map(inlineRow);
-    if (!inlines.includes(undefined) && representationCost(rows, [entry]) >= representationCost(inlines, [])) continue;
+    const inlines = partition.map(item => item.inline);
+    if (!inlines.includes(undefined) &&
+        representationCost(rows, [entry], inlineCosts) >= representationCost(inlines, [], inlineCosts)) continue;
     available.delete(name);
     exactDefinitions.push(entry);
     partition.forEach(({index}, offset) => exactRows.set(index, rows[offset]));
@@ -249,10 +267,11 @@ function chooseRepresentation(items, definitions, definitionKeys) {
         const localNames = [...new Set(subgroup.map(item => item.row.definition).filter(id => reusable.has(id)))];
         const name = resolveName(sample, localNames, definitions, definitionKeys);
         const rows = sharedRows(subgroup, name, sample.value, cache);
-        const inlines = subgroup.map(inlineRow);
+        const inlines = subgroup.map(item => item.inline);
         const entry = [name, sample.value];
         if (rows.includes(undefined) ||
-            (!inlines.includes(undefined) && representationCost(rows, [entry]) >= representationCost(inlines, []))) continue;
+            (!inlines.includes(undefined) &&
+             representationCost(rows, [entry], inlineCosts) >= representationCost(inlines, [], inlineCosts))) continue;
         reusable.delete(name);
         entries.push(entry);
         subgroup.forEach(({index}, offset) => byIndex.set(index, rows[offset]));
