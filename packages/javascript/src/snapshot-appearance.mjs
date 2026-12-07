@@ -1,10 +1,66 @@
-import {createDefinitionOverride, overrideDefinition, requiresImageAsset, sameStoredAppearance, storedAppearanceKey} from './stored-appearance.mjs';
+import {createDefinitionOverride, overrideDefinition, requiresImageAsset, sameStoredAppearance} from './stored-appearance.mjs';
 
 const encoder = new TextEncoder();
 const byteBuffer = new Uint8Array(4096);
-function size(value) {
+function stringSize(value) {
   const json = JSON.stringify(value);
   return json.length * 3 <= byteBuffer.length ? encoder.encodeInto(json, byteBuffer).written : encoder.encode(json).length;
+}
+
+function createValueCache() {
+  const stringBytes = new Map();
+  const objectBytes = new WeakMap();
+  const scalarKeys = new Map();
+  const objectKeys = new WeakMap();
+  const shapes = new Map();
+  const negativeZero = Symbol();
+  let nextKey = 0;
+
+  function size(value) {
+    if (typeof value === 'string') {
+      let bytes = stringBytes.get(value);
+      if (bytes === undefined) stringBytes.set(value, bytes = stringSize(value));
+      return bytes;
+    }
+    if (value === null) return 4;
+    if (typeof value === 'boolean') return value ? 4 : 5;
+    if (typeof value === 'number') return String(value).length;
+    let bytes = objectBytes.get(value);
+    if (bytes !== undefined) return bytes;
+    if (Array.isArray(value)) {
+      bytes = 2 + Math.max(0, value.length - 1);
+      for (const child of value) bytes += size(child);
+    } else {
+      const keys = Object.keys(value);
+      bytes = 2 + Math.max(0, keys.length - 1);
+      for (const key of keys) bytes += size(value[key]) + size(key) + 1;
+    }
+    objectBytes.set(value, bytes);
+    return bytes;
+  }
+
+  function key(value) {
+    if (value === undefined) return;
+    if (value === null || typeof value !== 'object') {
+      const scalar = Object.is(value, -0) ? negativeZero : value;
+      if (!scalarKeys.has(scalar)) scalarKeys.set(scalar, ++nextKey);
+      return scalarKeys.get(scalar);
+    }
+    let id = objectKeys.get(value);
+    if (id !== undefined) return id;
+    // The input is normalized JSON. Intern child identities rather than their
+    // serialized payloads, keeping signatures exact and independent of key order.
+    const array = Array.isArray(value);
+    const keys = Object.keys(value);
+    if (!array) keys.sort();
+    const shape = (array ? 'a:' : 'o:') + keys.map(field =>
+      (array ? '' : key(field) + ':') + key(value[field])).join(',');
+    id = shapes.get(shape);
+    if (id === undefined) shapes.set(shape, id = ++nextKey);
+    objectKeys.set(value, id);
+    return id;
+  }
+  return {size, key};
 }
 
 function* authoredBindings({layoutView, treeView}) {
@@ -32,7 +88,7 @@ function readBinding(row, definitions) {
   return {binding: fields, base};
 }
 
-function collectGroups(appearance, definitions) {
+function collectGroups(appearance, definitions, values) {
   const groups = new Map();
   const signatures = new WeakMap();
   const variants = new WeakMap();
@@ -50,15 +106,15 @@ function collectGroups(appearance, definitions) {
       const base = presentation.base;
       let byOverride = variants.get(base);
       if (!byOverride) variants.set(base, byOverride = new Map());
-      const key = storedAppearanceKey(overrides);
+      const key = values.key(overrides);
       value = byOverride.get(key);
       if (!value) byOverride.set(key, value = overrideDefinition(base, overrides));
     }
     let signature = signatures.get(value);
     if (!signature) {
       // Kind and ordered element identities are the parts stored overrides cannot change.
-      signature = {bytes: size(value), composition: storedAppearanceKey([value.kind ?? null,
-        value.elements?.map(({id, kind}) => [id, kind]) ?? null]), exact: storedAppearanceKey(value)};
+      signature = {bytes: values.size(value), composition: values.key([value.kind ?? null,
+        value.elements?.map(({id, kind}) => [id, kind]) ?? null]), exact: values.key(value)};
       signatures.set(value, signature);
     }
     if (!groups.has(signature.composition)) groups.set(signature.composition, []);
@@ -81,23 +137,17 @@ function referenceRow({binding}, name, override) {
   return {...binding, definition: name, ...(Object.keys(override).length ? {overrides: override} : {})};
 }
 
-function representationCost(rows, definitions, inlineCosts) {
-  let cost = rows.reduce((total, row) => total + (inlineCosts.get(row) ?? size(row)), 0);
+function representationCost(rows, definitions, inlineCosts, values) {
+  let cost = rows.reduce((total, row) => total + (inlineCosts.get(row) ?? values.size(row)), 0);
   for (const [name, definition] of definitions) {
-    cost += size(name) + size(definition) + 2;
+    cost += values.size(name) + values.size(definition) + 2;
   }
   return cost;
 }
 
-function resolveName(item, names, definitions, definitionKeys) {
+function resolveName(item, names, definitions, values) {
   for (const name of names) {
-    const definition = definitions[name];
-    let key = definitionKeys.get(definition);
-    if (key === undefined) {
-      key = storedAppearanceKey(definition);
-      definitionKeys.set(definition, key);
-    }
-    if (key === item.exact) return name;
+    if (values.key(definitions[name]) === item.exact) return name;
   }
   if (names.length) return names[0];
   const base = 'd' + item.index;
@@ -121,7 +171,7 @@ function sharedFields(left, right) {
   return result;
 }
 
-function repeatedVariation(partitions, items, common) {
+function repeatedVariation(partitions, items, common, values) {
   const fields = new Map();
   for (const partition of partitions.values()) {
     const {elements, ...fieldsAtDefinition} = partition[0].value;
@@ -132,7 +182,7 @@ function repeatedVariation(partitions, items, common) {
         const path = index + ':' + key;
         let counts = fields.get(path);
         if (!counts) fields.set(path, counts = new Map());
-        const signature = storedAppearanceKey(value);
+        const signature = values.key(value);
         counts.set(signature, (counts.get(signature) ?? 0) + partition.length);
       }
     }
@@ -157,17 +207,17 @@ function repeatedVariation(partitions, items, common) {
   const subgroups = new Map();
   for (const item of items) {
     const slot = index === 0 ? item.value : item.value.elements[index - 1];
-    const signature = storedAppearanceKey(slot[key]);
+    const signature = values.key(slot[key]);
     if (!subgroups.has(signature)) subgroups.set(signature, []);
     subgroups.get(signature).push(item);
   }
   return subgroups;
 }
 
-function sharedRows(items, name, base, cache) {
+function sharedRows(items, name, base, cache, values) {
   let overrides = cache.get(base);
   if (!overrides) {
-    overrides = new Map([[storedAppearanceKey(base), {}]]);
+    overrides = new Map([[values.key(base), {}]]);
     cache.set(base, overrides);
   }
   return items.map(item => {
@@ -177,7 +227,7 @@ function sharedRows(items, name, base, cache) {
   });
 }
 
-function chooseRepresentation(items, definitions, definitionKeys) {
+function chooseRepresentation(items, definitions, values) {
   const names = [...new Set(items.map(({row}) => row.definition).filter(name => name !== undefined))];
   const existing = names.map(name => [name, definitions[name]]);
   const partitions = new Map();
@@ -191,22 +241,22 @@ function chooseRepresentation(items, definitions, definitionKeys) {
     const row = item.inline = inlineRow(item);
     if (row === undefined) return;
     if (item.value.kind === 'line') {
-      inlineCosts.set(row, size(row));
+      inlineCosts.set(row, values.size(row));
     } else {
       // Inline object values contain only elements. Inserting that property
       // into the binding reuses its serialized bytes, minus the outer braces.
-      const bindingBytes = size(item.binding);
+      const bindingBytes = values.size(item.binding);
       const bytes = bindingBytes + item.valueBytes - 2 + (bindingBytes > 2 ? 1 : 0);
       inlineCosts.set(row, bytes);
       if (item.row.elements === row.elements) inlineCosts.set(item.row, bytes);
     }
     return row;
   });
-  let bestCost = representationCost(items.map(item => item.row), existing, inlineCosts);
+  let bestCost = representationCost(items.map(item => item.row), existing, inlineCosts, values);
   let best;
   const compare = (rows, entries) => {
     if (rows.includes(undefined)) return;
-    const cost = representationCost(rows, entries, inlineCosts);
+    const cost = representationCost(rows, entries, inlineCosts, values);
     if (cost >= bestCost) return;
     bestCost = cost;
     best = {rows, entries, names};
@@ -223,12 +273,12 @@ function chooseRepresentation(items, definitions, definitionKeys) {
     if (partition.length < 2) continue;
     const [first] = partition;
     const reusable = [...new Set(partition.map(item => item.row.definition).filter(name => available.has(name)))];
-    const name = resolveName(first, reusable, definitions, definitionKeys);
+    const name = resolveName(first, reusable, definitions, values);
     const rows = partition.map(item => referenceRow(item, name, {}));
     const entry = [name, first.value];
     const inlines = partition.map(item => item.inline);
     if (!inlines.includes(undefined) &&
-        representationCost(rows, [entry], inlineCosts) >= representationCost(inlines, [], inlineCosts)) continue;
+        representationCost(rows, [entry], inlineCosts, values) >= representationCost(inlines, [], inlineCosts, values)) continue;
     available.delete(name);
     exactDefinitions.push(entry);
     partition.forEach(({index}, offset) => exactRows.set(index, rows[offset]));
@@ -236,18 +286,18 @@ function chooseRepresentation(items, definitions, definitionKeys) {
   if (exactDefinitions.length) compare(items.map(({index}, offset) => exactRows.get(index) ?? inline[offset]), exactDefinitions);
 
   const [first] = mostRepeated;
-  const name = resolveName(first, names, definitions, definitionKeys);
+  const name = resolveName(first, names, definitions, values);
   if (partitions.size === 1) {
     compare(items.map(item => referenceRow(item, name, {})), [[name, first.value]]);
   } else {
     const variants = [...partitions.values()].map(([item]) => item.value);
     const common = variants.reduce(sharedFields);
     const cache = new WeakMap();
-    const representative = sharedRows(items, name, first.value, cache);
-    if (representative.includes(undefined)) compare(sharedRows(items, name, common, cache), [[name, common]]);
+    const representative = sharedRows(items, name, first.value, cache, values);
+    if (representative.includes(undefined)) compare(sharedRows(items, name, common, cache, values), [[name, common]]);
     else compare(representative, [[name, first.value]]);
 
-    const subgroups = repeatedVariation(partitions, items, common);
+    const subgroups = repeatedVariation(partitions, items, common, values);
     if (subgroups) {
       const byIndex = new Map();
       const entries = [];
@@ -256,13 +306,13 @@ function chooseRepresentation(items, definitions, definitionKeys) {
         if (subgroup.length < 2) continue;
         const [sample] = subgroup;
         const localNames = [...new Set(subgroup.map(item => item.row.definition).filter(id => reusable.has(id)))];
-        const name = resolveName(sample, localNames, definitions, definitionKeys);
-        const rows = sharedRows(subgroup, name, sample.value, cache);
+        const name = resolveName(sample, localNames, definitions, values);
+        const rows = sharedRows(subgroup, name, sample.value, cache, values);
         const inlines = subgroup.map(item => item.inline);
         const entry = [name, sample.value];
         if (rows.includes(undefined) ||
             (!inlines.includes(undefined) &&
-             representationCost(rows, [entry], inlineCosts) >= representationCost(inlines, [], inlineCosts))) continue;
+             representationCost(rows, [entry], inlineCosts, values) >= representationCost(inlines, [], inlineCosts, values))) continue;
         reusable.delete(name);
         entries.push(entry);
         subgroup.forEach(({index}, offset) => byIndex.set(index, rows[offset]));
@@ -292,12 +342,12 @@ function copyBindings(appearance) {
 function compactOnce(document) {
   const appearance = copyBindings(document.appearance);
   const definitions = {...appearance.definitions};
-  const {groups, used} = collectGroups(appearance, definitions);
-  const definitionKeys = new WeakMap();
+  const values = createValueCache();
+  const {groups, used} = collectGroups(appearance, definitions, values);
   let changed = false;
   for (const items of groups.values()) {
     if (items.length === 1 && items[0].row.definition === undefined) continue;
-    const selected = chooseRepresentation(items, definitions, definitionKeys);
+    const selected = chooseRepresentation(items, definitions, values);
     if (!selected) continue;
     changed = true;
     const chosenNames = new Set(selected.entries.map(([name]) => name));
@@ -327,11 +377,13 @@ function compactOnce(document) {
 
 export function compactSnapshotAppearance(document) {
   let current = document;
-  let currentSize = size(document);
+  let currentSize = createValueCache().size(document);
   for (;;) {
     const candidate = compactOnce(current);
     if (candidate === current) return current;
-    const candidateSize = size(candidate);
+    // compactOnce rewrites binding objects after comparing them. Measure the
+    // resulting document with fresh object identities in the byte cache.
+    const candidateSize = createValueCache().size(candidate);
     if (candidateSize >= currentSize) return current;
     current = candidate;
     currentSize = candidateSize;
