@@ -2,6 +2,7 @@ import {convertBlueprint} from '@conalog/patch-map/convert';
 import type {BlueprintInput, ConvertedDocument} from '@conalog/patch-map/convert';
 import {createStructure} from '@conalog/patch-map/headless';
 import type {StructureDocument} from '@conalog/patch-map/headless';
+import {createEditor} from '@conalog/patch-map/editor';
 
 const blueprint = {data: {children: [
   {id: 'roof', label:'Array', type: 'grid', cells: [[1, 0, 1]], item: {size: 20, components: [
@@ -73,3 +74,11 @@ const imageTemplate: ConvertedDocument = {
   ]}},
 };
 if(createStructure(imageTemplate).get('device')?.kind!=='object')throw Error('Shared image template type missing');
+
+const editor = createEditor(converted);
+if (!editor.transaction([{type: 'move', id: 'inv', x: 80, y: 50},
+    {type: 'set-string-members', id: 'wire', memberIds: ['roof.0.0']}]) ||
+    createStructure(editor.exportDocument()).get('wire') !== undefined || !editor.undo() ||
+    createStructure(editor.exportDocument()).get('wire')?.kind !== 'connection' || !editor.redo()) {
+  throw new Error('Unexpected edit and history behavior from installed editor');
+}

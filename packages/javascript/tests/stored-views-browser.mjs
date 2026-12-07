@@ -136,7 +136,73 @@ async function verifyLayoutGestures() {
   }
 }
 
+async function verifyEditorRoundTrip() {
+  const page = await browser.newPage({viewport: {width: 260, height: 150}});
+  try {
+    await page.goto(new URL('/tests/fixtures/browser.html', origin).href);
+    const frames = await page.evaluate(async backend => {
+      const {createEditor} = await import('/src/editor.mjs');
+      const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
+      const host = document.getElementById('map');
+      host.style.cssText = 'position:fixed;left:0;top:0;width:260px;height:150px';
+      const equipment = ['inverter', 'panel-1', 'panel-2'];
+      const editor = createEditor({
+        structure: [
+          ...equipment.map((id, index) => ({kind: 'object', id,
+            placement: {x: 27 + index * 100, y: 57}, bounds: {width: 6, height: 6}})),
+          {id: 'string', kind: 'connection', attributes: {display: 'string'}, links: [
+            {source: 'inverter', target: 'panel-1'}, {source: 'panel-1', target: 'panel-2'},
+          ]},
+        ],
+        appearance: {layoutView: {scene: [
+          ...equipment.map(ref => ({ref, elements: [{id: 'body', kind: 'rect', fill: '#000000'}]})),
+          {ref: 'string', kind: 'line', width: 8, color: '#ff0000'},
+        ]}},
+      });
+      const sample = document.createElement('canvas');
+      sample.width = 260;
+      sample.height = 150;
+      const pixels = sample.getContext('2d', {willReadFrequently: true});
+      async function reopen() {
+        const document = JSON.parse(JSON.stringify(editor.exportDocument()));
+        const viewer = createDiagnosticViewer(host, {...document, backend, capture: true, pixelRatio: 1,
+          initialCamera: {pan: {x: 0, y: 0}, zoom: 1}});
+        try {
+          await viewer.ready;
+          pixels.drawImage(viewer.diagnostics.frameCanvas, 0, 0);
+          return [[80, 60], [80, 90], [180, 60]].map(([x, y]) => [...pixels.getImageData(x, y, 1, 1).data]);
+        } finally {
+          viewer.dispose();
+        }
+      }
+      const initial = await reopen();
+      editor.transaction([{type: 'move', id: 'inverter', x: 27, y: 117}]);
+      const moved = await reopen();
+      editor.transaction([{type: 'set-string-members', id: 'string', memberIds: ['panel-1', 'panel-2']}]);
+      const shortened = await reopen();
+      editor.transaction([{type: 'set-string-members', id: 'string', memberIds: ['panel-1']}]);
+      const removed = await reopen();
+      editor.undo();
+      const undone = await reopen();
+      editor.redo();
+      const redone = await reopen();
+      return {initial, moved, shortened, removed, undone, redone};
+    }, backend);
+    const red = [255, 0, 0, 255];
+    const clear = [237, 241, 247, 255];
+    assert.deepEqual(frames.initial, [red, clear, red]);
+    assert.deepEqual(frames.moved, [clear, red, red]);
+    assert.deepEqual(frames.shortened, [clear, clear, red]);
+    assert.deepEqual(frames.removed, [clear, clear, clear]);
+    assert.deepEqual(frames.undone, frames.shortened);
+    assert.deepEqual(frames.redone, frames.removed);
+  } finally {
+    await page.close();
+  }
+}
+
 try {
+  await verifyEditorRoundTrip();
   await verifyLayoutGestures();
   for (const specimen of cases) for (const view of ['layoutView','treeView']) {
     const page = await browser.newPage({viewport:{width:600,height:400}, deviceScaleFactor:1});

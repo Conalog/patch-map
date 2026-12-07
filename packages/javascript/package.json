@@ -22,6 +22,10 @@
       "types": "./types/headless.d.mts",
       "default": "./src/headless.mjs"
     },
+    "./editor": {
+      "types": "./types/editor.d.mts",
+      "default": "./src/editor.mjs"
+    },
     "./diagnostics": "./src/diagnostics.mjs"
   },
   "scripts": {

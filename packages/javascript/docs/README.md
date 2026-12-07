@@ -20,6 +20,40 @@ be used in a Node project without DOM types. The converter validates legacy data
 at runtime. Use `BlueprintInput` when authoring legacy fixtures in TypeScript.
 `/diagnostics` remains an untyped entry for local instrumentation.
 
+## Edit a v1 document
+
+Use `createEditor` from `@conalog/patch-map/editor` to edit an authored v1
+document in Node or in the browser. Create the editor from the stored document.
+Its history and exports contain the editing session's accepted changes.
+
+```js
+import {createEditor} from '@conalog/patch-map/editor';
+
+const editor = createEditor(drawing);
+editor.transaction([{type: 'move', id: 'inverter-1', x: 200, y: 80}]);
+editor.transaction([{type: 'set-string-members', id: 'string-1', memberIds: ['roof.0.0']}]);
+editor.undo(); // Restore the string and its original links.
+editor.redo();
+const payload = JSON.stringify(editor.exportDocument());
+```
+
+- `move` sets the absolute `x` and `y` of a placed `object`. Its angle, bounds
+  and ID are preserved. Link endpoints follow the resulting geometry when the
+  viewer opens the edited document.
+- `set-string-members` replaces the path of an existing `connection` whose
+  `attributes.display` is `string`. Supply distinct endpoint IDs in path order.
+  Each endpoint must be a stored object or generated grid cell. With zero or
+  one member, the transaction removes the string and its hierarchy and view
+  references. The member objects and other connections remain in the document.
+- A transaction applies its operations in order and creates one undo entry.
+  Invalid operations throw before the document or history changes. An unchanged
+  transaction returns `false` and preserves redo. The editor retains up to 50
+  undo entries. Undo and redo return whether they changed the document.
+- `exportDocument()` returns a detached plain v1 document. Pass it to
+  `createViewer` to display the edited layout or tree using the drawing
+  replacement flow below. Runtime updates made to a viewer stay in that
+  viewer. The host owns editing permissions, draft interactions, and storage.
+
 ## Snapshot an edited document
 
 Call `viewer.snapshot()` after applying edits through `viewer.objects`. It returns
@@ -775,7 +809,8 @@ do not request an extra draw.
 
 ## SDK scope
 
-The SDK supports viewing, selection, object updates, and document snapshots.
+The SDK supports viewing, selection, object updates, document snapshots, and
+authored edits to placement and string membership.
 The host owns persistence and map replacement. To
 swap drawings, open a viewer for the new document, wait for its `ready`,
 then show the new view and dispose the previous one. Store and restore
