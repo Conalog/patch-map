@@ -128,6 +128,35 @@ async function verifyInlineGridSnapshot(host: HTMLElement) {
   }
 }
 
+async function verifyIframeSnapshot(host: HTMLElement) {
+  const source: StoredDocument = {
+    structure: [{kind: 'object', id: 'iframe-object', placement: {x: 0, y: 0}, bounds: {width: 20, height: 20}}],
+    appearance: {layoutView: {scene: [{ref: 'iframe-object', elements: [{kind: 'rect', id: 'body', fill: '#123456'}]}]}},
+    metadata: {labels: ['roof', {name: 'east'}]},
+  };
+  const frame = window.document.createElement('iframe');
+  frame.hidden = true;
+  window.document.body.append(frame);
+  try {
+    const realm = frame.contentWindow as (Window & typeof globalThis) | null;
+    if (!realm) throw new Error('Missing iframe realm');
+    const input = realm.JSON.parse(JSON.stringify(source)) as StoredDocument;
+    const viewer = createViewer(host, {...input, backend: 'webgl2'});
+    try {
+      await viewer.ready;
+      for (const compactAppearance of [false, true]) {
+        if (documentValue(viewer.snapshot({compactAppearance})) !== documentValue(source)) {
+          throw new Error('Snapshot changed a document parsed in an iframe');
+        }
+      }
+    } finally {
+      viewer.dispose();
+    }
+  } finally {
+    frame.remove();
+  }
+}
+
 async function run() {
   const host = window.document.querySelector<HTMLElement>('#map');
   if (!host) throw new Error('Missing host');
@@ -232,6 +261,7 @@ async function run() {
   if (host.querySelector('canvas')) throw new Error('Disposal left the canvas attached');
   await verifySnapshotRoundTrip(host);
   await verifyInlineGridSnapshot(host);
+  await verifyIframeSnapshot(host);
   host.dataset.result = 'passed';
 }
 

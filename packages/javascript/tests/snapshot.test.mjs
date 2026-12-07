@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import {runInNewContext} from 'node:vm';
 import {snapshotDocument} from '../src/snapshot.mjs';
 import {createDocumentCore} from '../src/core.mjs';
 import {createDefinitionOverride, overrideDefinition} from '../src/stored-appearance.mjs';
@@ -46,6 +47,32 @@ test('snapshots reject values that cannot be stored as plain JSON', () => {
   for (const invalid of [undefined, Infinity, NaN, 1n, new Date(), new Map(), new Array(1), cyclic]) {
     input.metadata = {invalid};
     assert.throws(() => snapshotDocument(input), /INVALID_SNAPSHOT_JSON/);
+  }
+});
+
+test('mounted snapshots accept arrays and records parsed in another realm', () => {
+  const input = {...storedDocument(), metadata: {labels: ['roof', {name: 'east'}]}};
+  const foreign = runInNewContext('JSON.parse(source)', {source: JSON.stringify(input)});
+  const core = createDocumentCore(foreign, 'layoutView', undefined, undefined, true);
+  try {
+    const [plain, compressed] = snapshots(core);
+    assert.deepEqual(plain, input);
+    assert.deepEqual(compressed, compact(input));
+  } finally {
+    core.dispose();
+  }
+});
+
+test('opening a document does not make non-JSON metadata safe to snapshot', () => {
+  const invalid = runInNewContext('[new Date(), undefined, new (class Record {})(), new (class List extends Array {})(1, 2)]');
+  for (const value of invalid) {
+    const core = createDocumentCore({...storedDocument(), metadata: {value}}, 'layoutView', undefined, undefined, true);
+    try {
+      assert.ok(core.objects.get('inv'));
+      assert.throws(() => core.readStoredDocument(), /INVALID_SNAPSHOT_JSON/);
+    } finally {
+      core.dispose();
+    }
   }
 });
 
