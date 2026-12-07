@@ -21,11 +21,25 @@ function isJSONPrototype(prototype, array, foreignPrototypes) {
   return true;
 }
 
-export function cloneSnapshotJSON(input, {forExport = false, normalization} = {}) {
-  return copy(input, new Map(), new WeakMap(), forExport, 'document', normalization);
+function appearanceChildScope(scope, key) {
+  switch (scope) {
+    case 'document': return key === 'appearance' ? 'appearance' : undefined;
+    case 'appearance': return key === 'layoutView' || key === 'treeView' ? key : undefined;
+    case 'layoutView': return key === 'scene' ? 'bindings' : undefined;
+    case 'treeView':
+      if (key === 'defaultNode') return 'binding';
+      return key === 'nodes' ? 'bindings' : undefined;
+    case 'binding':
+      if (key === 'overrides') return 'override';
+      return key === 'children' || key === 'cellOverrides' ? 'bindings' : undefined;
+  }
 }
 
-function copy(value, seen, foreignPrototypes, forExport, scope, normalization) {
+export function cloneSnapshotJSON(input, {forExport = false, undefinedOverrides} = {}) {
+  return copy(input, new Map(), new WeakMap(), forExport, 'document', undefinedOverrides);
+}
+
+function copy(value, seen, foreignPrototypes, forExport, scope, undefinedOverrides) {
   if (value === null || typeof value === 'boolean' || typeof value === 'string') return value;
   if (Number.isFinite(value)) return forExport && value === 0 ? 0 : value;
   if (typeof value !== 'object') invalidJSON();
@@ -45,7 +59,8 @@ function copy(value, seen, foreignPrototypes, forExport, scope, normalization) {
   const count = array ? keys.length - 1 : keys.length;
   if (array && count !== value.length) invalidJSON();
   const result = array ? new Array(count) : {};
-  const childScope = scope === 'metadata' || scope === 'metadata-value' ? 'metadata-value' : undefined;
+  const childScope = scope === 'metadata' || scope === 'metadata-value' ? 'metadata-value' :
+    scope === 'override' ? 'override' : scope === 'bindings' && array ? 'binding' : undefined;
   for (let index = 0; index < count; index++) {
     const key = keys[index];
     if (array && key !== String(index)) invalidJSON();
@@ -53,15 +68,20 @@ function copy(value, seen, foreignPrototypes, forExport, scope, normalization) {
     if (typeof key !== 'string' || !field?.enumerable || !Object.hasOwn(field, 'value')) invalidJSON();
     let child;
     if (!array && field.value === undefined) {
-      if (forExport && (!normalization || childScope === 'metadata-value')) continue;
-      // A stored override can remove a value before undefined is omitted.
-      if (normalization) normalization.needed = true;
+      if (forExport) {
+        if (scope !== 'override' || !undefinedOverrides) continue;
+        // Resolve what this override clears before omitting the cloned field.
+        undefinedOverrides.push([result, key]);
+      }
     } else {
       // Metadata can normalize dates, so its copies cannot be reused by other
       // fields that reference the same input objects.
-      child = scope === 'document' && key === 'metadata'
-        ? copy(field.value, new Map(), foreignPrototypes, forExport, 'metadata', normalization)
-        : copy(field.value, seen, foreignPrototypes, forExport, childScope, normalization);
+      if (scope === 'document' && key === 'metadata') {
+        child = copy(field.value, new Map(), foreignPrototypes, forExport, 'metadata', undefinedOverrides);
+      } else {
+        const nextScope = childScope ?? (scope && undefinedOverrides ? appearanceChildScope(scope, key) : undefined);
+        child = copy(field.value, seen, foreignPrototypes, forExport, nextScope, undefinedOverrides);
+      }
     }
     if (key === '__proto__') {
       Object.defineProperty(result, key, {value: child, enumerable: true, configurable: true, writable: true});

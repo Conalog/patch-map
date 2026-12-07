@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {runInNewContext} from 'node:vm';
 import {snapshotDocument} from '../src/snapshot.mjs';
+import {cloneSnapshotJSON} from '../src/snapshot-json.mjs';
 import {createDocumentCore} from '../src/core.mjs';
 import {createDefinitionOverride, overrideDefinition} from '../src/stored-appearance.mjs';
 
@@ -100,6 +101,35 @@ test('mounted snapshots omit undefined properties and serialize metadata dates',
     assert.ok(input.metadata.createdAt instanceof Date);
   } finally {
     core.dispose();
+  }
+});
+
+test('snapshot cloning defers undefined only in stored binding overrides', () => {
+  const binding = {overrides: {elements: [{id: 'body', fill: undefined}]}};
+  const source = {
+    structure: [{attributes: {optional: undefined, overrides: {color: undefined}}}],
+    appearance: {
+      assets: {icon: {source: '/icon.svg', note: undefined}},
+      definitions: {style: {elements: [{id: 'body', fill: undefined}]}},
+      layoutView: {scene: [binding, {children: [binding], cellOverrides: [binding]}]},
+      treeView: {defaultNode: binding, nodes: [binding]},
+    },
+    metadata: {note: undefined},
+  };
+  const undefinedOverrides = [];
+  const result = cloneSnapshotJSON(source, {forExport: true, undefinedOverrides});
+  const {assets, definitions, layoutView, treeView} = result.appearance;
+  const [row, grid] = layoutView.scene;
+  const bindings = [row, grid.children[0], grid.cellOverrides[0], treeView.defaultNode, treeView.nodes[0]];
+
+  assert.deepEqual(result.structure[0].attributes, {overrides: {}});
+  assert.deepEqual(result.metadata, {});
+  assert.deepEqual(assets.icon, {source: '/icon.svg'});
+  assert.deepEqual(definitions.style.elements, [{id: 'body'}]);
+  assert.equal(undefinedOverrides.length, bindings.length);
+  for (const [index, [record, key]] of undefinedOverrides.entries()) {
+    assert.equal(record, bindings[index].overrides.elements[0]);
+    assert.equal(key, 'fill');
   }
 });
 

@@ -10,11 +10,11 @@ function validateStoredDocument(document) {
 }
 
 export function snapshotDocument(document, {compactAppearance = false} = {}) {
-  const normalization = {needed: false};
-  let snapshot = cloneSnapshotJSON(document, {forExport: true, normalization});
-  if (normalization.needed) {
+  const undefinedOverrides = [];
+  const snapshot = cloneSnapshotJSON(document, {forExport: true, undefinedOverrides});
+  if (undefinedOverrides.length) {
     preserveUndefinedOverrides(snapshot);
-    snapshot = cloneSnapshotJSON(snapshot, {forExport: true});
+    for (const [record, field] of undefinedOverrides) delete record[field];
   }
   validateStoredDocument(snapshot);
   if (compactAppearance !== true) return snapshot;
