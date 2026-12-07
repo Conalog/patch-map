@@ -54,9 +54,9 @@ presentation keep their inheritance. Updates remain local to each object.
 const snapshot = viewer.snapshot({compactAppearance: true});
 ```
 
-Compaction runs only on export. It skips oversized input and limits work on
-repeated definitions and candidate passes. If no smaller valid stable document
-is found within those limits, the original encoding is returned.
+Compaction runs only on export. If the limited candidate passes do not reach
+a smaller, valid encoding that is stable on re-export, the original encoding
+is returned.
 
 ## Open a stored document
 

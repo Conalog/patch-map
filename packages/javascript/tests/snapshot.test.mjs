@@ -286,7 +286,7 @@ test('the grid base, explicit cells and tree defaults participate with inherited
   assert.deepEqual(compact(result), result);
 });
 
-test('large expanded storage definitions return the already validated original encoding', () => {
+test('large shared definitions still compact when fully expanded appearances are large', () => {
   const input = textDocument(34);
   const {appearance} = input;
   appearance.definitions = {large: {elements: [
@@ -296,7 +296,11 @@ test('large expanded storage definitions return the already validated original e
     delete row.elements;
     row.definition = 'large';
   }
-  assert.deepEqual(compact(input), input);
+  const result = compact(input);
+  assert.deepEqual(result.appearance.definitions, {large: appearance.definitions.large});
+  assert.deepEqual(result.appearance.layoutView.scene, appearance.layoutView.scene);
+  assert.ok(bytes(result) < bytes(input));
+  assert.deepEqual(compact(result), result);
 });
 
 test('a mounted layout snapshots the latest accepted edits and retains inactive tree and palette data', () => {

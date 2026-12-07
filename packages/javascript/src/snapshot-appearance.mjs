@@ -2,9 +2,6 @@ import {createDefinitionOverride, overrideDefinition, requiresImageAsset, sameSt
 
 const encoder = new TextEncoder();
 const byteBuffer = new Uint8Array(4096);
-const maxBindings = 25_000;
-const maxDocumentBytes = 16 * 1024 * 1024;
-const maxExpandedBytes = 32 * 1024 * 1024;
 const maxPasses = 4;
 function size(value) {
   const json = JSON.stringify(value);
@@ -21,14 +18,6 @@ function* authoredBindings({layoutView, treeView}) {
     yield treeView.defaultNode;
     yield* treeView.nodes ?? [];
   }
-}
-
-function exceedsBindingLimit(appearance) {
-  let count = 0;
-  for (const _ of authoredBindings(appearance)) {
-    if (++count > maxBindings) return true;
-  }
-  return false;
 }
 
 function readBinding(row, definitions) {
@@ -50,7 +39,6 @@ function collectGroups(appearance, definitions) {
   const variants = new WeakMap();
   const used = new Set();
   let index = 0;
-  let expandedBytes = 0;
   for (const row of authoredBindings(appearance)) {
     index++;
     const {definition, overrides} = row;
@@ -69,15 +57,11 @@ function collectGroups(appearance, definitions) {
     }
     let signature = signatures.get(value);
     if (!signature) {
-      const bytes = size(value);
-      if (expandedBytes + bytes > maxExpandedBytes) return;
       // Kind and ordered element identities are the parts stored overrides cannot change.
-      signature = {bytes, composition: storedAppearanceKey([value.kind ?? null,
+      signature = {bytes: size(value), composition: storedAppearanceKey([value.kind ?? null,
         value.elements?.map(({id, kind}) => [id, kind]) ?? null]), exact: storedAppearanceKey(value)};
       signatures.set(value, signature);
     }
-    expandedBytes += signature.bytes;
-    if (expandedBytes > maxExpandedBytes) return;
     if (!groups.has(signature.composition)) groups.set(signature.composition, []);
     groups.get(signature.composition).push({
       index, row, binding: presentation.binding, value, valueBytes: signature.bytes, exact: signature.exact,
@@ -309,9 +293,7 @@ function copyBindings(appearance) {
 function compactOnce(document) {
   const appearance = copyBindings(document.appearance);
   const definitions = {...appearance.definitions};
-  const collected = collectGroups(appearance, definitions);
-  if (!collected) return document;
-  const {groups, used} = collected;
+  const {groups, used} = collectGroups(appearance, definitions);
   const definitionKeys = new WeakMap();
   let changed = false;
   for (const items of groups.values()) {
@@ -345,11 +327,8 @@ function compactOnce(document) {
 }
 
 export function compactSnapshotAppearance(document) {
-  // Re-encoding preserves the number of bindings across passes.
-  if (exceedsBindingLimit(document.appearance)) return document;
   let current = document;
   let currentSize = size(document);
-  if (currentSize > maxDocumentBytes) return document;
   for (let pass = 0; pass <= maxPasses; pass++) {
     const candidate = compactOnce(current);
     if (candidate === current) return current;
