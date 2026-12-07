@@ -2,7 +2,6 @@ import {createDefinitionOverride, overrideDefinition, requiresImageAsset, sameSt
 
 const encoder = new TextEncoder();
 const byteBuffer = new Uint8Array(4096);
-const maxPasses = 4;
 function size(value) {
   const json = JSON.stringify(value);
   return json.length * 3 <= byteBuffer.length ? encoder.encodeInto(json, byteBuffer).written : encoder.encode(json).length;
@@ -329,14 +328,12 @@ function compactOnce(document) {
 export function compactSnapshotAppearance(document) {
   let current = document;
   let currentSize = size(document);
-  for (let pass = 0; pass <= maxPasses; pass++) {
+  for (;;) {
     const candidate = compactOnce(current);
     if (candidate === current) return current;
     const candidateSize = size(candidate);
     if (candidateSize >= currentSize) return current;
-    if (pass === maxPasses) return document;
     current = candidate;
     currentSize = candidateSize;
   }
-  return document;
 }
