@@ -22,24 +22,29 @@ at runtime. Use `BlueprintInput` when authoring legacy fixtures in TypeScript.
 
 ## Edit a v1 document
 
-Use `createEditor` from `@conalog/patch-map` to edit an authored v1 document.
-Create the editor from the stored document.
-Its history and exports contain the editing session's accepted changes.
+Create an editor from an authored v1 document and open the layout once with
+`createViewer(host, {editor})`. Drag an interactive placed object to move it.
+Its connected lines follow the drag on the same canvas. Release commits one
+undo step. Cancelling restores the original position. Dragging empty space
+pans, and the existing box and paint modes remain available.
 
 ```js
-import {createEditor} from '@conalog/patch-map';
+import {createEditor, createViewer} from '@conalog/patch-map';
 
 const editor = createEditor(drawing);
-editor.transaction([{type: 'move', id: 'inverter-1', x: 200, y: 80}]);
+const viewer = createViewer(host, {editor});
+await viewer.ready;
+
+// The host supplies controls for the selected string and its panel IDs.
 editor.transaction([{type: 'set-string-members', id: 'string-1', memberIds: ['roof.0.0']}]);
-editor.undo(); // Restore the string and its original links.
+editor.undo(); // Restore the string and its original links on the same canvas.
 editor.redo();
 const payload = JSON.stringify(editor.exportDocument());
 ```
 
 - `move` sets the absolute `x` and `y` of a placed `object`. Its angle, bounds
-  and ID are preserved. Link endpoints follow the resulting geometry when the
-  viewer opens the edited document.
+  and ID are preserved. Link endpoints follow the resulting geometry in
+  attached layout viewers.
 - `set-string-members` replaces the path of an existing `connection` whose
   `attributes.display` is `string`. Supply distinct endpoint IDs in path order.
   Each endpoint must be a stored object or generated grid cell. With zero or
@@ -49,10 +54,12 @@ const payload = JSON.stringify(editor.exportDocument());
   Invalid operations throw before the document or history changes. An unchanged
   transaction returns `false` and preserves redo. The editor retains up to 50
   undo entries. Undo and redo return whether they changed the document.
-- `exportDocument()` returns a detached plain v1 document. Pass it to
-  `createViewer` to display the edited layout or tree using the drawing
-  replacement flow below. Runtime updates made to a viewer stay in that
-  viewer. The host owns editing permissions, draft interactions, and storage.
+  `editor.onChange(listener)` reports the accepted revision and `canUndo` and
+  `canRedo` after a transaction, undo, or redo. It returns an unsubscribe function.
+- `exportDocument()` returns a detached v1 document for the host to save.
+  Runtime values and positions previewed during a drag stay in the viewer.
+  The host owns editing permissions, string controls, and storage. Open an
+  exported document in an ordinary viewer to display the current tree.
 
 ## Snapshot an edited document
 

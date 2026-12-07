@@ -94,16 +94,16 @@ async function verifySnapshotRoundTrip(host: HTMLElement) {
 
 async function verifyEditor(host: HTMLElement) {
   const editor = createEditor(document);
-  const move: EditorOperation = {type: 'move', id: 'panel', x: 24, y: 12};
-  if (!editor.transaction([move]) || !editor.undo() || !editor.redo()) {
-    throw new Error('Unexpected history behavior from installed editor');
-  }
-  const viewer = createViewer(host, {...editor.exportDocument(), backend: 'webgl2'});
+  const viewer = createViewer(host, {editor, backend: 'webgl2'});
   try {
     await viewer.ready;
+    const move: EditorOperation = {type: 'move', id: 'panel', x: 24, y: 12};
+    if (!editor.transaction([move]) || !editor.undo() || !editor.redo()) {
+      throw new Error('Unexpected history behavior from installed editor');
+    }
     const panel = viewer.structure.get('panel');
     if (panel?.kind !== 'object' || panel.placement?.x !== 24 || panel.placement.y !== 12) {
-      throw new Error('Installed viewer did not open the document from the root editor export');
+      throw new Error('Installed viewer did not receive its editor changes');
     }
   } finally {
     viewer.dispose();

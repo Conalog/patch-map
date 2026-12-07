@@ -15,6 +15,23 @@ function inputDocument() {
 const move = (x, y) => ({type: 'move', id: 'inv', x, y});
 const members = (...memberIds) => ({type: 'set-string-members', id: 'string', memberIds});
 
+test('notifies UI listeners after commits and history changes with no event for unchanged edits', () => {
+  const editor = createEditor(inputDocument());
+  const changes = [];
+  const off = editor.onChange(event => changes.push(event));
+  assert.equal(editor.transaction([move(186, 40)]), false);
+  assert.equal(editor.transaction([move(246, 80)]), true);
+  assert.equal(editor.undo(), true);
+  assert.equal(editor.redo(), true);
+  off();
+  editor.undo();
+  assert.deepEqual(changes, [
+    {revision: 1, canUndo: true, canRedo: false},
+    {revision: 2, canUndo: false, canRedo: true},
+    {revision: 3, canUndo: true, canRedo: false},
+  ]);
+});
+
 test('moves equipment and edits a string with independent undo and redo steps', () => {
   const input = inputDocument();
   const editor = createEditor(input);

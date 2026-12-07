@@ -88,7 +88,9 @@ export function createViewBounds({sequence, objects, graph, bindings, isVisible,
         for (const [x, y] of entry.style.points) include(x, y);
       }
       function includeRelationLine(entry) {
-        for (const link of graph.relations.get(entry.id).links) {
+        const relation = graph.relations.get(entry.id);
+        if (!relation) return;
+        for (const link of relation.links) {
           const a = objects.get(link.source), b = objects.get(link.target);
           if (!a || !b || a.placement === null || b.placement === null) continue;
           for (const object of [a, b]) {

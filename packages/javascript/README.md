@@ -17,8 +17,9 @@ await viewer.ready;
 
 Use `@conalog/patch-map/convert` to import a Pixi blueprint and
 `@conalog/patch-map/headless` to query diagram structure without a renderer.
-Use `createEditor` from `@conalog/patch-map` to move objects, edit string
-membership, and export a v1 document with undo and redo.
+Use `createEditor` from `@conalog/patch-map` and pass `{editor}` to
+`createViewer` to drag objects, edit string membership, and undo changes on
+the same layout canvas. Export the edited v1 document with `editor.exportDocument()`.
 The package ships ESM and TypeScript declarations.
 
 [JavaScript API and examples](https://github.com/Conalog/patch-map/blob/release/1.0/packages/javascript/docs/README.md)

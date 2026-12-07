@@ -271,7 +271,7 @@ function runtimeCore(admitted, projection, view, measureText, source) {
     return ref;
   }
 
-  function emit(ids, reason, keys, geometryIds, visibilityIds, heightActions, lineColors, membershipIds) {
+  function emit(ids, reason, keys, geometryIds, visibilityIds, heightActions, lineColors, membershipIds, relationIds) {
     const change = {ids, reason, revision: ++revision};
     if (keys) change.keys = keys;
     if (geometryIds) change.geometryIds = geometryIds;
@@ -279,6 +279,7 @@ function runtimeCore(admitted, projection, view, measureText, source) {
     if (heightActions?.size) change.heightActions = heightActions;
     if (lineColors) change.lineColors = lineColors;
     if (membershipIds?.size) change.membershipIds = membershipIds;
+    if (relationIds?.size) change.relationIds = relationIds;
     if (!subscriptions.length) return;
     // A listener can commit another change while this revision is being delivered.
     const recipients = subscriptions;
@@ -548,7 +549,7 @@ function runtimeCore(admitted, projection, view, measureText, source) {
     return pending.size ? pending : undefined;
   }
 
-  function commitObjects(pendingElements, pendingGeometry, pendingVisibility, publishValues, heightActions, rewritten, pendingLineColors, pendingMembership, snapshotColors) {
+  function commitObjects(pendingElements, pendingGeometry, pendingVisibility, publishValues, heightActions, rewritten, pendingLineColors, pendingMembership, snapshotColors, relationIds) {
     const membershipIds = commitMembership(pendingMembership);
     const keys = commitElements(pendingElements, heightActions, rewritten);
     // Commit storage intent even when a repeated literal does not change pixels.
@@ -561,7 +562,7 @@ function runtimeCore(admitted, projection, view, measureText, source) {
       }
     }
     for (const id of membershipIds ?? []) if (!keys.has(id)) keys.set(id, []);
-    let geometryIds;
+    let geometryIds = relationIds?.size ? new Set(relationIds) : undefined;
     let resized = false;
     for (const [id, next] of pendingGeometry ?? []) {
       const current = object(id);
@@ -600,7 +601,39 @@ function runtimeCore(admitted, projection, view, measureText, source) {
       reason = 'values';
     }
     emit(ids, reason, keys.size || reason === 'values' ? keys : undefined,
-      reason === 'objects' ? geometryIds : undefined, reason === 'objects' ? visibilityIds : undefined, heightActions, lineColors, membershipIds);
+      reason === 'objects' ? geometryIds : undefined, reason === 'objects' ? visibilityIds : undefined, heightActions, lineColors, membershipIds, relationIds);
+  }
+
+  function applyEditorDocument(previous, next) {
+    alive();
+    const before = new Map(previous.structure.map(row => [row.id, row]));
+    const geometry = new Map();
+    const relationIds = new Set();
+    for (const row of next.structure) {
+      const original = before.get(row.id);
+      before.delete(row.id);
+      if (row === original) continue;
+      if (row.kind === 'connection') relationIds.add(row.id);
+      if (row.kind === 'object') {
+        // The editor validated this position before publishing the commit.
+        const {x, y} = row.placement;
+        geometry.set(row.id, prepareGeometry(object(row.id), {placement: {x, y}}));
+      }
+    }
+    for (const row of before.values()) {
+      if (row.kind === 'connection') relationIds.add(row.id);
+    }
+    if (relationIds.size) {
+      const graph = admitStoredStructure(next.structure);
+      for (const key of ['relations', 'reverseRelations', 'hierarchies', 'parents', 'children']) {
+        const index = admitted[key];
+        index.clear();
+        for (const [id, value] of graph[key]) index.set(id, value);
+      }
+    }
+    snapshotSource = next;
+    snapshotSourceError = undefined;
+    commitObjects(new Map(), geometry, undefined, false, new Map(), new WeakSet(), undefined, undefined, undefined, relationIds);
   }
 
   function validateObjectPatch(patch, row = false) {
@@ -689,6 +722,7 @@ function runtimeCore(admitted, projection, view, measureText, source) {
     get revision() { return revision; },
     get disposed() { return disposed; },
     get structure() { return queries; },
+    applyEditorDocument,
     readStoredDocument(compactAppearance = false) {
       alive();
       if (snapshotSourceError) throw snapshotSourceError;

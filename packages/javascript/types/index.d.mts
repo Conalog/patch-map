@@ -1,9 +1,10 @@
 import type {Coordinate, Point, Structure, StructureQueries} from './headless.mjs';
+import type {Editor} from './editor.mjs';
 import type {ColorPalette, ElementDefinition, LineStyle, ObjectPatch, ObjectUpdate, StoredColor, StoredDocument} from './document.mjs';
 
 export type * from './document.mjs';
 export {createEditor} from './editor.mjs';
-export type {Editor, EditorOperation} from './editor.mjs';
+export type {Editor, EditorChange, EditorOperation} from './editor.mjs';
 export type {
   Bounds, CellCoordinate, Coordinate, Placement, Point, StoredPolyline, StoredStructure,
   Structure, StructureDocument, StructureQueries,
@@ -24,7 +25,12 @@ export interface ViewerOptions extends StoredDocument {
   selectionOutlineColor?: StoredColor;
 }
 
-export function createViewer(host: HTMLElement, options: ViewerOptions): Viewer;
+export type EditorViewerOptions = Omit<ViewerOptions, keyof StoredDocument | 'view'> & {
+  editor: Editor;
+  view?: 'layoutView';
+};
+
+export function createViewer(host: HTMLElement, options: ViewerOptions | EditorViewerOptions): Viewer;
 
 export interface SnapshotOptions {
   /** Re-encode eligible appearances when the resulting document is smaller. */

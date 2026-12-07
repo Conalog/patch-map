@@ -78,7 +78,7 @@ function clipped(a, b, rect) {
   return [at(lo), at(hi)];
 }
 
-export function createSelectionPointer({interaction, view, picker, selection, pan, onClick}) {
+export function createSelectionPointer({interaction, view, picker, selection, pan, beginMove, onClick}) {
   const observation = createPointerObservation();
   let canvas, active, previousClick, disposed = false;
 
@@ -110,7 +110,8 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     previousClick = null;
     if (!g) return false;
     detach(g);
-    if (g.drag && g.drag !== 'pan') notify(g, 'cancel', []);
+    if (g.drag === 'move') g.move.cancel();
+    else if (g.drag && g.drag !== 'pan') notify(g, 'cancel', []);
     return true;
   }
 
@@ -138,6 +139,13 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
         g.operation = decision.operation;
       }
       g.wasSelected = g.target !== null && selection.has(g.target);
+      if (beginMove && g.button === 0 && g.target !== null && g.dragMode === 'pan') {
+        g.move = beginMove(g.target);
+        if (g.move) {
+          g.dragMode = 'move';
+          g.worldStart = world(start, rect, state);
+        }
+      }
       g.filter = policy.isSelectable && (id => active === g && policy.isSelectable(id));
       canvas.setPointerCapture(event.pointerId);
     } catch (error) { abortFailedGesture(g, error); }
@@ -179,7 +187,9 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
       if (withinSlop(g.start, next)) return;
       g.drag = mode;
       previousClick = null;
-      if (g.drag !== 'pan') {
+      if (g.drag === 'move') {
+        if (!g.wasSelected) selection.commit([g.target], 'replace', 'point');
+      } else if (g.drag !== 'pan') {
         g.preview = createSelectionPreview(canvas, rect, g.drag, g.policy.paintRadius);
         if (g.drag === 'paint') {
           g.visited = new Set();
@@ -197,6 +207,9 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     g.last = next;
     if (g.drag === 'pan') {
       pan((next.x - last.x) * g.view.width / rect.width, (next.y - last.y) * g.view.height / rect.height);
+    } else if (g.drag === 'move') {
+      const target = world(next, rect, g.view);
+      if (active === g) g.move.preview(target.x - g.worldStart.x, target.y - g.worldStart.y);
     } else if (g.drag === 'box') {
       g.preview.draw(g.start, next);
       if (observation.hasGestureSubscribers()) {
@@ -307,7 +320,10 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
         else selection.commit(click.ids, click.operation, 'point', click.report);
       } else {
         const refreshHover = () => { if (!active && g.pointerType !== 'touch') observePosition(event); };
-        if (g.drag === 'pan') refreshHover();
+        if (g.drag === 'move') {
+          g.move.commit();
+          refreshHover();
+        } else if (g.drag === 'pan') refreshHover();
         else selection.commit(ids, g.operation, g.drag, () => deliverNotifications(
           () => { if (!disposed) notify(g, 'end', ids); }, refreshHover));
       }

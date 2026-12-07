@@ -4,6 +4,7 @@ import {intersectsLabelWindow, labelWindow} from './camera-geometry.mjs';
 import {readElementMembership, readElementValues, readObjectGeometry} from './geometry-reader.mjs';
 import * as THREE from 'three';
 import {createDocumentCore} from './core.mjs';
+import {readEditorSession} from './editor.mjs';
 import {snapshotDocument} from './snapshot.mjs';
 import {transformPoint} from './structure.mjs';
 import {frameAnchors, layout, needsReadableHalfTurn, projectElement} from './element-geometry.mjs';
@@ -119,8 +120,16 @@ export function createViewer(container, options) {
 }
 
 export function mountViewer(container, options = {}, diagnostics) {
+  const editor = options.editor;
+  const editorSession = editor === undefined ? undefined : readEditorSession(editor);
+  if (editorSession && (options.view === 'treeView' || ['structure','appearance','metadata'].some(key => Object.hasOwn(options, key)))) {
+    throw new Error('EDITOR_REQUIRES_OWN_LAYOUT_DOCUMENT');
+  }
+  const editorMount = editorSession?.mountDocument;
   const {
     structure, appearance, metadata,
+  } = editorMount ?? options;
+  const {
     ariaLabel, selectionOutlineColor = '#ef6c00',
     pixelRatio = Math.min(devicePixelRatio, 2), backend = 'auto',
   } = options;
@@ -193,6 +202,7 @@ export function mountViewer(container, options = {}, diagnostics) {
   let captured;
   let observer;
   let unsubscribe;
+  let unsubscribeEditor;
   let raf = null;
   let fontReady;
   let fontPending = false;
@@ -242,7 +252,31 @@ export function mountViewer(container, options = {}, diagnostics) {
   const clicks = createViewerSignal();
   const errors = createViewerSignal();
   const publicListeners = createViewerListenerBoundary();
+  function beginMove(id) {
+    const target = readObjectGeometry(core, id);
+    if (target.group !== undefined || target.placement === null) return null;
+    const origin = {x: target.x, y: target.y};
+    let placement = origin;
+    return {
+      preview(dx, dy) {
+        placement = {x: origin.x + dx, y: origin.y + dy};
+        core.objects.update(id, {placement});
+      },
+      cancel() {
+        if (!stats.disposed) core.objects.update(id, {placement: origin});
+      },
+      commit() {
+        try {
+          editor.transaction([{type: 'move', id, ...placement}]);
+        } catch (error) {
+          core.objects.update(id, {placement: origin});
+          throw error;
+        }
+      },
+    };
+  }
   const pointer = createSelectionPointer({interaction, selection, view: () => published, picker,
+    ...(editorSession ? {beginMove} : {}),
     onClick(event) { if (clicks.observed) clicks.emit(Object.freeze(event)); },
     pan(dx, dy) { viewport.dragPanBy([dx, dy]); },
   });
@@ -286,6 +320,8 @@ export function mountViewer(container, options = {}, diagnostics) {
     raf = null;
     unsubscribe?.();
     unsubscribe = undefined;
+    unsubscribeEditor?.();
+    unsubscribeEditor = undefined;
     observer?.disconnect();
     observer = undefined;
     const canvas = renderer?.domElement;
@@ -529,10 +565,12 @@ export function mountViewer(container, options = {}, diagnostics) {
           if (element.definition.extendHitArea) (node.hitElements ??= []).push(element);
         }
       } else {
-        const links = entry.type === 'relation' ? core.structure.get(entry.id).links : null;
+        const relation = entry.type === 'relation' ? core.structure.get(entry.id) : null;
+        const links = relation?.links;
         const points = entry.style.points;
         const node = {...entry, group, lineGeometryDirty: true, lineColor: undefined};
-        if (links ? links.length > 1 : points.length > 2) {
+        const editableString = editorSession && relation?.attributes?.display === 'string';
+        if (links ? editableString || links.length > 1 : points.length > 2) {
           const material = new THREE.MeshBasicMaterial({...layer,
             opacity: entry.style.alpha ?? 1});
           const stroke = meshFor(material, group, 'stroke');
@@ -1239,6 +1277,7 @@ export function mountViewer(container, options = {}, diagnostics) {
           : change.reason === 'visibility';
         if (geometryChanged || visibilityChanged) dirty.add(id);
         if (node.type !== 'object') {
+          if (change.relationIds?.has(id)) node.paths = connectionStrokePaths(core.structure.get(id)?.links ?? []);
           if (geometryChanged) node.lineGeometryDirty = true;
           if (change.lineColors?.has(id)) {
             node.style.color = change.lineColors.get(id);
@@ -1301,6 +1340,17 @@ export function mountViewer(container, options = {}, diagnostics) {
       }
       if (dirty.size || targetDirty.size) request();
     });
+    unsubscribeEditor = editorSession?.subscribe((previous, next) => {
+      try {
+        pointer.cancel();
+        core.applyEditorDocument(previous, next);
+      } catch (error) {
+        dispose(error);
+      }
+    });
+    if (editorSession && editorMount !== editorSession.document) {
+      core.applyEditorDocument(editorMount, editorSession.document);
+    }
   } catch (error) {
     dispose(error);
     throw error;
