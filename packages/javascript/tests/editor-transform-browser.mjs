@@ -50,6 +50,11 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
       .filter(({id}) => ids.includes(id)).map(({placement: {x, y}}) => [x, y]), selectionIds);
     await page.evaluate(ids => editor.selection.set(ids), selectionIds);
     await frame();
+    const targetAt = (clientX, clientY) => page.evaluate(
+      point => editor.interaction.getTargetAt(point), {clientX, clientY});
+    assert.equal(await targetAt(110, 69), 'rect');
+    assert.equal(await targetAt(12, 12), null);
+    assert.deepEqual(await selected(), selectionIds);
     const originalPlacements = await placements();
     await page.mouse.click(110, 69);
     assert.deepEqual(await selected(), selectionIds, 'clicking the gap inside the outline preserves selection');
@@ -79,12 +84,14 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
       editor.transformControls.setBoundsMode('elementOnly');
     }, selectionIds);
     await frame();
+    assert.equal(await targetAt(110, 69), null);
     await page.mouse.click(110, 69);
     assert.deepEqual(await selected(), [], 'an element-only outline leaves the gap available to the canvas');
     await page.evaluate(() => editor.transformControls.setBoundsMode('all'));
 
     await page.mouse.click(270, 127);
     assert.deepEqual(await selected(), ['grid']);
+    assert.equal(await targetAt(65, 65), 'rect');
     await frame();
     assert.equal(await handle('bottom-right').isVisible(), false);
     assert.equal(await handle('rotate-bottom-right').isVisible(), true);

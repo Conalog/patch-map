@@ -69,6 +69,10 @@ const payload = JSON.stringify(editedMap);
   interaction and highlight controls. Use `canSelectDecoration` to make selected
   non-interactive decorations editable without altering their stored interactivity.
   An editor can enable `interaction.pickConnections` to pick visible connections.
+  To resolve a context menu target, pass the event's `clientX` and `clientY`
+  to `editor.interaction.getTargetAt(event)`. It returns a selected ID inside
+  the movable selection frame, an eligible object ID, or `null` for empty space.
+  The lookup leaves selection unchanged.
 - Use `editor.preview.updateMany()` to temporarily change object visibility and
   element presentation, for example to reveal hidden cells during editing.
   Preview state is excluded from exports and does not create a history entry.

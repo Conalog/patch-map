@@ -1,6 +1,6 @@
 import type {ElementPatch, PatchMapData} from './document.mjs';
 import type {Bounds, Placement, Point, Structure} from './headless.mjs';
-import type {Viewer, ViewerObject, ViewerOptions} from './index.mjs';
+import type {Viewer, ViewerInteraction, ViewerObject, ViewerOptions} from './index.mjs';
 
 export type EditorOperation =
   | {type: 'move'; id: string; x: number; y: number}
@@ -35,6 +35,10 @@ export interface ExportOptions {
 }
 
 export interface Editor extends Pick<Viewer, 'structure' | 'camera' | 'selection' | 'interaction' | 'highlight' | 'on' | 'ready' | 'dispose'> {
+  readonly interaction: ViewerInteraction & {
+    /** Resolve a selection frame or eligible canvas object at viewport-relative CSS coordinates. */
+    getTargetAt(position: {clientX: number; clientY: number}): string | null;
+  };
   /** Available when the editor is created with transformControls enabled. */
   readonly transformControls?: {
     setEnabled(enabled: boolean): void;

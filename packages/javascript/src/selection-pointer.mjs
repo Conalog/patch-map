@@ -451,6 +451,17 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     api: observation.api,
     get pressed() { return active?.button === 0; },
     wheelEnabled() { return interaction.wheelZoom; },
+    getTargetAt(position) {
+      alive();
+      const state = view();
+      if (!state || !canvas) return null;
+      const rect = canvas.getBoundingClientRect();
+      const point = screenAt(position, rect);
+      if (!inside(point, rect)) return null;
+      const at = world(point, rect, state);
+      const frame = interaction.moveObjects ? selectionFrameTarget?.(at, selection.api.get()) : null;
+      return frame ?? eligible(picker.point(at, interaction.pickConnections, state), interaction);
+    },
     setInteraction(patch) { alive(); interaction = selectionInteraction(patch, interaction); },
     cancel() { alive(); return cancel(); },
     mount(element) {

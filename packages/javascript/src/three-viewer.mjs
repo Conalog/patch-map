@@ -1654,6 +1654,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     camera: viewport.camera,
     selection: selection.api,
     interaction: Object.freeze({
+      ...(editor && {getTargetAt: pointer.getTargetAt}),
       configure(patch) {
         pointer.setInteraction(patch);
         if (transformControls && patch?.moveObjects !== undefined) {
