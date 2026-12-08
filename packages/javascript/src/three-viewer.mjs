@@ -247,7 +247,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     request,
     edgePan,
     pan: (x, y) => viewport.dragPanBy([x, y]),
-    canTransform: () => editorMoveEnabled && !boxStart,
+    canTransform: () => editorMoveEnabled && !pointer.pressed,
     cancelCanvasGesture: () => pointer.cancel(),
   }) : undefined;
   let editorMoveEnabled = interaction.moveObjects;
@@ -400,7 +400,13 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   const pointer = createSelectionPointer({interaction, selection, view: () => published,
     picker: editor ? editorPicker : picker,
     ...(editor ? {beginMove, edgePan} : {}),
-    ...(transformControls ? {canStart: () => !transformControls.active} : {}),
+    ...(transformControls && {
+      canStart: () => !transformControls.active,
+      onPressChange() {
+        transformControls.invalidate();
+        request();
+      },
+    }),
     onClick(event) { if (clicks.observed) clicks.emit(Object.freeze(event)); },
     pan(dx, dy) { viewport.dragPanBy([dx, dy]); },
   });
@@ -1670,7 +1676,10 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       redo: editor.redo,
       export: editor.export,
       onChange: editor.onChange,
-      ...(transformControls && {transformControls: Object.freeze({setEnabled: transformControls.setEnabled})}),
+      ...(transformControls && {transformControls: Object.freeze({
+        setEnabled: transformControls.setEnabled,
+        setBoundsMode: transformControls.setBoundsMode,
+      })}),
       preview: Object.freeze({
         get: id => core.objects.get(id),
         transform(operations) { core.previewEditorGeometry(editor.geometryRows(operations)); },

@@ -94,7 +94,9 @@ Use `transformControls: {keepAspectRatio, canResize, canRotate}` to customize
 the gestures for your map. `canResize` applies to placed objects and
 `canRotate` applies to placed objects and grids. Read-only or mode-specific
 hosts can call `editor.transformControls.setEnabled(false)` to hide the
-handles while keeping selection outlines.
+handles while keeping selection outlines. Use
+`editor.transformControls.setBoundsMode('elementOnly')` to suppress the
+shared outline when editing individual grid cells.
 
 Use `editor.replace(nextMap)` for a complete authored change such as adding or
 removing rows or changing definitions. The replacement is validated before

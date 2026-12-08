@@ -103,7 +103,7 @@ function clipped(a, b, rect) {
   return [at(lo), at(hi)];
 }
 
-export function createSelectionPointer({interaction, view, picker, selection, pan, beginMove, edgePan, onClick, canStart}) {
+export function createSelectionPointer({interaction, view, picker, selection, pan, beginMove, edgePan, onClick, canStart, onPressChange}) {
   const observation = createPointerObservation();
   let canvas, active, previousClick, disposed = false;
 
@@ -123,6 +123,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
   }
   function detach(g) {
     active = null;
+    onPressChange?.();
     if (g.edgeFrame !== undefined) cancelAnimationFrame(g.edgeFrame);
     if (g.releaseWatch) {
       g.releaseWatch.abort();
@@ -153,6 +154,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
       drag: null, dragMode: event.button === 1 ? 'pan' : policy.drag, operation: policy.operation,
       clearOnBlankClick: policy.clearOnBlankClick};
     active = g;
+    onPressChange?.();
     try {
       g.target = eligible(pressed, policy);
       if (active !== g) return;
@@ -439,6 +441,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
 
   return {
     api: observation.api,
+    get pressed() { return active?.button === 0; },
     wheelEnabled() { return interaction.wheelZoom; },
     setInteraction(patch) { alive(); interaction = selectionInteraction(patch, interaction); },
     cancel() { alive(); return cancel(); },

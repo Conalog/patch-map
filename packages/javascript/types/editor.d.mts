@@ -36,7 +36,11 @@ export interface ExportOptions {
 
 export interface Editor extends Pick<Viewer, 'structure' | 'camera' | 'selection' | 'interaction' | 'highlight' | 'on' | 'ready' | 'dispose'> {
   /** Available when the editor is created with transformControls enabled. */
-  readonly transformControls?: {setEnabled(enabled: boolean): void};
+  readonly transformControls?: {
+    setEnabled(enabled: boolean): void;
+    /** Draw only individual selection outlines in element-only mode. */
+    setBoundsMode(mode: 'all' | 'elementOnly'): void;
+  };
   /** Temporary presentation overrides that never enter exported data or undo history. */
   readonly preview: {
     get(id: string): ViewerObject | undefined;

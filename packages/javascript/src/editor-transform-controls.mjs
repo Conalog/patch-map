@@ -60,6 +60,7 @@ export function createEditorTransformControls({document, color, getSelection, ge
   let dirty = true;
   let mounted = false;
   let enabled = true;
+  let boundsMode = 'all';
 
   function contextForSelection() {
     const targets = getSelection().map(getTarget).filter(Boolean);
@@ -89,7 +90,7 @@ export function createEditorTransformControls({document, color, getSelection, ge
     if (!outline) return;
     overlay.setAttribute('viewBox', `0 0 ${view.width} ${view.height}`);
     const all = targets.map(({frame}) => frame);
-    if (targets.length > 1) all.push(outline);
+    if (boundsMode === 'all' && targets.length > 1) all.push(outline);
     const ink = color();
     if (ink !== previousColor) {
       for (const line of [wire, resizeWire, ...squares]) line.setAttribute('stroke', ink);
@@ -271,6 +272,14 @@ export function createEditorTransformControls({document, color, getSelection, ge
       if (enabled === value) return;
       enabled = value;
       if (!enabled) finish(true);
+      dirty = true;
+      request();
+    },
+    setBoundsMode(value) {
+      if (lifetime.signal.aborted) throw new Error('DISPOSED');
+      if (value !== 'all' && value !== 'elementOnly') throw new TypeError('INVALID_EDITOR_TRANSFORM_BOUNDS_MODE');
+      if (boundsMode === value) return;
+      boundsMode = value;
       dirty = true;
       request();
     },

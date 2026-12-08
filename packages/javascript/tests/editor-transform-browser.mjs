@@ -139,6 +139,10 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
     await frame();
     assert.equal((await overlay.locator('path').first().getAttribute('d')).split('M').length, 4);
     await page.screenshot({path: `${artifactDir}/editor-transform-selection.png`});
+    await page.evaluate(() => editor.transformControls.setBoundsMode('elementOnly'));
+    await frame();
+    assert.equal((await overlay.locator('path').first().getAttribute('d')).split('M').length, 3);
+    await page.evaluate(() => editor.transformControls.setBoundsMode('all'));
     await page.mouse.click(260, 52);
     assert.deepEqual(await selected(), []);
     await page.mouse.click(211, 52);
