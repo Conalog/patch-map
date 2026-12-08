@@ -24,9 +24,14 @@ at runtime. Use `BlueprintInput` when authoring legacy fixtures in TypeScript.
 
 Mount a layout editor with `createEditor(host, mapData, options?)`. Its canvas
 supports selection, camera navigation, and pointer edits. Drag an interactive
-placed object to move it. Connected lines follow the drag. Release commits
-one undo step, and cancelling restores the original position. Dragging empty
-space pans. Box and paint selection are also available.
+placed object to move it. Drag a selected object to move the selected placed
+objects together. Connected lines follow the drag. Release commits one undo
+step, and cancelling restores the original positions. Dragging empty space
+pans. Set `interaction.moveObjects` to `false` for a pan tool that also pans
+when starting over an object. Box and paint selection are also available.
+An editor can select a grid or its individual cells. Use
+`interaction.resolveSelectionTarget` to map a hit on a cell to its grid ID
+when the host is in a group selection mode.
 
 ```js
 import {createEditor} from '@conalog/patch-map';
@@ -44,6 +49,9 @@ const payload = JSON.stringify(editedMap);
 
 - `move` sets the absolute `x` and `y` of a placed object. Its angle, bounds
   and ID are preserved. Link endpoints follow the resulting geometry.
+- `transform-object` edits a placed object's position, angle or bounds.
+  `transform-grid` edits a grid's placement, cell bounds or gap while preserving
+  cell IDs, occupied coordinates and links. Pass only the fields to change.
 - `set-string-members` replaces the path of an existing connection whose
   `attributes.display` is `string`. Supply distinct endpoint IDs in path order.
   Each endpoint must be a stored object or generated grid cell. With zero or
@@ -58,7 +66,14 @@ const payload = JSON.stringify(editedMap);
 - Use `editor.structure` to query string membership, `editor.selection` to
   inspect or update the selection, and `editor.on('selectionchange', listener)`
   to update host controls. The editor also exposes the canvas camera,
-  interaction and highlight controls. Authored updates go through transactions.
+  interaction and highlight controls.
+
+Use `editor.replace(nextMap)` for a complete authored change such as adding or
+removing rows or changing definitions. The replacement is validated before
+commit and retains the canvas and camera. Existing selection IDs are retained
+when they are still selectable. Pass `{ history: false }` to apply the map and
+clear SDK undo and redo when the host owns the command history. The same option
+is available on `editor.transaction()`.
 
 The handle is available immediately after synchronous input validation.
 `editor.ready` resolves after the first successful frame. Startup failure or

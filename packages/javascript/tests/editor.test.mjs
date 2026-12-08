@@ -58,6 +58,84 @@ test('moves equipment and edits a string with independent undo and redo steps', 
   assert.deepEqual(editor.export(), document);
 });
 
+test('projects object and panel group transforms together and restores absent bounds on undo', () => {
+  const input = inputDocument();
+  input.structure.push({kind: 'object', id: 'free', placement: {x: 10, y: 8}});
+  const editor = createEditorSession(input);
+  const core = createDocumentCore(input);
+  try {
+    editor.projectWith(core.applyEditorDocument);
+    const before = editor.export();
+    const cellIds = core.structure.cellsOf('roof');
+    assert.equal(editor.transaction([
+      {type: 'transform-object', id: 'inv', placement: {x: 212, angle: 90}, bounds: {width: 44}},
+      {type: 'transform-object', id: 'free', bounds: {width: 14}},
+      {type: 'transform-grid', id: 'roof', placement: {x: 32, angle: 90},
+        cellBounds: {height: 60}, gap: {x: 10}},
+    ]), true);
+    const after = editor.export();
+    const authored = createStructure(after);
+    assert.deepEqual(core.structure.get('inv'), authored.get('inv'));
+    assert.deepEqual(core.structure.get('free'), authored.get('free'));
+    assert.deepEqual(core.structure.get('roof'), authored.get('roof'));
+    assert.deepEqual(core.structure.cellsOf('roof'), cellIds);
+    for (const id of cellIds) assert.deepEqual(core.structure.get(id), authored.get(id));
+    assert.deepEqual(core.structure.get('string'), authored.get('string'));
+
+    editor.undo();
+    assert.deepEqual(editor.export(), before);
+    assert.equal(core.structure.get('free').bounds, undefined);
+    assert.deepEqual(core.structure.get(cellIds[0]), createStructure(before).get(cellIds[0]));
+    editor.redo();
+    assert.deepEqual(editor.export(), after);
+  } finally {
+    editor.dispose();
+    core.dispose();
+  }
+});
+
+test('validates authored replacement as one undo step and allows application-owned history', () => {
+  const initial = inputDocument();
+  const editor = createEditorSession(initial);
+  const publications = [];
+  editor.projectWith((previous, next, replace) => publications.push(replace));
+  const invalid = structuredClone(initial);
+  invalid.structure.push({...invalid.structure[0]});
+  assert.throws(() => editor.replace(invalid), /DUPLICATE_OR_INVALID_ID/);
+  assert.equal(editor.undo(), false);
+  assert.deepEqual(editor.export(), initial);
+
+  const replacement = structuredClone(initial);
+  replacement.structure.push({kind: 'object', id: 'another', placement: {x: 100, y: 120}});
+  replacement.metadata = {bearingAngle: 12};
+  assert.equal(editor.replace(replacement), true);
+  assert.equal(editor.replace(replacement), false);
+  assert.equal(editor.undo(), true);
+  assert.deepEqual(editor.export(), initial);
+  assert.equal(editor.redo(), true);
+  assert.deepEqual(editor.export(), replacement);
+  assert.deepEqual(publications, [true, true, true]);
+  assert.equal(editor.replace({...replacement, metadata: {bearingAngle: 24}}, {history: false}), true);
+  assert.equal(editor.undo(), false);
+  assert.equal(editor.redo(), false);
+  assert.equal(publications.at(-1), false);
+  assert.equal(editor.transaction([move(285, 70)], {history: false}), true);
+  assert.equal(editor.undo(), false);
+  assert.equal(createStructure(editor.export()).get('inv').placement.x, 285);
+
+  const states = [];
+  editor.onChange(state => states.push(state));
+  assert.equal(editor.transaction([move(300, 70)]), true);
+  assert.equal(editor.replace(editor.export(), {history: false}), false);
+  assert.equal(editor.undo(), false);
+  assert.equal(states.at(-1).canUndo, false);
+  assert.equal(editor.transaction([move(320, 70)]), true);
+  assert.equal(editor.undo(), true);
+  assert.equal(editor.transaction([], {history: false}), false);
+  assert.equal(editor.redo(), false);
+  assert.equal(states.at(-1).canRedo, false);
+});
+
 test('removes short strings, preserving panels and unrelated data in both views', () => {
   for (const remaining of [[], ['roof.0.2']]) {
     const input = inputDocument();

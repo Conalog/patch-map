@@ -1,16 +1,37 @@
 import {snapshotDocument, validateStoredDocument} from './snapshot.mjs';
 import {cloneSnapshotJSON} from './snapshot-json.mjs';
-import {admitStoredStructure, finite} from './structure.mjs';
+import {sameStoredAppearance} from './stored-appearance.mjs';
+import {admitStoredStructure, finite, storedObjectBounds} from './structure.mjs';
 import {createViewerListenerBoundary, createViewerSignal} from './viewer-signal.mjs';
 
 const historyLimit = 50;
 
 function moveObject(row, {x, y}) {
+  return transformObject(row, {placement: {x, y}});
+}
+
+function coordinates(base, patch, fields) {
+  if (patch === undefined) return base;
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new Error('EDITOR_COORDINATES_REQUIRED');
+  const next = {...base};
+  for (const [key, value] of Object.entries(patch)) {
+    if (!fields.includes(key)) throw new Error(`EDITOR_COORDINATE_FIELD:${key}`);
+    next[key] = finite(value, key) || 0;
+  }
+  return next;
+}
+
+function transformObject(row, {placement, bounds}) {
   if (row.kind !== 'object' || row.placement === null) throw new Error('EDITOR_PLACED_OBJECT_REQUIRED');
-  x = finite(x, 'placement.x') || 0;
-  y = finite(y, 'placement.y') || 0;
-  if (row.placement.x === x && row.placement.y === y) return row;
-  return {...row, placement: {...row.placement, x, y}};
+  return {...row, placement: coordinates(row.placement, placement, ['x', 'y', 'angle']),
+    ...(bounds === undefined ? {} : {bounds: {...row.bounds, ...storedObjectBounds(bounds)}})};
+}
+
+function transformGrid(row, {placement, cellBounds, gap}) {
+  if (row.kind !== 'grid') throw new Error('EDITOR_GRID_REQUIRED');
+  return {...row, placement: coordinates(row.placement, placement, ['x', 'y', 'angle']),
+    ...(cellBounds === undefined ? {} : {cellBounds: {...row.cellBounds, ...storedObjectBounds(cellBounds)}}),
+    ...(gap === undefined ? {} : {gap: coordinates(row.gap, gap, ['x', 'y'])})};
 }
 
 function setStringMembers(row, memberIds, objects) {
@@ -29,8 +50,14 @@ function setStringMembers(row, memberIds, objects) {
 function sameEdit(before, after) {
   if (before === after) return true;
   if (after === null) return false;
-  if (before.kind === 'object') {
-    return before.placement.x === after.placement.x && before.placement.y === after.placement.y;
+  if (before.kind === 'object' || before.kind === 'grid') {
+    const a = before.placement, b = after.placement;
+    if (a.x !== b.x || a.y !== b.y || (a.angle ?? 0) !== (b.angle ?? 0)) return false;
+    if (before.kind === 'object') {
+      return before.bounds?.width === after.bounds?.width && before.bounds?.height === after.bounds?.height;
+    }
+    return before.cellBounds.width === after.cellBounds.width && before.cellBounds.height === after.cellBounds.height &&
+      (before.gap?.x ?? 0) === (after.gap?.x ?? 0) && (before.gap?.y ?? 0) === (after.gap?.y ?? 0);
   }
   if (before.links.length !== after.links.length) return false;
   const outgoing = new Map(before.links.map(({source, target}) => [source, target]));
@@ -56,12 +83,20 @@ function applyOperations(document, operations) {
   const changes = new Map();
   let endpoints;
   for (const edit of edits) {
-    if (edit?.type !== 'move' && edit?.type !== 'set-string-members') throw new Error('EDITOR_INVALID_OPERATION');
+    if (!['move', 'transform-object', 'transform-grid', 'set-string-members'].includes(edit?.type)) {
+      throw new Error('EDITOR_INVALID_OPERATION');
+    }
     const row = changes.has(edit.id) ? changes.get(edit.id) : rows.get(edit.id);
     if (!row) throw new Error(`EDITOR_UNKNOWN_TARGET:${edit.id}`);
-    const next = edit.type === 'move'
-      ? moveObject(row, edit)
-      : setStringMembers(row, edit.memberIds, endpoints ??= admitStoredStructure(document.structure).objects);
+    let next;
+    switch (edit.type) {
+      case 'move': next = moveObject(row, edit); break;
+      case 'transform-object': next = transformObject(row, edit); break;
+      case 'transform-grid': next = transformGrid(row, edit); break;
+      case 'set-string-members':
+        next = setStringMembers(row, edit.memberIds, endpoints ??= admitStoredStructure(document.structure).objects);
+        break;
+    }
     if (sameEdit(rows.get(edit.id), next)) changes.delete(edit.id);
     else changes.set(edit.id, next);
   }
@@ -84,6 +119,7 @@ function applyOperations(document, operations) {
 
 export function createEditorSession(document) {
   let current = snapshotDocument(document);
+  const projections = new WeakMap([[current, {}]]);
   const past = [];
   const future = [];
   const changes = createViewerSignal();
@@ -118,13 +154,34 @@ export function createEditorSession(document) {
     publishing = true;
     try {
       for (const publication of publications) {
-        project?.(publication.previous, publication.next);
+        const {previous, next} = publication;
+        if (previous !== next) project?.(previous, next, projections.get(previous) !== projections.get(next));
         changes.emit(publication.state);
       }
     } finally {
       publications.length = 0;
       publishing = false;
     }
+  }
+
+  function record(next, history) {
+    if (next === current) {
+      if (!history && (past.length || future.length)) {
+        past.length = 0;
+        future.length = 0;
+        publish(current);
+      }
+      return false;
+    }
+    if (history) {
+      past.push(current);
+      if (past.length > historyLimit) past.shift();
+    } else {
+      past.length = 0;
+    }
+    future.length = 0;
+    publish(next);
+    return true;
   }
 
   return {
@@ -135,15 +192,27 @@ export function createEditorSession(document) {
       close();
       current = undefined;
     },
-    transaction(operations) {
+    transaction(operations, {history = true} = {}) {
       assertOpen();
+      if (typeof history !== 'boolean') throw new Error('EDITOR_INVALID_HISTORY_OPTION');
       const next = applyOperations(current, operations);
-      if (next === current) return false;
-      past.push(current);
-      if (past.length > historyLimit) past.shift();
-      future.length = 0;
-      publish(next);
-      return true;
+      projections.set(next, projections.get(current));
+      return record(next, history);
+    },
+    replace(document, {history = true} = {}) {
+      assertOpen();
+      if (typeof history !== 'boolean') throw new Error('EDITOR_INVALID_HISTORY_OPTION');
+      const next = snapshotDocument(document);
+      if (!next.appearance.layoutView) throw new Error('EDITOR_LAYOUT_REQUIRED');
+      if (sameStoredAppearance(next, current)) return record(current, history);
+      const sameScene = sameStoredAppearance(next.structure, current.structure) &&
+        sameStoredAppearance(next.appearance, current.appearance);
+      if (sameScene) {
+        next.structure = current.structure;
+        next.appearance = current.appearance;
+      }
+      projections.set(next, sameScene ? projections.get(current) : {});
+      return record(next, history);
     },
     undo() {
       assertOpen();

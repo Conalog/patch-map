@@ -4,7 +4,7 @@ import {isImageReference} from './image-source.mjs';
 import {createViewBounds} from './view-bounds.mjs';
 import {isImageTint, resolveColorToken} from './color-palette.mjs';
 import {compileStoredAppearance, normalizeStoredElement, validateElementContext} from './stored-appearance.mjs';
-import {admitStoredStructure, contains, finite, readBounds, structureQueries} from './structure.mjs';
+import {admitStoredStructure, contains, finite, gridCellPlacement, readBounds, structureQueries} from './structure.mjs';
 import {frameAnchors, containsElement, layout} from './element-geometry.mjs';
 import {layoutTextFrame, usesAutoTextFrame} from './text-layout.mjs';
 import {isTextWeight} from './default-font.mjs';
@@ -558,21 +558,47 @@ function runtimeCore(admitted, projection, view, measureText) {
       reason === 'objects' ? geometryIds : undefined, reason === 'objects' ? visibilityIds : undefined, heightActions, lineColors, membershipIds, relationIds);
   }
 
+  function editorGeometry(rows) {
+    const geometry = new Map();
+    for (const row of rows) {
+      if (row.kind === 'object') {
+        const {x, y, angle = 0} = row.placement;
+        const {width, height} = row.bounds ?? {};
+        geometry.set(row.id, {...object(row.id), x, y, angle, width, height,
+          placement: {x, y, angle}, bounds: row.bounds});
+      }
+      if (row.kind === 'grid') {
+        const grid = grids.get(row.id);
+        const placement = {...row.placement, angle: row.placement.angle ?? 0};
+        const gap = {x: row.gap?.x ?? 0, y: row.gap?.y ?? 0};
+        const bounds = row.cellBounds;
+        grids.set(row.id, {...grid, placement, cellBounds: bounds, gap});
+        for (const id of grid.members) {
+          const cell = object(id);
+          const placed = gridCellPlacement(placement, bounds, gap, cell.row, cell.column);
+          geometry.set(id, {...cell, ...placed, ...bounds, placement: placed, bounds});
+        }
+      }
+    }
+    return geometry;
+  }
+
+  function previewEditorGeometry(rows) {
+    alive();
+    commitObjects(new Map(), editorGeometry(rows), undefined, false, new Map(), new WeakSet());
+  }
+
   function applyEditorDocument(previous, next) {
     alive();
     const before = new Map(previous.structure.map(row => [row.id, row]));
-    const geometry = new Map();
+    const moved = [];
     const relationIds = new Set();
     for (const row of next.structure) {
       const original = before.get(row.id);
       before.delete(row.id);
       if (row === original) continue;
       if (row.kind === 'connection') relationIds.add(row.id);
-      if (row.kind === 'object') {
-        // The editor validated this position before publishing the commit.
-        const {x, y} = row.placement;
-        geometry.set(row.id, prepareGeometry(object(row.id), {placement: {x, y}}));
-      }
+      else if (row.kind === 'object' || row.kind === 'grid') moved.push(row);
     }
     for (const row of before.values()) {
       if (row.kind === 'connection') relationIds.add(row.id);
@@ -585,7 +611,8 @@ function runtimeCore(admitted, projection, view, measureText) {
         for (const [id, value] of graph[key]) index.set(id, value);
       }
     }
-    commitObjects(new Map(), geometry, undefined, false, new Map(), new WeakSet(), undefined, undefined, relationIds);
+    commitObjects(new Map(), editorGeometry(moved), undefined, false, new Map(), new WeakSet(),
+      undefined, undefined, relationIds);
   }
 
   function validateObjectPatch(patch, row = false) {
@@ -674,6 +701,7 @@ function runtimeCore(admitted, projection, view, measureText) {
     get disposed() { return disposed; },
     get structure() { return queries; },
     applyEditorDocument,
+    previewEditorGeometry,
     resolveColorToken(reference, path) { alive(); return resolveColorToken(colors, reference, path); },
     objects: Object.freeze({
       get: getObject,

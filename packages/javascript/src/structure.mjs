@@ -19,6 +19,11 @@ export function transformPoint(object, x, y) {
   };
 }
 
+export function gridCellPlacement(placement, bounds, gap, row, column) {
+  return {...transformPoint(placement, column * (bounds.width + gap.x), row * (bounds.height + gap.y)),
+    angle: placement.angle ?? 0};
+}
+
 export function contains(object, x, y) {
   if (object.placement === null) return false;
   const radians = (object.angle ?? 0) * Math.PI / 180;
@@ -135,7 +140,7 @@ function storedBounds(value) {
   return readBounds(value);
 }
 
-function storedObjectBounds(value) {
+export function storedObjectBounds(value) {
   if (!record(value) || Object.keys(value).some(key => key !== 'width' && key !== 'height')) throw new Error('INVALID_OBJECT_BOUNDS');
   return Object.fromEntries(Object.entries(value).map(([axis, size]) => [axis, positive(size, axis)]));
 }
@@ -254,8 +259,7 @@ export function admitStoredStructure(rows) {
       const id = `${input.id}.${row}.${column}`;
       if (ids.has(id)) throw new Error('DUPLICATE_OR_INVALID_ID');
       ids.add(id);
-      const point = transformPoint(origin, column * (size.width + gap.x), row * (size.height + gap.y));
-      const coordinates = {...point, angle: origin.angle};
+      const coordinates = gridCellPlacement(origin, size, gap, row, column);
       objects.set(id, {id, ...coordinates, ...size, placement: {...coordinates}, bounds: {...size}, group: input.id, row, column});
       if (!Object.hasOwn(grid.cells, row)) grid.cells[row] = Object.create(null);
       grid.cells[row][column] = id;

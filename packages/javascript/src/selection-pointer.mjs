@@ -6,19 +6,22 @@ import {cameraAngle} from './selection-region.mjs';
 
 const operations = ['replace', 'add', 'remove', 'toggle'];
 const dragModes = ['pan', 'box', 'paint'];
+const clearOnBlankModes = ['single', 'double', 'never'];
 const defaults = Object.freeze({drag: 'pan', operation: 'replace', partialIntersection: true,
   paintRadius: 0, clearOnBlankClick: 'single', deselectOnTargetDoubleClick: false,
-  pinOnContextMenu: false, hoverDuringPress: false, wheelZoom: true, resolvePointSelection: null, resolveGesture: null, isSelectable: null});
+  pinOnContextMenu: false, hoverDuringPress: false, wheelZoom: true, moveObjects: true,
+  resolvePointSelection: null, resolveGesture: null, isSelectable: null, resolveSelectionTarget: null});
 
 export function selectionInteraction(patch = {}, previous = defaults) {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch) ||
       Object.keys(patch).some(key => !Object.hasOwn(defaults, key))) throw new Error('INVALID_SELECTION_INTERACTION');
   const next = {...previous, ...patch};
   if (!dragModes.includes(next.drag) || !operations.includes(next.operation) ||
-      !['single', 'double', 'never'].includes(next.clearOnBlankClick) ||
+      !clearOnBlankModes.includes(next.clearOnBlankClick) ||
       !Number.isFinite(next.paintRadius) || next.paintRadius < 0 ||
-      ['partialIntersection', 'deselectOnTargetDoubleClick', 'pinOnContextMenu', 'hoverDuringPress', 'wheelZoom'].some(k => typeof next[k] !== 'boolean') ||
-      ['isSelectable', 'resolvePointSelection', 'resolveGesture'].some(k => next[k] != null && typeof next[k] !== 'function')) {
+      ['partialIntersection', 'deselectOnTargetDoubleClick', 'pinOnContextMenu', 'hoverDuringPress', 'wheelZoom', 'moveObjects'].some(k => typeof next[k] !== 'boolean') ||
+      ['isSelectable', 'resolvePointSelection', 'resolveGesture', 'resolveSelectionTarget']
+        .some(k => next[k] != null && typeof next[k] !== 'function')) {
     throw new Error('INVALID_SELECTION_INTERACTION');
   }
   return Object.freeze(next);
@@ -29,12 +32,13 @@ function gestureDecision(value, policy) {
   if (typeof value !== 'object' || Array.isArray(value)) throw new Error('INVALID_GESTURE_DECISION');
   const prototype = Object.getPrototypeOf(value);
   if ((prototype !== null && Object.getPrototypeOf(prototype) !== null) ||
-      Reflect.ownKeys(value).some(key => key !== 'drag' && key !== 'operation')) {
+      Reflect.ownKeys(value).some(key => !['drag', 'operation', 'clearOnBlankClick'].includes(key))) {
     throw new Error('INVALID_GESTURE_DECISION');
   }
-  const {drag = policy.drag, operation = policy.operation} = value;
-  if (!dragModes.includes(drag) || !operations.includes(operation)) throw new Error('INVALID_GESTURE_DECISION');
-  return {drag, operation};
+  const {drag = policy.drag, operation = policy.operation, clearOnBlankClick = policy.clearOnBlankClick} = value;
+  if (!dragModes.includes(drag) || !operations.includes(operation) ||
+      !clearOnBlankModes.includes(clearOnBlankClick)) throw new Error('INVALID_GESTURE_DECISION');
+  return {drag, operation, clearOnBlankClick};
 }
 
 function withinSlop(a, b) { return Math.abs(a.x - b.x) <= 4 && Math.abs(a.y - b.y) <= 4; }
@@ -47,7 +51,18 @@ function regionPoint(p, rect, view) {
   return {x: (p.x * view.width / rect.width - view.x) / view.zoom,
     y: (p.y * view.height / rect.height - view.y) / view.zoom};
 }
-function eligible(id, policy) { return id !== null && policy.isSelectable && !policy.isSelectable(id) ? null : id; }
+function eligible(id, policy) {
+  if (id === null) return null;
+  const target = policy.resolveSelectionTarget ? policy.resolveSelectionTarget(id) : id;
+  if (target === null) return null;
+  if (typeof target !== 'string' || !target) throw new Error('INVALID_SELECTION_TARGET');
+  return policy.isSelectable && !policy.isSelectable(target) ? null : target;
+}
+
+function logicalIds(g, raw) {
+  if (!g.targets) return raw;
+  return [...new Set(raw.map(id => g.targets.get(id)))];
+}
 function modifiers(event) {
   return Object.freeze({ctrl: event.ctrlKey, meta: event.metaKey, shift: event.shiftKey, alt: event.altKey});
 }
@@ -124,7 +139,8 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     const pressed = event.button === 0 ? picker.point(world(start, rect, state)) : null;
     const g = {pointerId: event.pointerId, pointerType: event.pointerType, button: event.button,
       policy, modifiers: modifiers(event), pressed, start, last: start, view: state, rect,
-      drag: null, dragMode: event.button === 1 ? 'pan' : policy.drag, operation: policy.operation};
+      drag: null, dragMode: event.button === 1 ? 'pan' : policy.drag, operation: policy.operation,
+      clearOnBlankClick: policy.clearOnBlankClick};
     active = g;
     try {
       g.target = eligible(pressed, policy);
@@ -137,16 +153,26 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
         if (active !== g) return;
         g.dragMode = decision.drag;
         g.operation = decision.operation;
+        g.clearOnBlankClick = decision.clearOnBlankClick;
       }
       g.wasSelected = g.target !== null && selection.has(g.target);
-      if (beginMove && g.button === 0 && g.target !== null && g.dragMode === 'pan') {
+      if (beginMove && policy.moveObjects && g.button === 0 && g.target !== null && g.dragMode === 'pan') {
         g.move = beginMove(g.target);
         if (g.move) {
           g.dragMode = 'move';
           g.worldStart = world(start, rect, state);
         }
       }
-      g.filter = policy.isSelectable && (id => active === g && policy.isSelectable(id));
+      if (policy.resolveSelectionTarget) {
+        g.targets = new Map();
+        g.filter = id => {
+          if (active !== g) return false;
+          if (!g.targets.has(id)) g.targets.set(id, eligible(id, policy));
+          return g.targets.get(id) !== null;
+        };
+      } else {
+        g.filter = policy.isSelectable && (id => active === g && policy.isSelectable(id));
+      }
       canvas.setPointerCapture(event.pointerId);
     } catch (error) { abortFailedGesture(g, error); }
   }
@@ -158,8 +184,8 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     const right = Math.min(rect.width, Math.max(start.x, last.x));
     const bottom = Math.min(rect.height, Math.max(start.y, last.y));
     if (left > right || top > bottom) return [];
-    return picker.box(regionPoint({x: left, y: top}, rect, g.view), regionPoint({x: right, y: bottom}, rect, g.view),
-      g.policy.partialIntersection, g.filter, g.view);
+    return logicalIds(g, picker.box(regionPoint({x: left, y: top}, rect, g.view),
+      regionPoint({x: right, y: bottom}, rect, g.view), g.policy.partialIntersection, g.filter, g.view));
   }
   function step(g, event) {
     const rect = canvas.getBoundingClientRect();
@@ -193,6 +219,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
         g.preview = createSelectionPreview(canvas, rect, g.drag, g.policy.paintRadius);
         if (g.drag === 'paint') {
           g.visited = new Set();
+          if (g.targets) g.paintedIds = new Set();
           // Paint cancels on a surface or camera change, so this metric lasts for the stroke.
           const scaleX = rect.width / state.width, scaleY = rect.height / state.height;
           g.radius = g.policy.paintRadius / (scaleX * state.zoom);
@@ -221,8 +248,12 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
       if (!segment) return;
       const [a, b] = segment;
       g.preview.draw(a, b);
-      const ids = picker.stroke(regionPoint(a, rect, g.view), regionPoint(b, rect, g.view),
-        g.radius, g.visited, g.filter, g.yScale, g.view);
+      let ids = logicalIds(g, picker.stroke(regionPoint(a, rect, g.view), regionPoint(b, rect, g.view),
+        g.radius, g.visited, g.filter, g.yScale, g.view));
+      if (g.paintedIds) {
+        ids = ids.filter(id => !g.paintedIds.has(id));
+        for (const id of ids) g.paintedIds.add(id);
+      }
       if (active === g && ids.length) notify(g, 'update', ids);
     }
   }
@@ -276,7 +307,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     let ids, operation = g.operation;
     let rememberClick = !twice;
     if (id === null) {
-      if (g.policy.clearOnBlankClick === 'single' || (twice && g.policy.clearOnBlankClick === 'double')) {
+      if (g.clearOnBlankClick === 'single' || (twice && g.clearOnBlankClick === 'double')) {
         ids = [];
         operation = 'replace';
       }
@@ -311,7 +342,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
       let click, ids;
       if (!g.drag && g.button === 0 && !g.clickInvalidated) click = resolveClick(g, event);
       if (g.drag === 'box') ids = boxIds(g);
-      if (g.drag === 'paint') ids = [...g.visited];
+      if (g.drag === 'paint') ids = [...(g.paintedIds ?? g.visited)];
       if (active !== g) return;
       detach(g);
       if (!g.drag) {

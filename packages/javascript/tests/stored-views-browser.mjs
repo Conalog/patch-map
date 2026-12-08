@@ -253,6 +253,114 @@ async function verifyEditorRoundTrip() {
   }
 }
 
+async function verifyEditorSelectionTools() {
+  const page = await browser.newPage({viewport: {width: 300, height: 160}});
+  try {
+    await page.goto(new URL('/tests/fixtures/browser.html', origin).href);
+    await page.evaluate(async backend => {
+      const {createEditor} = await import('/src/index.mjs');
+      const host = document.getElementById('map');
+      host.style.height = '160px';
+      const structure = [30, 100, 180].map((x, index) => ({
+        id: String(index), kind: 'object', placement: {x, y: 45}, bounds: {width: 24, height: 25},
+      }));
+      structure.push({kind: 'grid', id: 'roof', rows: 1, columns: 2, placement: {x: 230, y: 45},
+        cellBounds: {width: 18, height: 25}, gap: {x: 6, y: 0}});
+      const appearance = {layoutView: {scene: structure.map(row => ({
+        ref: row.id, elements: [{id: 'body', kind: 'rect', fill: '#000000'}],
+      }))}};
+      const editor = createEditor(host, {structure, appearance}, {
+        backend, camera: {initial: {center: [150, 80], zoom: 1, rotation: 0}},
+        interaction: {
+          resolveGesture: ({objectId, modifiers}) => modifiers.shift
+            ? {drag: 'box', operation: 'add', clearOnBlankClick: 'never'}
+            : {drag: objectId === null ? 'box' : 'pan'},
+        },
+      });
+      await editor.ready;
+      window.toolsEditor = editor;
+    }, backend);
+
+    async function drag(x, y, toX, toY) {
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(toX, toY, {steps: 4});
+      await page.mouse.up();
+    }
+
+    await page.mouse.click(40, 55);
+    await page.keyboard.down('Shift');
+    await page.mouse.click(78, 35);
+    assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), ['0']);
+    await drag(80, 25, 215, 83);
+    await page.keyboard.up('Shift');
+    assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), ['0', '1', '2']);
+
+    await drag(40, 55, 52, 64);
+    assert.deepEqual(await page.evaluate(() => toolsEditor.export().structure.filter(row => row.kind === 'object').map(row => row.placement)),
+      [42, 112, 192].map(x => ({x, y: 54})));
+    assert.equal(await page.evaluate(() => toolsEditor.undo()), true);
+    assert.deepEqual(await page.evaluate(() => toolsEditor.export().structure.filter(row => row.kind === 'object').map(row => row.placement)),
+      [30, 100, 180].map(x => ({x, y: 45})));
+    await page.evaluate(async () => {
+      toolsEditor.interaction.configure({resolveGesture: null, drag: 'pan', moveObjects: false});
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+    });
+    const camera = await page.evaluate(() => toolsEditor.camera.getState());
+    await drag(40, 55, 54, 64);
+    await page.waitForFunction(before => {
+      const center = toolsEditor.camera.getState().center;
+      return center[0] !== before.center[0] || center[1] !== before.center[1];
+    }, camera);
+    assert.equal(await page.evaluate(() => toolsEditor.export().structure[0].placement.x), 30);
+    await page.evaluate(async () => {
+      toolsEditor.camera.setState({center: [150, 80], zoom: 1, rotation: 0}, {animate: false});
+      toolsEditor.interaction.configure({moveObjects: true, resolveSelectionTarget(id) {
+        return toolsEditor.structure.get(id)?.gridId ?? id;
+      }});
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+    });
+    await page.mouse.click(238, 55);
+    assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), ['roof']);
+    await drag(238, 55, 248, 63);
+    assert.deepEqual(await page.evaluate(() => [toolsEditor.structure.get('roof').placement,
+      toolsEditor.structure.get('roof.0.1').placement]), [{x: 240, y: 53, angle: 0}, {x: 264, y: 53, angle: 0}]);
+    await page.evaluate(() => toolsEditor.interaction.configure({resolveSelectionTarget: null}));
+    await page.mouse.click(272, 63);
+    assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), ['roof.0.1']);
+    const projection = await page.evaluate(async () => {
+      const editor = toolsEditor;
+      const host = document.getElementById('map');
+      const canvas = host.querySelector('canvas');
+      const structure = editor.structure;
+      const camera = editor.camera.getState();
+      editor.selection.add(['1']);
+      const next = editor.export();
+      next.structure = next.structure.filter(row => row.id !== 'roof');
+      next.appearance.layoutView.scene = next.appearance.layoutView.scene.filter(row => row.ref !== 'roof');
+      next.structure.push({id: 'new', kind: 'object', placement: {x: 235, y: 94}, bounds: {width: 25, height: 20}});
+      next.appearance.layoutView.scene.push({ref: 'new', elements: [{id: 'body', kind: 'rect', fill: '#2468ac'}]});
+      editor.replace(next);
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      return {canvas: canvas === host.querySelector('canvas'), camera: editor.camera.getState(), initialCamera: camera,
+        selected: editor.selection.get(), newX: structure.get('new').placement.x, old: structure.get('roof') ?? null};
+    });
+    assert.deepEqual(projection, {canvas: true, camera: projection.initialCamera, initialCamera: projection.initialCamera,
+      selected: ['1'], newX: 235, old: null});
+    await page.mouse.click(244, 100);
+    assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), ['new']);
+    assert.equal(await page.evaluate(() => toolsEditor.undo()), true);
+    assert.equal(await page.evaluate(() => toolsEditor.structure.get('roof').placement.x), 240);
+    assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), []);
+    await page.evaluate(() => toolsEditor.dispose());
+  } finally {
+    await page.close();
+  }
+}
+
 async function verifyEditorFailure() {
   const page = await browser.newPage();
   try {
@@ -329,6 +437,7 @@ async function verifyEditorFailure() {
 
 try {
   await verifyEditorRoundTrip();
+  await verifyEditorSelectionTools();
   await verifyEditorFailure();
   await verifyLayoutGestures();
   for (const specimen of cases) for (const view of ['layoutView','treeView']) {

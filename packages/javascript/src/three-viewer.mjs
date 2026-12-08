@@ -136,7 +136,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     throw new Error('INVALID_VIEWER_OPTIONS');
   }
   const interaction = selectionInteraction(options.interaction);
-  const core = createDocumentCore({
+  let core = createDocumentCore({
     structure, appearance,
     ...(metadata === undefined ? {} : {metadata}),
   }, editor ? 'layoutView' : options.view ?? 'layoutView', measureText, options.palette);
@@ -150,7 +150,8 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     outlineColor = new THREE.Color(NaN, NaN, NaN);
     if (typeof color === 'string') outlineColor.setStyle(color.trim());
     if (!Number.isFinite(outlineColor.r)) throw new Error('INVALID_SELECTION_OUTLINE_COLOR');
-    viewport = createViewport({initialCamera, camera: options.camera}, {bounds: core.viewBounds, geometryPending: true,
+    viewport = createViewport({initialCamera, camera: options.camera}, {
+      bounds: (...args) => core.viewBounds(...args), geometryPending: true,
       request() { viewDirty = true; request(); },
       alive() { if (stats.disposed) throw new Error('DISPOSED'); },
     });
@@ -159,23 +160,24 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     throw error;
   }
   // The standalone core owns its lifetime. A mounted core closes with its viewer.
-  const releaseCore = core.dispose;
+  let releaseCore = core.dispose;
   core.dispose = () => dispose();
   Object.freeze(core);
   const lifetime = new AbortController();
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera(0, 1, 0, 1, -100, 100);
   const plane = new THREE.PlaneGeometry(1, 1);
-  const imageAtlas = useImageAtlas
+  const createAtlas = () => useImageAtlas
     ? createImageAtlas(texture => uploadAtlasTexture(renderer, texture), request, pixelRatio, viewport.zoomRange)
     : undefined;
-  const batches = createOrderedBatches(plane, imageAtlas, pixelRatio);
-  const assets = core.assets();
+  let imageAtlas = createAtlas();
+  let batches = createOrderedBatches(plane, imageAtlas, pixelRatio);
+  let assets = core.assets();
   const images = new Map();
   let lineColorContext;
   const unusedImages = new Set();
   const labelTextures = new Map();
-  const glyphAtlas = createGlyphAtlas();
+  let glyphAtlas = createGlyphAtlas();
   const glyphLayouts = new Map();
   let textMeasureContext;
   let textMeasureWeight;
@@ -199,30 +201,44 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   let captured;
   let observer;
   let unsubscribe;
+  let unsubscribeObjects;
+  let editorObjectRevision = 0;
   let raf = null;
   let fontReady;
   let fontPending = false;
   let pendingSelectionOutlines;
   const aliases = new Map();
-  function setSelectionOutline(id, selected) {
+  const gridNodes = new Map();
+  function isNodeSelected(node) {
+    return node.interactive && (selection.has(node.selectionId) ||
+      (node.gridId !== undefined && selection.has(node.gridId)));
+  }
+  function setSelectionOutline(id) {
     const node = nodes.get(id);
-    if (node?.interactive && node.selectionId === id) batches.setSelectionOutlineVisible(node.selectionOutline, selected);
+    if (node?.interactive && node.selectionId === id) {
+      batches.setSelectionOutlineVisible(node.selectionOutline, isNodeSelected(node));
+    }
     const others = aliases.get(id);
     if (others) for (const alias of others) {
-      if (alias.interactive) batches.setSelectionOutlineVisible(alias.selectionOutline, selected);
+      if (alias.interactive) batches.setSelectionOutlineVisible(alias.selectionOutline, isNodeSelected(alias));
+    }
+    const cells = gridNodes.get(id);
+    if (cells) for (const cell of cells) {
+      if (cell.interactive) batches.setSelectionOutlineVisible(cell.selectionOutline, isNodeSelected(cell));
     }
   }
   function applyPendingSelectionOutlines() {
     if (!pendingSelectionOutlines) return;
     const {added, removed} = pendingSelectionOutlines;
     pendingSelectionOutlines = undefined;
-    for (const id of added) setSelectionOutline(id, true);
-    for (const id of removed) setSelectionOutline(id, false);
+    for (const id of added) setSelectionOutline(id);
+    for (const id of removed) setSelectionOutline(id);
   }
   const selection = createSelectionModel({
     isSelectableId(id) {
       const node = nodes.get(id);
-      return (node?.interactive && node.selectionId === id) || aliases.get(id)?.some(alias => alias.interactive);
+      return (node?.interactive && node.selectionId === id) ||
+        aliases.get(id)?.some(alias => alias.interactive) || gridNodes.get(id)?.some(cell => cell.interactive);
     },
     invalidate(added, removed) {
       // Keep one delta until the draw. If callers edit selection again before
@@ -236,7 +252,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     node.highlighted = highlighted;
     for (const element of node.elements) batches.setHighlightTarget(element.mesh, highlighted);
   }
-  const highlight = createViewHighlight({request, setDimMultiplier: batches.setDimMultiplier,
+  const highlight = createViewHighlight({request, setDimMultiplier: value => batches.setDimMultiplier(value),
     setTarget(id, highlighted) {
       const node = nodes.get(id);
       if (node?.selectionId === id) setNodeHighlight(node, highlighted);
@@ -247,25 +263,32 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   const picker = createSelectionPicker(pickOrder, () => publishedAt, heightAnimationMs);
   const clicks = createViewerSignal();
   const errors = createViewerSignal();
+  const editorObjects = editor && createViewerSignal();
   const publicListeners = createViewerListenerBoundary();
   function beginMove(id) {
-    const target = readObjectGeometry(core, id);
-    if (target.group !== undefined || target.placement === null) return null;
-    const origin = {x: target.x, y: target.y};
-    let placement = origin;
+    const ids = selection.has(id) ? selection.api.get() : [id];
+    const origins = [];
+    for (const objectId of ids) {
+      const target = core.structure.get(objectId);
+      if (!target || !['object', 'grid'].includes(target.kind) || !target.placement) return null;
+      origins.push(target);
+    }
+    let positions = origins;
     return {
       preview(dx, dy) {
-        placement = {x: origin.x + dx, y: origin.y + dy};
-        core.objects.update(id, {placement});
+        positions = origins.map(row =>
+          ({...row, placement: {...row.placement, x: row.placement.x + dx, y: row.placement.y + dy}}));
+        core.previewEditorGeometry(positions);
       },
       cancel() {
-        if (!stats.disposed) core.objects.update(id, {placement: origin});
+        if (!stats.disposed) core.previewEditorGeometry(origins);
       },
       commit() {
         try {
-          editor.transaction([{type: 'move', id, ...placement}]);
+          editor.transaction(positions.map(({id, kind, placement: {x, y}}) =>
+            ({type: kind === 'grid' ? 'transform-grid' : 'transform-object', id, placement: {x, y}})));
         } catch (error) {
-          core.objects.update(id, {placement: origin});
+          core.previewEditorGeometry(origins);
           throw error;
         }
       },
@@ -300,27 +323,15 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     fontReady.catch(dispose);
   }
 
-  function dispose(error) {
-    if (stats.disposed) return;
-    rejectReady(error ?? new Error('DISPOSED'));
-    viewport.dispose(error ? 'failed' : 'cancelled');
-    stats.disposed = true;
-    published = undefined;
-    pointer.dispose();
+  function releaseProjection() {
     picker.dispose();
-    selection.dispose();
-    highlight.dispose();
     aliases.clear();
+    gridNodes.clear();
     pendingSelectionOutlines = undefined;
-    if (raf !== null) cancelAnimationFrame(raf);
-    raf = null;
     unsubscribe?.();
     unsubscribe = undefined;
-    editor?.close();
-    observer?.disconnect();
-    observer = undefined;
-    const canvas = renderer?.domElement;
-    for (const [name, listener] of Object.entries(listeners)) canvas?.removeEventListener(name, listener);
+    unsubscribeObjects?.();
+    unsubscribeObjects = undefined;
     scene.traverse(node => node.material?.dispose());
     for (const image of images.values()) {
       image.cancel?.();
@@ -335,17 +346,8 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     glyphLayouts.clear();
     if (textMeasureContext) textMeasureContext.canvas.width = textMeasureContext.canvas.height = 0;
     textMeasureContext = undefined;
-    lineColorContext = undefined;
+    textMeasureWeight = undefined;
     stats.glyphPages = stats.glyphLabels = stats.glyphInstances = 0;
-    plane.dispose();
-    lifetime.abort();
-    releaseBackend?.().catch(() => {});
-    releaseBackend = undefined;
-    renderer = undefined;
-    canvas?.remove();
-    container = null;
-    if (captured) captured.width = captured.height = 0;
-    captured = undefined;
     releaseCore();
     scene.clear();
     images.clear();
@@ -361,7 +363,37 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     membershipDirty.clear();
     logicalChanges?.clear();
     dirty.clear();
+  }
+
+  function dispose(error) {
+    if (stats.disposed) return;
+    rejectReady(error ?? new Error('DISPOSED'));
+    viewport.dispose(error ? 'failed' : 'cancelled');
+    stats.disposed = true;
+    published = undefined;
+    pointer.dispose();
+    selection.dispose();
+    highlight.dispose();
+    if (raf !== null) cancelAnimationFrame(raf);
+    raf = null;
+    editor?.close();
+    observer?.disconnect();
+    observer = undefined;
+    const canvas = renderer?.domElement;
+    for (const [name, listener] of Object.entries(listeners)) canvas?.removeEventListener(name, listener);
+    releaseProjection();
+    lineColorContext = undefined;
+    plane.dispose();
+    lifetime.abort();
+    releaseBackend?.().catch(() => {});
+    releaseBackend = undefined;
+    renderer = undefined;
+    canvas?.remove();
+    container = null;
+    if (captured) captured.width = captured.height = 0;
+    captured = undefined;
     clicks.clear();
+    editorObjects?.clear();
     try {
       if (error && stats.frames > 0) errors.emit(error);
     } finally {
@@ -544,6 +576,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
         const values = readElementValues(core, entry.id);
         const node = {...entry, group, interactive: binding.interactive !== false,
           selectionId: core.selectionId?.(entry.id) ?? entry.id,
+          gridId: editor ? object.group : undefined,
           elementIndex: binding.elementIndex, visible: false, placement: null, updateBounds: undefined,
           display: {...values}, target: values, tweens: new Map(), dirtyElements: new Set()};
         node.elements = readElementMembership(core, entry.id).map((authored, index) =>
@@ -554,6 +587,10 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
         if (node.selectionId !== node.id) {
           if (!aliases.has(node.selectionId)) aliases.set(node.selectionId, []);
           aliases.get(node.selectionId).push(node);
+        }
+        if (node.gridId !== undefined) {
+          if (!gridNodes.has(node.gridId)) gridNodes.set(node.gridId, []);
+          gridNodes.get(node.gridId).push(node);
         }
         pickOrder.push(node);
         for (const element of node.elements) {
@@ -937,7 +974,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     }
     placeMesh(node.selectionOutline, {x: 0, y: 0, width: object.width ?? 0, height: object.height ?? 0});
     orientMesh(node.selectionOutline, object, {});
-    node.selectionOutline.visible = node.interactive && selection.has(node.selectionId);
+    node.selectionOutline.visible = isNodeSelected(node);
     batches.invalidate(node.selectionOutline);
   }
 
@@ -1246,9 +1283,12 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     },
   };
 
-  try {
-    buildScene();
-    if (labels.size) prepareFont();
+  function publishEditorObjects(ids) {
+    const event = Object.freeze({revision: ++editorObjectRevision, ids: Object.freeze([...ids])});
+    editorObjects.emit(event);
+  }
+
+  function subscribeProjection() {
     unsubscribe = core.subscribe(change => {
       // A repeated animated height write can supersede an immediate write even
       // when the accepted target is already the same and no value changed.
@@ -1335,10 +1375,47 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       }
       if (dirty.size || targetDirty.size) request();
     });
-    editor?.projectWith((previous, next) => {
+    if (editorObjects) {
+      unsubscribeObjects = core.onObjectsChange(({ids}) => publishEditorObjects(ids));
+    }
+  }
+
+  function replaceProjection(previous, next) {
+    const replacement = createDocumentCore(next, 'layoutView', measureText, options.palette);
+    const selected = selection.api.get();
+    releaseProjection();
+    core = replacement;
+    releaseCore = core.dispose;
+    core.dispose = () => dispose();
+    Object.freeze(core);
+    assets = core.assets();
+    imageAtlas = createAtlas();
+    batches = createOrderedBatches(plane, imageAtlas, pixelRatio);
+    glyphAtlas = createGlyphAtlas();
+    if (typeof selectionOutlineColor === 'object') {
+      outlineColor.setStyle(core.resolveColorToken(selectionOutlineColor, 'options.selectionOutlineColor'));
+    }
+    order = 0;
+    stats.orderBuilds++;
+    published = undefined;
+    highlight.resetProjection();
+    buildScene();
+    if (labels.size) prepareFont();
+    subscribeProjection();
+    selection.api.set(selected.filter(selection.api.canSelect));
+    publishEditorObjects(new Set([...previous.structure, ...next.structure].map(row => row.id)));
+    request();
+  }
+
+  try {
+    buildScene();
+    if (labels.size) prepareFont();
+    subscribeProjection();
+    editor?.projectWith((previous, next, replace) => {
       try {
         pointer.cancel();
-        core.applyEditorDocument(previous, next);
+        if (replace) replaceProjection(previous, next);
+        else core.applyEditorDocument(previous, next);
       } catch (error) {
         dispose(error);
       }
@@ -1379,7 +1456,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   const subscriptions = {
     click: clicks.subscribe,
     selectionchange: selection.subscribe,
-    objectschange: core.onObjectsChange,
+    objectschange: editorObjects?.subscribe ?? core.onObjectsChange,
     gesture: pointer.api.onGesture,
     hover: pointer.api.onHover,
     tooltip: pointer.api.onTooltip,
@@ -1388,7 +1465,8 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     listenererror: publicListeners.subscribe,
   };
   const handle = {
-    structure: core.structure,
+    structure: editor ? Object.freeze(Object.fromEntries(Object.keys(core.structure).map(method =>
+      [method, (...args) => core.structure[method](...args)]))) : core.structure,
     camera: viewport.camera,
     selection: selection.api,
     interaction: Object.freeze({configure: pointer.setInteraction, cancelGesture: pointer.cancel}),
@@ -1414,6 +1492,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     return Object.freeze({
       ...handle,
       transaction: editor.transaction,
+      replace: editor.replace,
       undo: editor.undo,
       redo: editor.redo,
       export: editor.export,

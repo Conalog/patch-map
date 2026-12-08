@@ -1,8 +1,11 @@
 import type {PatchMapData} from './document.mjs';
+import type {Bounds, Placement, Point} from './headless.mjs';
 import type {Viewer, ViewerOptions} from './index.mjs';
 
 export type EditorOperation =
   | {type: 'move'; id: string; x: number; y: number}
+  | {type: 'transform-object'; id: string; placement?: Partial<Placement>; bounds?: Partial<Bounds>}
+  | {type: 'transform-grid'; id: string; placement?: Partial<Placement>; cellBounds?: Partial<Bounds>; gap?: Partial<Point>}
   | {type: 'set-string-members'; id: string; memberIds: readonly string[]};
 
 export interface EditorChange {
@@ -19,8 +22,10 @@ export interface ExportOptions {
 }
 
 export interface Editor extends Pick<Viewer, 'structure' | 'camera' | 'selection' | 'interaction' | 'highlight' | 'on' | 'ready' | 'dispose'> {
-  /** Apply all operations as one undo step. Returns false for no change. */
-  transaction(operations: readonly EditorOperation[]): boolean;
+  /** Apply all operations as one undo step by default. Returns false for no change. */
+  transaction(operations: readonly EditorOperation[], options?: {history?: boolean}): boolean;
+  /** Replace the authored layout. Disable history when the application owns undo and redo. */
+  replace(mapData: PatchMapData, options?: {history?: boolean}): boolean;
   undo(): boolean;
   redo(): boolean;
   /** Return detached map data containing the last committed edit. */
