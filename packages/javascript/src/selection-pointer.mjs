@@ -236,7 +236,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
       pan((next.x - last.x) * g.view.width / rect.width, (next.y - last.y) * g.view.height / rect.height);
     } else if (g.drag === 'move') {
       const target = world(next, rect, g.view);
-      if (active === g) g.move.preview(target.x - g.worldStart.x, target.y - g.worldStart.y);
+      if (active === g) g.move.preview(target.x - g.worldStart.x, target.y - g.worldStart.y, modifiers(event));
     } else if (g.drag === 'box') {
       g.preview.draw(g.start, next);
       if (observation.hasGestureSubscribers()) {

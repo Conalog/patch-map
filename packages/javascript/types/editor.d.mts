@@ -17,6 +17,8 @@ export interface EditorChange {
 export type EditorOptions = Omit<ViewerOptions, keyof PatchMapData | 'view'> & {
   /** Allow an authored decoration to be selected while editing without changing its stored interactivity. */
   canSelectDecoration?: (object: Structure) => boolean;
+  /** Resolve a move's world-space displacement using the current pointer modifiers. */
+  resolveMoveDelta?: (gesture: Point & {modifiers: {ctrl: boolean; meta: boolean; shift: boolean; alt: boolean}}) => Point;
 };
 
 export interface ExportOptions {

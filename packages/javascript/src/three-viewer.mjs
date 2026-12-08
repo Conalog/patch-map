@@ -278,7 +278,13 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     }
     let positions = origins;
     return {
-      preview(dx, dy) {
+      preview(dx, dy, modifiers) {
+        const delta = options.resolveMoveDelta?.({x: dx, y: dy, modifiers});
+        if (delta !== undefined) {
+          if (!Number.isFinite(delta?.x) || !Number.isFinite(delta?.y)) throw new Error('EDITOR_INVALID_MOVE_DELTA');
+          dx = delta.x;
+          dy = delta.y;
+        }
         positions = origins.map(row =>
           ({...row, placement: {...row.placement, x: row.placement.x + dx, y: row.placement.y + dy}}));
         core.previewEditorGeometry(positions);
@@ -1532,16 +1538,34 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
         resetTransforms(ids) { core.previewEditorGeometry(editor.geometryRows(ids, true)); },
         setStringLinks(id, links) {
           const relation = core.structure.get(id);
-          if (relation?.kind !== 'connection' || relation.attributes?.display !== 'string') {
+          const unplaced = relation?.kind === 'object' && relation.placement === null;
+          if ((!unplaced && relation?.kind !== 'connection') || relation.attributes?.display !== 'string') {
             throw new Error('EDITOR_STRING_REQUIRED');
           }
-          const node = nodes.get(id);
-          if (!node?.stroke) return;
-          const next = links ?? relation.links;
+          let node = nodes.get(id);
+          if (links === undefined && node?.draftString) {
+            batches.untrack(node.stroke);
+            node.stroke.material.dispose();
+            node.group.removeFromParent();
+            nodes.delete(id);
+            dirty.delete(id);
+            request();
+            return;
+          }
+          const next = links ?? relation.links ?? [];
           if (!Array.isArray(next) || next.some(link => [link?.source, link?.target].some(endpoint =>
             typeof endpoint !== 'string' || !core.objects.get(endpoint)))) {
             throw new Error('EDITOR_INVALID_STRING_LINKS');
           }
+          if (!node && unplaced && next.length) {
+            const group = new THREE.Group();
+            scene.add(group);
+            const stroke = meshFor(new THREE.MeshBasicMaterial(layer), group, 'stroke');
+            stroke.userData.strokeQuads = [];
+            node = {id, type: 'relation', draftString: true, group, stroke, style: {color: '#ef4444', width: 2}};
+            nodes.set(id, node);
+          }
+          if (!node?.stroke) return;
           node.paths = connectionStrokePaths(next);
           node.lineGeometryDirty = true;
           dirty.add(id);

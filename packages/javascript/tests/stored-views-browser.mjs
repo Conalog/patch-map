@@ -271,6 +271,7 @@ async function verifyEditorSelectionTools() {
       }))}};
       const editor = createEditor(host, {structure, appearance}, {
         backend, canSelectDecoration: row => row.id === '0', camera: {initial: {center: [150, 80], zoom: 1, rotation: 0}},
+        resolveMoveDelta: ({x, y, modifiers}) => ({x: Math.trunc(x), y: modifiers.shift ? 0 : Math.trunc(y)}),
         interaction: {
           resolveGesture: ({objectId, modifiers}) => modifiers.shift
             ? {drag: 'box', operation: 'add', clearOnBlankClick: 'never'}
@@ -302,6 +303,14 @@ async function verifyEditorSelectionTools() {
     assert.equal(await page.evaluate(() => toolsEditor.undo()), true);
     assert.deepEqual(await page.evaluate(() => toolsEditor.export().structure.filter(row => row.kind === 'object').map(row => row.placement)),
       [30, 100, 180].map(x => ({x, y: 45})));
+    await page.mouse.move(40, 55);
+    await page.mouse.down();
+    await page.keyboard.down('Shift');
+    await page.mouse.move(52.75, 64.75, {steps: 4});
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+    assert.deepEqual(await page.evaluate(() => toolsEditor.export().structure[0].placement), {x: 42, y: 45});
+    assert.equal(await page.evaluate(() => toolsEditor.undo()), true);
     await page.evaluate(async () => {
       toolsEditor.interaction.configure({resolveGesture: null, drag: 'pan', moveObjects: false});
       await new Promise(requestAnimationFrame);
@@ -400,6 +409,25 @@ async function verifyEditorSelectionTools() {
     await page.evaluate(() => toolsEditor.interaction.configure({pickConnections: false}));
     await page.mouse.click(150, 58);
     assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), []);
+    await page.evaluate(() => {
+      const next = toolsEditor.export();
+      next.structure.push({id: 'draft', kind: 'object', placement: null, attributes: {display: 'string'}});
+      toolsEditor.replace(next);
+    });
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const draftClip = {x: 70, y: 55, width: 10, height: 5};
+    const beforeDraft = await page.screenshot({clip: draftClip});
+    await page.evaluate(async () => {
+      toolsEditor.preview.setStringLinks('draft', [{source: '0', target: '1'}]);
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    assert.notDeepEqual(await page.screenshot({clip: draftClip}), beforeDraft);
+    assert.equal(await page.evaluate(() => toolsEditor.export().structure.find(row => row.id === 'draft').placement), null);
+    await page.evaluate(async () => {
+      toolsEditor.preview.setStringLinks('draft');
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    assert.deepEqual(await page.screenshot({clip: draftClip}), beforeDraft);
     await page.evaluate(() => toolsEditor.dispose());
   } finally {
     await page.close();
