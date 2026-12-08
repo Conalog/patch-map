@@ -25,6 +25,10 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
             frame: {width: 20, height: 14, anchor: 'left-top'}}]},
           {ref: 'grid', elements: body}]},
       }}, {backend, pixelRatio: 1, camera: {initial: {center: [180, 125], zoom: 1, rotation: 0}},
+        resolveMoveDelta({x, y, modifiers}) {
+          if (!modifiers.shift) return {x, y};
+          return Math.abs(x) > Math.abs(y) ? {x, y: 0} : {x: 0, y};
+        },
         transformControls: {keepAspectRatio() {
           if (window.interruptResize) {
             window.interruptResize = false;
@@ -77,6 +81,36 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
     await page.keyboard.up('Shift');
     assert.deepEqual(await placements(), originalPlacements, 'Shift still starts box selection in the gap');
     assert.deepEqual(await selected(), selectionIds);
+
+    await page.evaluate(() => editor.interaction.configure({
+      resolveGesture({objectId, selected, modifiers}) {
+        return modifiers.shift
+          ? {drag: selected.includes(objectId) ? 'pan' : 'box', operation: 'add', clearOnBlankClick: 'never'}
+          : {drag: objectId ? 'pan' : 'box'};
+      },
+    }));
+    await page.keyboard.down('Shift');
+    await page.mouse.move(110, 69);
+    await page.mouse.down();
+    await page.mouse.move(138, 81, {steps: 4});
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+    assert.deepEqual(await placements(), originalPlacements.map(([x, y]) => [x + 28, y]));
+    assert.deepEqual(await selected(), selectionIds);
+    assert.equal(await page.evaluate(() => editor.undo()), true);
+    await frame();
+
+    await page.mouse.move(110, 69);
+    await page.mouse.down();
+    await page.mouse.move(124, 104, {steps: 4});
+    await page.keyboard.down('Shift');
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+    assert.deepEqual(await placements(), originalPlacements.map(([x, y]) => [x, y + 35]));
+    assert.deepEqual(await selected(), selectionIds);
+    assert.equal(await page.evaluate(() => editor.undo()), true);
+    await frame();
+
     await page.mouse.click(12, 12);
     assert.deepEqual(await selected(), [], 'clicking outside the outline still clears selection');
     await page.evaluate(ids => {

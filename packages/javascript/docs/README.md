@@ -91,7 +91,9 @@ axis-aligned envelope of its members. A plain drag starting anywhere within
 the visible selection frame moves the selected objects when `moveObjects` is
 enabled and the gesture resolves to `pan`. A click in the empty part of that
 frame preserves the selection. `resolveGesture` receives a selected object ID
-as the drag target when pressing the frame. Point selection uses the object
+as the drag target when pressing the frame, including with Shift held. Hosts can
+resolve a Shift drag on the frame to `pan` and constrain the displacement with
+`resolveMoveDelta`. Point selection uses the object
 under the pointer. Rectangles and images support resize
 from each corner or edge. The resize frame covers the resizable subset.
 Drag just outside any corner to rotate around the center of the selection.

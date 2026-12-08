@@ -161,7 +161,8 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
       g.target = eligible(pressed, policy);
       if (active !== g) return;
       const frameTarget = worldStart && policy.moveObjects && selectionFrameTarget &&
-        !(g.modifiers.shift || g.modifiers.ctrl || g.modifiers.meta || g.modifiers.alt)
+        !(g.modifiers.ctrl || g.modifiers.meta || g.modifiers.alt) &&
+        (!g.modifiers.shift || policy.resolveGesture)
         ? selectionFrameTarget(worldStart, selection.api.get()) : null;
       const moveTarget = frameTarget ?? g.target;
       if (event.button === 0 && policy.resolveGesture) {
@@ -252,11 +253,13 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
       }
     }
     const last = g.last;
-    if (!changed && last.x === next.x && last.y === next.y) return;
+    const axisModifierChanged = g.drag === 'move' && event.shiftKey !== g.moveShift;
+    if (!changed && !axisModifierChanged && last.x === next.x && last.y === next.y) return;
     g.last = next;
     if (g.drag === 'pan') {
       pan((next.x - last.x) * g.view.width / rect.width, (next.y - last.y) * g.view.height / rect.height);
     } else if (g.drag === 'move') {
+      g.moveShift = event.shiftKey;
       const target = world(next, rect, g.view);
       if (active === g) g.move.preview(target.x - g.worldStart.x, target.y - g.worldStart.y, modifiers(event));
     } else if (g.drag === 'box') {
