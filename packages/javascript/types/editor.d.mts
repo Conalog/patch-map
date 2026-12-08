@@ -1,6 +1,6 @@
-import type {PatchMapData} from './document.mjs';
+import type {ElementPatch, PatchMapData} from './document.mjs';
 import type {Bounds, Placement, Point, Structure} from './headless.mjs';
-import type {Viewer, ViewerOptions} from './index.mjs';
+import type {Viewer, ViewerObject, ViewerOptions} from './index.mjs';
 
 export type EditorOperation =
   | {type: 'move'; id: string; x: number; y: number}
@@ -25,6 +25,13 @@ export interface ExportOptions {
 }
 
 export interface Editor extends Pick<Viewer, 'structure' | 'camera' | 'selection' | 'interaction' | 'highlight' | 'on' | 'ready' | 'dispose'> {
+  /** Temporary presentation overrides that never enter exported data or undo history. */
+  readonly preview: {
+    get(id: string): ViewerObject | undefined;
+    transform(operations: readonly (Extract<EditorOperation, {type: 'transform-object' | 'transform-grid'}>)[]): void;
+    resetTransforms(ids: readonly string[]): void;
+    updateMany(updates: readonly {objectId: string; visible?: boolean; elements?: readonly ElementPatch[]}[]): void;
+  };
   /** Apply all operations as one undo step by default. Returns false for no change. */
   transaction(operations: readonly EditorOperation[], options?: {history?: boolean}): boolean;
   /** Replace the authored layout. Disable history when the application owns undo and redo. */

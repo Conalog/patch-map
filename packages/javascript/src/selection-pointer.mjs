@@ -9,7 +9,7 @@ const dragModes = ['pan', 'box', 'paint'];
 const clearOnBlankModes = ['single', 'double', 'never'];
 const defaults = Object.freeze({drag: 'pan', operation: 'replace', partialIntersection: true,
   paintRadius: 0, clearOnBlankClick: 'single', deselectOnTargetDoubleClick: false,
-  pinOnContextMenu: false, hoverDuringPress: false, wheelZoom: true, moveObjects: true,
+  pinOnContextMenu: false, hoverDuringPress: false, wheelZoom: true, moveObjects: true, pickConnections: false,
   resolvePointSelection: null, resolveGesture: null, isSelectable: null, resolveSelectionTarget: null});
 
 export function selectionInteraction(patch = {}, previous = defaults) {
@@ -19,7 +19,7 @@ export function selectionInteraction(patch = {}, previous = defaults) {
   if (!dragModes.includes(next.drag) || !operations.includes(next.operation) ||
       !clearOnBlankModes.includes(next.clearOnBlankClick) ||
       !Number.isFinite(next.paintRadius) || next.paintRadius < 0 ||
-      ['partialIntersection', 'deselectOnTargetDoubleClick', 'pinOnContextMenu', 'hoverDuringPress', 'wheelZoom', 'moveObjects'].some(k => typeof next[k] !== 'boolean') ||
+      ['partialIntersection', 'deselectOnTargetDoubleClick', 'pinOnContextMenu', 'hoverDuringPress', 'wheelZoom', 'moveObjects', 'pickConnections'].some(k => typeof next[k] !== 'boolean') ||
       ['isSelectable', 'resolvePointSelection', 'resolveGesture', 'resolveSelectionTarget']
         .some(k => next[k] != null && typeof next[k] !== 'function')) {
     throw new Error('INVALID_SELECTION_INTERACTION');
@@ -136,7 +136,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     const rect = canvas.getBoundingClientRect(), start = screenAt(event, rect);
     if (!inside(start, rect)) return;
     const policy = interaction;
-    const pressed = event.button === 0 ? picker.point(world(start, rect, state)) : null;
+    const pressed = event.button === 0 ? picker.point(world(start, rect, state), policy.pickConnections, state) : null;
     const g = {pointerId: event.pointerId, pointerType: event.pointerType, button: event.button,
       policy, modifiers: modifiers(event), pressed, start, last: start, view: state, rect,
       drag: null, dragMode: event.button === 1 ? 'pan' : policy.drag, operation: policy.operation,
@@ -185,7 +185,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     const bottom = Math.min(rect.height, Math.max(start.y, last.y));
     if (left > right || top > bottom) return [];
     return logicalIds(g, picker.box(regionPoint({x: left, y: top}, rect, g.view),
-      regionPoint({x: right, y: bottom}, rect, g.view), g.policy.partialIntersection, g.filter, g.view));
+      regionPoint({x: right, y: bottom}, rect, g.view), g.policy.partialIntersection, g.filter, g.view, g.policy.pickConnections));
   }
   function step(g, event) {
     const rect = canvas.getBoundingClientRect();
@@ -277,7 +277,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     const rect = canvas.getBoundingClientRect(), state = view();
     if (!state || !rect.width || !rect.height) return null;
     const p = screenAt(event, rect);
-    const id = inside(p, rect) ? picker.point(world(p, rect, state)) : null;
+    const id = inside(p, rect) ? picker.point(world(p, rect, state), interaction.pickConnections, state) : null;
     return observed(event, p, rect, state, id);
   }
   function pointermove(event) {
@@ -297,7 +297,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
   function resolveClick(g, event) {
     const state = view(), p = screenAt(event, g.rect);
     if (!inside(p, g.rect) || !sameView(g.view, state)) return;
-    const hit = picker.point(world(p, g.rect, state));
+    const hit = picker.point(world(p, g.rect, state), g.policy.pickConnections, state);
     if (hit !== g.pressed) return;
     const id = eligible(hit, g.policy);
     if (active !== g || id !== g.target) return;

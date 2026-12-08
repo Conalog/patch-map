@@ -15,6 +15,7 @@ import {layoutTextFrame, resolveTextPolicy, textLayout, usesAutoTextFrame} from 
 import {isSvgSource} from './image-source.mjs';
 import {drawBackend, openBackend, uploadAtlasTexture} from './three-backend.mjs';
 import {createSelectionModel} from './selection-model.mjs';
+import {connectionFootprints, pickConnectionBox, pickConnectionPoint} from './connection-picking.mjs';
 import {createSelectionPicker} from './selection-picking.mjs';
 import {createSelectionPointer, selectionInteraction} from './selection-pointer.mjs';
 import {createViewHighlight} from './view-highlight.mjs';
@@ -184,6 +185,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   const labels = new Set();
   const nodes = new Map();
   const pickOrder = [];
+  const selectableConnections = [];
   const dirty = new Set();
   const targetDirty = new Map();
   const immediateHeights = new Map();
@@ -215,6 +217,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   }
   function setSelectionOutline(id) {
     const node = nodes.get(id);
+    if (node?.pickFootprints) dirty.add(id);
     if (node?.interactive && node.selectionId === id) {
       batches.setSelectionOutlineVisible(node.selectionOutline, isNodeSelected(node));
     }
@@ -237,7 +240,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   const selection = createSelectionModel({
     isSelectableId(id) {
       const node = nodes.get(id);
-      return (node?.interactive && node.selectionId === id) ||
+      return Boolean(node?.pickFootprints) || (node?.interactive && node.selectionId === id) ||
         aliases.get(id)?.some(alias => alias.interactive) || gridNodes.get(id)?.some(cell => cell.interactive);
     },
     invalidate(added, removed) {
@@ -294,7 +297,20 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       },
     };
   }
-  const pointer = createSelectionPointer({interaction, selection, view: () => published, picker,
+  const editorPicker = {
+    point(point, pickConnections, view) {
+      const hit = picker.point(point);
+      return hit ?? (pickConnections ? pickConnectionPoint(selectableConnections, point, view.zoom) : null);
+    },
+    box(a, b, partial, filter, view, pickConnections) {
+      const ids = picker.box(a, b, partial, filter, view);
+      if (pickConnections) ids.push(...pickConnectionBox(selectableConnections, a, b, partial, filter, view));
+      return ids;
+    },
+    stroke: picker.stroke,
+  };
+  const pointer = createSelectionPointer({interaction, selection, view: () => published,
+    picker: editor ? editorPicker : picker,
     ...(editor ? {beginMove} : {}),
     onClick(event) { if (clicks.observed) clicks.emit(Object.freeze(event)); },
     pan(dx, dy) { viewport.dragPanBy([dx, dy]); },
@@ -354,6 +370,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     unusedImages.clear();
     nodes.clear();
     pickOrder.length = 0;
+    selectableConnections.length = 0;
     animations.clear();
     targetDirty.clear();
     immediateHeights.clear();
@@ -603,6 +620,10 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
         const links = relation?.links;
         const points = entry.style.points;
         const node = {...entry, group, lineGeometryDirty: true, lineColor: undefined};
+        if (editor && relation) {
+          node.pickFootprints = [];
+          selectableConnections.push(node);
+        }
         const editableString = editor && relation?.attributes?.display === 'string';
         if (links ? editableString || links.length > 1 : points.length > 2) {
           const material = new THREE.MeshBasicMaterial({...layer,
@@ -1010,6 +1031,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
 
   function refreshLineGeometry(node) {
     node.group.visible = node.style.visible !== false;
+    if (node.pickFootprints) node.pickFootprints.length = 0;
     if (node.stroke) {
       const quads = node.stroke.userData.strokeQuads;
       quads.length = 0;
@@ -1021,6 +1043,10 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
               return point ? [point.x, point.y] : null;
             });
             appendLineStroke(quads, points, node.style, closed);
+            if (node.pickFootprints) {
+              if (closed && points.length) points.push(points[0]);
+              connectionFootprints(points, node.style.width ?? 1, node.pickFootprints);
+            }
           }
         } else {
           appendLineStroke(quads, node.style.points, node.style);
@@ -1037,6 +1063,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       const dy = b.y - a.y;
       const length = Math.hypot(dx, dy);
       const width = node.style.width ?? 1;
+      if (node.pickFootprints) connectionFootprints([[a.x, a.y], [b.x, b.y]], width, node.pickFootprints);
       const renderedLength = node.style.cap === 'round' || node.style.cap === 'square' ? length + width : length;
       mesh.position.set((a.x + b.x) / 2, (a.y + b.y) / 2, 0);
       mesh.rotation.z = Math.atan2(dy, dx);
@@ -1078,7 +1105,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
 
   function refreshLines(node) {
     const mesh = node.stroke ?? node.mesh;
-    const color = node.style.color;
+    const color = node.pickFootprints && selection.has(node.id) ? '#' + outlineColor.getHexString() : node.style.color;
     if (color !== node.lineColor) {
       const materialColor = mesh.material.userData.rectangle?.color ?? mesh.material.color;
       applyLineColor(materialColor, color);
@@ -1499,6 +1526,15 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       redo: editor.redo,
       export: editor.export,
       onChange: editor.onChange,
+      preview: Object.freeze({
+        get: id => core.objects.get(id),
+        transform(operations) { core.previewEditorGeometry(editor.geometryRows(operations)); },
+        resetTransforms(ids) { core.previewEditorGeometry(editor.geometryRows(ids, true)); },
+        updateMany(updates) {
+          core.objects.updateMany(updates.map(({objectId, visible, elements}) =>
+            ({objectId, ...(visible === undefined ? {} : {visible}), ...(elements ? {elements: {update: elements}} : {})})));
+        },
+      }),
     });
   }
   const viewer = {...handle, objects: core.objects};

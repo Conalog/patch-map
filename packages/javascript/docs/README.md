@@ -68,6 +68,12 @@ const payload = JSON.stringify(editedMap);
   to update host controls. The editor also exposes the canvas camera,
   interaction and highlight controls. Use `canSelectDecoration` to make selected
   non-interactive decorations editable without altering their stored interactivity.
+  An editor can enable `interaction.pickConnections` to pick visible connections.
+- Use `editor.preview.updateMany()` to temporarily change object visibility and
+  element presentation, for example to reveal hidden cells during editing.
+  Preview state is excluded from exports and does not create a history entry.
+  Use `preview.transform()` during a resize or rotation gesture and
+  `preview.resetTransforms()` when it is cancelled.
 
 Use `editor.replace(nextMap)` for a complete authored change such as adding or
 removing rows or changing definitions. The replacement is validated before

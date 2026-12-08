@@ -119,6 +119,7 @@ function applyOperations(document, operations) {
 
 export function createEditorSession(document) {
   let current = snapshotDocument(document);
+  let rawRows;
   const projections = new WeakMap([[current, {}]]);
   const past = [];
   const future = [];
@@ -147,6 +148,7 @@ export function createEditorSession(document) {
   function publish(next) {
     const previous = current;
     current = next;
+    if (previous !== next) rawRows = undefined;
     const state = Object.freeze({revision: ++revision, canUndo: past.length > 0, canRedo: future.length > 0});
     if (!project && !changes.observed) return;
     publications.push({previous, next, state});
@@ -191,6 +193,19 @@ export function createEditorSession(document) {
     dispose() {
       close();
       current = undefined;
+    },
+    geometryRows(edits, restore = false) {
+      assertOpen();
+      rawRows ??= new Map(current.structure.map(row => [row.id, row]));
+      return edits.map(edit => {
+        const id = restore ? edit : edit?.id;
+        const row = rawRows.get(id);
+        if (row?.kind !== 'object' && row?.kind !== 'grid') throw new Error('EDITOR_UNKNOWN_TARGET:' + id);
+        if (restore) return row;
+        if (edit.type === 'transform-object') return transformObject(row, edit);
+        if (edit.type === 'transform-grid') return transformGrid(row, edit);
+        throw new Error('EDITOR_INVALID_OPERATION');
+      });
     },
     transaction(operations, {history = true} = {}) {
       assertOpen();

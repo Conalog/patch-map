@@ -158,6 +158,8 @@ export interface InteractionOptions {
   wheelZoom?: boolean;
   /** Whether a primary pan gesture over an editor object may move it. Defaults to true. */
   moveObjects?: boolean;
+  /** In an editor, include visible connections as pointer targets. */
+  pickConnections?: boolean;
   /** Maps a canvas hit to a logical selection ID. Return null to ignore the hit. */
   resolveSelectionTarget?: ((id: string) => string | null) | null;
   /** Filters pointer selection candidates. Hover and tooltip still see an excluded hit. */
