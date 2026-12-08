@@ -574,7 +574,9 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
         const binding = bindings.get(entry.id);
         const object = readObjectGeometry(core, entry.id);
         const values = readElementValues(core, entry.id);
-        const node = {...entry, group, interactive: binding.interactive !== false,
+        const interactive = binding.interactive !== false ||
+          (editor && options.canSelectDecoration?.(core.structure.get(entry.id)) === true);
+        const node = {...entry, group, interactive: Boolean(interactive),
           selectionId: core.selectionId?.(entry.id) ?? entry.id,
           gridId: editor ? object.group : undefined,
           elementIndex: binding.elementIndex, visible: false, placement: null, updateBounds: undefined,

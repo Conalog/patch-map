@@ -267,10 +267,10 @@ async function verifyEditorSelectionTools() {
       structure.push({kind: 'grid', id: 'roof', rows: 1, columns: 2, placement: {x: 230, y: 45},
         cellBounds: {width: 18, height: 25}, gap: {x: 6, y: 0}});
       const appearance = {layoutView: {scene: structure.map(row => ({
-        ref: row.id, elements: [{id: 'body', kind: 'rect', fill: '#000000'}],
+        ref: row.id, ...(row.id === '0' && {interactive: false}), elements: [{id: 'body', kind: 'rect', fill: '#000000'}],
       }))}};
       const editor = createEditor(host, {structure, appearance}, {
-        backend, camera: {initial: {center: [150, 80], zoom: 1, rotation: 0}},
+        backend, canSelectDecoration: row => row.id === '0', camera: {initial: {center: [150, 80], zoom: 1, rotation: 0}},
         interaction: {
           resolveGesture: ({objectId, modifiers}) => modifiers.shift
             ? {drag: 'box', operation: 'add', clearOnBlankClick: 'never'}

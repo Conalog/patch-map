@@ -66,7 +66,8 @@ const payload = JSON.stringify(editedMap);
 - Use `editor.structure` to query string membership, `editor.selection` to
   inspect or update the selection, and `editor.on('selectionchange', listener)`
   to update host controls. The editor also exposes the canvas camera,
-  interaction and highlight controls.
+  interaction and highlight controls. Use `canSelectDecoration` to make selected
+  non-interactive decorations editable without altering their stored interactivity.
 
 Use `editor.replace(nextMap)` for a complete authored change such as adding or
 removing rows or changing definitions. The replacement is validated before

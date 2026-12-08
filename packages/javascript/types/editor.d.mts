@@ -1,5 +1,5 @@
 import type {PatchMapData} from './document.mjs';
-import type {Bounds, Placement, Point} from './headless.mjs';
+import type {Bounds, Placement, Point, Structure} from './headless.mjs';
 import type {Viewer, ViewerOptions} from './index.mjs';
 
 export type EditorOperation =
@@ -14,7 +14,10 @@ export interface EditorChange {
   readonly canRedo: boolean;
 }
 
-export type EditorOptions = Omit<ViewerOptions, keyof PatchMapData | 'view'>;
+export type EditorOptions = Omit<ViewerOptions, keyof PatchMapData | 'view'> & {
+  /** Allow an authored decoration to be selected while editing without changing its stored interactivity. */
+  canSelectDecoration?: (object: Structure) => boolean;
+};
 
 export interface ExportOptions {
   /** Re-encode appearance when the resulting map data is smaller. */
