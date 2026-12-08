@@ -77,30 +77,17 @@ function combinations(seed) {
   return doc;
 }
 
-test('snapshot round-trips mixed generated layouts, trees and accepted object edits', t => {
+test('snapshot round-trips mixed generated layout and tree documents', t => {
   let roundTrips = 0;
   let smaller = 0;
   for (let seed = 1; seed <= 48; seed++) {
     const input = combinations(seed);
     const views = ['layoutView', 'treeView'].filter(view => input.appearance[view]);
     for (const view of views) {
-      const active = createDocumentCore(input, view, undefined, undefined, true);
+      const active = createDocumentCore(input, view);
       try {
-        active.objects.update('extra-0', {visible: true, elements: {update: [
-          {id: 'icon', asset: 'night', tint: null},
-          {id: 'caption', text: 'Saved ' + seed},
-          {id: 'body', frame: {inset: {left: 5}}},
-        ]}});
-        active.objects.update('extra-0', {elements: {move: [{id: 'icon', before: 'body'}]}});
-        if (view === 'layoutView') {
-          active.objects.updateMany([
-            {objectId: 'extra-0', placement: {x: 15, angle: 20}},
-            {objectId: 'string', style: {color: '#112233'}},
-            {objectId: 'roof.0.2', visible: false},
-          ]);
-        }
-        const plain = snapshotDocument(active.readStoredDocument());
-        const compressed = snapshotDocument(active.readStoredDocument(true), compact);
+        const plain = snapshotDocument(input);
+        const compressed = snapshotDocument(input, compact);
         assertReopens(active, plain, view);
         assertReopens(active, compressed, view);
         for (const inactive of views.filter(name => name !== view)) {
@@ -126,23 +113,24 @@ test('snapshot round-trips mixed generated layouts, trees and accepted object ed
   t.diagnostic(`${roundTrips} active-view scenarios; ${smaller} produced smaller snapshots`);
 });
 
-test('snapshot preserves a rotated sparse grid with explicit child order and isolated membership edits', () => {
+test('snapshot preserves rotated sparse grid order and authored cell overrides', () => {
   const input = fixtureDocument();
   const roof = input.structure.find(row => row.id === 'roof');
   roof.placement.angle = 27;
   input.appearance.layoutView.scene[0] = {ref: 'roof', children: [
     {ref: 'roof.1.2', definition: 'panel', interactive: false},
-    {ref: 'roof.0.2', definition: 'panel'},
+    {ref: 'roof.0.2', definition: 'panel', overrides: {visible: false, elements: [{id: 'name', text: 'Inspection'}]}},
     {ref: 'roof.0.0', definition: 'panel'},
   ]};
-  const core = createDocumentCore(input, 'layoutView', undefined, undefined, true);
-  core.objects.update('roof.0.2', {elements: {remove: ['bar'], add: [{id: 'note', kind: 'text', text: 'Inspection'}]}});
-  const plain = snapshotDocument(core.readStoredDocument());
-  const result = snapshotDocument(core.readStoredDocument(true), compact);
-  assert.deepEqual(result.appearance.layoutView.scene[0].children.map(row => row.ref), ['roof.1.2', 'roof.0.2', 'roof.0.0']);
-  assertReopens(core, result, 'layoutView');
-  assert.ok(bytes(result) <= bytes(plain));
-  core.dispose();
+  const core = createDocumentCore(input);
+  try {
+    const result = snapshotDocument(input, compact);
+    assert.deepEqual(result.appearance.layoutView.scene[0].children.map(row => row.ref), ['roof.1.2', 'roof.0.2', 'roof.0.0']);
+    assertReopens(core, result, 'layoutView');
+    assert.ok(bytes(result) <= bytes(input));
+  } finally {
+    core.dispose();
+  }
 });
 
 test('snapshot retains an unplaced image template and resolves individually assigned assets on reopen', () => {
@@ -172,18 +160,17 @@ test('snapshot retains an unplaced image template and resolves individually assi
   }
 });
 
-test('snapshot stores one logical tree edit when a cell appears under multiple branches', () => {
+test('snapshot preserves one authored tree override for a cell under multiple branches', () => {
   const input = fixtureDocument();
   input.structure.push({kind: 'connection', id: 'second', links: [{source: 'roof.0.2', target: 'roof.1.2'}]});
   input.appearance.treeView.roots.push('second');
-  const core = createDocumentCore(input, 'treeView', undefined, undefined, true);
+  input.appearance.treeView.nodes.push({ref: 'roof.0.2', elements: [{id: 'name', kind: 'text', text: 'Same cell'}], visible: false});
+  const core = createDocumentCore(input, 'treeView');
   try {
     const appearances = inspect(core).filter(row => row.selectedId === 'roof.0.2');
     assert.equal(appearances.length, 2);
-    core.objects.update('roof.0.2', {visible: false, elements: {update: [{id: 'name', text: 'Same cell'}]}});
-    const expected = inspect(core).filter(row => row.selectedId === 'roof.0.2');
-    assert.ok(expected.every(row => !row.visible && row.elements.some(element => element.text === 'Same cell')));
-    const result = snapshotDocument(core.readStoredDocument(true), compact);
+    assert.ok(appearances.every(row => !row.visible && row.elements.some(element => element.text === 'Same cell')));
+    const result = snapshotDocument(input, compact);
     assert.equal(result.appearance.treeView.nodes.filter(row => row.ref === 'roof.0.2').length, 1);
     assertReopens(core, result, 'treeView');
   } finally {

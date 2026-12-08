@@ -34,7 +34,7 @@ function documentValue(value: unknown) {
     ? Object.fromEntries(Object.keys(field).sort().map(key => [key, (field as Record<string, unknown>)[key]])) : field);
 }
 
-async function verifySnapshotRoundTrip(host: HTMLElement) {
+async function verifyExportRoundTrip(host: HTMLElement) {
   const panels = Array.from({length: 12}, (_, index) => ({kind: 'object' as const, id: 'board-' + index,
     placement: {x: index * 66, y: 0}, bounds: {width: 60, height: 52}}));
   const elements = (index: number): ElementDefinition[] => [
@@ -52,40 +52,30 @@ async function verifySnapshotRoundTrip(host: HTMLElement) {
       treeView: {roots: panels.map(({id}) => id), defaultNode: {size: {width: 60, height: 52}, elements: elements(0)}},
     },
   };
-  const options = {compactAppearance: true};
-  const first = createViewer(host, {...source, backend: 'webgl2'});
+  const editor = createEditor(host, source, {backend: 'webgl2'});
   let stored: StoredDocument;
-  let expected: string[];
   try {
-    await first.ready;
-    first.objects.updateMany([
-      {objectId: 'board-0', placement: {y: 12}, elements: {update: [{id: 'caption', text: 'Edited'}]}},
-      {objectId: 'board-4', visible: false},
-      {objectId: 'wire', style: {color: '#662233'}},
-    ]);
-    first.selection.set(['board-0']);
-    stored = JSON.parse(JSON.stringify(first.snapshot(options))) as StoredDocument;
-    expected = stored.structure.map(({id}) => documentValue(first.objects.get(id)));
-    if (JSON.stringify(stored).length >= JSON.stringify(first.snapshot()).length || !stored.appearance.definitions) {
-      throw new Error('Snapshot did not compact repeated mixed appearances');
+    await editor.ready;
+    editor.transaction([{type: 'move', id: 'board-0', x: 45, y: 5}]);
+    const plain = editor.exportDocument();
+    stored = JSON.parse(JSON.stringify(editor.exportDocument({compactAppearance: true}))) as StoredDocument;
+    if (JSON.stringify(stored).length >= JSON.stringify(plain).length ||
+        documentValue(stored.structure) !== documentValue(plain.structure)) {
+      throw new Error('Editor export did not produce a smaller equivalent document');
     }
   } finally {
-    first.dispose();
+    editor.dispose();
   }
 
   const reopened = createViewer(host, {...stored, backend: 'webgl2'});
   try {
     await reopened.ready;
-    const reopenedObjects = stored.structure.map(({id}) => documentValue(reopened.objects.get(id)));
-    if (reopenedObjects.some((value, index) => value !== expected[index]) ||
-        JSON.stringify(reopened.snapshot(options)) !== JSON.stringify(stored)) {
-      throw new Error('Reopened snapshot changed an object or produced a different saved document');
-    }
-    if (reopened.selection.get().length) throw new Error('Snapshot carried over the previous viewer selection');
-    const neighbor = documentValue(reopened.objects.get('board-1'));
-    reopened.objects.update('board-0', {elements: {update: [{id: 'caption', text: 'Edited again'}]}});
-    if (documentValue(reopened.objects.get('board-1')) !== neighbor) {
-      throw new Error('Editing one object changed its neighbor after reopening the snapshot');
+    const first = reopened.objects.get('board-0');
+    const second = reopened.objects.get('board-1');
+    if (first?.structure.kind !== 'object' || first.structure.placement?.x !== 45 ||
+        second?.appearance?.kind !== 'elements' ||
+        second.appearance.elements.find(element => element.id === 'caption')?.kind !== 'text') {
+      throw new Error('Viewer did not reopen the compact editor export');
     }
   } finally {
     reopened.dispose();
@@ -93,87 +83,45 @@ async function verifySnapshotRoundTrip(host: HTMLElement) {
 }
 
 async function verifyEditor(host: HTMLElement) {
-  const editor = createEditor(document);
-  const viewer = createViewer(host, {editor, backend: 'webgl2'});
+  const editor = createEditor(host, document, {backend: 'webgl2'});
   try {
-    await viewer.ready;
-    const move: EditorOperation = {type: 'move', id: 'panel', x: 24, y: 12};
+    const initial = editor.exportDocument();
+    if (documentValue(initial) !== documentValue(document) || 'objects' in editor || 'snapshot' in editor) {
+      throw new Error('Unexpected initial state or public editor API');
+    }
+    await editor.ready;
+    const move: EditorOperation = {type: 'move', id: 'panel', x: 31, y: 15};
     if (!editor.transaction([move]) || !editor.undo() || !editor.redo()) {
       throw new Error('Unexpected history behavior from installed editor');
     }
-    const panel = viewer.structure.get('panel');
-    if (panel?.kind !== 'object' || panel.placement?.x !== 24 || panel.placement.y !== 12) {
-      throw new Error('Installed viewer did not receive its editor changes');
+    const latest = editor.exportDocument().structure.find(row => row.id === 'panel');
+    const displayed = editor.structure.get('panel');
+    if (latest?.kind !== 'object' || latest.placement?.x !== 31 ||
+        displayed?.kind !== 'object' || displayed.placement?.x !== 31) {
+      throw new Error('Installed editor did not display and export its changes');
     }
   } finally {
-    viewer.dispose();
+    editor.dispose();
   }
 }
 
-async function verifyInlineGridSnapshot(host: HTMLElement) {
-  const elements: ElementDefinition[] = [{kind: 'rect', id: 'body', fill: '#123456'}];
-  const source: StoredDocument = {
-    structure: [{kind: 'grid', id: 'g', rows: 1, columns: 2, placement: {x: 0, y: 0}, cellBounds: {width: 20, height: 20}}],
-    appearance: {layoutView: {scene: [{ref: 'g', elements, visible: false}]}},
-  };
-  const owner = createViewer(host, {...source, backend: 'webgl2'});
-  let saved: StoredDocument[];
-  try {
-    await owner.ready;
-    owner.objects.update('g.0.1', {visible: true});
-    const plain = owner.snapshot();
-    const compressed = owner.snapshot({compactAppearance: true});
-    const expected = {layoutView: {scene: [{ref: 'g', elements, cellOverrides: [{cell: [0, 0], visible: false}]}]}};
-    if (documentValue(plain.appearance) !== documentValue(expected) ||
-        documentValue(owner.snapshot({compactAppearance: false})) !== documentValue(plain)) {
-      throw new Error('Plain snapshot did not keep the hidden grid inline');
-    }
-    if (JSON.stringify(compressed) !== JSON.stringify(plain)) {
-      throw new Error('Compaction replaced the smaller inline grid');
-    }
-    saved = [plain, compressed];
-  } finally {
-    owner.dispose();
-  }
-  for (const document of saved) {
-    const reopened = createViewer(host, {...document, backend: 'webgl2'});
-    try {
-      await reopened.ready;
-      if (reopened.objects.get('g.0.0')?.appearance?.visible !== false ||
-          reopened.objects.get('g.0.1')?.appearance?.visible !== true) {
-        throw new Error('Snapshot did not preserve cell visibility after reopening');
-      }
-    } finally {
-      reopened.dispose();
-    }
-  }
-}
-
-async function verifyIframeSnapshot(host: HTMLElement) {
-  const source: StoredDocument = {
-    structure: [{kind: 'object', id: 'iframe-object', placement: {x: 0, y: 0}, bounds: {width: 20, height: 20}}],
-    appearance: {layoutView: {scene: [{ref: 'iframe-object', elements: [{kind: 'rect', id: 'body', fill: '#123456'}]}]}},
-    metadata: {labels: ['roof', {name: 'east'}]},
-  };
-  const frame = window.document.createElement('iframe');
+async function verifyIframeExport(host: HTMLElement) {
+  const owner = host.ownerDocument;
+  const frame = owner.body.appendChild(owner.createElement('iframe'));
   frame.hidden = true;
-  window.document.body.append(frame);
   try {
     const realm = frame.contentWindow as (Window & typeof globalThis) | null;
     if (!realm) throw new Error('Missing iframe realm');
-    const input = realm.JSON.parse(JSON.stringify(source)) as StoredDocument;
-    const viewer = createViewer(host, {...input, backend: 'webgl2',
-      metadata: {...input.metadata, createdAt: new realm.Date(0), note: undefined}});
-    const expected = {...source, metadata: {...source.metadata, createdAt: '1970-01-01T00:00:00.000Z'}};
+    const input = realm.JSON.parse(JSON.stringify(document)) as StoredDocument;
+    const editor = createEditor(host, {...input, metadata: {createdAt: new realm.Date(0), note: undefined}}, {backend: 'webgl2'});
     try {
-      await viewer.ready;
-      for (const compactAppearance of [false, true]) {
-        if (documentValue(viewer.snapshot({compactAppearance})) !== documentValue(expected)) {
-          throw new Error('Snapshot changed a document parsed in an iframe');
-        }
+      await editor.ready;
+      const expected = {...document, metadata: {createdAt: '1970-01-01T00:00:00.000Z'}};
+      if (documentValue(editor.exportDocument()) !== documentValue(expected)) {
+        throw new Error('Editor did not preserve a document parsed in an iframe');
       }
     } finally {
-      viewer.dispose();
+      editor.dispose();
     }
   } finally {
     frame.remove();
@@ -208,16 +156,9 @@ async function run() {
       {objectId:'panel',placement:{x: 200},elements:{update: [{id:'label',alpha:null,font:{weight:null}}]}},
       {objectId:'guide',style:{color:{token:'primary.base'}}},
     ]);
-    const saved = JSON.parse(JSON.stringify(viewer.snapshot({compactAppearance: true}))) as StoredDocument;
-    const savedPanel = saved.structure.find(row => row.id === 'panel');
-    const savedRow = saved.appearance.layoutView?.scene.find(row => row.ref === 'panel');
-    const savedLabel = savedRow && 'elements' in savedRow ? savedRow.elements?.find(element => element.id === 'label') : undefined;
-    const savedBody = savedRow && 'elements' in savedRow ? savedRow.elements?.find(element => element.id === 'body') : undefined;
-    if (savedPanel?.kind !== 'object' || savedPanel.placement?.x !== 200 || savedLabel?.kind !== 'text' || savedLabel.text !== 'ON') {
-      throw new Error('Snapshot omitted accepted geometry or text before the first frame');
-    }
-    if (savedBody?.kind !== 'rect' || savedBody.fill !== '#228833') {
-      throw new Error('Snapshot did not retain the explicitly assigned palette color');
+    const accepted = viewer.objects.get('panel');
+    if ('snapshot' in viewer || accepted?.structure.kind !== 'object' || accepted.structure.placement?.x !== 200) {
+      throw new Error('Unexpected Viewer API or missing accepted geometry before the first frame');
     }
     stop();
     await viewer.ready;
@@ -287,10 +228,9 @@ async function run() {
     viewer.dispose();
   }
   if (host.querySelector('canvas')) throw new Error('Disposal left the canvas attached');
-  await verifySnapshotRoundTrip(host);
+  await verifyExportRoundTrip(host);
   await verifyEditor(host);
-  await verifyInlineGridSnapshot(host);
-  await verifyIframeSnapshot(host);
+  await verifyIframeExport(host);
   host.dataset.result = 'passed';
 }
 

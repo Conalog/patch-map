@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {createEditor} from '@conalog/patch-map';
+import {createEditorSession} from '../src/editor.mjs';
 import {createStructure} from '@conalog/patch-map/headless';
 import {createDocumentCore} from '../src/core.mjs';
 
@@ -16,7 +16,7 @@ const move = (x, y) => ({type: 'move', id: 'inv', x, y});
 const members = (...memberIds) => ({type: 'set-string-members', id: 'string', memberIds});
 
 test('notifies UI listeners after commits and history changes with no event for unchanged edits', () => {
-  const editor = createEditor(inputDocument());
+  const editor = createEditorSession(inputDocument());
   const changes = [];
   const off = editor.onChange(event => changes.push(event));
   assert.equal(editor.transaction([move(186, 40)]), false);
@@ -34,7 +34,7 @@ test('notifies UI listeners after commits and history changes with no event for 
 
 test('moves equipment and edits a string with independent undo and redo steps', () => {
   const input = inputDocument();
-  const editor = createEditor(input);
+  const editor = createEditorSession(input);
   assert.equal(editor.transaction([move(245, 90)]), true);
   assert.equal(editor.transaction([members('roof.1.2', 'roof.0.2')]), true);
 
@@ -61,7 +61,7 @@ test('moves equipment and edits a string with independent undo and redo steps', 
 test('removes short strings, preserving panels and unrelated data in both views', () => {
   for (const remaining of [[], ['roof.0.2']]) {
     const input = inputDocument();
-    const editor = createEditor(input);
+    const editor = createEditorSession(input);
     assert.equal(editor.transaction([members(...remaining)]), true);
     const exported = JSON.parse(JSON.stringify(editor.exportDocument()));
     const before = createStructure(input);
@@ -89,7 +89,7 @@ test('removes short strings, preserving panels and unrelated data in both views'
 
 test('rejects invalid batches and preserves redo across rejected and unchanged edits', () => {
   const input = inputDocument();
-  const editor = createEditor(input);
+  const editor = createEditorSession(input);
   editor.transaction([move(245, 90)]);
   editor.undo();
 
@@ -112,13 +112,12 @@ test('rejects invalid batches and preserves redo across rejected and unchanged e
 
 test('keeps authored documents detached from caller data and viewer updates', () => {
   const input = inputDocument();
-  const editor = createEditor(input);
+  const editor = createEditorSession(input);
   input.metadata.plant = 'caller mutation';
   const document = editor.exportDocument();
-  const core = createDocumentCore(document, 'layoutView', undefined, undefined, true);
+  const core = createDocumentCore(document);
   core.objects.update('inv', {elements: {update: [{id: 'name', text: 'Live reading'}]}});
-  assert.equal(core.readStoredDocument().appearance.layoutView.scene.find(row => row.ref === 'inv')
-    .overrides.elements.find(element => element.id === 'name').text, 'Live reading');
+  assert.equal(core.objects.get('inv').appearance.elements.find(element => element.id === 'name').text, 'Live reading');
   document.metadata.plant = 'output mutation';
 
   editor.transaction([move(245, 90)]);

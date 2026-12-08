@@ -4,8 +4,7 @@ import {intersectsLabelWindow, labelWindow} from './camera-geometry.mjs';
 import {readElementMembership, readElementValues, readObjectGeometry} from './geometry-reader.mjs';
 import * as THREE from 'three';
 import {createDocumentCore} from './core.mjs';
-import {readEditorSession} from './editor.mjs';
-import {snapshotDocument} from './snapshot.mjs';
+import {createEditorSession} from './editor.mjs';
 import {transformPoint} from './structure.mjs';
 import {frameAnchors, layout, needsReadableHalfTurn, projectElement} from './element-geometry.mjs';
 import {createOrderedBatches, meshBounds} from './rect-batch.mjs';
@@ -119,16 +118,14 @@ export function createViewer(container, options) {
   return mountViewer(container, options);
 }
 
-export function mountViewer(container, options = {}, diagnostics) {
-  const editor = options.editor;
-  const editorSession = editor === undefined ? undefined : readEditorSession(editor);
-  if (editorSession && (options.view === 'treeView' || ['structure','appearance','metadata'].some(key => Object.hasOwn(options, key)))) {
-    throw new Error('EDITOR_REQUIRES_OWN_LAYOUT_DOCUMENT');
-  }
-  const editorMount = editorSession?.mountDocument;
+export function createEditor(container, drawing, options) {
+  return mountViewer(container, options, undefined, createEditorSession(drawing));
+}
+
+export function mountViewer(container, options = {}, diagnostics, editor) {
   const {
     structure, appearance, metadata,
-  } = editorMount ?? options;
+  } = editor?.document ?? options;
   const {
     ariaLabel, selectionOutlineColor = '#ef6c00',
     pixelRatio = Math.min(devicePixelRatio, 2), backend = 'auto',
@@ -142,7 +139,7 @@ export function mountViewer(container, options = {}, diagnostics) {
   const core = createDocumentCore({
     structure, appearance,
     ...(metadata === undefined ? {} : {metadata}),
-  }, options.view ?? 'layoutView', measureText, options.palette, true);
+  }, editor ? 'layoutView' : options.view ?? 'layoutView', measureText, options.palette);
   let viewDirty = true;
   let viewport, outlineColor;
   try {
@@ -202,7 +199,6 @@ export function mountViewer(container, options = {}, diagnostics) {
   let captured;
   let observer;
   let unsubscribe;
-  let unsubscribeEditor;
   let raf = null;
   let fontReady;
   let fontPending = false;
@@ -276,7 +272,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     };
   }
   const pointer = createSelectionPointer({interaction, selection, view: () => published, picker,
-    ...(editorSession ? {beginMove} : {}),
+    ...(editor ? {beginMove} : {}),
     onClick(event) { if (clicks.observed) clicks.emit(Object.freeze(event)); },
     pan(dx, dy) { viewport.dragPanBy([dx, dy]); },
   });
@@ -320,8 +316,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     raf = null;
     unsubscribe?.();
     unsubscribe = undefined;
-    unsubscribeEditor?.();
-    unsubscribeEditor = undefined;
+    editor?.close();
     observer?.disconnect();
     observer = undefined;
     const canvas = renderer?.domElement;
@@ -569,7 +564,7 @@ export function mountViewer(container, options = {}, diagnostics) {
         const links = relation?.links;
         const points = entry.style.points;
         const node = {...entry, group, lineGeometryDirty: true, lineColor: undefined};
-        const editableString = editorSession && relation?.attributes?.display === 'string';
+        const editableString = editor && relation?.attributes?.display === 'string';
         if (links ? editableString || links.length > 1 : points.length > 2) {
           const material = new THREE.MeshBasicMaterial({...layer,
             opacity: entry.style.alpha ?? 1});
@@ -1340,7 +1335,7 @@ export function mountViewer(container, options = {}, diagnostics) {
       }
       if (dirty.size || targetDirty.size) request();
     });
-    unsubscribeEditor = editorSession?.subscribe((previous, next) => {
+    editor?.projectWith((previous, next) => {
       try {
         pointer.cancel();
         core.applyEditorDocument(previous, next);
@@ -1348,9 +1343,6 @@ export function mountViewer(container, options = {}, diagnostics) {
         dispose(error);
       }
     });
-    if (editorSession && editorMount !== editorSession.document) {
-      core.applyEditorDocument(editorMount, editorSession.document);
-    }
   } catch (error) {
     dispose(error);
     throw error;
@@ -1396,15 +1388,11 @@ export function mountViewer(container, options = {}, diagnostics) {
     listenererror: publicListeners.subscribe,
   };
   const handle = {
-    objects: core.objects,
     structure: core.structure,
     camera: viewport.camera,
     selection: selection.api,
     interaction: Object.freeze({configure: pointer.setInteraction, cancelGesture: pointer.cancel}),
     highlight: highlight.api,
-    snapshot({compactAppearance = false} = {}) {
-      return snapshotDocument(core.readStoredDocument(compactAppearance === true), {compactAppearance});
-    },
     /**
      * @template {keyof import('../types/index.mjs').ViewerEvents} E
      * @param {E} type
@@ -1417,9 +1405,23 @@ export function mountViewer(container, options = {}, diagnostics) {
       return subscriptions[type](publicListeners.wrap(type, listener));
     },
     ready,
-    dispose() { dispose(); },
+    dispose() {
+      dispose();
+      editor?.dispose();
+    },
   };
-  if (!diagnostics) return Object.freeze(handle);
+  if (editor) {
+    return Object.freeze({
+      ...handle,
+      transaction: editor.transaction,
+      undo: editor.undo,
+      redo: editor.redo,
+      exportDocument: editor.exportDocument,
+      onChange: editor.onChange,
+    });
+  }
+  const viewer = {...handle, objects: core.objects};
+  if (!diagnostics) return Object.freeze(viewer);
 
   const publicStats = {};
   for (const key of Object.keys(stats)) {
@@ -1456,5 +1458,5 @@ export function mountViewer(container, options = {}, diagnostics) {
       };
     },
   });
-  return Object.freeze({...handle, diagnostics: inspection});
+  return Object.freeze({...viewer, diagnostics: inspection});
 }

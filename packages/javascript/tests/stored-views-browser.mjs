@@ -142,11 +142,11 @@ async function verifyEditorRoundTrip() {
     await page.goto(new URL('/tests/fixtures/browser.html', origin).href);
     await page.evaluate(async backend => {
       const {createEditor} = await import('/src/index.mjs');
-      const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
       const host = document.getElementById('map');
-      host.style.cssText = 'position:fixed;left:0;top:0;width:260px;height:150px';
+      host.style.height = '150px';
       const equipment = ['inverter', 'panel-1', 'panel-2'];
-      const editor = createEditor({
+      const options = {backend, pixelRatio: 1, camera: {initial: {center: [130, 75], zoom: 1, rotation: 0}}};
+      const editor = createEditor(host, {
         structure: [
           ...equipment.map((id, index) => ({kind: 'object', id,
             placement: {x: 27 + index * 100, y: 57}, bounds: {width: 6, height: 6}})),
@@ -158,105 +158,170 @@ async function verifyEditorRoundTrip() {
           ...equipment.map(ref => ({ref, elements: [{id: 'body', kind: 'rect', fill: '#000000'}]})),
           {ref: 'string', kind: 'line', width: 8, color: '#ff0000'},
         ]}},
-      });
-      const sample = document.createElement('canvas');
-      sample.width = 260;
-      sample.height = 150;
-      const pixels = sample.getContext('2d', {willReadFrequently: true});
-      const options = {backend, capture: true, pixelRatio: 1, initialCamera: {pan: {x: 0, y: 0}, zoom: 1}};
-      const viewer = createDiagnosticViewer(host, {editor, ...options});
+      }, options);
       const changes = [];
       editor.onChange(change => changes.push(change));
-      async function sampleFrame(active = viewer) {
-        await new Promise(requestAnimationFrame);
-        await new Promise(requestAnimationFrame);
-        pixels.drawImage(active.diagnostics.frameCanvas, 0, 0);
-        return [[80, 60], [80, 90], [180, 60]].map(([x, y]) => [...pixels.getImageData(x, y, 1, 1).data]);
-      }
-      await viewer.ready;
-      window.editing = {editor, viewer, canvas: viewer.diagnostics.canvas, changes, sampleFrame, options};
+      await editor.ready;
+      window.editing = {editor, host, canvas: host.querySelector('canvas'), changes, options};
     }, backend);
-    const red = [255, 0, 0, 255];
-    const clear = [237, 241, 247, 255];
-    const initial = await page.evaluate(() => editing.sampleFrame());
+
+    async function sampleFrame() {
+      await page.evaluate(async () => {
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+      });
+      const screenshot = await page.screenshot();
+      return page.evaluate(async png => {
+        const bitmap = await createImageBitmap(await (await fetch('data:image/png;base64,' + png)).blob());
+        const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+        ctx.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        return [[80, 60], [80, 90], [180, 60]].map(([x, y]) => [...ctx.getImageData(x, y, 1, 1).data]);
+      }, screenshot.toString('base64'));
+    }
+
+    const red = [255, 0, 0, 255], clear = [237, 241, 247, 255];
+    const moved = [clear, red, red], shortened = [clear, clear, red], removed = [clear, clear, clear];
+    assert.deepEqual(await sampleFrame(), [red, clear, red]);
     await page.mouse.move(30, 60);
     await page.mouse.down();
     await page.mouse.move(30, 120, {steps: 3});
-    const preview = await page.evaluate(async () => {
-      const {editor, viewer, sampleFrame, changes} = editing;
-      return {pixels: await sampleFrame(), authored: editor.exportDocument().structure[0].placement.y,
-        runtime: viewer.structure.get('inverter').placement.y, edits: changes.length};
-    });
-    assert.deepEqual(preview, {pixels: [clear, red, red], authored: 57, runtime: 117, edits: 0});
+    assert.deepEqual(await sampleFrame(), moved);
+    assert.deepEqual(await page.evaluate(() => {
+      const {editor, changes} = editing;
+      return {authored: editor.exportDocument().structure[0].placement.y,
+        preview: editor.structure.get('inverter').placement.y, edits: changes.length};
+    }), {authored: 57, preview: 117, edits: 0});
+
     await page.mouse.up();
     await page.mouse.down();
     await page.mouse.move(30, 60, {steps: 3});
-    const cancelled = await page.evaluate(async () => {
-      const {viewer, sampleFrame, changes} = editing;
-      const before = await sampleFrame();
-      const result = viewer.interaction.cancelGesture();
-      return {before, after: await sampleFrame(), result, edits: changes.length};
-    });
+    assert.deepEqual(await sampleFrame(), [red, clear, red]);
+    assert.equal(await page.evaluate(() => editing.editor.interaction.cancelGesture()), true);
     await page.mouse.up();
-    assert.deepEqual(cancelled, {before: [red, clear, red], after: [clear, red, red], result: true, edits: 1});
-    const frames = await page.evaluate(async () => {
-      const {editor, viewer, canvas, changes, sampleFrame, options} = editing;
-      const moved = await sampleFrame();
-      const dragEdits = [...changes];
-      const movedY = editor.exportDocument().structure[0].placement.y;
-      const camera = viewer.camera.getState();
+    assert.deepEqual(await sampleFrame(), moved);
+
+    const initial = await page.evaluate(() => {
+      const {editor, changes} = editing;
+      window.stringInFit = () => {
+        let found = false;
+        editor.camera.fit(undefined, {filter: candidate => {
+          if (candidate.id === 'string') found = true;
+          return false;
+        }});
+        return found;
+      };
+      const state = {edits: [...changes], camera: editor.camera.getState(),
+        movedY: editor.exportDocument().structure[0].placement.y};
       editor.transaction([{type: 'set-string-members', id: 'string', memberIds: ['panel-1', 'panel-2']}]);
-      const shortened = await sampleFrame();
-      const connections = viewer.structure.connectionsOf('inverter');
-      editor.transaction([{type: 'set-string-members', id: 'string', memberIds: ['panel-1']}]);
-      const removed = await sampleFrame();
-      const removedFromView = viewer.structure.get('string') === undefined;
-      const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
-      const secondHost = document.body.appendChild(document.createElement('div'));
-      secondHost.style.cssText = 'position:fixed;left:0;top:0;width:260px;height:150px';
-      const secondViewer = createDiagnosticViewer(secondHost, {editor, ...options});
-      await secondViewer.ready;
-      const attachedAfterRemoval = await sampleFrame(secondViewer);
-      editor.undo();
-      const undone = await sampleFrame();
-      const restoredAfterAttach = await sampleFrame(secondViewer);
-      secondViewer.dispose();
-      secondHost.remove();
-      editor.redo();
-      const redone = await sampleFrame();
-      const sameCanvas = canvas === viewer.diagnostics.canvas && canvas.isConnected;
-      const currentCamera = viewer.camera.getState();
-      const saved = JSON.parse(JSON.stringify(editor.exportDocument()));
-      const viewerSnapshot = viewer.snapshot();
-      const selection = viewer.selection.get();
-      viewer.dispose();
-      const reopened = createDiagnosticViewer(document.getElementById('map'), {...saved, ...options});
-      try {
-        await reopened.ready;
-        return {moved, dragEdits, movedY, shortened, removed, undone, redone, sameCanvas, camera, currentCamera,
-          attachedAfterRemoval, restoredAfterAttach,
-          connections, removedFromView, saved, viewerSnapshot, selection, reopened: await sampleFrame(reopened)};
-      } finally {
-        reopened.dispose();
-      }
+      return state;
     });
-    assert.deepEqual(initial, [red, clear, red]);
-    assert.equal(frames.sameCanvas, true);
-    assert.deepEqual(frames.dragEdits, [{revision: 1, canUndo: true, canRedo: false}]);
-    assert.equal(frames.movedY, 117);
-    assert.deepEqual(frames.selection, ['inverter']);
-    assert.deepEqual(frames.camera, frames.currentCamera);
-    assert.deepEqual(frames.connections, []);
-    assert.equal(frames.removedFromView, true);
-    assert.deepEqual(frames.moved, [clear, red, red]);
-    assert.deepEqual(frames.shortened, [clear, clear, red]);
-    assert.deepEqual(frames.removed, [clear, clear, clear]);
-    assert.deepEqual(frames.undone, frames.shortened);
-    assert.deepEqual(frames.attachedAfterRemoval, frames.removed);
-    assert.deepEqual(frames.restoredAfterAttach, frames.shortened);
-    assert.deepEqual(frames.redone, frames.removed);
-    assert.deepEqual(frames.reopened, frames.redone);
-    assert.deepEqual(frames.viewerSnapshot, frames.saved);
+    assert.deepEqual(initial.edits, [{revision: 1, canUndo: true, canRedo: false}]);
+    assert.equal(initial.movedY, 117);
+    assert.deepEqual(await sampleFrame(), shortened);
+    assert.deepEqual(await page.evaluate(() => editing.editor.structure.connectionsOf('inverter')), []);
+
+    await page.evaluate(() => editing.editor.transaction([{type: 'set-string-members', id: 'string', memberIds: ['panel-1']}]));
+    assert.deepEqual(await sampleFrame(), removed);
+    assert.equal(await page.evaluate(() => stringInFit()), false);
+    assert.equal(await page.evaluate(() => editing.editor.structure.get('string')), undefined);
+    assert.equal(await page.evaluate(() => editing.editor.undo()), true);
+    assert.deepEqual(await sampleFrame(), shortened);
+    assert.equal(await page.evaluate(() => stringInFit()), true);
+    assert.equal(await page.evaluate(() => editing.editor.redo()), true);
+    assert.deepEqual(await sampleFrame(), removed);
+
+    const final = await page.evaluate(async () => {
+      const {createViewer} = await import('/src/index.mjs');
+      const {editor, host, canvas, options} = editing;
+      const state = {sameCanvas: canvas === host.querySelector('canvas') && canvas.isConnected,
+        camera: editor.camera.getState(), selection: editor.selection.get()};
+      const saved = JSON.parse(JSON.stringify(editor.exportDocument({compactAppearance: true})));
+      editor.dispose();
+      const reopened = createViewer(host, {...saved, ...options});
+      await reopened.ready;
+      window.reopened = reopened;
+      return state;
+    });
+    assert.equal(final.sameCanvas, true);
+    assert.deepEqual(final.camera, initial.camera);
+    assert.deepEqual(final.selection, ['inverter']);
+    assert.deepEqual(await sampleFrame(), removed);
+    await page.evaluate(() => reopened.dispose());
+  } finally {
+    await page.close();
+  }
+}
+
+async function verifyEditorFailure() {
+  const page = await browser.newPage();
+  try {
+    await page.goto(new URL('/tests/fixtures/browser.html', origin).href);
+    const result = await page.evaluate(async backend => {
+      const {createEditor} = await import('/src/index.mjs');
+      const {WebGPURenderer} = await import('three/webgpu');
+      const prototype = WebGPURenderer.prototype;
+      const originalRender = prototype.render;
+      const originalContext = HTMLCanvasElement.prototype.getContext;
+      const host = document.getElementById('map');
+      const drawing = {
+        structure: [{kind: 'object', id: 'panel', placement: {x: 0, y: 0}, bounds: {width: 20, height: 20}}],
+        appearance: {layoutView: {scene: [{ref: 'panel', elements: [{id: 'body', kind: 'rect'}]}]}},
+      };
+      const move = {type: 'move', id: 'panel', x: 42, y: 10};
+      const message = call => {
+        try { call(); return null; } catch (error) { return error.message; }
+      };
+      const result = {};
+      let editor;
+      try {
+        HTMLCanvasElement.prototype.getContext = function(kind, ...args) {
+          return kind === 'webgl2' ? null : originalContext.call(this, kind, ...args);
+        };
+        editor = createEditor(host, drawing, {backend: 'webgl2'});
+        result.startupFailure = await editor.ready.then(() => null, error => error.message);
+        result.beforeReadyExport = editor.exportDocument().structure[0].placement.x;
+        result.noCanvasOnFailure = !host.querySelector('canvas');
+        editor.dispose();
+
+        HTMLCanvasElement.prototype.getContext = originalContext;
+        editor = createEditor(host, drawing, {backend});
+        editor.dispose();
+        result.cancellation = await editor.ready.then(() => null, error => error.message);
+        result.disposedExport = message(() => editor.exportDocument());
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+        result.noCanvasOnCancel = !host.querySelector('canvas');
+
+        let renderer;
+        prototype.render = function(...args) {
+          renderer = this;
+          return originalRender.apply(this, args);
+        };
+        editor = createEditor(host, drawing, {backend});
+        let changes = 0;
+        const off = editor.onChange(() => changes++);
+        await editor.ready;
+        editor.transaction([move]);
+        const failed = new Promise(resolve => editor.on('error', error => resolve(error.message)));
+        renderer.onError({api: 'test', message: 'editor failure'});
+        result.lateFailure = await failed;
+        result.recoveredX = editor.exportDocument().structure[0].placement.x;
+        result.closedEdit = message(() => editor.undo());
+        result.changes = changes;
+        result.unsubscribed = !off();
+        result.noCanvasOnRendererFailure = !host.querySelector('canvas');
+        return result;
+      } finally {
+        editor?.dispose();
+        HTMLCanvasElement.prototype.getContext = originalContext;
+        prototype.render = originalRender;
+      }
+    }, backend);
+    assert.deepEqual(result, {startupFailure: 'WEBGL2_UNAVAILABLE', beforeReadyExport: 0, noCanvasOnFailure: true,
+      cancellation: 'DISPOSED', disposedExport: 'DISPOSED', noCanvasOnCancel: true,
+      lateFailure: 'RENDERER_GPU_ERROR: editor failure', recoveredX: 42, closedEdit: 'DISPOSED',
+      changes: 1, unsubscribed: true, noCanvasOnRendererFailure: true});
   } finally {
     await page.close();
   }
@@ -264,6 +329,7 @@ async function verifyEditorRoundTrip() {
 
 try {
   await verifyEditorRoundTrip();
+  await verifyEditorFailure();
   await verifyLayoutGestures();
   for (const specimen of cases) for (const view of ['layoutView','treeView']) {
     const page = await browser.newPage({viewport:{width:600,height:400}, deviceScaleFactor:1});

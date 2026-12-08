@@ -113,6 +113,7 @@ export function createViewBounds({sequence, objects, graph, bindings, isVisible,
           }
           // Generated tree edges connect node boxes; they have no logical ID for a host filter.
           if (view === 'treeView' && entry.type === 'decoration') continue;
+          if (entry.type === 'relation' && !graph.relations.has(entry.id)) continue;
           const id = selectedRef(entry.id);
           if (visited.has(id)) continue;
           visited.add(id);

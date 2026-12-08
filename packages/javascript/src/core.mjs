@@ -1,4 +1,4 @@
-import {colorFields, patchElement, sameElement} from './element-patch.mjs';
+import {patchElement, sameElement} from './element-patch.mjs';
 import {runtimeReaders} from './geometry-reader.mjs';
 import {isImageReference} from './image-source.mjs';
 import {createViewBounds} from './view-bounds.mjs';
@@ -8,8 +8,6 @@ import {admitStoredStructure, contains, finite, readBounds, structureQueries} fr
 import {frameAnchors, containsElement, layout} from './element-geometry.mjs';
 import {layoutTextFrame, usesAutoTextFrame} from './text-layout.mjs';
 import {isTextWeight} from './default-font.mjs';
-import {writeViewerSnapshot} from './viewer-snapshot.mjs';
-import {cloneSnapshotJSON} from './snapshot-json.mjs';
 
 function record(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -146,17 +144,17 @@ function bindAppearance({assets, definitions, scene}, indexLines) {
   return {assets, bindings, lines, sequence};
 }
 
-export function createDocumentCore(document, view = 'layoutView', measureText, palette, retainSnapshotSource = false) {
+export function createDocumentCore(document, view = 'layoutView', measureText, palette) {
   if (!record(document) || Object.keys(document).some(key => !['structure','appearance','metadata'].includes(key))) {
     throw new Error('INVALID_STORED_DOCUMENT_FIELDS');
   }
   if (document.metadata !== undefined && !record(document.metadata)) throw new Error('INVALID_DOCUMENT_METADATA');
   const admitted = admitStoredStructure(document.structure);
   const projection = compileStoredAppearance(document.appearance, admitted, view, palette);
-  return runtimeCore(admitted, projection, view, measureText, retainSnapshotSource ? document : undefined);
+  return runtimeCore(admitted, projection, view, measureText);
 }
 
-function runtimeCore(admitted, projection, view, measureText, source) {
+function runtimeCore(admitted, projection, view, measureText) {
   const {grids, relations, reverseRelations} = admitted;
   const {objects, aliases, duplicates, colors} = projection;
   const separateObjects = objects !== admitted.objects;
@@ -166,11 +164,6 @@ function runtimeCore(admitted, projection, view, measureText, source) {
   const {assets, bindings, lines, sequence} = bindAppearance(projection.appearance, view === 'layoutView');
   const visibilityOverrides = new Map();
   const queries = Object.freeze(structureQueries(admitted, alive));
-  let snapshotSource, snapshotSourceError;
-  if (source) {
-    try { snapshotSource = cloneSnapshotJSON(source); }
-    catch (error) { snapshotSourceError = error; }
-  }
   let subscriptions = [];
   const notifications = [];
   let dispatching = false;
@@ -377,7 +370,7 @@ function runtimeCore(admitted, projection, view, measureText, source) {
     return new Map(ordered.map(element => [element.id, element]));
   }
 
-  function prepareElements(pending, id, changes, rewritten, context, heightActions, animate, membership, snapshotColors) {
+  function prepareElements(pending, id, changes, rewritten, context, heightActions, animate, membership) {
     const binding = bindings.get(id);
     let next = pending.get(id);
     if (!next) pending.set(id, next = new Map());
@@ -398,30 +391,6 @@ function runtimeCore(admitted, projection, view, measureText, source) {
       }
       if (pendingValue) rewritten.add(element);
       next.set(patch.id, element);
-      if (snapshotSource && (Object.hasOwn(patch, 'fill') || Object.hasOwn(patch, 'tint') ||
-          (Object.hasOwn(patch, 'border') && (patch.border === null || Object.hasOwn(patch.border, 'color'))))) {
-        let pendingColors = snapshotColors?.get(id);
-        const previous = pendingColors?.get(authored) ?? binding.snapshotColors?.get(authored) ?? 0;
-        let explicit = previous;
-        for (const field of ['fill', 'tint']) {
-          if (!Object.hasOwn(patch, field)) continue;
-          const bit = colorFields[field];
-          // Different colors already survive by value. Track intent when it
-          // would be indistinguishable from the resolved authored color.
-          explicit = patch[field] !== null && element[field] === authored[field] ? explicit | bit : explicit & ~bit;
-        }
-        if (Object.hasOwn(patch, 'border')) {
-          if (patch.border === null || Object.hasOwn(patch.border, 'color')) {
-            const sameColor = patch.border?.color != null && element.border?.color === authored.border?.color;
-            explicit = sameColor ? explicit | colorFields.border : explicit & ~colorFields.border;
-          }
-        }
-        if (explicit !== previous) {
-          snapshotColors ??= new Map();
-          if (!pendingColors) snapshotColors.set(id, pendingColors = new Map());
-          pendingColors.set(authored, explicit);
-        }
-      }
       if (element.kind === 'rect' && Object.hasOwn(patch, 'frame') &&
           (patch.frame === null || Object.hasOwn(patch.frame, 'heightFraction'))) {
         // Most owners write one animated height. Store its ID inline and
@@ -436,7 +405,6 @@ function runtimeCore(admitted, projection, view, measureText, source) {
       }
     }
     if (actions !== previousActions) heightActions.set(id, actions);
-    return snapshotColors;
   }
 
   function commitMembership(pending) {
@@ -451,10 +419,6 @@ function runtimeCore(admitted, projection, view, measureText, source) {
         return binding.authored[index] === element ? binding.elements[index] : element;
       });
       const next = elementBinding(authored, elements);
-      if (snapshotSource) binding.snapshotAuthored ??= new Set(binding.authored);
-      for (const element of binding.snapshotColors?.keys() ?? []) {
-        if (authored[next.elementIndex.get(element.id)] !== element) binding.snapshotColors.delete(element);
-      }
       // Equal lists can share storage until their first value update.
       if (elements.every((element, index) => element === authored[index])) next.elements = authored;
       Object.assign(binding, next);
@@ -535,10 +499,9 @@ function runtimeCore(admitted, projection, view, measureText, source) {
   }
 
   function commitLineColors(pending) {
-    for (const [id, {color, explicit}] of pending) {
+    for (const [id, color] of pending) {
       const line = lines.get(id);
       const {style} = line;
-      if (snapshotSource) line.snapshotColorExplicit = explicit;
       if (style.color === color) pending.delete(id);
       else {
         if (color === undefined) delete style.color;
@@ -549,18 +512,9 @@ function runtimeCore(admitted, projection, view, measureText, source) {
     return pending.size ? pending : undefined;
   }
 
-  function commitObjects(pendingElements, pendingGeometry, pendingVisibility, publishValues, heightActions, rewritten, pendingLineColors, pendingMembership, snapshotColors, relationIds) {
+  function commitObjects(pendingElements, pendingGeometry, pendingVisibility, publishValues, heightActions, rewritten, pendingLineColors, pendingMembership, relationIds) {
     const membershipIds = commitMembership(pendingMembership);
     const keys = commitElements(pendingElements, heightActions, rewritten);
-    // Commit storage intent even when a repeated literal does not change pixels.
-    for (const [id, changes] of snapshotColors ?? []) {
-      const binding = bindings.get(id);
-      for (const [element, explicit] of changes) {
-        if (binding.authored[binding.elementIndex.get(element.id)] !== element) continue;
-        if (explicit) (binding.snapshotColors ??= new Map()).set(element, explicit);
-        else binding.snapshotColors?.delete(element);
-      }
-    }
     for (const id of membershipIds ?? []) if (!keys.has(id)) keys.set(id, []);
     let geometryIds = relationIds?.size ? new Set(relationIds) : undefined;
     let resized = false;
@@ -631,9 +585,7 @@ function runtimeCore(admitted, projection, view, measureText, source) {
         for (const [id, value] of graph[key]) index.set(id, value);
       }
     }
-    snapshotSource = next;
-    snapshotSourceError = undefined;
-    commitObjects(new Map(), geometry, undefined, false, new Map(), new WeakSet(), undefined, undefined, undefined, relationIds);
+    commitObjects(new Map(), geometry, undefined, false, new Map(), new WeakSet(), undefined, undefined, relationIds);
   }
 
   function validateObjectPatch(patch, row = false) {
@@ -661,7 +613,6 @@ function runtimeCore(admitted, projection, view, measureText, source) {
     let pendingVisibility;
     let pendingLineColors;
     let pendingMembership;
-    let snapshotColors;
     let publishValues = !updates.length;
     for (const update of updates) {
       const change = shared ? patch : update;
@@ -684,8 +635,8 @@ function runtimeCore(admitted, projection, view, measureText, source) {
         if (operations.add?.length || operations.remove?.length) {
           membership = prepareMembership(binding, membership, owner, operations, context, pendingElements, heightActions);
         }
-        if (operations.update) snapshotColors = prepareElements(pendingElements, owner, operations.update, rewritten, context,
-          heightActions, change.animate, membership, snapshotColors);
+        if (operations.update) prepareElements(pendingElements, owner, operations.update, rewritten, context,
+          heightActions, change.animate, membership);
         if (operations.move?.length) membership = prepareMoves(binding, membership, operations.move);
         if (membership) (pendingMembership ??= new Map()).set(owner, membership);
         publishValues = true;
@@ -695,12 +646,12 @@ function runtimeCore(admitted, projection, view, measureText, source) {
       }
       if (Object.hasOwn(change, 'style')) {
         const color = prepareLineColor(owner, change.style);
-        (pendingLineColors ??= new Map()).set(owner, {color, explicit: change.style.color !== null});
+        (pendingLineColors ??= new Map()).set(owner, color);
         publishValues = true;
       }
     }
     commitObjects(pendingElements, pendingGeometry, pendingVisibility, publishValues, heightActions, rewritten, pendingLineColors,
-      pendingMembership, snapshotColors);
+      pendingMembership);
   }
 
   function subscribe(listener, service = false) {
@@ -723,13 +674,6 @@ function runtimeCore(admitted, projection, view, measureText, source) {
     get disposed() { return disposed; },
     get structure() { return queries; },
     applyEditorDocument,
-    readStoredDocument(compactAppearance = false) {
-      alive();
-      if (snapshotSourceError) throw snapshotSourceError;
-      if (!snapshotSource) throw new Error('SNAPSHOT_SOURCE_REQUIRED');
-      return writeViewerSnapshot(snapshotSource, view, admitted, bindings, lines, visibilityOverrides, colors, aliases,
-        compactAppearance);
-    },
     resolveColorToken(reference, path) { alive(); return resolveColorToken(colors, reference, path); },
     objects: Object.freeze({
       get: getObject,
@@ -814,8 +758,6 @@ function runtimeCore(admitted, projection, view, measureText, source) {
       for (const key of Object.keys(assets)) delete assets[key];
       colors.clear();
       visibilityOverrides.clear();
-      snapshotSource = undefined;
-      snapshotSourceError = undefined;
       reverseRelations.clear();
       sequence.length = 0;
     },

@@ -22,90 +22,68 @@ at runtime. Use `BlueprintInput` when authoring legacy fixtures in TypeScript.
 
 ## Edit a v1 document
 
-Create an editor from an authored v1 document and open the layout once with
-`createViewer(host, {editor})`. Drag an interactive placed object to move it.
-Its connected lines follow the drag on the same canvas. Release commits one
-undo step. Cancelling restores the original position. Dragging empty space
-pans, and the existing box and paint modes remain available.
+Mount a layout editor with `createEditor(host, drawing, options?)`. Its canvas
+supports selection, camera navigation, and pointer edits. Drag an interactive
+placed object to move it. Connected lines follow the drag. Release commits
+one undo step, and cancelling restores the original position. Dragging empty
+space pans. Box and paint selection are also available.
 
 ```js
-import {createEditor, createViewer} from '@conalog/patch-map';
+import {createEditor} from '@conalog/patch-map';
 
-const editor = createEditor(drawing);
-const viewer = createViewer(host, {editor});
-await viewer.ready;
+const editor = createEditor(host, drawing);
+await editor.ready;
 
 // The host supplies controls for the selected string and its panel IDs.
 editor.transaction([{type: 'set-string-members', id: 'string-1', memberIds: ['roof.0.0']}]);
-editor.undo(); // Restore the string and its original links on the same canvas.
+editor.undo(); // Restore the string and its links on the same canvas.
 editor.redo();
 const payload = JSON.stringify(editor.exportDocument());
 ```
 
-- `move` sets the absolute `x` and `y` of a placed `object`. Its angle, bounds
-  and ID are preserved. Link endpoints follow the resulting geometry in
-  attached layout viewers.
-- `set-string-members` replaces the path of an existing `connection` whose
+- `move` sets the absolute `x` and `y` of a placed object. Its angle, bounds
+  and ID are preserved. Link endpoints follow the resulting geometry.
+- `set-string-members` replaces the path of an existing connection whose
   `attributes.display` is `string`. Supply distinct endpoint IDs in path order.
   Each endpoint must be a stored object or generated grid cell. With zero or
   one member, the transaction removes the string and its hierarchy and view
-  references. The member objects and other connections remain in the document.
+  references. Member objects and other connections stay in the document.
 - A transaction applies its operations in order and creates one undo entry.
   Invalid operations throw before the document or history changes. An unchanged
   transaction returns `false` and preserves redo. The editor retains up to 50
   undo entries. Undo and redo return whether they changed the document.
   `editor.onChange(listener)` reports the accepted revision and `canUndo` and
   `canRedo` after a transaction, undo, or redo. It returns an unsubscribe function.
-- `exportDocument()` returns a detached v1 document for the host to save.
-  Runtime values and positions previewed during a drag stay in the viewer.
-  The host owns editing permissions, string controls, and storage. Open an
-  exported document in an ordinary viewer to display the current tree.
+- Use `editor.structure` to query string membership, `editor.selection` to
+  inspect or update the selection, and `editor.on('selectionchange', listener)`
+  to update host controls. The editor also exposes the canvas camera,
+  interaction and highlight controls. Authored updates go through transactions.
 
-## Snapshot an edited document
+The handle is available immediately after synchronous input validation.
+`editor.ready` resolves after the first successful frame. Startup failure or
+early disposal rejects `ready`. Renderer failure after the first frame emits
+`error`, ends editing, and releases the canvas and subscriptions. The last
+committed document remains available for export after renderer failure.
+Call `editor.dispose()` when the host unmounts to release the editor and end
+access to its document.
 
-Call `viewer.snapshot()` after applying edits through `viewer.objects`. It returns
-a detached v1 document with the latest accepted placement, size, visibility,
-element order and values, and line colors. The method can run before the next
-rendered frame and validates each view present in the result.
+### Export the committed document
 
-```js
-viewer.objects.update('inverter-1', {placement: {x: 200}});
-const payload = JSON.stringify(viewer.snapshot());
-```
-
-The snapshot includes all accepted object updates, including values written by
-a live data feed. Camera, selection, highlights and viewer palette overrides are
-view settings. The stored palette and untouched tokens remain in the document.
-Colors changed through object updates use their resolved values. Appearance
-changes apply to the active view and the other view keeps its authored appearance.
-
-The snapshot returns plain, finite JSON data for storage. It omits object
-properties set to `undefined` and stores valid `Date` values inside metadata as
-ISO strings. Undefined array entries and invalid dates cause snapshot errors.
-The host chooses where to save the resulting document.
-
-When saving without compaction, revealing a cell in a hidden inline grid
-keeps the grid's inline elements and records hidden cells as visibility
-overrides.
-
-With `compactAppearance: true`, the snapshot compares inline, exact shared, and shared-with-overrides encodings
-across layout objects, grid presentations and cells, lines, and tree nodes and
-defaults. It derives shared values and differences from each presentation and
-applies the stored override rules to check reconstruction. It adopts an
-encoding only when the full compact JSON becomes smaller. The original encoding
-wins ties. Existing definitions can be re-encoded across views, and unused
-definitions can be removed. Grid cells and tree nodes that inherit a
-presentation keep their inheritance. Updates remain local to each object.
-Editing an `overrides` value in the returned document changes only its own row.
+`editor.exportDocument()` returns a detached v1 document for the host to save
+and is available before the first frame. The result reflects the latest
+transaction, undo, or redo. It excludes unfinished drag previews, camera,
+selection, and live display state. The host owns permissions and persistence.
+Open the export in a viewer to display its layout or tree. Opening a new
+editor from the export starts a new undo history.
 
 ```js
-const snapshot = viewer.snapshot({compactAppearance: true});
+const compact = editor.exportDocument({compactAppearance: true});
 ```
 
-Compaction runs only on export. It keeps applying smaller encodings until
-another pass no longer reduces the JSON size, then returns the last accepted
-encoding. If that result fails v1 document validation, the pre-compaction
-snapshot is returned.
+The optional compaction compares inline, shared, and shared-with-overrides
+appearance encodings across the layout and tree. It preserves the effective
+appearance and picks a new encoding only when it reduces the JSON size. The
+ordinary export preserves the committed encoding.
 
 ## Open a stored document
 
@@ -816,8 +794,8 @@ do not request an extra draw.
 
 ## SDK scope
 
-The SDK supports viewing, selection, object updates, document snapshots, and
-authored edits to placement and string membership.
+The SDK supports viewing, selection, runtime object updates, and authored
+edits to placement and string membership with v1 export.
 The host owns persistence and map replacement. To
 swap drawings, open a viewer for the new document, wait for its `ready`,
 then show the new view and dispose the previous one. Store and restore

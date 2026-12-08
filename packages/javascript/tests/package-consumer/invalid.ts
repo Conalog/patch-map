@@ -1,5 +1,5 @@
 import type {ImageElement, RectangleElement, TextElement, Viewer, StoredDocument} from '@conalog/patch-map';
-import {createViewer} from '@conalog/patch-map';
+import {createEditor, createViewer} from '@conalog/patch-map';
 import {convertBlueprint} from '@conalog/patch-map/convert';
 // @ts-expect-error The icon catalog is internal to the converter.
 import {resolveBlueprintImage} from '@conalog/patch-map/convert';
@@ -21,6 +21,15 @@ viewer.objects.update('p', {elements: {move: [{id: 'label'}]}});
 
 // @ts-expect-error Viewer storage fields are supplied at the top level.
 createViewer(host, {document});
+
+// @ts-expect-error The editor mounts into a host and takes the document separately.
+createEditor(document);
+// @ts-expect-error The viewer takes a document.
+createViewer(host, {editor: createEditor(host, document)});
+// @ts-expect-error The viewer exposes runtime state through its query APIs.
+viewer.snapshot();
+// @ts-expect-error Object writes in the editor use authored transactions.
+createEditor(host, document).objects.update('p', {placement: {x: 12}});
 
 // @ts-expect-error The viewer uses a fixed height animation duration.
 createViewer(host, {...document, animationMs: 100});

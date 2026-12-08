@@ -7,8 +7,8 @@
 - `src/structure.mjs`는 구조 ID, 격자 점유, 결선과 계층을 해석하고 객체에서 결선으로 이어지는 역참조를 만든다. `/headless`의 `createStructure`도 이 경로를 사용하며 DOM, Three.js, 뷰별 표현 모듈을 로드하지 않는다.
 - `src/stored-appearance.mjs`는 공유 정의와 예외를 해석해 구조 ID에 표현을 연결한다. 같은 초기화에서 동일한 정의와 예외 조합은 해석 결과를 공유한다. `src/tree-view.mjs`의 트리 투영은 여러 화면 노드가 같은 논리 ID를 참조할 수 있으며 구조 조회·선택 이벤트는 원래 ID를 사용한다.
 - `src/core.mjs`는 뷰별 실행 상태를 소유한다. 전체 변경 배치를 검증한 뒤 한 리비전으로 반영한다. 잘못된 행이 있으면 값·리비전·변경 통지가 그대로다. 같은 ID의 행은 순서대로 적용하며 요소 변경은 해당 객체에만 저장한다. `null` 복원은 장면이나 셀의 예외까지 적용한 작성값을 사용한다.
-- `src/editor.mjs`는 저장 문서에서 시작한 작성용 편집 이력을 소유한다. 완료된 배치에서 변경된 구조 행을 교체하고, 결선 변경 시 배치도와 트리를 검증한 뒤 확정한다. 연결된 배치도는 기존 코어의 변경 통지와 프레임에서 위치와 결선을 갱신한다. 드래그 미리보기와 `objects.update()`의 실시간 데이터는 뷰어에 남는다.
-- `viewer.snapshot()`은 마지막으로 수락한 구조 및 활성 뷰의 객체 상태를 작성 문서에 적용한다. `src/viewer-snapshot.mjs`가 보존한 작성값과 코어의 현재값을 읽고, `src/snapshot.mjs`가 반환 문서를 검증한다. 객체 갱신이나 프레임마다 저장용 사본을 만들지 않는다.
+- `src/editor.mjs`는 저장 문서에서 시작한 편집 이력을 소유한다. `createEditor(host, drawing)`는 기존 배치도 뷰어를 마운트하고, 확정된 위치와 결선을 뷰 코어에 반영한다. 드래그 미리보기는 뷰에만 적용한다. 에디터 핸들의 문서 수정은 편집 연산을 거친다.
+- `editor.exportDocument()`는 편집 세션의 확정본을 반환한다. 압축을 요청하면 `src/snapshot.mjs`가 확정본의 표현을 재인코딩하고 검증한다. 렌더러가 실패해도 마지막 확정본은 내보낼 수 있다.
 - 렌더러는 표현 전체를 다시 해석하는 대신 변경 ID와 영향을 모아 필요한 자료를 갱신한다. 요소 속성 변경은 해당 요소, 배치·크기 변경은 영향을 받는 선택 영역과 결선까지 표시 갱신 대상으로 잡는다. 카메라 이동은 화면 기하·가시 범위·텍스트 LOD에 반영한다.
 
 ## 프레임 발행과 선택
@@ -30,7 +30,7 @@
 | --- | --- | --- |
 | 구조, 격자, 결선, 계층 | `src/structure.mjs` | `tests/storage-structure.test.mjs`, `tests/structure.test.mjs` |
 | 표현, 트리, 객체 갱신 | `src/stored-appearance.mjs`, `src/tree-view.mjs`, `src/core.mjs`, `src/geometry-reader.mjs` | `tests/stored-views.test.mjs`, `tests/schema-geometry.test.mjs`, `tests/object-updates.test.mjs`, `npm run test:storage-browser` |
-| 문서 스냅샷 | `src/viewer-snapshot.mjs`, `src/snapshot.mjs`, `src/snapshot-appearance.mjs` | `tests/snapshot.test.mjs`, `tests/snapshot-roundtrip.test.mjs`, `npm run test:package` |
+| 문서 내보내기 | `src/snapshot.mjs`, `src/snapshot-appearance.mjs` | `tests/snapshot.test.mjs`, `tests/snapshot-roundtrip.test.mjs`, `npm run test:package` |
 | 작성 문서 편집 | `src/editor.mjs` | `tests/editor.test.mjs`, `npm run test:storage-browser`, `npm run test:package` |
 | 카메라와 화면 맞춤 | `src/viewport.mjs`, `src/camera-geometry.mjs`, `src/view-bounds.mjs` | `tests/viewport.test.mjs`, `tests/camera-browser.mjs` |
 | 포인터, 선택, 강조 | `src/selection-*.mjs`, `src/pointer-observation.mjs`, `src/view-highlight.mjs` | `tests/selection-browser.mjs`, `tests/view-highlight-browser.mjs` |

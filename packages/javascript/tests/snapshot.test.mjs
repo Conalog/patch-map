@@ -51,33 +51,14 @@ test('snapshots reject values that cannot be stored as plain JSON', () => {
   }
 });
 
-test('mounted snapshots accept arrays and records parsed in another realm', () => {
+test('document exports accept arrays and records parsed in another realm', () => {
   const input = {...storedDocument(), metadata: {labels: ['roof', {name: 'east'}]}};
   const foreign = runInNewContext('JSON.parse(source)', {source: JSON.stringify(input)});
-  const core = createDocumentCore(foreign, 'layoutView', undefined, undefined, true);
-  try {
-    const [plain, compressed] = snapshots(core);
-    assert.deepEqual(plain, input);
-    assert.deepEqual(compressed, compact(input));
-  } finally {
-    core.dispose();
-  }
+  assert.deepEqual(snapshotDocument(foreign), input);
+  assert.deepEqual(compact(foreign), compact(input));
 });
 
-test('opening a document does not make non-JSON metadata safe to snapshot', () => {
-  const invalid = runInNewContext('[new Date(NaN), [undefined], new (class Record {})(), new (class List extends Array {})(1, 2)]');
-  for (const value of invalid) {
-    const core = createDocumentCore({...storedDocument(), metadata: {value}}, 'layoutView', undefined, undefined, true);
-    try {
-      assert.ok(core.objects.get('inv'));
-      assert.throws(() => core.readStoredDocument(), /INVALID_SNAPSHOT_JSON/);
-    } finally {
-      core.dispose();
-    }
-  }
-});
-
-test('mounted snapshots omit undefined properties and serialize metadata dates', () => {
+test('document exports omit undefined properties and serialize metadata dates', () => {
   const input = storedDocument();
   const element = input.appearance.definitions.node.elements[0];
   element.alpha = undefined;
@@ -91,17 +72,10 @@ test('mounted snapshots omit undefined properties and serialize metadata dates',
     createdAt: '1970-01-01T00:00:00.000Z',
     events: [{at: '1970-01-01T00:00:01.000Z'}],
   };
-
-  const core = createDocumentCore(input, 'layoutView', undefined, undefined, true);
-  try {
-    const [plain, compressed] = snapshots(core);
-    assert.deepEqual(plain, expected);
-    assert.deepEqual(compressed, compact(expected));
-    assert.ok(Object.hasOwn(element, 'alpha'));
-    assert.ok(input.metadata.createdAt instanceof Date);
-  } finally {
-    core.dispose();
-  }
+  assert.deepEqual(snapshotDocument(input), expected);
+  assert.deepEqual(compact(input), compact(expected));
+  assert.ok(Object.hasOwn(element, 'alpha'));
+  assert.ok(input.metadata.createdAt instanceof Date);
 });
 
 test('snapshot cloning defers undefined only in stored binding overrides', () => {
@@ -137,12 +111,7 @@ test('a record shared with metadata cannot carry a date into other document fiel
   const shared = {createdAt: new Date(0)};
   const input = {metadata: {shared}, ...storedDocument()};
   input.structure.find(row => row.kind === 'object').attributes = shared;
-  const core = createDocumentCore(input, 'layoutView', undefined, undefined, true);
-  try {
-    assert.throws(() => core.readStoredDocument(), /INVALID_SNAPSHOT_JSON/);
-  } finally {
-    core.dispose();
-  }
+  assert.throws(() => snapshotDocument(input), /INVALID_SNAPSHOT_JSON/);
 });
 
 function textDocument(count = 10) {
@@ -416,297 +385,7 @@ test('large shared definitions still compact when fully expanded appearances are
   assert.deepEqual(compact(result), result);
 });
 
-test('a mounted layout snapshots the latest accepted edits and retains inactive tree and palette data', () => {
-  const input = storedDocument();
-  input.metadata = {editor: {name: 'Plant'}};
-  input.appearance.palette = {ink: '#222222'};
-  input.appearance.definitions.node.elements[0].fill = {token: 'ink'};
-  const initial = structuredClone(input);
-  const core = createDocumentCore(input, 'layoutView', undefined, {ink: '#111111'}, true);
-  assert.deepEqual(snapshotDocument(core.readStoredDocument()), initial);
-
-  input.appearance.treeView.direction = 'top-to-bottom';
-  input.metadata.editor.name = 'Caller change';
-  core.objects.updateMany([
-    {objectId: 'inv', placement: {x: 200}, bounds: {width: 70, height: 80},
-      elements: {update: [{id: 'name', text: 'Edited'}]}},
-    {objectId: 'roof.0.2', visible: false, elements: {move: [{id: 'bar', before: 'body'}]}},
-    {objectId: 'string', style: {color: '#aa3333'}},
-  ]);
-  assert.throws(() => core.objects.updateMany([
-    {objectId: 'inv', placement: {x: 900}}, {objectId: 'missing', placement: {x: 1000}},
-  ]), /UNKNOWN_OBJECT/);
-  const result = snapshotDocument(core.readStoredDocument());
-  assert.equal(result.structure.find(row => row.id === 'inv').placement.x, 200);
-  assert.deepEqual(result.appearance.treeView, initial.appearance.treeView);
-  assert.deepEqual(result.metadata, initial.metadata);
-  assert.deepEqual(result.appearance.definitions.node.elements[0].fill, {token: 'ink'});
-  const reopened = createDocumentCore(result, 'layoutView', undefined, {ink: '#111111'});
-  for (const id of ['inv', 'roof.0.2', 'roof.0.0', 'string']) {
-    assert.deepEqual(reopened.objects.get(id), core.objects.get(id));
-  }
-  core.dispose();
-  assert.throws(() => core.readStoredDocument(), /DISPOSED/);
-});
-
-test('a runtime-visible cell can reopen inside a grid authored as hidden', () => {
-  const input = storedDocument();
-  input.appearance.layoutView.scene[0].visible = false;
-  const core = createDocumentCore(input, 'layoutView', undefined, undefined, true);
-  core.objects.update('roof.0.2', {visible: true});
-  const result = snapshotDocument(core.readStoredDocument());
-  const reopened = createDocumentCore(result);
-  for (const id of ['roof.0.2', 'roof.0.0', 'roof.1.2']) assert.deepEqual(reopened.objects.get(id), core.objects.get(id));
-});
-
-test('tree edits save a logical node and leave layout and structural placement alone', () => {
-  const input = storedDocument();
-  const core = createDocumentCore(input, 'treeView', undefined, undefined, true);
-  core.objects.update('roof.0.2', {elements: {add: [{id: 'tag', kind: 'text', text: 'Tree only'}]}});
-  const result = snapshotDocument(core.readStoredDocument());
-  assert.deepEqual(result.structure, input.structure);
-  assert.deepEqual(result.appearance.layoutView, input.appearance.layoutView);
-  assert.equal(result.appearance.treeView.nodes.filter(node => node.ref === 'roof.0.2').length, 1);
-  const reopened = createDocumentCore(result, 'treeView');
-  assert.deepEqual(reopened.objects.get('roof.0.2'), core.objects.get('roof.0.2'));
-});
-
-function placedObject(id = 'a', angle = 0) {
-  return {id, kind: 'object', placement: {x: 0, y: 0, angle}, bounds: {width: 20, height: 20}};
-}
-
-function snapshots(core) {
-  return [snapshotDocument(core.readStoredDocument()), compact(core.readStoredDocument(true))];
-}
-
-test('membership edits keep visibility and interaction over hidden grid and tree defaults', () => {
-  const body = {id: 'body', kind: 'rect', fill: '#123456'};
-  const definitions = {
-    shown: {elements: [body], visible: true, interactive: true},
-    hidden: {elements: [body], visible: false, interactive: false},
-  };
-  const grid = {id: 'grid', kind: 'grid', rows: 1, columns: 2, placement: {x: 0, y: 0},
-    cellBounds: {width: 20, height: 20}};
-  const cases = [
-    {view: 'treeView', id: 'a', structure: [placedObject()], appearance: {
-      treeView: {roots: ['a'], defaultNode: {definition: 'hidden', size: {width: 20, height: 20}},
-        nodes: [{ref: 'a', definition: 'shown'}]},
-    }},
-    {view: 'layoutView', id: 'grid.0.0', structure: [grid], appearance: {layoutView: {scene: [{
-      ref: 'grid', definition: 'hidden', cellOverrides: [{cell: [0, 0], definition: 'shown'}],
-    }]}}},
-  ];
-  for (const {view, id, structure, appearance} of cases) {
-    const core = createDocumentCore({structure, appearance: {definitions, ...appearance}}, view, undefined, undefined, true);
-    core.objects.update(id, {elements: {add: [{id: 'name', kind: 'text', text: 'Active'}]}});
-    assert.equal(core.hit(10, 10), id);
-    for (const saved of snapshots(core)) {
-      const reopened = createDocumentCore(saved, view);
-      assert.deepEqual(reopened.objects.get(id), core.objects.get(id));
-      assert.equal(reopened.hit(10, 10), id);
-    }
-  }
-});
-
-test('readable rectangles pivot around the owner before and after editing and saving their height', () => {
-  const rect = {id: 'body', kind: 'rect', fill: '#ff0000', orientation: 'readable', extendHitArea: true,
-    frame: {anchor: 'none', x: 30, y: 15, width: 10, height: 10}};
-  const input = {structure: [placedObject('a', 180)], appearance: {
-    definitions: {bar: {elements: [rect]}}, layoutView: {scene: [{ref: 'a', definition: 'bar'}]},
-  }};
-  const mount = document => createDocumentCore(document, 'layoutView', undefined, undefined, true);
-  const resize = (viewer, heightFraction) => viewer.objects.update('a', {elements: {update: [{id: 'body', frame: {heightFraction}}]}});
-  const hits = viewer => [viewer.hit(-35, -17.5), viewer.hit(15, -2.5)];
-  const core = mount(input);
-  assert.deepEqual(hits(core), [null, 'a']);
-  resize(core, .5);
-  assert.deepEqual(hits(core), [null, 'a']);
-  for (const saved of snapshots(core)) {
-    const reopened = mount(saved);
-    const [element] = reopened.objects.get('a').appearance.elements;
-    assert.deepEqual(element, {...rect, frame: {...rect.frame, heightFraction: .5}});
-    assert.deepEqual(hits(reopened), hits(core));
-    resize(reopened, .75);
-    const edited = mount(input);
-    resize(edited, .75);
-    assert.deepEqual(hits(reopened), hits(edited));
-  }
-});
-
-test('snapshot retains a replacement literal and untouched tokens with the same resolved color', () => {
-  const ink = {token: 'ink'};
-  const body = {id: 'body', kind: 'rect', fill: ink};
-  const other = {...body, id: 'other'};
-  const input = {structure: [placedObject()], appearance: {palette: {ink: '#112233'},
-    layoutView: {scene: [{ref: 'a', elements: [body, other]}]},
-  }};
-  const core = createDocumentCore(input, 'layoutView', undefined, {ink: '#445566'}, true);
-  core.objects.update('a', {elements: {remove: ['body']}});
-  core.objects.update('a', {elements: {add: [{...body, fill: '#445566'}], move: [{id: 'body', before: 'other'}]}});
-  for (const saved of snapshots(core)) {
-    const {elements} = saved.appearance.layoutView.scene[0];
-    assert.deepEqual(elements.map(({fill}) => fill), ['#445566', ink]);
-    const reopened = createDocumentCore(saved);
-    assert.deepEqual(reopened.objects.get('a').appearance.elements.map(({fill}) => fill), ['#445566', '#112233']);
-  }
-});
-
-test('an explicit color that matches the viewer palette survives saving and null restores the token', () => {
-  const ink = {token: 'ink'};
-  const input = {structure: [placedObject(), {kind: 'polyline', id: 'wire', points: [[0, 0], [20, 20]]}],
-    appearance: {palette: {ink: '#112233'}, layoutView: {scene: [
-      {ref: 'a', elements: [
-        {id: 'body', kind: 'rect', fill: ink, border: {width: 1, color: ink}},
-        {id: 'image', kind: 'image', tint: ink, asset: '/icon.svg'},
-      ]},
-      {ref: 'wire', kind: 'line', color: ink, width: 1},
-    ]}},
-  };
-  const core = createDocumentCore(input, 'layoutView', undefined, {ink: '#445566'}, true);
-  const edits = color => [
-    {objectId: 'a', elements: {update: [
-      {id: 'body', fill: color, border: color === null ? null : {color}},
-      {id: 'image', tint: color},
-    ]}},
-    {objectId: 'wire', style: {color}},
-  ];
-  const savedColors = () => snapshots(core).map(saved => {
-    const reopened = createDocumentCore(saved);
-    try {
-      const [body, image] = reopened.objects.get('a').appearance.elements;
-      return [body.fill, body.border.color, image.tint, reopened.objects.get('wire').appearance.style.color];
-    } finally { reopened.dispose(); }
-  });
-  const expectColors = color => assert.deepEqual(savedColors(), Array.from({length: 2}, () => Array(4).fill(color)));
-  try {
-    assert.throws(() => core.objects.updateMany([...edits('#445566'), {objectId: 'missing', visible: true}]), /UNKNOWN_OBJECT/);
-    expectColors('#112233');
-    core.objects.updateMany(edits('#445566'));
-    expectColors('#445566');
-    core.objects.updateMany([...edits('#778899'), ...edits('#445566')]);
-    expectColors('#445566');
-    core.objects.updateMany(edits(null));
-    expectColors('#112233');
-  } finally { core.dispose(); }
-});
-
-test('snapshot preserves fields cleared by undefined overrides in both views', () => {
-  const erase = {elements: [{id: 'body', fill: undefined, frame: {heightFraction: undefined}}]};
-  const source = {structure: [placedObject(),
-    {id: 'grid', kind: 'grid', rows: 1, columns: 2, placement: {x: 30, y: 0}, cellBounds: {width: 20, height: 20}},
-    {id: 'wire', kind: 'polyline', points: [[0, 0], [20, 20]]},
-  ], appearance: {
-    definitions: {d: {visible: false, interactive: false, elements: [
-      {id: 'body', kind: 'rect', fill: '#123456', frame: {anchor: 'bottom', heightFraction: .2}},
-    ]}, wire: {kind: 'line', color: '#123456', width: 2, visible: false}},
-    layoutView: {scene: [
-      {ref: 'a', definition: 'd', visible: true, overrides: erase},
-      {ref: 'grid', definition: 'd', visible: undefined, overrides: erase, cellOverrides: [{cell: [0, 0], visible: true}]},
-      {ref: 'wire', definition: 'wire', kind: undefined, visible: undefined, overrides: {color: undefined}},
-    ]},
-    treeView: {roots: ['a'], defaultNode: {size: {width: 20, height: 20}, definition: 'd', visible: true},
-      nodes: [{ref: 'a', overrides: erase}]},
-  }};
-  const core = createDocumentCore(source, 'layoutView', undefined, undefined, true);
-  const read = (mounted, ref) => {
-    const {elements, visible} = mounted.objects.get(ref).appearance;
-    const [body] = elements;
-    return [body.fill, body.frame.heightFraction, body.frame.anchor, visible, mounted.paintPlan().bindings.get(ref).interactive];
-  };
-  try {
-    for (const saved of snapshots(core)) {
-      assert.deepEqual(saved, JSON.parse(JSON.stringify(saved)));
-      const layout = createDocumentCore(saved);
-      const tree = createDocumentCore(saved, 'treeView');
-      try {
-        assert.deepEqual(read(layout, 'a'), [undefined, undefined, 'bottom', true, false]);
-        assert.deepEqual(read(layout, 'grid.0.0'), [undefined, undefined, 'bottom', true, false]);
-        assert.deepEqual(read(layout, 'grid.0.1'), [undefined, undefined, 'bottom', false, false]);
-        const wire = layout.objects.get('wire').appearance;
-        assert.equal(wire.style.color, undefined);
-        assert.equal(wire.style.width, 2);
-        assert.equal(wire.visible, false);
-        assert.deepEqual(read(tree, 'a'), [undefined, undefined, 'bottom', true, false]);
-      } finally {
-        layout.dispose();
-        tree.dispose();
-      }
-    }
-  } finally { core.dispose(); }
-});
-
-test('revealing one cell keeps the common template and shows only the edited cell', () => {
-  const elements = [{id: 'name', kind: 'text', text: 'x'.repeat(1000)}];
-  for (const presentation of [{definition: 'template'}, {elements}]) {
-    const input = {structure: [{id: 'grid', kind: 'grid', rows: 1, columns: 70, placement: {x: 0, y: 0},
-      cellBounds: {width: 20, height: 20}}],
-      appearance: {definitions: {template: {elements, interactive: false}}, layoutView: {scene: [{
-        ref: 'grid', ...presentation, visible: false, cellOverrides: [{cell: [0, 2], visible: true}],
-      }]}},
-    };
-    const core = createDocumentCore(input, 'layoutView', undefined, undefined, true);
-    core.objects.update('grid.0.1', {visible: true});
-    for (const [mode, saved] of snapshots(core).entries()) {
-      const [row] = saved.appearance.layoutView.scene;
-      assert.equal(row.children, undefined);
-      if (mode === 0 && presentation.elements) {
-        assert.deepEqual(saved.appearance.definitions, input.appearance.definitions);
-        assert.deepEqual(row.elements, elements);
-        assert.equal(row.definition, undefined);
-        assert.equal(row.visible, undefined);
-        assert.equal(row.cellOverrides.length, 69);
-        assert.ok(row.cellOverrides.every(entry => entry.cell[1] !== 1 && entry.visible === false));
-      } else {
-        assert.ok(row.definition);
-        assert.equal(row.cellOverrides.length, 2);
-        assert.ok(bytes(saved) < bytes(input) + 1200);
-      }
-      const reopened = createDocumentCore(saved);
-      for (const cell of ['grid.0.0', 'grid.0.1', 'grid.0.2', 'grid.0.69']) {
-        assert.deepEqual(reopened.objects.get(cell), core.objects.get(cell));
-      }
-      assert.equal(reopened.hit(30, 10), presentation.elements ? 'grid.0.1' : null);
-    }
-  }
-});
-
-test('plain snapshots omit redundant visibility while keeping required overrides for revealed cells', () => {
-  const elements = [{id: 'body', kind: 'rect', fill: '#123456'}];
-  const input = {structure: [{id: 'grid', kind: 'grid', rows: 1, columns: 2, placement: {x: 0, y: 0},
-    cellBounds: {width: 20, height: 20}}], appearance: {
-    definitions: {hidden: {elements, visible: false}},
-    layoutView: {scene: [{ref: 'grid', elements, visible: false, cellOverrides: [
-      {cell: [0, 0], visible: false},
-      {cell: [0, 1], definition: 'hidden'},
-    ]}]},
-  }};
-  const core = createDocumentCore(input, 'layoutView', undefined, undefined, true);
-  core.objects.updateMany(['grid.0.0', 'grid.0.1'], {visible: true});
-  const saved = snapshotDocument(core.readStoredDocument());
-  assert.deepEqual(saved.appearance.definitions, input.appearance.definitions);
-  assert.deepEqual(saved.appearance.layoutView.scene, [{ref: 'grid', elements, cellOverrides: [
-    {cell: [0, 1], definition: 'hidden', visible: true},
-  ]}]);
-  const reopened = createDocumentCore(saved);
-  for (const id of ['grid.0.0', 'grid.0.1']) assert.equal(reopened.objects.get(id).appearance.visible, true);
-});
-
-test('revealing an explicit grid child keeps child order and definition references', () => {
-  const fixture = storedDocument();
-  fixture.appearance.layoutView.scene[0] = {ref: 'roof', visible: false, children: [
-    {ref: 'roof.1.2', definition: 'panel'},
-    {ref: 'roof.0.2', definition: 'panel'},
-  ]};
-  const core = createDocumentCore(fixture, 'layoutView', undefined, undefined, true);
-  core.objects.update('roof.0.2', {visible: true});
-  const [saved] = snapshots(core);
-  assert.deepEqual(saved.appearance.layoutView.scene[0].children, [
-    {ref: 'roof.1.2', definition: 'panel', visible: false},
-    {ref: 'roof.0.2', definition: 'panel', visible: true},
-  ]);
-});
-
-test('mounted snapshots reject non-JSON metadata before cloning or invoking accessors', () => {
+test('document exports reject non-JSON metadata before cloning or invoking accessors', () => {
   let reads = 0;
   const invalid = [
     {get value() { reads++; return 1; }},
@@ -715,8 +394,7 @@ test('mounted snapshots reject non-JSON metadata before cloning or invoking acce
   ];
   for (const metadata of invalid) {
     const input = {...storedDocument(), metadata};
-    const core = createDocumentCore(input, 'layoutView', undefined, undefined, true);
-    assert.throws(() => snapshots(core), /INVALID_SNAPSHOT_JSON/);
+    assert.throws(() => snapshotDocument(input), /INVALID_SNAPSHOT_JSON/);
   }
   assert.equal(reads, 0);
 });
@@ -724,9 +402,8 @@ test('mounted snapshots reject non-JSON metadata before cloning or invoking acce
 test('snapshot metadata preserves JSON keys and detaches repeated records', () => {
   const record = JSON.parse('{"__proto__":{"stored":true},"zero":-0}');
   const input = {...storedDocument(), metadata: {left: record, right: record}};
-  const core = createDocumentCore(input, 'layoutView', undefined, undefined, true);
+  const saved = snapshotDocument(input);
   record.__proto__.stored = false;
-  const [saved] = snapshots(core);
   const {left, right} = saved.metadata;
   assert.deepEqual(left, JSON.parse('{"__proto__":{"stored":true},"zero":0}'));
   assert.deepEqual(right, left);

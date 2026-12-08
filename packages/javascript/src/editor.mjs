@@ -4,13 +4,6 @@ import {admitStoredStructure, finite} from './structure.mjs';
 import {createViewerListenerBoundary, createViewerSignal} from './viewer-signal.mjs';
 
 const historyLimit = 50;
-const sessions = new WeakMap();
-
-export function readEditorSession(editor) {
-  const session = sessions.get(editor);
-  if (!session) throw new TypeError('INVALID_EDITOR');
-  return session;
-}
 
 function moveObject(row, {x, y}) {
   if (row.kind !== 'object' || row.placement === null) throw new Error('EDITOR_PLACED_OBJECT_REQUIRED');
@@ -89,30 +82,43 @@ function applyOperations(document, operations) {
   return next;
 }
 
-export function createEditor(document) {
+export function createEditorSession(document) {
   let current = snapshotDocument(document);
   const past = [];
   const future = [];
-  const listeners = new Set();
   const changes = createViewerSignal();
   const publicListeners = createViewerListenerBoundary();
   const publications = [];
+  let project;
+  let closed = false;
   let publishing = false;
   let revision = 0;
+
+  function assertOpen() {
+    if (closed) throw new Error('DISPOSED');
+  }
+
+  function close() {
+    closed = true;
+    project = undefined;
+    publications.length = 0;
+    past.length = 0;
+    future.length = 0;
+    changes.clear();
+    publicListeners.clear();
+  }
 
   function publish(next) {
     const previous = current;
     current = next;
     const state = Object.freeze({revision: ++revision, canUndo: past.length > 0, canRedo: future.length > 0});
-    if (!listeners.size && !changes.observed) return;
-    publications.push({previous, next, listeners: [...listeners], state});
+    if (!project && !changes.observed) return;
+    publications.push({previous, next, state});
     if (publishing) return;
     publishing = true;
     try {
       for (const publication of publications) {
-        for (const listener of publication.listeners) {
-          if (listeners.has(listener)) listener(publication.previous, publication.next);
-        }
+        project?.(publication.previous, publication.next);
         changes.emit(publication.state);
       }
     } finally {
@@ -121,8 +127,16 @@ export function createEditor(document) {
     }
   }
 
-  const editor = Object.freeze({
+  return {
+    get document() { return current; },
+    projectWith(listener) { project = listener; },
+    close,
+    dispose() {
+      close();
+      current = undefined;
+    },
     transaction(operations) {
+      assertOpen();
       const next = applyOperations(current, operations);
       if (next === current) return false;
       past.push(current);
@@ -132,33 +146,28 @@ export function createEditor(document) {
       return true;
     },
     undo() {
+      assertOpen();
       if (!past.length) return false;
       future.push(current);
       publish(past.pop());
       return true;
     },
     redo() {
+      assertOpen();
       if (!future.length) return false;
       past.push(current);
       publish(future.pop());
       return true;
     },
-    exportDocument() {
+    exportDocument({compactAppearance = false} = {}) {
+      if (!current) throw new Error('DISPOSED');
+      if (compactAppearance === true) return snapshotDocument(current, {compactAppearance});
       return cloneSnapshotJSON(current, {forExport: true});
     },
     onChange(listener) {
+      assertOpen();
       if (typeof listener !== 'function') throw new TypeError('INVALID_EDITOR_LISTENER');
       return changes.subscribe(publicListeners.wrap('editorchange', listener));
     },
-  });
-  sessions.set(editor, {
-    get document() { return current; },
-    // The oldest retained revision still has every string that undo can restore.
-    get mountDocument() { return past[0] ?? current; },
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-  });
-  return editor;
+  };
 }
