@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {mkdir, realpath, writeFile} from 'node:fs/promises';
 import {chromium} from 'playwright-core';
+import {verifyEditorTransforms} from './editor-transform-browser.mjs';
 
 const origin = process.env.PATCHMAP_TEST_URL ?? 'http://127.0.0.1:' + (process.env.PORT ?? 4319);
 const identity = await (await fetch(new URL('/__patchmap_test_identity', origin))).json();
@@ -527,6 +528,7 @@ async function verifyEditorFailure() {
 }
 
 try {
+  await verifyEditorTransforms(browser, origin, backend, artifactDir);
   await verifyEditorRoundTrip();
   await verifyEditorSelectionTools();
   await verifyEditorFailure();

@@ -83,13 +83,14 @@ async function verifyExportRoundTrip(host: HTMLElement) {
 }
 
 async function verifyEditor(host: HTMLElement) {
-  const editor = createEditor(host, document, {backend: 'webgl2'});
+  const editor = createEditor(host, document, {backend: 'webgl2', transformControls: true});
   try {
     const initial = editor.export();
     if (documentValue(initial) !== documentValue(document) || 'objects' in editor || 'snapshot' in editor) {
       throw new Error('Unexpected initial state or public editor API');
     }
     await editor.ready;
+    if (!editor.transformControls) throw new Error('Installed editor did not mount transform controls');
     const move: EditorOperation = {type: 'move', id: 'panel', x: 31, y: 15};
     if (!editor.transaction([move]) || !editor.undo() || !editor.redo()) {
       throw new Error('Unexpected history behavior from installed editor');

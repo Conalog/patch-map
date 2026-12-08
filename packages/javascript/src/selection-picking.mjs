@@ -124,7 +124,7 @@ export function createSelectionPicker(order, frameTime, duration) {
       // Mesh geometry/visibility and GPU height interpolation stay live. A node
       // with extensions always gets its exact test, outside the static bounds too.
       if (node.hitElements) group.extensions.push(i);
-      else if (!includeBody(group, node.placement)) group.missingBodies = true;
+      else if (!includeBody(group, node.hitByAppearance ? node.hitFrame : node.placement)) group.missingBodies = true;
     }
     group.dirty = false;
   }
@@ -139,7 +139,8 @@ export function createSelectionPicker(order, frameTime, duration) {
   function body(node, camera) {
     // The renderer replaces the placement on publication. Only region queries
     // need this cache, and retired placements can be collected immediately.
-    const placement = node.placement;
+    const placement = node.hitByAppearance ? node.hitFrame : node.placement;
+    if (!placement) return null;
     let bounds = bodyBounds.get(placement);
     if (bounds === undefined) {
       bounds = worldRectangle(placement);
@@ -178,7 +179,8 @@ export function createSelectionPicker(order, frameTime, duration) {
       for (let i = order.length - 1; i >= 0; i--) {
         const node = order[i];
         if (!node.visible || !node.interactive) continue;
-        const hit = contains(node.placement, x, y) || (node.hitElements &&
+        const placement = node.hitByAppearance ? node.hitFrame : node.placement;
+        const hit = (placement && contains(placement, x, y)) || (node.hitElements &&
           extensions(node, pose => containsProjection(node.placement, pose, x, y)));
         if (hit) return node.selectionId;
       }

@@ -21,6 +21,12 @@ export type EditorOptions = Omit<ViewerOptions, keyof PatchMapData | 'view'> & {
   resolveMoveDelta?: (gesture: Point & {modifiers: {ctrl: boolean; meta: boolean; shift: boolean; alt: boolean}}) => Point;
   /** Pan during moves and marquees near the edge. The distance is in CSS pixels and the speed in world units per second. */
   edgePan?: {distance: number; speed: number};
+  /** Show editor-owned selection frames and pointer controls. */
+  transformControls?: boolean | {
+    canResize?: (object: Structure) => boolean;
+    canRotate?: (object: Structure) => boolean;
+    keepAspectRatio?: (modifiers: {shift: boolean; meta: boolean; ctrl: boolean; alt: boolean}) => boolean;
+  };
 };
 
 export interface ExportOptions {
@@ -29,6 +35,8 @@ export interface ExportOptions {
 }
 
 export interface Editor extends Pick<Viewer, 'structure' | 'camera' | 'selection' | 'interaction' | 'highlight' | 'on' | 'ready' | 'dispose'> {
+  /** Available when the editor is created with transformControls enabled. */
+  readonly transformControls?: {setEnabled(enabled: boolean): void};
   /** Temporary presentation overrides that never enter exported data or undo history. */
   readonly preview: {
     get(id: string): ViewerObject | undefined;

@@ -72,8 +72,29 @@ const payload = JSON.stringify(editedMap);
 - Use `editor.preview.updateMany()` to temporarily change object visibility and
   element presentation, for example to reveal hidden cells during editing.
   Preview state is excluded from exports and does not create a history entry.
-  Use `preview.transform()` during a resize or rotation gesture and
-  `preview.resetTransforms()` when it is cancelled.
+  Hosts that draw their own controls can use `preview.transform()` and
+  `preview.resetTransforms()` to manage a temporary resize or rotation.
+
+### Use the built-in transform controls
+
+Pass `{transformControls: true}` to `createEditor` to draw the selection frame
+and transform controls in the editor. Clicking a grid cell selects its grid
+by default, and Shift adds objects during box selection. A host can provide
+its own interaction rules through the existing `interaction` options.
+
+A single selected object uses its oriented visible bounds. A group uses the
+axis-aligned envelope of its members. Rectangles and images support resize
+from each corner or edge. The resize frame covers the resizable subset.
+Drag just outside any corner to rotate around the center of the selection.
+Only rotatable members move. Hold Shift for proportional resizing or
+absolute 15-degree rotation snapping. Escape or pointer cancellation restores
+the original geometry. Each completed drag creates one undo step.
+
+Use `transformControls: {keepAspectRatio, canResize, canRotate}` to customize
+the gestures for your map. `canResize` applies to placed objects and
+`canRotate` applies to placed objects and grids. Read-only or mode-specific
+hosts can call `editor.transformControls.setEnabled(false)` to hide the
+handles while keeping selection outlines.
 
 Use `editor.replace(nextMap)` for a complete authored change such as adding or
 removing rows or changing definitions. The replacement is validated before

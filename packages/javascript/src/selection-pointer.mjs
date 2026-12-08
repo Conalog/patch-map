@@ -103,7 +103,7 @@ function clipped(a, b, rect) {
   return [at(lo), at(hi)];
 }
 
-export function createSelectionPointer({interaction, view, picker, selection, pan, beginMove, edgePan, onClick}) {
+export function createSelectionPointer({interaction, view, picker, selection, pan, beginMove, edgePan, onClick, canStart}) {
   const observation = createPointerObservation();
   let canvas, active, previousClick, disposed = false;
 
@@ -143,7 +143,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
 
   function pointerdown(event) {
     const state = view();
-    if (active || !state || ![0, 1].includes(event.button) || event.isPrimary === false) return;
+    if (active || !state || ![0, 1].includes(event.button) || event.isPrimary === false || canStart?.() === false) return;
     const rect = canvas.getBoundingClientRect(), start = screenAt(event, rect);
     if (!inside(start, rect)) return;
     const policy = interaction;

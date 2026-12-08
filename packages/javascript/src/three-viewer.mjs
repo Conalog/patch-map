@@ -5,6 +5,8 @@ import {readElementMembership, readElementValues, readObjectGeometry} from './ge
 import * as THREE from 'three';
 import {createDocumentCore} from './core.mjs';
 import {createEditorSession} from './editor.mjs';
+import {boundsInFrame, frameCorners} from './editor-transform.mjs';
+import {createEditorTransformControls} from './editor-transform-controls.mjs';
 import {transformPoint} from './structure.mjs';
 import {frameAnchors, layout, needsReadableHalfTurn, projectElement} from './element-geometry.mjs';
 import {createOrderedBatches, meshBounds} from './rect-batch.mjs';
@@ -127,8 +129,9 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   const {
     structure, appearance, metadata,
   } = editor?.document ?? options;
+  const transformOptions = editor ? options.transformControls : undefined;
   const {
-    ariaLabel, selectionOutlineColor = '#ef6c00',
+    ariaLabel, selectionOutlineColor = transformOptions ? '#1099ff' : '#ef6c00',
     pixelRatio = Math.min(devicePixelRatio, 2), backend = 'auto',
   } = options;
   const {capture = false, onFrame, initialCamera, imageAtlas: useImageAtlas = true} = diagnostics ?? {};
@@ -140,7 +143,23 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   if (edgePan !== undefined && ![edgePan?.distance, edgePan?.speed].every(value => Number.isFinite(value) && value > 0)) {
     throw new Error('INVALID_EDITOR_EDGE_PAN');
   }
-  const interaction = selectionInteraction(options.interaction);
+  if (transformOptions !== undefined && typeof transformOptions !== 'boolean' &&
+      (!transformOptions || typeof transformOptions !== 'object' || Array.isArray(transformOptions) ||
+        Object.keys(transformOptions).some(key => !['keepAspectRatio', 'canResize', 'canRotate'].includes(key) ||
+          typeof transformOptions[key] !== 'function'))) throw new Error('INVALID_EDITOR_TRANSFORM_CONTROLS');
+  const interaction = selectionInteraction(transformOptions ? {
+    resolveSelectionTarget: id => core.structure.get(id)?.gridId ?? id,
+    isSelectable: id => !core.structure.get(id)?.attributes?.editorLocked,
+    resolveGesture: ({objectId, modifiers, drag, operation}) => {
+      if (drag !== 'pan') return;
+      return modifiers.shift ? {drag: 'box', operation: 'add', clearOnBlankClick: 'never'} :
+        {drag: objectId ? 'pan' : 'box', operation};
+    },
+    resolvePointSelection: ({objectId, selected, modifiers}) => modifiers.shift
+      ? selected.includes(objectId) ? selected.filter(id => id !== objectId) : [...selected, objectId]
+      : undefined,
+    ...options.interaction,
+  } : options.interaction);
   let core = createDocumentCore({
     structure, appearance,
     ...(metadata === undefined ? {} : {metadata}),
@@ -215,8 +234,65 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   let pendingSelectionOutlines;
   const aliases = new Map();
   const gridNodes = new Map();
+  let boxStart, boxSelection;
+  const transformControls = transformOptions ? createEditorTransformControls({
+    document: container.ownerDocument,
+    color: () => '#' + outlineColor.getHexString(),
+    getSelection: () => boxSelection ? [...boxSelection] : selection.api.get(),
+    getTarget: transformTarget,
+    keepAspectRatio: transformOptions.keepAspectRatio,
+    preview: operations => core.previewEditorGeometry(editor.geometryRows(operations)),
+    reset: ids => core.previewEditorGeometry(editor.geometryRows(ids, true)),
+    commit: operations => editor.transaction(operations),
+    request,
+    edgePan,
+    pan: (x, y) => viewport.dragPanBy([x, y]),
+    canTransform: () => editorMoveEnabled && !boxStart,
+    cancelCanvasGesture: () => pointer.cancel(),
+  }) : undefined;
+  let editorMoveEnabled = interaction.moveObjects;
+
+  function visibleObjectFrame(node) {
+    if (!node?.visible) return null;
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    for (const {definition, mesh, text} of node.elements) {
+      if (definition.kind === 'text' ? definition.visible === false || !text : !mesh.visible) continue;
+      const halfWidth = Math.abs(mesh.scale.x) / 2, halfHeight = Math.abs(mesh.scale.y) / 2;
+      if (!halfWidth || !halfHeight) continue;
+      left = Math.min(left, mesh.position.x - halfWidth);
+      top = Math.min(top, mesh.position.y - halfHeight);
+      right = Math.max(right, mesh.position.x + halfWidth);
+      bottom = Math.max(bottom, mesh.position.y + halfHeight);
+    }
+    if (left === Infinity) return null;
+    return {...transformPoint(node.placement, left, top), width: right - left, height: bottom - top,
+      angle: node.placement.angle ?? 0};
+  }
+
+  function transformTarget(id) {
+    const row = core.structure.get(id);
+    if (!row?.placement || !['object', 'grid', 'cell'].includes(row.kind)) return null;
+    const node = nodes.get(id);
+    const cells = gridNodes.get(id);
+    const frame = cells ? boundsInFrame(cells.flatMap(cell => {
+      const frame = visibleObjectFrame(cell);
+      return frame ? frameCorners(frame) : [];
+    }), row.placement) : node?.hitByAppearance ? node.hitFrame : visibleObjectFrame(node);
+    if (!frame) return null;
+    const display = row.attributes?.display;
+    const elements = node?.elements;
+    const defaultResize = display === 'rect' || display === 'image' ||
+      (display === undefined && elements?.length === 1 &&
+        ['rect', 'image'].includes(elements[0].definition.kind));
+    const eligible = (node?.interactive || cells?.some(cell => cell.interactive && cell.visible)) &&
+      !row.attributes?.editorLocked;
+    return {id, kind: row.kind, frame, placement: row.placement, bounds: row.bounds ?? frame,
+      resize: eligible && row.kind === 'object' && (transformOptions.canResize?.(row) ?? defaultResize),
+      rotate: eligible && row.kind !== 'cell' && (transformOptions.canRotate?.(row) ?? true)};
+  }
+
   function isNodeSelected(node) {
-    return node.interactive && (selection.has(node.selectionId) ||
+    return !transformControls && node.interactive && (selection.has(node.selectionId) ||
       (node.gridId !== undefined && selection.has(node.gridId)));
   }
   function setSelectionOutline(id) {
@@ -248,6 +324,8 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
         aliases.get(id)?.some(alias => alias.interactive) || gridNodes.get(id)?.some(cell => cell.interactive);
     },
     invalidate(added, removed) {
+      transformControls?.cancel();
+      transformControls?.invalidate();
       // Keep one delta until the draw. If callers edit selection again before
       // then, fold the previous delta into the CPU instance buffer first.
       applyPendingSelectionOutlines();
@@ -322,9 +400,29 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   const pointer = createSelectionPointer({interaction, selection, view: () => published,
     picker: editor ? editorPicker : picker,
     ...(editor ? {beginMove, edgePan} : {}),
+    ...(transformControls ? {canStart: () => !transformControls.active} : {}),
     onClick(event) { if (clicks.observed) clicks.emit(Object.freeze(event)); },
     pan(dx, dy) { viewport.dragPanBy([dx, dy]); },
   });
+  if (transformControls) {
+    pointer.api.onGesture(({gesture, phase, operation, ids}) => {
+      if (gesture !== 'box') return;
+      if (phase === 'start') {
+        boxStart = selection.api.get();
+      } else if (phase === 'update') {
+        const selected = new Set(operation === 'replace' ? [] : boxStart);
+        for (const id of ids) {
+          if (operation === 'remove' || (operation === 'toggle' && selected.has(id))) selected.delete(id);
+          else selected.add(id);
+        }
+        boxSelection = selected;
+      } else {
+        boxStart = boxSelection = undefined;
+      }
+      transformControls.invalidate();
+      request();
+    });
+  }
   let order = 0;
   let labelViewport;
   let labelProbe;
@@ -398,6 +496,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     viewport.dispose(error ? 'failed' : 'cancelled');
     stats.disposed = true;
     published = undefined;
+    transformControls?.dispose();
     pointer.dispose();
     selection.dispose();
     highlight.dispose();
@@ -407,7 +506,6 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     observer?.disconnect();
     observer = undefined;
     const canvas = renderer?.domElement;
-    for (const [name, listener] of Object.entries(listeners)) canvas?.removeEventListener(name, listener);
     releaseProjection();
     lineColorContext = undefined;
     plane.dispose();
@@ -601,9 +699,13 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
         const binding = bindings.get(entry.id);
         const object = readObjectGeometry(core, entry.id);
         const values = readElementValues(core, entry.id);
-        const interactive = binding.interactive !== false ||
-          (editor && options.canSelectDecoration?.(core.structure.get(entry.id)) === true);
+        const standalone = transformControls && ['rect', 'image', 'text'].includes(object.attributes?.display);
+        const canSelectDecoration = options.canSelectDecoration;
+        const interactive = binding.interactive !== false || (editor && (canSelectDecoration
+          ? canSelectDecoration(core.structure.get(entry.id)) === true
+          : standalone && !object.attributes.editorLocked));
         const node = {...entry, group, interactive: Boolean(interactive),
+          hitByAppearance: Boolean(standalone),
           selectionId: core.selectionId?.(entry.id) ?? entry.id,
           gridId: editor ? object.group : undefined,
           elementIndex: binding.elementIndex, visible: false, placement: null, updateBounds: undefined,
@@ -984,9 +1086,15 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
 
   function refreshObject(node, partial = false) {
     stats.objectRefreshes++;
+    if (transformControls && (selection.has(node.selectionId) ||
+        (node.gridId !== undefined && selection.has(node.gridId)) ||
+        boxSelection?.has(node.gridId ?? node.selectionId))) {
+      transformControls.invalidate();
+    }
     if (partial) {
       if (node.visible) {
         for (const index of node.dirtyElements) refreshElement(node, node.elements[index]);
+        if (node.hitByAppearance) refreshHitFrame(node);
       }
       return;
     }
@@ -1005,10 +1113,17 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     } else {
       for (const element of node.elements) refreshElement(node, element);
     }
+    if (node.hitByAppearance) refreshHitFrame(node);
     placeMesh(node.selectionOutline, {x: 0, y: 0, width: object.width ?? 0, height: object.height ?? 0});
     orientMesh(node.selectionOutline, object, {});
     node.selectionOutline.visible = isNodeSelected(node);
     batches.invalidate(node.selectionOutline);
+  }
+
+  function refreshHitFrame(node) {
+    const frame = visibleObjectFrame(node);
+    node.hitFrame = frame ? {...frame, placement: frame} : null;
+    picker.invalidate(node);
   }
 
   function updateOffscreenLabels(node, keys, revision, next) {
@@ -1278,6 +1393,8 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       published = {...pendingView};
       publishedAt = now;
       if (cameraChanged || viewport.animating) viewport.published(published);
+      transformControls?.publish(published, now);
+      if (stats.disposed) return;
       stats.frames++;
       if (stats.frames === 1) resolveReady();
       if (animations.size || targetDirty.size || viewport.animating || imageAtlas?.pending) request();
@@ -1437,6 +1554,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     order = 0;
     stats.orderBuilds++;
     published = undefined;
+    transformControls?.invalidate();
     highlight.resetProjection();
     buildScene();
     if (labels.size) prepareFont();
@@ -1453,6 +1571,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     editor?.projectWith((previous, next, replace) => {
       try {
         pointer.cancel();
+        transformControls?.cancel();
         if (replace) replaceProjection(previous, next);
         else core.applyEditorDocument(previous, next);
       } catch (error) {
@@ -1482,12 +1601,13 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     }
     renderer.domElement.style.cssText = 'width:100%;height:100%;display:block;touch-action:none';
     if (ariaLabel !== undefined) renderer.domElement.setAttribute('aria-label', ariaLabel);
-    container.appendChild(renderer.domElement);
+    const inputSurface = transformControls ? transformControls.mount(container, renderer.domElement) :
+      container.appendChild(renderer.domElement);
     observer = new ResizeObserver(resize);
     observer.observe(container);
     pointer.mount(renderer.domElement);
     for (const [name, listener] of Object.entries(listeners)) {
-      renderer.domElement.addEventListener(name, listener, {passive: name !== 'wheel'});
+      inputSurface.addEventListener(name, listener, {passive: name !== 'wheel', signal: lifetime.signal});
     }
     resize();
   }).catch(dispose);
@@ -1508,7 +1628,21 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       [method, (...args) => core.structure[method](...args)]))) : core.structure,
     camera: viewport.camera,
     selection: selection.api,
-    interaction: Object.freeze({configure: pointer.setInteraction, cancelGesture: pointer.cancel}),
+    interaction: Object.freeze({
+      configure(patch) {
+        pointer.setInteraction(patch);
+        if (transformControls && patch?.moveObjects !== undefined) {
+          editorMoveEnabled = patch.moveObjects;
+          if (!editorMoveEnabled) transformControls.cancel();
+          transformControls.invalidate();
+          request();
+        }
+      },
+      cancelGesture() {
+        const pointerCancelled = pointer.cancel();
+        return transformControls?.cancel() || pointerCancelled;
+      },
+    }),
     highlight: highlight.api,
     /**
      * @template {keyof import('../types/index.mjs').ViewerEvents} E
@@ -1536,6 +1670,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       redo: editor.redo,
       export: editor.export,
       onChange: editor.onChange,
+      ...(transformControls && {transformControls: Object.freeze({setEnabled: transformControls.setEnabled})}),
       preview: Object.freeze({
         get: id => core.objects.get(id),
         transform(operations) { core.previewEditorGeometry(editor.geometryRows(operations)); },
