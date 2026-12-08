@@ -97,6 +97,7 @@ selection. `resolveGesture` receives a selected object ID as the drag target whe
 pressing the frame. Point selection uses the object
 under the pointer. Rectangles and images support resize
 from each corner or edge. The resize frame covers the resizable subset.
+The handles stay visible while pressing or moving the selection.
 Drag just outside any corner to rotate around the center of the selection.
 Only rotatable members move. Hold Shift for proportional resizing or
 absolute 15-degree rotation snapping. Escape or pointer cancellation restores

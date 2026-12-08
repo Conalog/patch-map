@@ -246,7 +246,8 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     request,
     edgePan,
     pan: (x, y) => viewport.dragPanBy([x, y]),
-    canTransform: () => editorMoveEnabled && !pointer.pressed,
+    canTransform: () => editorMoveEnabled,
+    canvasPressed: () => pointer.pressed,
     cancelCanvasGesture: () => pointer.cancel(),
   }) : undefined;
   let editorMoveEnabled = interaction.moveObjects;
@@ -407,10 +408,6 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     ...(transformControls && {
       selectionFrameTarget: transformControls.selectionAt,
       canStart: () => !transformControls.active,
-      onPressChange() {
-        transformControls.invalidate();
-        request();
-      },
     }),
     onClick(event) { if (clicks.observed) clicks.emit(Object.freeze(event)); },
     pan(dx, dy) { viewport.dragPanBy([dx, dy]); },

@@ -31,7 +31,7 @@ function requestDirection(value, size, margin) {
 }
 
 export function createEditorTransformControls({document, color, getSelection, getTarget, keepAspectRatio,
-  preview, reset, commit, request, edgePan, pan, canTransform, cancelCanvasGesture}) {
+  preview, reset, commit, request, edgePan, pan, canTransform, canvasPressed, cancelCanvasGesture}) {
   const wrapper = document.createElement('div');
   wrapper.style.cssText = 'position:relative;width:100%;height:100%;';
   const overlay = svg(document, 'svg', {'data-patchmap-transform-controls': '', 'aria-hidden': 'true',
@@ -180,9 +180,10 @@ export function createEditorTransformControls({document, color, getSelection, ge
 
   function start(event) {
     const gesture = handles.get(event.target);
-    if (!gesture || event.button !== 0 || event.isPrimary === false || active || !published || !enabled || !canTransform()) return;
+    if (!gesture || event.button !== 0 || event.isPrimary === false || active || !published ||
+        !enabled || !canTransform() || canvasPressed()) return;
     cancelCanvasGesture();
-    if (!mounted || active || !enabled || !canTransform()) return;
+    if (!mounted || active || !enabled || !canTransform() || canvasPressed()) return;
     event.preventDefault();
     event.stopPropagation();
     const targets = gesture === 'rotate' ? context.rotatable : context.resizable;

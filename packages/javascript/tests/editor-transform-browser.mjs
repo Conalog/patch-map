@@ -156,6 +156,19 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
     assert.deepEqual(await selected(), ['rect']);
     await frame();
     assert.equal(await handle('top').isVisible(), true);
+    const unmoved = await documentRect();
+    await page.mouse.move(65, 65);
+    await page.mouse.down();
+    await frame();
+    assert.equal(await handle('top').isVisible(), true, 'pressing the selected rectangle keeps its resize handles');
+    await page.mouse.move(78, 73, {steps: 4});
+    await frame();
+    assert.equal(await handle('top').isVisible(), true, 'moving the selected rectangle keeps its resize handles');
+    assert.deepEqual(await documentRect(), unmoved);
+    await page.mouse.up();
+    assert.equal(await page.evaluate(() => editor.undo()), true);
+    assert.deepEqual(await documentRect(), unmoved);
+    await frame();
     const originalOutline = await overlay.locator('path').first().getAttribute('d');
     const deferred = await page.evaluate(async () => {
       const read = () => document.querySelector('[data-patchmap-transform-controls] path').getAttribute('d');
