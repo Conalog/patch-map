@@ -159,7 +159,7 @@ export function createEditorSession(document) {
       publish(future.pop());
       return true;
     },
-    exportDocument({compactAppearance = false} = {}) {
+    export({compactAppearance = false} = {}) {
       if (!current) throw new Error('DISPOSED');
       if (compactAppearance === true) return snapshotDocument(current, {compactAppearance});
       return cloneSnapshotJSON(current, {forExport: true});

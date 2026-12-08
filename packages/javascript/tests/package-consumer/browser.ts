@@ -1,5 +1,5 @@
 import {createEditor, createViewer} from '@conalog/patch-map';
-import type {EditorOperation, ElementDefinition, StoredDocument, ViewerEvents} from '@conalog/patch-map';
+import type {EditorOperation, ElementDefinition, PatchMapData, ViewerEvents} from '@conalog/patch-map';
 import {convertBlueprint} from '@conalog/patch-map/convert';
 
 const iconNames = ['device', 'loading', 'object', 'warning', 'wifi', 'cloud_alert', 'inverter_frame'];
@@ -27,7 +27,7 @@ const document = {
         frame: {width: '75%', height: 'auto', inset: {x: 1, y: 2}}, wrap: 'word'},
     ]}, {ref: 'guide', kind: 'line', color: '#112233'}]},
   },
-} as const satisfies StoredDocument;
+} as const satisfies PatchMapData;
 
 function documentValue(value: unknown) {
   return JSON.stringify(value, (_, field: unknown) => field && typeof field === 'object' && !Array.isArray(field)
@@ -43,7 +43,7 @@ async function verifyExportRoundTrip(host: HTMLElement) {
       frame: {width: '100%', height: 22, inset: {top: 3, left: 4}}},
     {id: 'icon', kind: 'image', asset: index % 2 ? 'device' : 'wifi', frame: {width: 20, height: 24, y: 24}},
   ];
-  const source: StoredDocument = {
+  const source: PatchMapData = {
     structure: [...panels, {kind: 'connection', id: 'wire', links: [{source: panels[0].id, target: panels[1].id}]}],
     appearance: {
       palette: {accent: '#dbdfff'}, assets: {device: {source: imageUrl('device')}, wifi: {source: imageUrl('wifi')}},
@@ -53,12 +53,12 @@ async function verifyExportRoundTrip(host: HTMLElement) {
     },
   };
   const editor = createEditor(host, source, {backend: 'webgl2'});
-  let stored: StoredDocument;
+  let stored: PatchMapData;
   try {
     await editor.ready;
     editor.transaction([{type: 'move', id: 'board-0', x: 45, y: 5}]);
-    const plain = editor.exportDocument();
-    stored = JSON.parse(JSON.stringify(editor.exportDocument({compactAppearance: true}))) as StoredDocument;
+    const plain = editor.export();
+    stored = JSON.parse(JSON.stringify(editor.export({compactAppearance: true}))) as PatchMapData;
     if (JSON.stringify(stored).length >= JSON.stringify(plain).length ||
         documentValue(stored.structure) !== documentValue(plain.structure)) {
       throw new Error('Editor export did not produce a smaller equivalent document');
@@ -85,7 +85,7 @@ async function verifyExportRoundTrip(host: HTMLElement) {
 async function verifyEditor(host: HTMLElement) {
   const editor = createEditor(host, document, {backend: 'webgl2'});
   try {
-    const initial = editor.exportDocument();
+    const initial = editor.export();
     if (documentValue(initial) !== documentValue(document) || 'objects' in editor || 'snapshot' in editor) {
       throw new Error('Unexpected initial state or public editor API');
     }
@@ -94,7 +94,7 @@ async function verifyEditor(host: HTMLElement) {
     if (!editor.transaction([move]) || !editor.undo() || !editor.redo()) {
       throw new Error('Unexpected history behavior from installed editor');
     }
-    const latest = editor.exportDocument().structure.find(row => row.id === 'panel');
+    const latest = editor.export().structure.find(row => row.id === 'panel');
     const displayed = editor.structure.get('panel');
     if (latest?.kind !== 'object' || latest.placement?.x !== 31 ||
         displayed?.kind !== 'object' || displayed.placement?.x !== 31) {
@@ -112,12 +112,12 @@ async function verifyIframeExport(host: HTMLElement) {
   try {
     const realm = frame.contentWindow as (Window & typeof globalThis) | null;
     if (!realm) throw new Error('Missing iframe realm');
-    const input = realm.JSON.parse(JSON.stringify(document)) as StoredDocument;
+    const input = realm.JSON.parse(JSON.stringify(document)) as PatchMapData;
     const editor = createEditor(host, {...input, metadata: {createdAt: new realm.Date(0), note: undefined}}, {backend: 'webgl2'});
     try {
       await editor.ready;
       const expected = {...document, metadata: {createdAt: '1970-01-01T00:00:00.000Z'}};
-      if (documentValue(editor.exportDocument()) !== documentValue(expected)) {
+      if (documentValue(editor.export()) !== documentValue(expected)) {
         throw new Error('Editor did not preserve a document parsed in an iframe');
       }
     } finally {

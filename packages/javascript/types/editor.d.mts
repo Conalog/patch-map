@@ -1,4 +1,4 @@
-import type {StoredDocument} from './document.mjs';
+import type {PatchMapData} from './document.mjs';
 import type {Viewer, ViewerOptions} from './index.mjs';
 
 export type EditorOperation =
@@ -11,10 +11,10 @@ export interface EditorChange {
   readonly canRedo: boolean;
 }
 
-export type EditorOptions = Omit<ViewerOptions, keyof StoredDocument | 'view'>;
+export type EditorOptions = Omit<ViewerOptions, keyof PatchMapData | 'view'>;
 
-export interface ExportDocumentOptions {
-  /** Re-encode appearance when the resulting v1 document is smaller. */
+export interface ExportOptions {
+  /** Re-encode appearance when the resulting map data is smaller. */
   compactAppearance?: boolean;
 }
 
@@ -23,9 +23,9 @@ export interface Editor extends Pick<Viewer, 'structure' | 'camera' | 'selection
   transaction(operations: readonly EditorOperation[]): boolean;
   undo(): boolean;
   redo(): boolean;
-  /** Return a detached v1 document containing the last committed edit. */
-  exportDocument(options?: ExportDocumentOptions): StoredDocument;
+  /** Return detached map data containing the last committed edit. */
+  export(options?: ExportOptions): PatchMapData;
   onChange(listener: (change: EditorChange) => void): () => void;
 }
 
-export function createEditor(host: HTMLElement, drawing: StoredDocument, options?: EditorOptions): Editor;
+export function createEditor(host: HTMLElement, mapData: PatchMapData, options?: EditorOptions): Editor;

@@ -38,7 +38,7 @@ test('moves equipment and edits a string with independent undo and redo steps', 
   assert.equal(editor.transaction([move(245, 90)]), true);
   assert.equal(editor.transaction([members('roof.1.2', 'roof.0.2')]), true);
 
-  const document = JSON.parse(JSON.stringify(editor.exportDocument()));
+  const document = JSON.parse(JSON.stringify(editor.export()));
   const structure = createStructure(document);
   assert.deepEqual(structure.get('inv').placement, {x: 245, y: 90, angle: 0});
   assert.deepEqual(structure.serialMembersOf('string'), ['roof.1.2', 'roof.0.2']);
@@ -47,15 +47,15 @@ test('moves equipment and edits a string with independent undo and redo steps', 
   assert.deepEqual(document.metadata, input.metadata);
 
   assert.equal(editor.undo(), true);
-  assert.deepEqual(createStructure(editor.exportDocument()).get('string'), createStructure(input).get('string'));
-  assert.equal(createStructure(editor.exportDocument()).get('inv').placement.x, 245);
+  assert.deepEqual(createStructure(editor.export()).get('string'), createStructure(input).get('string'));
+  assert.equal(createStructure(editor.export()).get('inv').placement.x, 245);
   assert.equal(editor.undo(), true);
-  assert.deepEqual(editor.exportDocument(), input);
+  assert.deepEqual(editor.export(), input);
   assert.equal(editor.undo(), false);
   assert.equal(editor.redo(), true);
   assert.equal(editor.redo(), true);
   assert.equal(editor.redo(), false);
-  assert.deepEqual(editor.exportDocument(), document);
+  assert.deepEqual(editor.export(), document);
 });
 
 test('removes short strings, preserving panels and unrelated data in both views', () => {
@@ -63,7 +63,7 @@ test('removes short strings, preserving panels and unrelated data in both views'
     const input = inputDocument();
     const editor = createEditorSession(input);
     assert.equal(editor.transaction([members(...remaining)]), true);
-    const exported = JSON.parse(JSON.stringify(editor.exportDocument()));
+    const exported = JSON.parse(JSON.stringify(editor.export()));
     const before = createStructure(input);
     const structure = createStructure(exported);
 
@@ -81,9 +81,9 @@ test('removes short strings, preserving panels and unrelated data in both views'
       core.dispose();
     }
     assert.equal(editor.undo(), true);
-    assert.deepEqual(editor.exportDocument(), input);
+    assert.deepEqual(editor.export(), input);
     assert.equal(editor.redo(), true);
-    assert.deepEqual(editor.exportDocument(), exported);
+    assert.deepEqual(editor.export(), exported);
   }
 });
 
@@ -99,7 +99,7 @@ test('rejects invalid batches and preserves redo across rejected and unchanged e
   assert.throws(() => editor.transaction([{type: 'move', id: 'mppt', x: 100, y: 100}]), /EDITOR_PLACED_OBJECT_REQUIRED/);
   assert.equal(editor.transaction([move(200, 50), move(186, 40)]), false);
   assert.equal(editor.transaction([members('roof.0.0', 'roof.0.2', 'roof.1.2')]), false);
-  assert.deepEqual(editor.exportDocument(), input);
+  assert.deepEqual(editor.export(), input);
   assert.equal(editor.undo(), false);
   assert.equal(editor.redo(), true);
 
@@ -107,21 +107,21 @@ test('rejects invalid batches and preserves redo across rejected and unchanged e
   assert.equal(editor.transaction([move(222, 70), members('roof.1.2', 'roof.0.2')]), true);
   assert.equal(editor.redo(), false);
   assert.equal(editor.undo(), true);
-  assert.deepEqual(editor.exportDocument(), input);
+  assert.deepEqual(editor.export(), input);
 });
 
 test('keeps authored documents detached from caller data and viewer updates', () => {
   const input = inputDocument();
   const editor = createEditorSession(input);
   input.metadata.plant = 'caller mutation';
-  const document = editor.exportDocument();
+  const document = editor.export();
   const core = createDocumentCore(document);
   core.objects.update('inv', {elements: {update: [{id: 'name', text: 'Live reading'}]}});
   assert.equal(core.objects.get('inv').appearance.elements.find(element => element.id === 'name').text, 'Live reading');
   document.metadata.plant = 'output mutation';
 
   editor.transaction([move(245, 90)]);
-  const exported = editor.exportDocument();
+  const exported = editor.export();
   assert.equal(exported.appearance.layoutView.scene.find(row => row.ref === 'inv')
     .overrides.elements.find(element => element.id === 'name').text, 'INV');
   assert.deepEqual(exported.metadata, {plant: 'roof'});

@@ -1,6 +1,6 @@
 import type {
   ColorPalette, FrameAlignment, Inset, ObjectDefinition, LineDefinition,
-  SceneEntry, StoredAppearance, StoredDocument,
+  SceneEntry, StoredAppearance, PatchMapData,
 } from './document.mjs';
 import type {Bounds, Coordinate, StoredStructure} from './headless.mjs';
 
@@ -71,7 +71,7 @@ export type BlueprintInput =
   | BlueprintChildren
   | {data: readonly BlueprintEntry[] | BlueprintChildren};
 
-export interface ConvertedDocument extends StoredDocument {
+export interface ConvertedDocument extends PatchMapData {
   structure: StoredStructure[];
   appearance: StoredAppearance & {
     assets: Record<string, {source: string}>;

@@ -13,16 +13,16 @@ under a separate dependency name, for example
 `npm install @conalog/patch-map-three@file:vendor/conalog-patch-map-1.0.0-alpha.13.tgz`.
 The tarball declares its exact Three.js dependency.
 
-The root entry exports types such as `StoredDocument`, `ViewerOptions` and
+The root entry exports types such as `PatchMapData`, `ViewerOptions` and
 `Viewer`. Import `StructureDocument` and `StructureQueries` from `/headless`
 or `ConvertedDocument` from `/convert`. Both subpaths can
 be used in a Node project without DOM types. The converter validates legacy data
 at runtime. Use `BlueprintInput` when authoring legacy fixtures in TypeScript.
 `/diagnostics` remains an untyped entry for local instrumentation.
 
-## Edit a v1 document
+## Edit a map
 
-Mount a layout editor with `createEditor(host, drawing, options?)`. Its canvas
+Mount a layout editor with `createEditor(host, mapData, options?)`. Its canvas
 supports selection, camera navigation, and pointer edits. Drag an interactive
 placed object to move it. Connected lines follow the drag. Release commits
 one undo step, and cancelling restores the original position. Dragging empty
@@ -31,14 +31,15 @@ space pans. Box and paint selection are also available.
 ```js
 import {createEditor} from '@conalog/patch-map';
 
-const editor = createEditor(host, drawing);
+const editor = createEditor(host, mapData);
 await editor.ready;
 
 // The host supplies controls for the selected string and its panel IDs.
 editor.transaction([{type: 'set-string-members', id: 'string-1', memberIds: ['roof.0.0']}]);
 editor.undo(); // Restore the string and its links on the same canvas.
 editor.redo();
-const payload = JSON.stringify(editor.exportDocument());
+const editedMap = editor.export();
+const payload = JSON.stringify(editedMap);
 ```
 
 - `move` sets the absolute `x` and `y` of a placed object. Its angle, bounds
@@ -67,9 +68,9 @@ committed document remains available for export after renderer failure.
 Call `editor.dispose()` when the host unmounts to release the editor and end
 access to its document.
 
-### Export the committed document
+### Export the edited map
 
-`editor.exportDocument()` returns a detached v1 document for the host to save
+`editor.export()` returns detached `PatchMapData` in the v1 format
 and is available before the first frame. The result reflects the latest
 transaction, undo, or redo. It excludes unfinished drag previews, camera,
 selection, and live display state. The host owns permissions and persistence.
@@ -77,7 +78,7 @@ Open the export in a viewer to display its layout or tree. Opening a new
 editor from the export starts a new undo history.
 
 ```js
-const compact = editor.exportDocument({compactAppearance: true});
+const compact = editor.export({compactAppearance: true});
 ```
 
 The optional compaction compares inline, shared, and shared-with-overrides

@@ -1,9 +1,9 @@
 import type {Coordinate, Point, Structure, StructureQueries} from './headless.mjs';
-import type {ColorPalette, ElementDefinition, LineStyle, ObjectPatch, ObjectUpdate, StoredColor, StoredDocument} from './document.mjs';
+import type {ColorPalette, ElementDefinition, LineStyle, ObjectPatch, ObjectUpdate, StoredColor, PatchMapData} from './document.mjs';
 
 export type * from './document.mjs';
 export {createEditor} from './editor.mjs';
-export type {Editor, EditorChange, EditorOperation, EditorOptions, ExportDocumentOptions} from './editor.mjs';
+export type {Editor, EditorChange, EditorOperation, EditorOptions, ExportOptions} from './editor.mjs';
 export type {
   Bounds, CellCoordinate, Coordinate, Placement, Point, StoredPolyline, StoredStructure,
   Structure, StructureDocument, StructureQueries,
@@ -12,7 +12,7 @@ export type {
 export type Backend = 'auto' | 'webgl2' | 'webgpu';
 export type View = 'layoutView' | 'treeView';
 
-export interface ViewerOptions extends StoredDocument {
+export interface ViewerOptions extends PatchMapData {
   /** Overrides the defaults of declared tokens for this viewer. */
   palette?: ColorPalette;
   view?: View;

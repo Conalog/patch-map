@@ -189,7 +189,7 @@ async function verifyEditorRoundTrip() {
     assert.deepEqual(await sampleFrame(), moved);
     assert.deepEqual(await page.evaluate(() => {
       const {editor, changes} = editing;
-      return {authored: editor.exportDocument().structure[0].placement.y,
+      return {authored: editor.export().structure[0].placement.y,
         preview: editor.structure.get('inverter').placement.y, edits: changes.length};
     }), {authored: 57, preview: 117, edits: 0});
 
@@ -212,7 +212,7 @@ async function verifyEditorRoundTrip() {
         return found;
       };
       const state = {edits: [...changes], camera: editor.camera.getState(),
-        movedY: editor.exportDocument().structure[0].placement.y};
+        movedY: editor.export().structure[0].placement.y};
       editor.transaction([{type: 'set-string-members', id: 'string', memberIds: ['panel-1', 'panel-2']}]);
       return state;
     });
@@ -236,7 +236,7 @@ async function verifyEditorRoundTrip() {
       const {editor, host, canvas, options} = editing;
       const state = {sameCanvas: canvas === host.querySelector('canvas') && canvas.isConnected,
         camera: editor.camera.getState(), selection: editor.selection.get()};
-      const saved = JSON.parse(JSON.stringify(editor.exportDocument({compactAppearance: true})));
+      const saved = JSON.parse(JSON.stringify(editor.export({compactAppearance: true})));
       editor.dispose();
       const reopened = createViewer(host, {...saved, ...options});
       await reopened.ready;
@@ -280,7 +280,7 @@ async function verifyEditorFailure() {
         };
         editor = createEditor(host, drawing, {backend: 'webgl2'});
         result.startupFailure = await editor.ready.then(() => null, error => error.message);
-        result.beforeReadyExport = editor.exportDocument().structure[0].placement.x;
+        result.beforeReadyExport = editor.export().structure[0].placement.x;
         result.noCanvasOnFailure = !host.querySelector('canvas');
         editor.dispose();
 
@@ -288,7 +288,7 @@ async function verifyEditorFailure() {
         editor = createEditor(host, drawing, {backend});
         editor.dispose();
         result.cancellation = await editor.ready.then(() => null, error => error.message);
-        result.disposedExport = message(() => editor.exportDocument());
+        result.disposedExport = message(() => editor.export());
         await new Promise(requestAnimationFrame);
         await new Promise(requestAnimationFrame);
         result.noCanvasOnCancel = !host.querySelector('canvas');
@@ -306,7 +306,7 @@ async function verifyEditorFailure() {
         const failed = new Promise(resolve => editor.on('error', error => resolve(error.message)));
         renderer.onError({api: 'test', message: 'editor failure'});
         result.lateFailure = await failed;
-        result.recoveredX = editor.exportDocument().structure[0].placement.x;
+        result.recoveredX = editor.export().structure[0].placement.x;
         result.closedEdit = message(() => editor.undo());
         result.changes = changes;
         result.unsubscribed = !off();

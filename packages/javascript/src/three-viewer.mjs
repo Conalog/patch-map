@@ -118,8 +118,8 @@ export function createViewer(container, options) {
   return mountViewer(container, options);
 }
 
-export function createEditor(container, drawing, options) {
-  return mountViewer(container, options, undefined, createEditorSession(drawing));
+export function createEditor(container, mapData, options) {
+  return mountViewer(container, options, undefined, createEditorSession(mapData));
 }
 
 export function mountViewer(container, options = {}, diagnostics, editor) {
@@ -1416,7 +1416,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       transaction: editor.transaction,
       undo: editor.undo,
       redo: editor.redo,
-      exportDocument: editor.exportDocument,
+      export: editor.export,
       onChange: editor.onChange,
     });
   }

@@ -226,6 +226,6 @@ export interface StoredAppearance {
   treeView?: TreeView;
 }
 
-export interface StoredDocument extends StructureDocument {
+export interface PatchMapData extends StructureDocument {
   appearance: StoredAppearance;
 }
