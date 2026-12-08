@@ -1530,6 +1530,23 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
         get: id => core.objects.get(id),
         transform(operations) { core.previewEditorGeometry(editor.geometryRows(operations)); },
         resetTransforms(ids) { core.previewEditorGeometry(editor.geometryRows(ids, true)); },
+        setStringLinks(id, links) {
+          const relation = core.structure.get(id);
+          if (relation?.kind !== 'connection' || relation.attributes?.display !== 'string') {
+            throw new Error('EDITOR_STRING_REQUIRED');
+          }
+          const node = nodes.get(id);
+          if (!node?.stroke) return;
+          const next = links ?? relation.links;
+          if (!Array.isArray(next) || next.some(link => [link?.source, link?.target].some(endpoint =>
+            typeof endpoint !== 'string' || !core.objects.get(endpoint)))) {
+            throw new Error('EDITOR_INVALID_STRING_LINKS');
+          }
+          node.paths = connectionStrokePaths(next);
+          node.lineGeometryDirty = true;
+          dirty.add(id);
+          request();
+        },
         updateMany(updates) {
           core.objects.updateMany(updates.map(({objectId, visible, elements}) =>
             ({objectId, ...(visible === undefined ? {} : {visible}), ...(elements ? {elements: {update: elements}} : {})})));

@@ -358,13 +358,15 @@ async function verifyEditorSelectionTools() {
     const saved = await page.evaluate(async () => {
       const editor = toolsEditor;
       const document = editor.export();
-      document.structure.push({kind: 'connection', id: 'wire', links: [{source: '1', target: '2'}]});
+      document.structure.push({kind: 'connection', id: 'wire', attributes: {display: 'string'}, links: [{source: '1', target: '2'}]});
       document.appearance.layoutView.scene.push({ref: 'wire', kind: 'line', color: '#000000', width: 2});
       editor.replace(document);
       editor.interaction.configure({drag: 'box', pickConnections: true});
       editor.preview.updateMany([{objectId: 'roof.0.1', visible: false}]);
-      editor.preview.transform([{type: 'transform-object', id: '0', placement: {x: 28}, bounds: {width: 31}}]);
-      if (editor.structure.get('0').placement.x !== 28 || editor.export().structure[0].placement.x !== 30) {
+      editor.preview.transform([{type: 'transform-object', id: '0', placement: {x: 28}},
+        {type: 'transform-object', id: '0', bounds: {width: 31}}]);
+      if (editor.structure.get('0').placement.x !== 28 || editor.structure.get('0').bounds.width !== 31 ||
+          editor.export().structure[0].placement.x !== 30) {
         throw new Error('Editor resize preview changed authored geometry');
       }
       editor.preview.resetTransforms(['0']);
@@ -379,6 +381,22 @@ async function verifyEditorSelectionTools() {
     assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), ['wire']);
     await drag(145, 54, 160, 62);
     assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), ['wire']);
+    await page.evaluate(async () => {
+      toolsEditor.preview.setStringLinks('wire', [{source: '0', target: '1'}]);
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+    });
+    assert.deepEqual(await page.evaluate(() => toolsEditor.export().structure.find(row => row.id === 'wire').links),
+      [{source: '1', target: '2'}]);
+    await page.mouse.click(75, 58);
+    assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), ['wire']);
+    await page.evaluate(async () => {
+      toolsEditor.preview.setStringLinks('wire');
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+    });
+    await page.mouse.click(75, 58);
+    assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), []);
     await page.evaluate(() => toolsEditor.interaction.configure({pickConnections: false}));
     await page.mouse.click(150, 58);
     assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), []);

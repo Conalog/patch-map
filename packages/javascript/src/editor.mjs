@@ -197,15 +197,17 @@ export function createEditorSession(document) {
     geometryRows(edits, restore = false) {
       assertOpen();
       rawRows ??= new Map(current.structure.map(row => [row.id, row]));
-      return edits.map(edit => {
+      const changed = new Map();
+      for (const edit of edits) {
         const id = restore ? edit : edit?.id;
-        const row = rawRows.get(id);
+        const row = changed.get(id) ?? rawRows.get(id);
         if (row?.kind !== 'object' && row?.kind !== 'grid') throw new Error('EDITOR_UNKNOWN_TARGET:' + id);
-        if (restore) return row;
-        if (edit.type === 'transform-object') return transformObject(row, edit);
-        if (edit.type === 'transform-grid') return transformGrid(row, edit);
-        throw new Error('EDITOR_INVALID_OPERATION');
-      });
+        if (restore) changed.set(id, row);
+        else if (edit.type === 'transform-object') changed.set(id, transformObject(row, edit));
+        else if (edit.type === 'transform-grid') changed.set(id, transformGrid(row, edit));
+        else throw new Error('EDITOR_INVALID_OPERATION');
+      }
+      return [...changed.values()];
     },
     transaction(operations, {history = true} = {}) {
       assertOpen();
