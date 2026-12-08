@@ -160,11 +160,10 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     try {
       g.target = eligible(pressed, policy);
       if (active !== g) return;
-      const frameTarget = worldStart && policy.moveObjects && selectionFrameTarget &&
-        !(g.modifiers.ctrl || g.modifiers.meta || g.modifiers.alt) &&
-        (!g.modifiers.shift || policy.resolveGesture)
+      const frame = worldStart && policy.moveObjects && selectionFrameTarget &&
+        !(g.modifiers.ctrl || g.modifiers.meta || g.modifiers.alt)
         ? selectionFrameTarget(worldStart, selection.api.get()) : null;
-      const moveTarget = frameTarget ?? g.target;
+      const moveTarget = frame?.id ?? g.target;
       if (event.button === 0 && policy.resolveGesture) {
         const value = policy.resolveGesture({objectId: moveTarget, selected: selection.api.get(),
           operation: policy.operation, drag: policy.drag, modifiers: g.modifiers});
@@ -176,12 +175,15 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
         g.clearOnBlankClick = decision.clearOnBlankClick;
       }
       g.wasSelected = g.target !== null && selection.has(g.target);
-      if (beginMove && policy.moveObjects && worldStart && moveTarget !== null && g.dragMode === 'pan') {
-        g.move = beginMove(moveTarget);
+      g.moveFromSelectionFrame = !!frame && (g.dragMode === 'pan' || (g.modifiers.shift && g.dragMode === 'box'));
+      if (beginMove && policy.moveObjects && worldStart && moveTarget !== null &&
+          (g.dragMode === 'pan' || g.moveFromSelectionFrame)) {
+        g.move = g.moveFromSelectionFrame && !frame.movable ? null : beginMove(moveTarget);
         if (g.move) {
           g.dragMode = 'move';
           g.worldStart = worldStart;
-          g.moveFromSelectionFrame = frameTarget !== null;
+        } else if (g.moveFromSelectionFrame) {
+          g.dragMode = null;
         }
       }
       if (policy.resolveSelectionTarget) {
@@ -234,6 +236,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     const next = screenAt(event, rect);
     if (!g.drag) {
       if (withinSlop(g.start, next)) return;
+      if (mode === null) { g.clickInvalidated = true; return; }
       g.drag = mode;
       previousClick = null;
       if (g.drag === 'move') {
@@ -463,7 +466,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
       if (!inside(point, rect)) return null;
       const at = world(point, rect, state);
       const frame = interaction.moveObjects ? selectionFrameTarget?.(at, selection.api.get()) : null;
-      return frame ?? eligible(picker.point(at, interaction.pickConnections, state), interaction);
+      return frame?.id ?? eligible(picker.point(at, interaction.pickConnections, state), interaction);
     },
     setInteraction(patch) { alive(); interaction = selectionInteraction(patch, interaction); },
     cancel() { alive(); return cancel(); },

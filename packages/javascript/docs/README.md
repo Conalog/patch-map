@@ -71,7 +71,7 @@ const payload = JSON.stringify(editedMap);
   An editor can enable `interaction.pickConnections` to pick visible connections.
   To resolve a context menu target, pass the event's `clientX` and `clientY`
   to `editor.interaction.getTargetAt(event)`. It returns a selected ID inside
-  the movable selection frame, an eligible object ID, or `null` for empty space.
+  the selection frame, an eligible object ID, or `null` for empty space.
   The lookup leaves selection unchanged.
 - Use `editor.preview.updateMany()` to temporarily change object visibility and
   element presentation, for example to reveal hidden cells during editing.
@@ -87,13 +87,14 @@ by default, and Shift adds objects during box selection. A host can provide
 its own interaction rules through the existing `interaction` options.
 
 A single selected object uses its oriented visible bounds. A group uses the
-axis-aligned envelope of its members. A plain drag starting anywhere within
-the visible selection frame moves the selected objects when `moveObjects` is
-enabled and the gesture resolves to `pan`. A click in the empty part of that
-frame preserves the selection. `resolveGesture` receives a selected object ID
-as the drag target when pressing the frame, including with Shift held. Hosts can
-resolve a Shift drag on the frame to `pan` and constrain the displacement with
-`resolveMoveDelta`. Point selection uses the object
+axis-aligned envelope of its members. With `moveObjects` enabled, a pan or Shift
+box drag starting inside the frame moves the selected objects together. If a
+member cannot move, dragging the frame preserves the selection and its positions.
+Shift constrains the default move to the axis with the greater displacement.
+Hosts can customize the displacement with `resolveMoveDelta`. Shift box selection
+can start outside the frame. A click in the empty part of the frame preserves the
+selection. `resolveGesture` receives a selected object ID as the drag target when
+pressing the frame. Point selection uses the object
 under the pointer. Rectangles and images support resize
 from each corner or edge. The resize frame covers the resizable subset.
 Drag just outside any corner to rotate around the center of the selection.

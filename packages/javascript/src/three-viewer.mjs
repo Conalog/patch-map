@@ -355,7 +355,8 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     const origins = [];
     for (const objectId of ids) {
       const target = core.structure.get(objectId);
-      if (!target || !['object', 'grid'].includes(target.kind) || !target.placement) return null;
+      if (!target || !['object', 'grid'].includes(target.kind) || !target.placement ||
+          target.attributes?.editorLocked) return null;
       origins.push(target);
     }
     let positions = origins;
@@ -366,6 +367,9 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
           if (!Number.isFinite(delta?.x) || !Number.isFinite(delta?.y)) throw new Error('EDITOR_INVALID_MOVE_DELTA');
           dx = delta.x;
           dy = delta.y;
+        } else if (!options.resolveMoveDelta && transformControls && modifiers.shift) {
+          if (Math.abs(dx) > Math.abs(dy)) dy = 0;
+          else dx = 0;
         }
         positions = origins.map(row =>
           ({...row, placement: {...row.placement, x: row.placement.x + dx, y: row.placement.y + dy}}));
@@ -401,7 +405,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     picker: editor ? editorPicker : picker,
     ...(editor ? {beginMove, edgePan} : {}),
     ...(transformControls && {
-      selectionFrameTarget: transformControls.moveTarget,
+      selectionFrameTarget: transformControls.selectionAt,
       canStart: () => !transformControls.active,
       onPressChange() {
         transformControls.invalidate();

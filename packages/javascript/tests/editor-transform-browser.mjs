@@ -25,10 +25,6 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
             frame: {width: 20, height: 14, anchor: 'left-top'}}]},
           {ref: 'grid', elements: body}]},
       }}, {backend, pixelRatio: 1, camera: {initial: {center: [180, 125], zoom: 1, rotation: 0}},
-        resolveMoveDelta({x, y, modifiers}) {
-          if (!modifiers.shift) return {x, y};
-          return Math.abs(x) > Math.abs(y) ? {x, y: 0} : {x: 0, y};
-        },
         transformControls: {keepAspectRatio() {
           if (window.interruptResize) {
             window.interruptResize = false;
@@ -79,8 +75,31 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
     await page.mouse.move(168, 89, {steps: 4});
     await page.mouse.up();
     await page.keyboard.up('Shift');
-    assert.deepEqual(await placements(), originalPlacements, 'Shift still starts box selection in the gap');
+    assert.deepEqual(await placements(), originalPlacements.map(([x, y]) => [x + 58, y]),
+      'the visible selection frame takes priority over Shift box selection');
     assert.deepEqual(await selected(), selectionIds);
+    assert.equal(await page.evaluate(() => editor.undo()), true);
+    await frame();
+
+    const originalDocument = await page.evaluate(() => editor.export());
+    await page.evaluate(() => {
+      const map = editor.export();
+      map.structure.find(({id}) => id === 'equipment').attributes.editorLocked = true;
+      editor.replace(map, {history: false});
+    });
+    await frame();
+    const camera = await page.evaluate(() => editor.camera.getState());
+    await page.keyboard.down('Shift');
+    await page.mouse.move(110, 69);
+    await page.mouse.down();
+    await page.mouse.move(275, 130, {steps: 4});
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+    assert.deepEqual(await placements(), originalPlacements, 'a locked member prevents the whole selection from moving');
+    assert.deepEqual(await selected(), selectionIds, 'a locked member does not turn the frame into a marquee');
+    assert.deepEqual(await page.evaluate(() => editor.camera.getState()), camera);
+    await page.evaluate(map => editor.replace(map, {history: false}), originalDocument);
+    await frame();
 
     await page.evaluate(() => editor.interaction.configure({
       resolveGesture({objectId, selected, modifiers}) {

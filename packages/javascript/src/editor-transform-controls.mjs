@@ -64,13 +64,16 @@ export function createEditorTransformControls({document, color, getSelection, ge
   let boundsMode = 'all';
 
   function contextForSelection() {
-    const targets = getSelection().map(getTarget).filter(Boolean);
+    const ids = getSelection();
+    const targets = ids.map(getTarget).filter(Boolean);
     const resizable = targets.filter(({resize}) => resize);
     const rotatable = targets.filter(({rotate}) => rotate);
     return {
+      ids,
       targets,
       resizable,
       rotatable,
+      movable: targets.length === ids.length && targets.every(({move}) => move),
       outline: selectionFrame(targets),
       resizeFrame: selectionFrame(resizable),
     };
@@ -253,10 +256,11 @@ export function createEditorTransformControls({document, color, getSelection, ge
 
   return {
     get active() { return Boolean(active); },
-    moveTarget(point, selected) {
-      if (!published || boundsMode !== 'all' || !context?.outline || context.targets.length !== selected.length ||
-          !context.targets.every(({id, move}, index) => move && id === selected[index])) return null;
-      return contains(context.outline, point.x, point.y) ? selected[0] : null;
+    selectionAt(point, selected) {
+      if (!published || boundsMode !== 'all' || !context?.outline ||
+          context.ids.length !== selected.length || !context.ids.every((id, index) => id === selected[index]) ||
+          !contains(context.outline, point.x, point.y)) return null;
+      return {id: context.targets[0].id, movable: context.movable};
     },
     mount(host, canvas) {
       wrapper.append(canvas, overlay);
