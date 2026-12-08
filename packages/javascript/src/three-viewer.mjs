@@ -136,6 +136,10 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       !Number.isFinite(pixelRatio) || pixelRatio <= 0 || !['auto', 'webgpu', 'webgl2'].includes(backend)) {
     throw new Error('INVALID_VIEWER_OPTIONS');
   }
+  const edgePan = editor ? options.edgePan : undefined;
+  if (edgePan !== undefined && ![edgePan?.distance, edgePan?.speed].every(value => Number.isFinite(value) && value > 0)) {
+    throw new Error('INVALID_EDITOR_EDGE_PAN');
+  }
   const interaction = selectionInteraction(options.interaction);
   let core = createDocumentCore({
     structure, appearance,
@@ -317,7 +321,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   };
   const pointer = createSelectionPointer({interaction, selection, view: () => published,
     picker: editor ? editorPicker : picker,
-    ...(editor ? {beginMove} : {}),
+    ...(editor ? {beginMove, edgePan} : {}),
     onClick(event) { if (clicks.observed) clicks.emit(Object.freeze(event)); },
     pan(dx, dy) { viewport.dragPanBy([dx, dy]); },
   });

@@ -44,8 +44,18 @@ function gestureDecision(value, policy) {
 function withinSlop(a, b) { return Math.abs(a.x - b.x) <= 4 && Math.abs(a.y - b.y) <= 4; }
 function screenAt(event, rect) { return {x: event.clientX - rect.left, y: event.clientY - rect.top}; }
 function inside(p, rect) { return p.x >= 0 && p.x < rect.width && p.y >= 0 && p.y < rect.height; }
+function edgeDirection(value, size, distance) {
+  const margin = Math.min(distance, size / 2);
+  return value < margin ? 1 : value > size - margin ? -1 : 0;
+}
 function world(p, rect, view) {
   return screenToWorld(view, p.x * view.width / rect.width, p.y * view.height / rect.height);
+}
+function screen(p, rect, view) {
+  return {
+    x: (view.x + view.zoom * (view.cos * p.x - view.sin * p.y)) * rect.width / view.width,
+    y: (view.y + view.zoom * (view.sin * p.x + view.cos * p.y)) * rect.height / view.height,
+  };
 }
 function regionPoint(p, rect, view) {
   return {x: (p.x * view.width / rect.width - view.x) / view.zoom,
@@ -93,7 +103,7 @@ function clipped(a, b, rect) {
   return [at(lo), at(hi)];
 }
 
-export function createSelectionPointer({interaction, view, picker, selection, pan, beginMove, onClick}) {
+export function createSelectionPointer({interaction, view, picker, selection, pan, beginMove, edgePan, onClick}) {
   const observation = createPointerObservation();
   let canvas, active, previousClick, disposed = false;
 
@@ -113,6 +123,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
   }
   function detach(g) {
     active = null;
+    if (g.edgeFrame !== undefined) cancelAnimationFrame(g.edgeFrame);
     if (g.releaseWatch) {
       g.releaseWatch.abort();
       clearTimeout(g.releaseTimeout);
@@ -179,10 +190,11 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
 
   function boxIds(g) {
     const {start, last, rect} = g;
-    const left = Math.max(0, Math.min(start.x, last.x));
-    const top = Math.max(0, Math.min(start.y, last.y));
-    const right = Math.min(rect.width, Math.max(start.x, last.x));
-    const bottom = Math.min(rect.height, Math.max(start.y, last.y));
+    const end = g.edgeAnchor ? {x: Math.max(0, Math.min(rect.width, last.x)), y: Math.max(0, Math.min(rect.height, last.y))} : last;
+    const left = Math.max(g.edgeAnchor ? -Infinity : 0, Math.min(start.x, end.x));
+    const top = Math.max(g.edgeAnchor ? -Infinity : 0, Math.min(start.y, end.y));
+    const right = Math.min(g.edgeAnchor ? Infinity : rect.width, Math.max(start.x, end.x));
+    const bottom = Math.min(g.edgeAnchor ? Infinity : rect.height, Math.max(start.y, end.y));
     if (left > right || top > bottom) return [];
     return logicalIds(g, picker.box(regionPoint({x: left, y: top}, rect, g.view),
       regionPoint({x: right, y: bottom}, rect, g.view), g.policy.partialIntersection, g.filter, g.view, g.policy.pickConnections));
@@ -195,9 +207,9 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     const surfaceChanged = !sameSurface(g.rect, rect);
     const changed = surfaceChanged || (mode !== 'pan' && !sameView(g.view, state));
     if (changed) {
-      if (mode !== 'box') { cancel(); return; }
-      // Keep the marquee at its client coordinates. On release it selects the
-      // portion of the last submitted frame underneath the visible rectangle.
+      const edgeMove = mode === 'move' && g.edgePanning && !surfaceChanged &&
+        state.zoom === g.view.zoom && cameraAngle(state) === cameraAngle(g.view);
+      if (mode !== 'box' && !edgeMove) { cancel(); return; }
       if (surfaceChanged) {
         const dx = g.rect.left - rect.left, dy = g.rect.top - rect.top;
         g.start = {x: g.start.x + dx, y: g.start.y + dy};
@@ -205,6 +217,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
         g.preview?.setBounds(rect);
         g.rect = rect;
       }
+      if (g.edgeAnchor) g.start = screen(g.edgeAnchor, rect, state);
       g.view = state;
       g.clickInvalidated = true;
     }
@@ -264,6 +277,32 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     }
     throw error;
   }
+  function updateEdgePan(g, event) {
+    if (!edgePan || (g.drag !== 'move' && g.drag !== 'box') || g.pointerType !== 'mouse') return;
+    g.edgeEvent = event;
+    const {distance: margin, speed} = edgePan;
+    if (g.edgeFrame !== undefined || (!edgeDirection(g.last.x, g.rect.width, margin) &&
+        !edgeDirection(g.last.y, g.rect.height, margin))) return;
+    let previous = performance.now();
+    function tick(now) {
+      g.edgeFrame = undefined;
+      if (active !== g || g.releasing) return;
+      try {
+        step(g, g.edgeEvent);
+        if (active !== g) return;
+        const x = edgeDirection(g.last.x, g.rect.width, margin);
+        const y = edgeDirection(g.last.y, g.rect.height, margin);
+        if (!x && !y) return;
+        if (g.drag === 'box') g.edgeAnchor ??= world(g.start, g.rect, g.view);
+        g.edgePanning = true;
+        const distance = Math.max(0, Math.min(32, now - previous)) / 1000 * speed * g.view.zoom;
+        pan(x * distance, y * distance);
+        previous = now;
+        g.edgeFrame = requestAnimationFrame(tick);
+      } catch (error) { abortFailedGesture(g, error); }
+    }
+    g.edgeFrame = requestAnimationFrame(tick);
+  }
   function moveActive(g, event) {
     if (g.dragMode === 'paint') {
       for (const sample of event.getCoalescedEvents?.() ?? []) {
@@ -284,7 +323,10 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     if (active) {
       if (event.pointerId !== active.pointerId || active.releaseWatch || active.releasing) return;
       const g = active;
-      try { moveActive(g, event); } catch (error) { abortFailedGesture(g, error); }
+      try {
+        moveActive(g, event);
+        if (active === g) updateEdgePan(g, event);
+      } catch (error) { abortFailedGesture(g, error); }
       if (disposed || !g.policy.hoverDuringPress) return;
     }
     observePosition(event);

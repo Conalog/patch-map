@@ -19,6 +19,8 @@ export type EditorOptions = Omit<ViewerOptions, keyof PatchMapData | 'view'> & {
   canSelectDecoration?: (object: Structure) => boolean;
   /** Resolve a move's world-space displacement using the current pointer modifiers. */
   resolveMoveDelta?: (gesture: Point & {modifiers: {ctrl: boolean; meta: boolean; shift: boolean; alt: boolean}}) => Point;
+  /** Pan during moves and marquees near the edge. The distance is in CSS pixels and the speed in world units per second. */
+  edgePan?: {distance: number; speed: number};
 };
 
 export interface ExportOptions {

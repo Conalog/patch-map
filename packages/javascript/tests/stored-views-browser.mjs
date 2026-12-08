@@ -271,6 +271,7 @@ async function verifyEditorSelectionTools() {
       }))}};
       const editor = createEditor(host, {structure, appearance}, {
         backend, canSelectDecoration: row => row.id === '0', camera: {initial: {center: [150, 80], zoom: 1, rotation: 0}},
+        edgePan: {distance: 20, speed: 400},
         resolveMoveDelta: ({x, y, modifiers}) => ({x: Math.trunc(x), y: modifiers.shift ? 0 : Math.trunc(y)}),
         interaction: {
           resolveGesture: ({objectId, modifiers}) => modifiers.shift
@@ -428,6 +429,23 @@ async function verifyEditorSelectionTools() {
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     });
     assert.deepEqual(await page.screenshot({clip: draftClip}), beforeDraft);
+    await page.mouse.move(75, 25);
+    await page.mouse.down();
+    await page.mouse.move(296, 90, {steps: 5});
+    await page.waitForFunction(() => toolsEditor.camera.getState().center[0] > 255);
+    await page.mouse.up();
+    assert((await page.evaluate(() => toolsEditor.selection.get())).includes('1'));
+    await page.evaluate(async () => {
+      toolsEditor.camera.setState({center: [150, 80], zoom: 1, rotation: 0}, {animate: false});
+      toolsEditor.interaction.configure({drag: 'pan'});
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    await page.mouse.move(40, 55);
+    await page.mouse.down();
+    await page.mouse.move(296, 55, {steps: 5});
+    await page.waitForFunction(() => toolsEditor.camera.getState().center[0] > 175);
+    await page.mouse.up();
+    assert((await page.evaluate(() => toolsEditor.export().structure[0].placement.x)) > 300);
     await page.evaluate(() => toolsEditor.dispose());
   } finally {
     await page.close();
