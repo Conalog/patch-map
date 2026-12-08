@@ -191,10 +191,9 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera(0, 1, 0, 1, -100, 100);
   const plane = new THREE.PlaneGeometry(1, 1);
-  const createAtlas = () => useImageAtlas
+  const imageAtlas = useImageAtlas
     ? createImageAtlas(texture => uploadAtlasTexture(renderer, texture), request, pixelRatio, viewport.zoomRange)
     : undefined;
-  let imageAtlas = createAtlas();
   let batches = createOrderedBatches(plane, imageAtlas, pixelRatio);
   let assets = core.assets();
   const images = new Map();
@@ -453,7 +452,14 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     fontReady.catch(dispose);
   }
 
-  function releaseProjection() {
+  function releaseImage(image) {
+    image.cancel?.();
+    imageAtlas?.release(image.texture);
+    image.texture.dispose();
+    images.delete(image.key);
+  }
+
+  function releaseProjection(nextAssets) {
     picker.dispose();
     aliases.clear();
     gridNodes.clear();
@@ -463,15 +469,21 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     unsubscribeObjects?.();
     unsubscribeObjects = undefined;
     scene.traverse(node => node.material?.dispose());
-    for (const image of images.values()) {
-      image.cancel?.();
-      image.texture.dispose();
-    }
     for (const label of labelTextures.values()) label.texture.dispose();
     labelTextures.clear();
     labels.clear();
     batches.dispose();
-    imageAtlas?.dispose();
+    if (!nextAssets) imageAtlas?.dispose();
+    for (const image of images.values()) {
+      const asset = nextAssets && Object.hasOwn(nextAssets, image.key) ? nextAssets[image.key] : undefined;
+      if (!nextAssets || image.failed || image.named !== Boolean(asset) || image.source !== (asset?.source ?? image.key)) {
+        releaseImage(image);
+      } else {
+        // Transfer the texture and any in-flight load to the new projection's owners.
+        image.owners.clear();
+        image.initialElements = 0;
+      }
+    }
     glyphAtlas.dispose();
     glyphLayouts.clear();
     if (textMeasureContext) textMeasureContext.canvas.width = textMeasureContext.canvas.height = 0;
@@ -480,7 +492,6 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     stats.glyphPages = stats.glyphLabels = stats.glyphInstances = 0;
     releaseCore();
     scene.clear();
-    images.clear();
     unusedImages.clear();
     nodes.clear();
     pickOrder.length = 0;
@@ -582,7 +593,10 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
         owners: new Map(), ready: false, failed: false, texture, cancel: null};
       images.set(key, image);
     }
-    if (authored && !image.named) image.initialElements++;
+    if (authored && !image.named) {
+      image.initialElements++;
+      image.temporary = false;
+    }
     image.owners.set(objectId, (image.owners.get(objectId) ?? 0) + 1);
     unusedImages.delete(image);
     if (!image.ready && !image.failed && !image.cancel) requestImage(image);
@@ -1545,13 +1559,13 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   function replaceProjection(previous, next) {
     const replacement = createDocumentCore(next, 'layoutView', measureText, options.palette);
     const selected = selection.api.get();
-    releaseProjection();
+    const nextAssets = replacement.assets();
+    releaseProjection(nextAssets);
     core = replacement;
     releaseCore = core.dispose;
     core.dispose = () => dispose();
     Object.freeze(core);
-    assets = core.assets();
-    imageAtlas = createAtlas();
+    assets = nextAssets;
     batches = createOrderedBatches(plane, imageAtlas, pixelRatio);
     glyphAtlas = createGlyphAtlas();
     if (typeof selectionOutlineColor === 'object') {
@@ -1563,6 +1577,9 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     transformControls?.invalidate();
     highlight.resetProjection();
     buildScene();
+    for (const image of images.values()) {
+      if (!image.owners.size) releaseImage(image);
+    }
     if (labels.size) prepareFont();
     subscribeProjection();
     selection.api.set(selected.filter(selection.api.canSelect));

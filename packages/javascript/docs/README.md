@@ -101,7 +101,9 @@ shared outline when editing individual grid cells.
 Use `editor.replace(nextMap)` for a complete authored change such as adding or
 removing rows or changing definitions. The replacement is validated before
 commit and retains the canvas and camera. Existing selection IDs are retained
-when they are still selectable. Pass `{ history: false }` to apply the map and
+when they are still selectable. Images used by both revisions keep their loaded
+textures when their asset identity and source match, including during undo and redo.
+Pass `{ history: false }` to apply the map and
 clear SDK undo and redo when the host owns the command history. The same option
 is available on `editor.transaction()`.
 

@@ -254,6 +254,106 @@ async function verifyEditorRoundTrip() {
   }
 }
 
+async function verifyEditorImageHistory() {
+  const page = await browser.newPage({viewport: {width: 260, height: 150}});
+  const loads = new Map();
+  try {
+    // A second image allocation can finish from Chromium's decoded image cache.
+    // Hold those loads so the test still observes any frame that lost its texture.
+    await page.addInitScript(() => {
+      const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+      const started = new Set();
+      Object.defineProperty(HTMLImageElement.prototype, 'src', {...src, set(value) {
+        if (value.startsWith('/editor-history-') && !value.endsWith('-new.svg')) {
+          if (started.has(value)) return;
+          started.add(value);
+        }
+        src.set.call(this, value);
+      }});
+    });
+    await page.route('**/editor-history-*.svg', async route => {
+      const name = new URL(route.request().url()).pathname;
+      loads.set(name, (loads.get(name) ?? 0) + 1);
+      const color = name === '/editor-history-new.svg' ? '#1260e0' : '#ff0000';
+      await route.fulfill({contentType: 'image/svg+xml', headers: {'Cache-Control': 'no-store'},
+        body: `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="${color}"/></svg>`});
+    });
+    await page.goto(new URL('/tests/fixtures/browser.html', origin).href);
+    await page.evaluate(async backend => {
+      const {createEditor} = await import('/src/index.mjs');
+      const host = document.getElementById('map');
+      host.style.height = '150px';
+      const initial = {
+        structure: ['named', 'direct'].map((id, index) => ({kind: 'object', id,
+          placement: {x: 30 + index * 100, y: 55}, bounds: {width: 40, height: 40}})),
+        appearance: {assets: {logo: {source: '/editor-history-named.svg'}}, layoutView: {scene: [
+          {ref: 'named', elements: [{id: 'body', kind: 'image', asset: 'logo'}]},
+          {ref: 'direct', elements: [{id: 'body', kind: 'image', asset: '/editor-history-direct.svg'}]},
+        ]}},
+      };
+      const editor = createEditor(host, initial,
+        {backend, pixelRatio: 1, camera: {initial: {center: [130, 75], zoom: 1, rotation: 0}}});
+      await editor.ready;
+      window.imageHistory = {editor, initial, canvas: host.querySelector('canvas')};
+    }, backend);
+
+    async function sample() {
+      const screenshot = await page.screenshot();
+      return page.evaluate(async png => {
+        const bitmap = await createImageBitmap(await (await fetch('data:image/png;base64,' + png)).blob());
+        const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+        context.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        return [50, 150].map(x => [...context.getImageData(x, 75, 1, 1).data]);
+      }, screenshot.toString('base64'));
+    }
+
+    const red = [255, 0, 0, 255], blue = [18, 96, 224, 255];
+    const initialPixels = [red, red];
+    async function waitForPixels(expected) {
+      for (let attempt = 0; attempt < 30; attempt++) {
+        const actual = await sample();
+        if (actual.every((pixel, i) => pixel.every((channel, j) => channel === expected[i][j]))) return;
+      }
+      assert.deepEqual(await sample(), expected);
+    }
+    await waitForPixels(initialPixels);
+    await page.evaluate(() => {
+      const {editor, initial} = imageHistory;
+      const changed = structuredClone(initial);
+      changed.structure[0].placement.x += 5;
+      editor.replace(changed);
+      imageHistory.changed = changed;
+    });
+    assert.deepEqual(await sample(), initialPixels);
+    for (const action of ['undo', 'redo', 'serviceUndo', 'serviceRedo']) {
+      await page.evaluate(action => {
+        const {editor, initial, changed} = imageHistory;
+        if (action === 'serviceUndo' || action === 'serviceRedo') {
+          editor.replace(action === 'serviceUndo' ? initial : changed, {history: false});
+        } else editor[action]();
+      }, action);
+      assert.deepEqual(await sample(), initialPixels, action + ' keeps both images visible');
+    }
+    assert.deepEqual(await page.evaluate(() => imageHistory.canvas === document.querySelector('#map canvas')), true);
+    assert.equal(loads.get('/editor-history-named.svg'), 1);
+    assert.equal(loads.get('/editor-history-direct.svg'), 1);
+
+    await page.evaluate(() => {
+      const {editor, changed} = imageHistory;
+      const replaced = structuredClone(changed);
+      replaced.appearance.assets.logo.source = '/editor-history-new.svg';
+      editor.replace(replaced, {history: false});
+    });
+    await waitForPixels([blue, red]);
+    assert.equal(loads.get('/editor-history-new.svg'), 1);
+    assert.equal(loads.get('/editor-history-direct.svg'), 1);
+    await page.evaluate(() => imageHistory.editor.dispose());
+  } finally {
+    await page.close();
+  }
+}
+
 async function verifyEditorSelectionTools() {
   const page = await browser.newPage({viewport: {width: 300, height: 160}});
   try {
@@ -528,6 +628,7 @@ async function verifyEditorFailure() {
 }
 
 try {
+  await verifyEditorImageHistory();
   await verifyEditorTransforms(browser, origin, backend, artifactDir);
   await verifyEditorRoundTrip();
   await verifyEditorSelectionTools();
