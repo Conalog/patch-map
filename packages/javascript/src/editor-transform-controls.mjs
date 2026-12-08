@@ -1,6 +1,7 @@
 import {screenToWorld} from './camera-geometry.mjs';
 import {frameCorners, resizeSelection, rotateSelection, selectionFrame, transformHandles} from './editor-transform.mjs';
 import {transformCursor} from './editor-transform-cursors.mjs';
+import {contains} from './structure.mjs';
 
 const namespace = 'http://www.w3.org/2000/svg';
 const edgeIndices = [[0, 1], [1, 2], [2, 3], [3, 0]];
@@ -252,6 +253,11 @@ export function createEditorTransformControls({document, color, getSelection, ge
 
   return {
     get active() { return Boolean(active); },
+    moveTarget(point, selected) {
+      if (!published || boundsMode !== 'all' || !context?.outline || context.targets.length !== selected.length ||
+          !context.targets.every(({id, move}, index) => move && id === selected[index])) return null;
+      return contains(context.outline, point.x, point.y) ? selected[0] : null;
+    },
     mount(host, canvas) {
       wrapper.append(canvas, overlay);
       host.append(wrapper);

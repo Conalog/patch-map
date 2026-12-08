@@ -103,7 +103,8 @@ function clipped(a, b, rect) {
   return [at(lo), at(hi)];
 }
 
-export function createSelectionPointer({interaction, view, picker, selection, pan, beginMove, edgePan, onClick, canStart, onPressChange}) {
+export function createSelectionPointer({interaction, view, picker, selection, pan, beginMove, selectionFrameTarget,
+  edgePan, onClick, canStart, onPressChange}) {
   const observation = createPointerObservation();
   let canvas, active, previousClick, disposed = false;
 
@@ -148,7 +149,8 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     const rect = canvas.getBoundingClientRect(), start = screenAt(event, rect);
     if (!inside(start, rect)) return;
     const policy = interaction;
-    const pressed = event.button === 0 ? picker.point(world(start, rect, state), policy.pickConnections, state) : null;
+    const worldStart = event.button === 0 ? world(start, rect, state) : null;
+    const pressed = worldStart ? picker.point(worldStart, policy.pickConnections, state) : null;
     const g = {pointerId: event.pointerId, pointerType: event.pointerType, button: event.button,
       policy, modifiers: modifiers(event), pressed, start, last: start, view: state, rect,
       drag: null, dragMode: event.button === 1 ? 'pan' : policy.drag, operation: policy.operation,
@@ -158,8 +160,12 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     try {
       g.target = eligible(pressed, policy);
       if (active !== g) return;
+      const frameTarget = worldStart && policy.moveObjects && selectionFrameTarget &&
+        !(g.modifiers.shift || g.modifiers.ctrl || g.modifiers.meta || g.modifiers.alt)
+        ? selectionFrameTarget(worldStart, selection.api.get()) : null;
+      const moveTarget = frameTarget ?? g.target;
       if (event.button === 0 && policy.resolveGesture) {
-        const value = policy.resolveGesture({objectId: g.target, selected: selection.api.get(),
+        const value = policy.resolveGesture({objectId: moveTarget, selected: selection.api.get(),
           operation: policy.operation, drag: policy.drag, modifiers: g.modifiers});
         if (active !== g) return;
         const decision = gestureDecision(value, policy);
@@ -169,11 +175,12 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
         g.clearOnBlankClick = decision.clearOnBlankClick;
       }
       g.wasSelected = g.target !== null && selection.has(g.target);
-      if (beginMove && policy.moveObjects && g.button === 0 && g.target !== null && g.dragMode === 'pan') {
-        g.move = beginMove(g.target);
+      if (beginMove && policy.moveObjects && worldStart && moveTarget !== null && g.dragMode === 'pan') {
+        g.move = beginMove(moveTarget);
         if (g.move) {
           g.dragMode = 'move';
-          g.worldStart = world(start, rect, state);
+          g.worldStart = worldStart;
+          g.moveFromSelectionFrame = frameTarget !== null;
         }
       }
       if (policy.resolveSelectionTarget) {
@@ -229,7 +236,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
       g.drag = mode;
       previousClick = null;
       if (g.drag === 'move') {
-        if (!g.wasSelected) selection.commit([g.target], 'replace', 'point');
+        if (!g.moveFromSelectionFrame && !g.wasSelected) selection.commit([g.target], 'replace', 'point');
       } else if (g.drag !== 'pan') {
         g.preview = createSelectionPreview(canvas, rect, g.drag, g.policy.paintRadius);
         if (g.drag === 'paint') {
@@ -351,7 +358,8 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     let ids, operation = g.operation;
     let rememberClick = !twice;
     if (id === null) {
-      if (g.clearOnBlankClick === 'single' || (twice && g.clearOnBlankClick === 'double')) {
+      if (!g.moveFromSelectionFrame &&
+          (g.clearOnBlankClick === 'single' || (twice && g.clearOnBlankClick === 'double'))) {
         ids = [];
         operation = 'replace';
       }

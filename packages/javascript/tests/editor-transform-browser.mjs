@@ -45,6 +45,44 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
       return [box.x + box.width / 2, box.y + box.height / 2];
     };
 
+    const selectionIds = ['rect', 'equipment'];
+    const placements = () => page.evaluate(ids => editor.export().structure
+      .filter(({id}) => ids.includes(id)).map(({placement: {x, y}}) => [x, y]), selectionIds);
+    await page.evaluate(ids => editor.selection.set(ids), selectionIds);
+    await frame();
+    const originalPlacements = await placements();
+    await page.mouse.click(110, 69);
+    assert.deepEqual(await selected(), selectionIds, 'clicking the gap inside the outline preserves selection');
+    await page.mouse.move(110, 69);
+    await page.mouse.down();
+    await page.mouse.move(127, 86, {steps: 4});
+    assert.deepEqual(await placements(), originalPlacements, 'the group move stays in preview until release');
+    await page.mouse.up();
+    assert.deepEqual(await placements(), originalPlacements.map(([x, y]) => [x + 17, y + 17]));
+    assert.deepEqual(await selected(), selectionIds);
+    assert.equal(await page.evaluate(() => editor.undo()), true);
+    assert.deepEqual(await placements(), originalPlacements);
+    assert.deepEqual(await selected(), selectionIds);
+    await frame();
+    await page.keyboard.down('Shift');
+    await page.mouse.move(110, 69);
+    await page.mouse.down();
+    await page.mouse.move(168, 89, {steps: 4});
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+    assert.deepEqual(await placements(), originalPlacements, 'Shift still starts box selection in the gap');
+    assert.deepEqual(await selected(), selectionIds);
+    await page.mouse.click(12, 12);
+    assert.deepEqual(await selected(), [], 'clicking outside the outline still clears selection');
+    await page.evaluate(ids => {
+      editor.selection.set(ids);
+      editor.transformControls.setBoundsMode('elementOnly');
+    }, selectionIds);
+    await frame();
+    await page.mouse.click(110, 69);
+    assert.deepEqual(await selected(), [], 'an element-only outline leaves the gap available to the canvas');
+    await page.evaluate(() => editor.transformControls.setBoundsMode('all'));
+
     await page.mouse.click(270, 127);
     assert.deepEqual(await selected(), ['grid']);
     await frame();

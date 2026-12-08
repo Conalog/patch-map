@@ -286,6 +286,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     const eligible = (node?.interactive || cells?.some(cell => cell.interactive && cell.visible)) &&
       !row.attributes?.editorLocked;
     return {id, kind: row.kind, frame, placement: row.placement, bounds: row.bounds ?? frame,
+      move: eligible && row.kind !== 'cell',
       resize: eligible && row.kind === 'object' && (transformOptions.canResize?.(row) ?? defaultResize),
       rotate: eligible && row.kind !== 'cell' && (transformOptions.canRotate?.(row) ?? true)};
   }
@@ -400,6 +401,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     picker: editor ? editorPicker : picker,
     ...(editor ? {beginMove, edgePan} : {}),
     ...(transformControls && {
+      selectionFrameTarget: transformControls.moveTarget,
       canStart: () => !transformControls.active,
       onPressChange() {
         transformControls.invalidate();

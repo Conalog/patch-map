@@ -83,7 +83,12 @@ by default, and Shift adds objects during box selection. A host can provide
 its own interaction rules through the existing `interaction` options.
 
 A single selected object uses its oriented visible bounds. A group uses the
-axis-aligned envelope of its members. Rectangles and images support resize
+axis-aligned envelope of its members. A plain drag starting anywhere within
+the visible selection frame moves the selected objects when `moveObjects` is
+enabled and the gesture resolves to `pan`. A click in the empty part of that
+frame preserves the selection. `resolveGesture` receives a selected object ID
+as the drag target when pressing the frame. Point selection uses the object
+under the pointer. Rectangles and images support resize
 from each corner or edge. The resize frame covers the resizable subset.
 Drag just outside any corner to rotate around the center of the selection.
 Only rotatable members move. Hold Shift for proportional resizing or
