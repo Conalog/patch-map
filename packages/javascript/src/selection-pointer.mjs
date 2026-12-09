@@ -8,7 +8,7 @@ const operations = ['replace', 'add', 'remove', 'toggle'];
 const dragModes = ['pan', 'box', 'paint'];
 const clearOnBlankModes = ['single', 'double', 'never'];
 const defaults = Object.freeze({drag: 'pan', operation: 'replace', partialIntersection: true,
-  paintRadius: 0, clearOnBlankClick: 'single', deselectOnTargetDoubleClick: false,
+  paintRadius: 0, showPaintPath: true, clearOnBlankClick: 'single', deselectOnTargetDoubleClick: false,
   pinOnContextMenu: false, hoverDuringPress: false, wheelZoom: true, moveObjects: true, pickConnections: false,
   resolvePointSelection: null, resolveGesture: null, isSelectable: null, resolveSelectionTarget: null});
 
@@ -19,7 +19,7 @@ export function selectionInteraction(patch = {}, previous = defaults) {
   if (!dragModes.includes(next.drag) || !operations.includes(next.operation) ||
       !clearOnBlankModes.includes(next.clearOnBlankClick) ||
       !Number.isFinite(next.paintRadius) || next.paintRadius < 0 ||
-      ['partialIntersection', 'deselectOnTargetDoubleClick', 'pinOnContextMenu', 'hoverDuringPress', 'wheelZoom', 'moveObjects', 'pickConnections'].some(k => typeof next[k] !== 'boolean') ||
+      ['partialIntersection', 'showPaintPath', 'deselectOnTargetDoubleClick', 'pinOnContextMenu', 'hoverDuringPress', 'wheelZoom', 'moveObjects', 'pickConnections'].some(k => typeof next[k] !== 'boolean') ||
       ['isSelectable', 'resolvePointSelection', 'resolveGesture', 'resolveSelectionTarget']
         .some(k => next[k] != null && typeof next[k] !== 'function')) {
     throw new Error('INVALID_SELECTION_INTERACTION');
@@ -240,7 +240,9 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
       if (g.drag === 'move') {
         if (!g.moveFromSelectionFrame && !g.wasSelected) selection.commit([g.target], 'replace', 'point');
       } else if (g.drag !== 'pan') {
-        g.preview = createSelectionPreview(canvas, rect, g.drag, g.policy.paintRadius);
+        if (g.drag === 'box' || g.policy.showPaintPath) {
+          g.preview = createSelectionPreview(canvas, rect, g.drag, g.policy.paintRadius);
+        }
         if (g.drag === 'paint') {
           g.visited = new Set();
           if (g.targets) g.paintedIds = new Set();
@@ -273,7 +275,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
       const segment = clipped(last, next, rect);
       if (!segment) return;
       const [a, b] = segment;
-      g.preview.draw(a, b);
+      g.preview?.draw(a, b);
       let ids = logicalIds(g, picker.stroke(regionPoint(a, rect, g.view), regionPoint(b, rect, g.view),
         g.radius, g.visited, g.filter, g.yScale, g.view));
       if (g.paintedIds) {

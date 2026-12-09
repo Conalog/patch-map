@@ -151,6 +151,8 @@ export interface InteractionOptions {
   operation?: SelectionOperation;
   partialIntersection?: boolean;
   paintRadius?: number;
+  /** Shows the paint trail during a drag. Defaults to true. */
+  showPaintPath?: boolean;
   clearOnBlankClick?: 'single' | 'double' | 'never';
   deselectOnTargetDoubleClick?: boolean;
   pinOnContextMenu?: boolean;

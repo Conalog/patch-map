@@ -741,7 +741,9 @@ the effective operation is `add`. The default `'single'` clears selection.
   segments, including between pointer events. `paintRadius` is in CSS pixels
   and defaults to 0. Its footprint stays circular when CSS scales the canvas
   by different amounts on each axis. Box and paint preview during the drag and commit once on
-  release. If the canvas moves or the camera changes during a box drag, the
+  release. A host that gives live feedback from paint updates can set
+  `showPaintPath: false` to hide the trail while keeping selection and gesture
+  events. If the canvas moves or the camera changes during a box drag, the
   screen rectangle selects the objects underneath it in the last submitted
   frame at release. A primary mouse click within the movement threshold accepts
   a matching release after early capture loss in all three modes. Mouse box and paint drags accept the final release outside
