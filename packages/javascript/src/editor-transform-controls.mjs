@@ -68,14 +68,17 @@ export function createEditorTransformControls({document, color, getSelection, ge
     const targets = ids.map(getTarget).filter(Boolean);
     const resizable = targets.filter(({resize}) => resize);
     const rotatable = targets.filter(({rotate}) => rotate);
+    const outline = selectionFrame(targets);
     return {
       ids,
       targets,
       resizable,
       rotatable,
       movable: targets.length === ids.length && targets.every(({move}) => move),
-      outline: selectionFrame(targets),
+      outline,
       resizeFrame: selectionFrame(resizable),
+      rotateFrame: rotatable.length && targets.some(({kind}) => kind === 'connection')
+        ? selectionFrame(targets.filter(({kind}) => kind !== 'connection')) : outline,
     };
   }
 
@@ -89,7 +92,7 @@ export function createEditorTransformControls({document, color, getSelection, ge
   }
 
   function draw(view) {
-    const {targets, outline, resizeFrame, rotatable} = context;
+    const {targets, outline, resizeFrame, rotateFrame, rotatable} = context;
     overlay.style.display = outline ? '' : 'none';
     if (!outline) return;
     overlay.setAttribute('viewBox', `0 0 ${view.width} ${view.height}`);
@@ -128,9 +131,9 @@ export function createEditorTransformControls({document, color, getSelection, ge
     }
 
     if (interactive && rotatable.length) {
-      const points = screenCorners(view, outline);
+      const points = screenCorners(view, rotateFrame);
       const center = {x: (points[0].x + points[2].x) / 2, y: (points[0].y + points[2].y) / 2};
-      const base = Math.round(view.angle + outline.angle);
+      const base = Math.round(view.angle + rotateFrame.angle);
       for (const [i, point] of points.entries()) {
         const x = point.x - center.x, y = point.y - center.y;
         const length = Math.hypot(x, y) || 1;
@@ -187,7 +190,7 @@ export function createEditorTransformControls({document, color, getSelection, ge
     event.preventDefault();
     event.stopPropagation();
     const targets = gesture === 'rotate' ? context.rotatable : context.resizable;
-    const frame = gesture === 'rotate' ? context.outline : context.resizeFrame;
+    const frame = gesture === 'rotate' ? context.rotateFrame : context.resizeFrame;
     const start = sample(event);
     if (!targets.length || !frame || !start.rect.width || !start.rect.height) return;
     overlay.setPointerCapture(event.pointerId);

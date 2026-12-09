@@ -18,12 +18,14 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
         placement: {x: 205, y: 45}, bounds: {width: 80, height: 28}};
       const grid = {kind: 'grid', id: 'grid', placement: {x: 240, y: 120},
         rows: 1, columns: 3, cellBounds: {width: 18, height: 15}, gap: {x: 5, y: 0}, emptyCells: [[0, 0]]};
+      const string = {kind: 'connection', id: 'string', attributes: {display: 'string'},
+        links: [{source: 'grid.0.1', target: 'grid.0.2'}]};
       const body = [{id: 'body', kind: 'rect', fill: '#123456'}];
-      window.editor = createEditor(host, {structure: [rect, equipment, caption, grid], appearance: {
+      window.editor = createEditor(host, {structure: [rect, equipment, caption, grid, string], appearance: {
         layoutView: {scene: [{ref: 'rect', elements: body}, {ref: 'equipment', elements: body},
           {ref: 'caption', interactive: false, elements: [{id: 'text', kind: 'text', text: '12',
             frame: {width: 20, height: 14, anchor: 'left-top'}}]},
-          {ref: 'grid', elements: body}]},
+          {ref: 'grid', elements: body}, {ref: 'string', kind: 'line', color: '#c05040', width: 4, cap: 'round'}]},
       }}, {backend, pixelRatio: 1, camera: {initial: {center: [180, 125], zoom: 1, rotation: 0}},
         transformControls: {keepAspectRatio() {
           if (window.interruptResize) {
@@ -141,6 +143,32 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
     await page.mouse.click(110, 69);
     assert.deepEqual(await selected(), [], 'an element-only outline leaves the gap available to the canvas');
     await page.evaluate(() => editor.transformControls.setBoundsMode('all'));
+
+    await page.evaluate(() => editor.interaction.configure({pickConnections: true}));
+    await page.mouse.click(283, 128);
+    assert.deepEqual(await selected(), ['string']);
+    await frame();
+    const stringOutline = overlay.locator('path').first();
+    assert.equal(await stringOutline.getAttribute('d'), 'M270,125.5L297,125.5L297,129.5L270,129.5Z');
+    assert.equal(await handle('bottom-right').isVisible(), false);
+    assert.equal(await handle('rotate-bottom-right').isVisible(), false);
+    await page.evaluate(() => editor.preview.setStringLinks('string', [{source: 'equipment', target: 'grid.0.2'}]));
+    await frame();
+    assert.notEqual(await stringOutline.getAttribute('d'), 'M270,125.5L297,125.5L297,129.5L270,129.5Z');
+    await page.evaluate(() => editor.selection.set(['equipment']));
+    await frame();
+    const rotateHandle = handle('rotate-bottom-right');
+    const equipmentRotateHandle = await centerOf(rotateHandle);
+    await page.evaluate(() => editor.selection.add(['string']));
+    await frame();
+    assert.deepEqual(await centerOf(rotateHandle), equipmentRotateHandle,
+      'adding a string to the selection does not move the equipment rotation handle');
+    await page.evaluate(() => {
+      editor.preview.setStringLinks('string');
+      editor.selection.clear();
+      editor.interaction.configure({pickConnections: false});
+    });
+    await frame();
 
     await page.mouse.click(270, 127);
     assert.deepEqual(await selected(), ['grid']);

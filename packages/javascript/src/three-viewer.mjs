@@ -271,8 +271,22 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
 
   function transformTarget(id) {
     const row = core.structure.get(id);
-    if (!row?.placement || !['object', 'grid', 'cell'].includes(row.kind)) return null;
     const node = nodes.get(id);
+    if (row?.kind === 'connection' && row.attributes?.display === 'string') {
+      const vertices = node?.stroke?.userData.strokeQuads;
+      if (!node?.group.visible || !vertices?.length) return null;
+      let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+      for (let i = 0; i < vertices.length; i += 2) {
+        const x = vertices[i], y = vertices[i + 1];
+        left = Math.min(left, x);
+        top = Math.min(top, y);
+        right = Math.max(right, x);
+        bottom = Math.max(bottom, y);
+      }
+      return {id, kind: row.kind, frame: {x: left, y: top, angle: 0, width: right - left, height: bottom - top},
+        move: false, resize: false, rotate: false};
+    }
+    if (!row?.placement || !['object', 'grid', 'cell'].includes(row.kind)) return null;
     const cells = gridNodes.get(id);
     const frame = cells ? boundsInFrame(cells.flatMap(cell => {
       const frame = visibleObjectFrame(cell);
@@ -1262,6 +1276,9 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     if (node.lineGeometryDirty) {
       refreshLineGeometry(node);
       node.lineGeometryDirty = false;
+      if (node.pickFootprints && (selection.has(node.id) || boxSelection?.has(node.id))) {
+        transformControls?.invalidate();
+      }
     }
     batches.invalidate(mesh);
   }

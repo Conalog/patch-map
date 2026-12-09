@@ -86,8 +86,9 @@ and transform controls in the editor. Clicking a grid cell selects its grid
 by default, and Shift adds objects during box selection. A host can provide
 its own interaction rules through the existing `interaction` options.
 
-A single selected object uses its oriented visible bounds. A group uses the
-axis-aligned envelope of its members. With `moveObjects` enabled, a pan or Shift
+A single selected object uses its oriented visible bounds. A selected string
+uses the axis-aligned bounds of its visible stroke and has no transform handles.
+A group uses the axis-aligned envelope of its members. With `moveObjects` enabled, a pan or Shift
 box drag starting inside the frame moves the selected objects together. If a
 member cannot move, dragging the frame preserves the selection and its positions.
 Shift constrains the default move to the axis with the greater displacement.
