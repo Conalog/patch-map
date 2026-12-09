@@ -76,6 +76,9 @@ const payload = JSON.stringify(editedMap);
 - Use `editor.preview.updateMany()` to temporarily change object visibility and
   element presentation, for example to reveal hidden cells during editing.
   Preview state is excluded from exports and does not create a history entry.
+  Use `editor.preview.setStringLinks(id, links, draftStyle)` to preview a draft
+  string with the same stroke that the host will commit. Existing connections
+  use their authored stroke. Omit `links` to clear the preview.
   Hosts that draw their own controls can use `preview.transform()` and
   `preview.resetTransforms()` to manage a temporary resize or rotation.
 

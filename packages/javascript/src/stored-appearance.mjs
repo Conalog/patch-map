@@ -145,7 +145,10 @@ export function requiresImageAsset(element) {
   return element?.kind === 'image' && element.asset === undefined;
 }
 
-function validateLine(line) {
+export function normalizeStoredLine(line, resolveColor) {
+  checkViewFlags(line);
+  allowed(line, ['kind','color','width','cap','join','alpha','visible'], 'INVALID_LINE_DEFINITION');
+  if (record(line.color)) line.color = resolveColor(line.color);
   check(line.kind === 'line' && (line.width === undefined || (Number.isFinite(line.width) && line.width >= 0)) &&
     (line.color === undefined || typeof line.color === 'string') &&
     (line.alpha === undefined || (Number.isFinite(line.alpha) && line.alpha >= 0 && line.alpha <= 1)) &&
@@ -191,13 +194,11 @@ export function compileStoredAppearance(input, graph, selectedView, paletteOverr
   let generated = 0;
   function register(def, name, path) {
     check(record(def), 'INVALID_DEFINITION');
-    checkViewFlags(def);
     if (def.kind === 'line') {
-      allowed(def, ['kind','color','width','cap','join','alpha','visible'], 'INVALID_LINE_DEFINITION');
-      if (record(def.color)) def.color = resolveColorToken(colors, def.color, `${path}.color`);
-      validateLine(def);
+      normalizeStoredLine(def, color => resolveColorToken(colors, color, `${path}.color`));
       return;
     }
+    checkViewFlags(def);
     allowed(def, ['elements','visible','interactive','kind'], 'INVALID_OBJECT_DEFINITION');
     check(def.kind === undefined || def.kind === 'object', 'INVALID_OBJECT_DEFINITION');
     check(Array.isArray(def.elements), 'INVALID_OBJECT_DEFINITION');

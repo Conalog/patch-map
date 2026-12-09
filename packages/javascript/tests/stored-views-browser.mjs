@@ -517,19 +517,32 @@ async function verifyEditorSelectionTools() {
       toolsEditor.replace(next);
     });
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    const draftClip = {x: 70, y: 55, width: 10, height: 5};
+    const draftClip = {x: 65, y: 50, width: 30, height: 16};
+    const draftStyle = {color: '#287449', width: 8, cap: 'round', join: 'bevel', alpha: .65};
     const beforeDraft = await page.screenshot({clip: draftClip});
-    await page.evaluate(async () => {
-      toolsEditor.preview.setStringLinks('draft', [{source: '0', target: '1'}]);
+    await page.evaluate(async style => {
+      toolsEditor.preview.setStringLinks('draft', [{source: '0', target: '1'}], style);
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    });
-    assert.notDeepEqual(await page.screenshot({clip: draftClip}), beforeDraft);
+    }, draftStyle);
+    const draftPixels = await page.screenshot({clip: draftClip});
+    assert.notDeepEqual(draftPixels, beforeDraft);
     assert.equal(await page.evaluate(() => toolsEditor.export().structure.find(row => row.id === 'draft').placement), null);
     await page.evaluate(async () => {
       toolsEditor.preview.setStringLinks('draft');
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     });
     assert.deepEqual(await page.screenshot({clip: draftClip}), beforeDraft);
+    await page.evaluate(async style => {
+      const next = toolsEditor.export();
+      const draftIndex = next.structure.findIndex(row => row.id === 'draft');
+      next.structure[draftIndex] = {id: 'draft', kind: 'connection', attributes: {display: 'string'},
+        links: [{source: '0', target: '1'}]};
+      next.appearance.layoutView.scene.push({ref: 'draft', kind: 'line', ...style});
+      toolsEditor.replace(next);
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }, draftStyle);
+    assert.ok((await page.screenshot({clip: draftClip})).equals(draftPixels),
+      'preview and committed string must render the same stroke');
     await page.mouse.move(75, 25);
     await page.mouse.down();
     await page.mouse.move(296, 90, {steps: 5});

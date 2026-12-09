@@ -1,4 +1,4 @@
-import type {ElementPatch, PatchMapData} from './document.mjs';
+import type {ElementPatch, LineStyle, PatchMapData} from './document.mjs';
 import type {Bounds, Placement, Point, Structure} from './headless.mjs';
 import type {Viewer, ViewerInteraction, ViewerObject, ViewerOptions} from './index.mjs';
 
@@ -50,8 +50,8 @@ export interface Editor extends Pick<Viewer, 'structure' | 'camera' | 'selection
     get(id: string): ViewerObject | undefined;
     transform(operations: readonly (Extract<EditorOperation, {type: 'transform-object' | 'transform-grid'}>)[]): void;
     resetTransforms(ids: readonly string[]): void;
-    /** Override the rendered string links until reset or until the authored links change. */
-    setStringLinks(id: string, links?: readonly {source: string; target: string}[]): void;
+    /** Preview string links. Supply a stroke style for a draft string with no authored line. */
+    setStringLinks(id: string, links?: readonly {source: string; target: string}[], draftStyle?: LineStyle): void;
     updateMany(updates: readonly {objectId: string; visible?: boolean; elements?: readonly ElementPatch[]}[]): void;
   };
   /** Apply all operations as one undo step by default. Returns false for no change. */

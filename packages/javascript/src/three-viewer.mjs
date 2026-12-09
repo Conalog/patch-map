@@ -22,6 +22,7 @@ import {createSelectionPicker} from './selection-picking.mjs';
 import {createSelectionPointer, selectionInteraction} from './selection-pointer.mjs';
 import {createViewHighlight} from './view-highlight.mjs';
 import {appendLineStroke, connectionStrokePaths} from './line-stroke.mjs';
+import {normalizeStoredLine} from './stored-appearance.mjs';
 import {canInterpolateHeightOnGpu, gpuHeightProgress, heightAnimationMs, heightProgress} from './height-motion.mjs';
 
 const layer = {side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false};
@@ -1722,7 +1723,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
         get: id => core.objects.get(id),
         transform(operations) { core.previewEditorGeometry(editor.geometryRows(operations)); },
         resetTransforms(ids) { core.previewEditorGeometry(editor.geometryRows(ids, true)); },
-        setStringLinks(id, links) {
+        setStringLinks(id, links, draftStyle) {
           const relation = core.structure.get(id);
           const unplaced = relation?.kind === 'object' && relation.placement === null;
           if ((!unplaced && relation?.kind !== 'connection') || relation.attributes?.display !== 'string') {
@@ -1743,13 +1744,19 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
             typeof endpoint !== 'string' || !core.objects.get(endpoint)))) {
             throw new Error('EDITOR_INVALID_STRING_LINKS');
           }
-          if (!node && unplaced && next.length) {
-            const group = new THREE.Group();
-            scene.add(group);
-            const stroke = meshFor(new THREE.MeshBasicMaterial(layer), group, 'stroke');
-            stroke.userData.strokeQuads = [];
-            node = {id, type: 'relation', draftString: true, group, stroke, style: {color: '#ef4444', width: 2}};
-            nodes.set(id, node);
+          if (unplaced && next.length && (!node || (node.draftString && draftStyle !== undefined))) {
+            const style = {...draftStyle, kind: 'line'};
+            normalizeStoredLine(style, color => core.resolveColorToken(color, 'preview.setStringLinks.color'));
+            if (!node) {
+              const group = new THREE.Group();
+              scene.add(group);
+              const stroke = meshFor(new THREE.MeshBasicMaterial(layer), group, 'stroke');
+              stroke.userData.strokeQuads = [];
+              node = {id, type: 'relation', draftString: true, group, stroke};
+              nodes.set(id, node);
+            }
+            node.style = style;
+            node.stroke.material.opacity = style.alpha ?? 1;
           }
           if (!node?.stroke) return;
           node.paths = connectionStrokePaths(next);
