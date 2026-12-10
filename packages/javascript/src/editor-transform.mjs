@@ -29,8 +29,20 @@ export function boundsInFrame(points, origin) {
 }
 
 export function selectionFrame(targets) {
+  if (!targets.length) return null;
   if (targets.length === 1) return targets[0].frame;
-  return boundsInFrame(targets.flatMap(({frame}) => frameCorners(frame)), {x: 0, y: 0, angle: 0});
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (const {frame: {x, y, width, height, angle = 0}} of targets) {
+    const radians = angle * Math.PI / 180;
+    const cosine = Math.cos(radians), sine = Math.sin(radians);
+    const dx = width * cosine, ex = -height * sine;
+    const dy = width * sine, ey = height * cosine;
+    left = Math.min(left, x + Math.min(0, dx) + Math.min(0, ex));
+    top = Math.min(top, y + Math.min(0, dy) + Math.min(0, ey));
+    right = Math.max(right, x + Math.max(0, dx) + Math.max(0, ex));
+    bottom = Math.max(bottom, y + Math.max(0, dy) + Math.max(0, ey));
+  }
+  return {x: left, y: top, angle: 0, width: right - left, height: bottom - top};
 }
 
 function snapSize(next, base) {

@@ -25,6 +25,17 @@ function polygon(points) {
   return 'M' + points.map(({x, y}) => `${x},${y}`).join('L') + 'Z';
 }
 
+function screenPolygon(view, frame) {
+  const {x, y} = screenPoint(view, frame);
+  const radians = (frame.angle ?? 0) * Math.PI / 180;
+  const cosine = Math.cos(radians), sine = Math.sin(radians);
+  const u = view.zoom * (view.cos * cosine - view.sin * sine);
+  const v = view.zoom * (view.sin * cosine + view.cos * sine);
+  const dx = frame.width * u, dy = frame.width * v;
+  const ex = -frame.height * v, ey = frame.height * u;
+  return `M${x},${y}L${x + dx},${y + dy}L${x + dx + ex},${y + dy + ey}L${x + ex},${y + ey}Z`;
+}
+
 function requestDirection(value, size, margin) {
   const edge = Math.min(size / 2, margin);
   return value < edge ? 1 : value > size - edge ? -1 : 0;
@@ -76,7 +87,7 @@ export function createEditorTransformControls({document, color, getSelection, ge
       rotatable,
       movable: targets.length === ids.length && targets.every(({move}) => move),
       outline,
-      resizeFrame: selectionFrame(resizable),
+      resizeFrame: resizable.length === targets.length ? outline : selectionFrame(resizable),
       rotateFrame: rotatable.length && targets.some(({kind}) => kind === 'connection')
         ? selectionFrame(targets.filter(({kind}) => kind !== 'connection')) : outline,
     };
@@ -96,14 +107,15 @@ export function createEditorTransformControls({document, color, getSelection, ge
     overlay.style.display = outline ? '' : 'none';
     if (!outline) return;
     overlay.setAttribute('viewBox', `0 0 ${view.width} ${view.height}`);
-    const all = targets.map(({frame}) => frame);
-    if (boundsMode === 'all' && targets.length > 1) all.push(outline);
     const ink = color();
     if (ink !== previousColor) {
       for (const line of [wire, resizeWire, ...squares]) line.setAttribute('stroke', ink);
       previousColor = ink;
     }
-    wire.setAttribute('d', all.map(frame => polygon(screenCorners(view, frame))).join(''));
+    let path = '';
+    for (const {frame} of targets) path += screenPolygon(view, frame);
+    if (boundsMode === 'all' && targets.length > 1) path += screenPolygon(view, outline);
+    wire.setAttribute('d', path);
     const interactive = enabled && canTransform();
     const canResize = interactive && resizeFrame && resizeFrame.width > 0 && resizeFrame.height > 0;
     show([...corners, ...edges, ...squares, resizeWire], canResize);

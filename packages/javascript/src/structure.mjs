@@ -40,6 +40,15 @@ export function readBounds(value = {}) {
   return {width: positive(value.width, 'width'), height: positive(value.height, 'height')};
 }
 
+function copyAttributes(attributes) {
+  if (Object.getPrototypeOf(attributes) !== Object.prototype) return structuredClone(attributes);
+  for (const key of Object.keys(attributes)) {
+    const value = attributes[key];
+    if (value !== null && typeof value === 'object') return structuredClone(attributes);
+  }
+  return {...attributes};
+}
+
 export function structureQueries({objects, grids, relations, reverseRelations, polylines, hierarchies, parents, children}, assertActive) {
   function get(id) {
     assertActive?.();
@@ -53,8 +62,8 @@ export function structureQueries({objects, grids, relations, reverseRelations, p
         ...(object.height === undefined ? {} : {height:object.height}),
       };
       if (object.label !== undefined) value.label = object.label;
-      if (Object.hasOwn(object, 'attributes')) value.attributes = object.attributes;
-      return structuredClone(value);
+      if (Object.hasOwn(object, 'attributes')) value.attributes = copyAttributes(object.attributes);
+      return value;
     }
     const grid = grids.get(id);
     if (grid) {
