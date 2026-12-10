@@ -23,6 +23,8 @@ export interface EditorChange {
 export type EditorOptions = Omit<ViewerOptions, keyof PatchMapData | 'view'> & {
   /** Allow an authored decoration to be selected while editing without changing its stored interactivity. */
   canSelectDecoration?: (object: Structure) => boolean;
+  /** Resolve the starting position of a single move target. Group moves use their original positions. */
+  resolveMoveOrigin?: (position: Point) => Point;
   /** Resolve a move's world-space displacement using the current pointer modifiers. */
   resolveMoveDelta?: (gesture: Point & {modifiers: {ctrl: boolean; meta: boolean; shift: boolean; alt: boolean}}) => Point;
   /** Pan during moves and marquees near the edge. The distance is in CSS pixels and the speed in world units per second. */

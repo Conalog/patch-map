@@ -27,6 +27,9 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
             frame: {width: 20, height: 14, anchor: 'left-top'}}]},
           {ref: 'grid', elements: body}, {ref: 'string', kind: 'line', color: '#c05040', width: 4, cap: 'round'}]},
       }}, {backend, pixelRatio: 1, camera: {initial: {center: [180, 125], zoom: 1, rotation: 0}},
+        resolveMoveOrigin(position) {
+          return window.snapMoveOrigin ? {x: Math.round(position.x), y: Math.round(position.y)} : position;
+        },
         transformControls: {keepAspectRatio() {
           if (window.interruptResize) {
             window.interruptResize = false;
@@ -298,6 +301,41 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
     await page.keyboard.press('Escape');
     await page.mouse.up();
     assert.deepEqual(await documentRect(), initial);
+
+    await page.evaluate(() => {
+      window.snapMoveOrigin = true;
+      editor.camera.setState({center: [180, 125], zoom: 1, rotation: 0}, {animate: false});
+      editor.transaction([{type: 'transform-object', id: 'rect', placement: {x: 50.6, y: 50.4}}], {history: false});
+      editor.selection.set(['rect']);
+    });
+    await frame();
+    const fractional = await documentRect();
+    const livePlacement = () => page.evaluate(() => editor.structure.get('rect').placement);
+    await page.mouse.move(70, 65);
+    await page.mouse.down();
+    await page.mouse.move(82, 73, {steps: 4});
+    assert.deepEqual(await livePlacement(), {x: 63, y: 58, angle: fractional.placement.angle});
+    assert.deepEqual(await documentRect(), fractional, 'the drag preview does not enter the authored document');
+    await page.evaluate(() => editor.interaction.cancelGesture());
+    await page.mouse.up();
+    assert.deepEqual(await livePlacement(), fractional.placement);
+    assert.equal(await page.evaluate(() => editor.undo()), false);
+    await page.mouse.move(70, 65);
+    await page.mouse.down();
+    await page.mouse.move(82, 73, {steps: 4});
+    const preview = await livePlacement();
+    await page.mouse.up();
+    assert.deepEqual((await documentRect()).placement, preview);
+    assert.equal(await page.evaluate(() => editor.undo()), true);
+    assert.deepEqual(await documentRect(), fractional);
+
+    await page.evaluate(() => editor.selection.set(['rect', 'equipment']));
+    await frame();
+    await page.mouse.move(70, 65);
+    await page.mouse.down();
+    await page.mouse.move(82, 73, {steps: 4});
+    assert.deepEqual(await livePlacement(), {x: 62.6, y: 58.4, angle: fractional.placement.angle});
+    await page.mouse.up();
 
     await page.evaluate(() => editor.selection.set(['equipment']));
     await frame();

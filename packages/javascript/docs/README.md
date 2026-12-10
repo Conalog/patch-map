@@ -86,6 +86,10 @@ const payload = JSON.stringify(editedMap);
   use their authored stroke. Omit `links` to clear the preview.
   Hosts that draw their own controls can use `preview.transform()` and
   `preview.resetTransforms()` to manage a temporary resize or rotation.
+  To display live coordinates, read `editor.structure.get(id).placement`
+  on `objectschange`. For grid transforms, the event can report the affected
+  cell IDs. The authored coordinates returned by `editor.export()` update
+  only after the transform commits.
 
 ### Use the built-in transform controls
 
@@ -93,6 +97,10 @@ Pass `{transformControls: true}` to `createEditor` to draw the selection frame
 and transform controls in the editor. Clicking a grid cell selects its grid
 by default, and Shift adds objects during box selection. A host can provide
 its own interaction rules through the existing `interaction` options.
+
+Use `resolveMoveOrigin` to adjust a single object's starting position and
+`resolveMoveDelta` to adjust the drag displacement. Group moves use their
+original positions, so applying the same displacement preserves spacing.
 
 A single selected object uses its oriented visible bounds. A selected string
 uses the axis-aligned bounds of its visible stroke and has no transform handles.

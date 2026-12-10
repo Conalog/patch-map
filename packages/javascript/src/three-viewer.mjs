@@ -376,6 +376,11 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
           target.attributes?.editorLocked) return null;
       origins.push(target);
     }
+    const singlePlacement = origins.length === 1 ? origins[0].placement : undefined;
+    const origin = singlePlacement && options.resolveMoveOrigin?.({x: singlePlacement.x, y: singlePlacement.y});
+    if (origin !== undefined && (!Number.isFinite(origin?.x) || !Number.isFinite(origin?.y))) {
+      throw new Error('EDITOR_INVALID_MOVE_ORIGIN');
+    }
     let positions = origins;
     return {
       preview(dx, dy, modifiers) {
@@ -388,8 +393,10 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
           if (Math.abs(dx) > Math.abs(dy)) dy = 0;
           else dx = 0;
         }
-        positions = origins.map(row =>
-          ({...row, placement: {...row.placement, x: row.placement.x + dx, y: row.placement.y + dy}}));
+        positions = origins.map(row => {
+          const {x, y} = origin ?? row.placement;
+          return {...row, placement: {...row.placement, x: x + dx, y: y + dy}};
+        });
         core.previewEditorGeometry(positions);
       },
       cancel() {
