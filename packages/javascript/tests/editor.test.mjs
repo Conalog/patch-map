@@ -176,6 +176,38 @@ test('validates authored replacement as one undo step and allows application-own
   assert.equal(states.at(-1).canRedo, false);
 });
 
+test('reuses the live projection for geometry-only object replacements and their history', () => {
+  const initial = inputDocument();
+  const editor = createEditorSession(initial);
+  const core = createDocumentCore(initial);
+  const replacements = [];
+  editor.projectWith((before, after, replace) => {
+    replacements.push(replace);
+    if (!replace) core.applyEditorDocument(before, after);
+  });
+  try {
+    const next = editor.export();
+    const row = next.structure.find(row => row.id === 'inv');
+    row.placement = {x: 222, y: 91, angle: 38};
+    row.bounds.width = 44;
+    assert.equal(editor.replace(next), true);
+    assert.deepEqual(core.structure.get('inv'), createStructure(next).get('inv'));
+    assert.equal(editor.undo(), true);
+    assert.deepEqual(core.structure.get('inv'), createStructure(initial).get('inv'));
+    assert.equal(editor.redo(), true);
+    assert.deepEqual(core.structure.get('inv'), createStructure(next).get('inv'));
+    assert.deepEqual(replacements, [false, false, false]);
+
+    const renamed = editor.export();
+    renamed.structure.find(row => row.id === 'inv').label = 'Renamed equipment';
+    assert.equal(editor.replace(renamed), true);
+    assert.equal(replacements.at(-1), true);
+  } finally {
+    editor.dispose();
+    core.dispose();
+  }
+});
+
 test('removes short strings, preserving panels and unrelated data in both views', () => {
   for (const remaining of [[], ['roof.0.2']]) {
     const input = inputDocument();

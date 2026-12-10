@@ -155,6 +155,26 @@ function applyOperations(document, operations) {
   return next;
 }
 
+function retainProjectionRows(previous, next) {
+  if (previous.length !== next.length) return null;
+  const rows = [];
+  let changed = false;
+  for (let index = 0; index < previous.length; index++) {
+    const before = previous[index], after = next[index];
+    if (sameStoredAppearance(before, after)) {
+      rows.push(before);
+      continue;
+    }
+    if (before.kind !== 'object' || after.kind !== 'object' || !before.placement || !after.placement) return null;
+    const {placement: beforePlacement, bounds: beforeBounds, ...beforeIdentity} = before;
+    const {placement: afterPlacement, bounds: afterBounds, ...afterIdentity} = after;
+    if (!sameStoredAppearance(beforeIdentity, afterIdentity)) return null;
+    changed = true;
+    rows.push(after);
+  }
+  return changed ? rows : previous;
+}
+
 export function createEditorSession(document) {
   let current = snapshotDocument(document);
   let rawRows;
@@ -260,13 +280,13 @@ export function createEditorSession(document) {
       const next = snapshotDocument(document);
       if (!next.appearance.layoutView) throw new Error('EDITOR_LAYOUT_REQUIRED');
       if (sameStoredAppearance(next, current)) return record(current, history);
-      const sameScene = sameStoredAppearance(next.structure, current.structure) &&
-        sameStoredAppearance(next.appearance, current.appearance);
-      if (sameScene) {
-        next.structure = current.structure;
+      const retained = sameStoredAppearance(next.appearance, current.appearance)
+        ? retainProjectionRows(current.structure, next.structure) : null;
+      if (retained) {
+        next.structure = retained;
         next.appearance = current.appearance;
       }
-      projections.set(next, sameScene ? projections.get(current) : {});
+      projections.set(next, retained ? projections.get(current) : {});
       return record(next, history);
     },
     undo() {
