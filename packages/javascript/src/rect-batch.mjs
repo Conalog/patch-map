@@ -6,6 +6,9 @@ const dimOffset = names.length * 4;
 const stride = dimOffset + 1;
 const idleRunMs = 2000;
 const retirementBudgetMs = 2;
+// The base label plus both palettes fit within 16 fragment texture bindings.
+const imagePaletteLimit = 3;
+const rasterPaletteLimit = 12;
 function place(source, frame, region) {
   const group = source.parent;
   const angle = group.rotation.z;
@@ -194,7 +197,7 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
   function createBlock() {
     const block = {entries: [], runs: [], activeRuns: 0, changed: new Set(), rebuild: true,
       maps: new Map(), visibleLabels: 0, checkMaps: false, separateLabels: false,
-      labelSlots: false, mixed: null, reservedGlyphs: 0,
+      labelSlots: false, mixed: null, reservedGlyphs: 0, rasterPalette: [],
       imageMaps: new Map(), visibleImages: new Map(), imagePalette: [], imageLayers: new Map(), checkImages: false};
     pendingBlocks.add(block);
     return block;
@@ -221,6 +224,7 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
     block.imageMaps.clear();
     block.visibleImages.clear();
     block.imagePalette.length = 0;
+    block.rasterPalette.length = 0;
     block.changed.clear();
     block.visibleLabels = block.reservedGlyphs = 0;
     block.hasStroke = false;
@@ -461,7 +465,7 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
           block.checkImages = true;
           block.rebuild = true;
         }
-      } else if (block.imagePalette.length < 2 && readyImage(map) &&
+      } else if (block.imagePalette.length < imagePaletteLimit && readyImage(map) &&
           !imageAtlas?.get(map) && !block.imagePalette.includes(map)) {
         // TextureLoader keeps its map identity while the image becomes ready.
         block.checkImages = true;
@@ -574,7 +578,7 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
       ? [...block.imagePalette.filter(map => ordinary.has(map)), ...ordinary]
       : [...block.imagePalette, ...block.imageMaps.keys()];
     for (const map of choices) {
-      if (palette.length === 2) break;
+      if (palette.length >= imagePaletteLimit) break;
       if (repeated(map) && !palette.includes(map)) palette.push(map);
     }
     if (palette.length === block.imagePalette.length && palette.every((map, i) => map === block.imagePalette[i])) return;
@@ -595,14 +599,15 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
   }
 
   function imageMaterial(block, base) {
-    if (!block.imagePalette.length) return base.material;
+    if (!block.imagePalette.length && !block.rasterPalette.length) return base.material;
     let layer = block.imageLayers.get(base);
     if (!layer) {
       const map = base.label?.value ?? null;
-      const key = `${base.strokeQuads}:${map?.id ?? -1}:${block.imagePalette.map(image => image.id).join(':')}`;
+      const palette = [...block.imagePalette, ...block.rasterPalette];
+      const key = `${base.strokeQuads}:${map?.id ?? -1}:${palette.map(image => image.id).join(':')}`;
       layer = imageLayers.get(key);
       if (!layer) {
-        layer = rectangleLayer(map, base, block.imagePalette);
+        layer = rectangleLayer(map, base, palette);
         layer.key = key;
         layer.blocks = 0;
         imageLayers.set(key, layer);
@@ -626,16 +631,34 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
     block.checkMaps = false;
     const previous = block.mixed?.label.value ?? null;
     const map = dominantMap(block, previous);
-    const separate = block.maps.size > (map ? 1 : 0);
+    // Raster fallbacks can use ordinary mipmapped textures in the same ordered
+    // run as the rectangles and images. Glyph-atlas labels keep their own path.
+    const previousRaster = block.rasterPalette;
+    const repeated = texture => texture !== map && !texture.userData.glyphAtlas && block.maps.get(texture) >= 2;
+    const raster = previousRaster.filter(repeated);
+    for (const texture of block.maps.keys()) {
+      if (raster.length >= rasterPaletteLimit) break;
+      if (repeated(texture) && !raster.includes(texture)) raster.push(texture);
+    }
+    if (raster.length !== previousRaster.length || raster.some((texture, i) => texture !== previousRaster[i])) {
+      releaseImageLayers(block);
+      block.rasterPalette = raster;
+      block.rebuild = true;
+    }
+    const separate = block.maps.size > (map ? 1 : 0) + raster.length;
     // Reserve positions only in blocks that actually use the mixed draw. Keep
     // those slots through zoom-out; a diverse visible block uses the plain runs.
     const slots = map !== null || (!block.visibleLabels && block.labelSlots);
     if (slots !== block.labelSlots) block.rebuild = true;
     block.labelSlots = slots;
-    if (block.separateLabels || separate) {
+    if (block.separateLabels || separate || raster.length) {
       if (map !== previous) block.rebuild = true;
       else for (const entry of block.changed) {
-        if (entry.kind === 'text' && Boolean(!entry.glyphCount && entry.map && entry.map !== map) !== entry.active) {
+        if (entry.kind !== 'text') continue;
+        const rasterSlot = raster.indexOf(entry.map);
+        const slot = rasterSlot < 0 ? undefined : block.imagePalette.length + rasterSlot;
+        const separateEntry = !entry.glyphCount && entry.map && entry.map !== map && slot === undefined;
+        if (entry.imageSlot !== slot || Boolean(separateEntry) !== entry.active) {
           block.rebuild = true;
           break;
         }
@@ -646,7 +669,7 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
     // Mixed image variants also hold the label texture. Drop them before the
     // ordinary label layer releases its last reference to that texture.
     releaseImageLayers(block);
-    if (block.imagePalette.length) block.rebuild = true;
+    if (block.imagePalette.length || raster.length) block.rebuild = true;
     if (block.mixed && !previous.userData.glyphAtlas && --block.mixed.blocks === 0) {
       mixedLayers.delete(block.mixed.key);
       block.mixed.label.value = null;
@@ -733,7 +756,9 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
         continue;
       }
       const region = entry.kind === 'image' && entry.useAtlas ? imageAtlas?.get(entry.map) : undefined;
-      const imageSlot = entry.kind === 'image' ? block.imagePalette.indexOf(region?.texture ?? entry.map) : -1;
+      const rasterSlot = entry.kind === 'text' && !entry.glyphCount ? block.rasterPalette.indexOf(entry.map) : -1;
+      const imageSlot = rasterSlot >= 0 ? block.imagePalette.length + rasterSlot :
+        entry.kind === 'image' ? block.imagePalette.indexOf(region?.texture ?? entry.map) : -1;
       entry.imageSlot = imageSlot < 0 ? undefined : imageSlot;
       entry.imageRegion = imageSlot < 0 ? undefined : region;
       const labelSlot = entry.kind === 'text' && block.labelSlots && (!entry.map || entry.map === block.mixed?.label.value);

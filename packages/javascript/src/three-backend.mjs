@@ -183,7 +183,7 @@ export function rectangleLayer(labelMap = null, {
   material.positionNode = vec3(position, 0);
 
   // Positive widths mark selection outlines. Measure their edge distance in CSS pixels.
-  // Filled rectangles (0), labels (-1), and image slots (-2/-3) retain their tags.
+  // Filled rectangles (0), labels (-1), and palette slots (-2 and below) retain their tags.
   const units = shape.w.greaterThan(0).select(zoom, 1);
   const size = varying(abs(vec2(bounds.z, height)).mul(units));
   const strokeWidth = min(shape.w, max(2, shape.w.mul(zoom)));

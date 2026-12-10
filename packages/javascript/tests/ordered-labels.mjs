@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {prepareReferenceFont} from './default-font-reference.mjs';
 
-// The oracle uses PNG images, which remain on the independent texture alias path.
+// The oracle uses independently rasterized PNG images.
 // It deliberately does not import the batcher or depend on local benchmark artifacts.
 export async function verifyOrderedLabels(page) {
   await prepareReferenceFont(page);
@@ -242,6 +242,35 @@ export async function verifyOrderedLabels(page) {
     assert.deepEqual(selected.picked, ['B']);
     assert.equal(selected.selected, 'B');
     assert.equal(selected.comparison.differing, 0, `selection trailing rect: ${JSON.stringify(selected)}`);
+    const repeated = await page.evaluate(() => {
+      const test = orderedLabelsTest;
+      const texts = ['MMMM', 'WWWW', 'IIII'];
+      const ids = ['A', 'B', 'C'];
+      test.update(texts);
+      for (const unit of [test.viewer, test.reference]) {
+        unit.objects.updateMany(ids.map((objectId, index) => ({objectId, elements: {add: [{
+          id: 'repeated',
+          ...(unit === test.reference ? {kind: 'image', asset: texts[index]} :
+            {kind: 'text', text: texts[index], fill: '#77573c'}),
+          frame: {width: 70, height: 32, x: 4, y: -3},
+        }]}})));
+      }
+      test.step();
+      const batched = {...test.compare(), drawCalls: test.drawCalls()};
+      // Reassign textures inside the same palette without changing its membership.
+      test.update(['WWWW', 'IIII', 'MMMM']);
+      test.step();
+      const reassigned = {...test.compare(), drawCalls: test.drawCalls()};
+      test.viewer.objects.update('B', {visible: false});
+      test.reference.objects.update('B', {visible: false});
+      test.step();
+      return {batched, reassigned, hidden: test.compare()};
+    });
+    assert.equal(repeated.batched.drawCalls, 1);
+    assert.equal(repeated.reassigned.drawCalls, 1);
+    for (const [stage, result] of Object.entries(repeated)) {
+      assert.equal(result.differing, 0, `repeated raster labels ${stage}: ${JSON.stringify(result)}`);
+    }
     return {shared: true, sharedDrawCalls: initial.sharedDrawCalls, colorAndAlpha: true, overlap: initial.overlap, inkPixels: initial.ink,
       clippedInkPixels: initial.clippedInk, sameLengthReplacement: true,
       majorityOutlier: transitions.majorityOutlier, allDistinctFallback: transitions.allDistinctFallback,
