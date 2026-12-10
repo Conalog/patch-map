@@ -76,10 +76,8 @@ export function createSelectionModel({isSelectableId, invalidate}) {
     if (failures) throw new AggregateError(failures, 'SELECTION_SUBSCRIPTION_ERRORS');
   }
 
-  function change(ids, operation, gesture, source, afterCommit) {
-    alive();
+  function difference(ids, operation, baseline) {
     if (!operations.has(operation)) throw new Error('INVALID_SELECTION_OPERATION');
-    if (source === 'pointer' && !gestures.has(gesture)) throw new Error('INVALID_SELECTION_GESTURE');
     if (!Array.isArray(ids)) throw new Error('SELECTION_IDS_ARRAY_REQUIRED');
     const unique = new Set();
     for (const id of ids) {
@@ -91,26 +89,36 @@ export function createSelectionModel({isSelectableId, invalidate}) {
     const added = [];
     const removed = [];
     if (operation === 'replace') {
-      for (const id of unique) if (!selected.has(id)) added.push(id);
-      for (const id of selected) if (!unique.has(id)) removed.push(id);
+      for (const id of unique) if (!baseline.has(id)) added.push(id);
+      for (const id of baseline) if (!unique.has(id)) removed.push(id);
     } else {
       for (const id of unique) {
-        const present = selected.has(id);
+        const present = baseline.has(id);
         if (operation === 'add' && !present) added.push(id);
         if (operation === 'remove' && present) removed.push(id);
         if (operation === 'toggle') (present ? removed : added).push(id);
       }
     }
+    return {unique, added, removed};
+  }
+
+  function apply(target, added, removed) {
+    for (const id of removed) target.delete(id);
+    for (const id of added) target.add(id);
+    return target;
+  }
+
+  function change(ids, operation, gesture, source, afterCommit) {
+    alive();
+    if (source === 'pointer' && !gestures.has(gesture)) throw new Error('INVALID_SELECTION_GESTURE');
+    const {unique, added, removed} = difference(ids, operation, selected);
     // Reordering the same membership is not a selection change.
     if (!added.length && !removed.length) {
       afterCommit?.();
       return false;
     }
     if (operation === 'replace') selected = unique;
-    else {
-      for (const id of removed) selected.delete(id);
-      for (const id of added) selected.add(id);
-    }
+    else apply(selected, added, removed);
     const snapshot = Object.freeze([...selected]);
     primary = snapshot.at(-1) ?? null;
     const event = Object.freeze({
@@ -136,6 +144,12 @@ export function createSelectionModel({isSelectableId, invalidate}) {
     api, subscribe,
     has(id) { alive(); return selected.has(id); },
     primary() { alive(); return primary; },
+    project(ids, operation, baseline) {
+      alive();
+      const {unique, added, removed} = difference(ids, operation, baseline);
+      if (!added.length && !removed.length) return [...baseline];
+      return [...(operation === 'replace' ? unique : apply(new Set(baseline), added, removed))];
+    },
     commit(ids, operation, gesture, afterCommit) { return change(ids, operation, gesture, 'pointer', afterCommit); },
     dispose() {
       if (disposed) return;

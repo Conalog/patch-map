@@ -16,6 +16,7 @@ test('invalid interaction patches leave the captured policy intact', () => {
 });
 
 function mountedPointer({interaction = {drag: 'box'}, picker = {}, onClick = () => {},
+  isSelectableId = id => id === 'A',
   view = () => ({x:0, y:0, width:100, height:100, zoom:1}),
   rect = {left: 0, top: 0, width: 100, height: 100}, pan = () => {}} = {}) {
   const listeners = new Map();
@@ -28,7 +29,7 @@ function mountedPointer({interaction = {drag: 'box'}, picker = {}, onClick = () 
     hasPointerCapture: () => captured, releasePointerCapture() { captured = false; }, setPointerCapture() { captured = true; },
     getBoundingClientRect: () => rect,
   };
-  const model = createSelectionModel({isSelectableId: id => id === 'A', invalidate() {}});
+  const model = createSelectionModel({isSelectableId, invalidate() {}});
   const pointer = createSelectionPointer({interaction: selectionInteraction(interaction), selection: model, onClick,
     view, pan, picker: {point: () => null, box: () => ['A'], ...picker}});
   const phases = [];
@@ -46,6 +47,34 @@ function mountedPointer({interaction = {drag: 'box'}, picker = {}, onClick = () 
   return {pointer, model, phases, fire, releaseOutside, get captured() { return captured; }, get removed() { return removed; },
     dispose() { pointer.dispose(); model.dispose(); assert.equal(listeners.size, 0); }};
 }
+
+test('box target mapping shares one selection across preview, cancellation and commit', () => {
+  const fixture = mountedPointer({isSelectableId: id => ['A', 'B', 'C'].includes(id),
+    interaction: {drag: 'box', operation: 'add', resolveBoxSelectionTargets(ids) {
+      assert.deepEqual(ids, ['A']);
+      return ['B', 'B', 'absent'];
+    }}});
+  const {model, pointer, fire} = fixture;
+  const events = [];
+  pointer.api.onGesture(event => events.push(event));
+  model.api.set(['A']);
+  fire('pointerdown');
+  fire('pointermove', 50);
+  assert.deepEqual(events.at(-1).ids, ['B']);
+  assert.deepEqual(events.at(-1).selected, ['A', 'B']);
+  assert.deepEqual(model.api.get(), ['A']);
+  pointer.cancel();
+  assert.deepEqual(events.at(-1).selected, ['A']);
+
+  fire('pointerdown');
+  model.api.set(['C']);
+  fire('pointermove', 50);
+  assert.deepEqual(events.at(-1).selected, ['A', 'B'], 'Shift add uses the press selection');
+  fire('pointerup', 50);
+  assert.deepEqual(events.at(-1).selected, ['A', 'B']);
+  assert.deepEqual(model.api.get(), ['A', 'B']);
+  fixture.dispose();
+});
 
 test('the gesture decision applies to just one primary press and keeps its modifier snapshot', () => {
   const calls = [], records = [], pans = [];

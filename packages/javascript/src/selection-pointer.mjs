@@ -10,7 +10,8 @@ const clearOnBlankModes = ['single', 'double', 'never'];
 const defaults = Object.freeze({drag: 'pan', operation: 'replace', partialIntersection: true,
   paintRadius: 0, showPaintPath: true, clearOnBlankClick: 'single', deselectOnTargetDoubleClick: false,
   pinOnContextMenu: false, hoverDuringPress: false, wheelZoom: true, moveObjects: true, pickConnections: false,
-  resolvePointSelection: null, resolveGesture: null, isSelectable: null, resolveSelectionTarget: null});
+  resolvePointSelection: null, resolveGesture: null, isSelectable: null, resolveSelectionTarget: null,
+  resolveBoxSelectionTargets: null});
 
 export function selectionInteraction(patch = {}, previous = defaults) {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch) ||
@@ -20,7 +21,7 @@ export function selectionInteraction(patch = {}, previous = defaults) {
       !clearOnBlankModes.includes(next.clearOnBlankClick) ||
       !Number.isFinite(next.paintRadius) || next.paintRadius < 0 ||
       ['partialIntersection', 'showPaintPath', 'deselectOnTargetDoubleClick', 'pinOnContextMenu', 'hoverDuringPress', 'wheelZoom', 'moveObjects', 'pickConnections'].some(k => typeof next[k] !== 'boolean') ||
-      ['isSelectable', 'resolvePointSelection', 'resolveGesture', 'resolveSelectionTarget']
+      ['isSelectable', 'resolvePointSelection', 'resolveGesture', 'resolveSelectionTarget', 'resolveBoxSelectionTargets']
         .some(k => next[k] != null && typeof next[k] !== 'function')) {
     throw new Error('INVALID_SELECTION_INTERACTION');
   }
@@ -113,10 +114,11 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     return {screen, world: world(screen, rect, state), objectId, pointerId: event.pointerId ?? 0,
       pointerType: event.pointerType || 'mouse', modifiers: modifiers(event)};
   }
-  function notify(g, phase, ids) {
+  function notify(g, phase, ids, selected) {
     if (!observation.hasGestureSubscribers()) return;
     const field = p => Object.freeze({...p});
     const event = Object.freeze({gesture: g.drag, phase, ids: Object.freeze(ids),
+      ...(g.drag === 'box' && {selected: Object.freeze(selected ?? selection.api.get())}),
       objectId: g.target, operation: g.operation, modifiers: g.modifiers,
       pointerId: g.pointerId, pointerType: g.pointerType, screen: field(g.last),
       world: field(world(g.last, g.rect, g.view))});
@@ -194,6 +196,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
       } else {
         g.filter = policy.isSelectable && (id => active === g && policy.isSelectable(id));
       }
+      if (g.dragMode === 'box') g.boxStart = new Set(selection.api.get());
       canvas.setPointerCapture(event.pointerId);
     } catch (error) { abortFailedGesture(g, error); }
   }
@@ -206,8 +209,13 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     const right = Math.min(g.edgeAnchor ? Infinity : rect.width, Math.max(start.x, end.x));
     const bottom = Math.min(g.edgeAnchor ? Infinity : rect.height, Math.max(start.y, end.y));
     if (left > right || top > bottom) return [];
-    return logicalIds(g, picker.box(regionPoint({x: left, y: top}, rect, g.view),
+    const ids = logicalIds(g, picker.box(regionPoint({x: left, y: top}, rect, g.view),
       regionPoint({x: right, y: bottom}, rect, g.view), g.policy.partialIntersection, g.filter, g.view, g.policy.pickConnections));
+    if (active !== g || !g.policy.resolveBoxSelectionTargets) return ids;
+    const targets = g.policy.resolveBoxSelectionTargets(ids);
+    if (active !== g) return [];
+    if (!Array.isArray(targets)) throw new Error('INVALID_BOX_SELECTION_TARGETS');
+    return [...new Set(targets.filter(selection.api.canSelect))];
   }
   function step(g, event) {
     const rect = canvas.getBoundingClientRect();
@@ -251,7 +259,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
           g.radius = g.policy.paintRadius / (scaleX * state.zoom);
           g.yScale = scaleY / scaleX;
         }
-        notify(g, 'start', []);
+        notify(g, 'start', [], g.boxStart && [...g.boxStart]);
         if (active !== g) return;
       }
     }
@@ -269,7 +277,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
       g.preview.draw(g.start, next);
       if (observation.hasGestureSubscribers()) {
         const ids = boxIds(g);
-        if (active === g) notify(g, 'update', ids);
+        if (active === g) notify(g, 'update', ids, selection.project(ids, g.operation, g.boxStart));
       }
     } else {
       const segment = clipped(last, next, rect);
@@ -397,9 +405,12 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
       moveActive(g, event);
       if (active !== g) return;
       // Evaluate host filters and resolvers while this press can still be cancelled.
-      let click, ids;
+      let click, ids, boxSelection;
       if (!g.drag && g.button === 0 && !g.clickInvalidated) click = resolveClick(g, event);
-      if (g.drag === 'box') ids = boxIds(g);
+      if (g.drag === 'box') {
+        ids = boxIds(g);
+        if (active === g) boxSelection = selection.project(ids, g.operation, g.boxStart);
+      }
       if (g.drag === 'paint') ids = [...(g.paintedIds ?? g.visited)];
       if (active !== g) return;
       detach(g);
@@ -413,7 +424,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
           g.move.commit();
           refreshHover();
         } else if (g.drag === 'pan') refreshHover();
-        else selection.commit(ids, g.operation, g.drag, () => deliverNotifications(
+        else selection.commit(boxSelection ?? ids, boxSelection ? 'replace' : g.operation, g.drag, () => deliverNotifications(
           () => { if (!disposed) notify(g, 'end', ids); }, refreshHover));
       }
     } catch (error) { abortFailedGesture(g, error); }

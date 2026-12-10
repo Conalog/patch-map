@@ -234,7 +234,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   let pendingSelectionOutlines;
   const aliases = new Map();
   const gridNodes = new Map();
-  let boxStart, boxSelection;
+  let boxSelection;
   const transformControls = transformOptions ? createEditorTransformControls({
     document: container.ownerDocument,
     color: () => '#' + outlineColor.getHexString(),
@@ -428,20 +428,9 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     pan(dx, dy) { viewport.dragPanBy([dx, dy]); },
   });
   if (transformControls) {
-    pointer.api.onGesture(({gesture, phase, operation, ids}) => {
+    pointer.api.onGesture(({gesture, phase, selected}) => {
       if (gesture !== 'box') return;
-      if (phase === 'start') {
-        boxStart = selection.api.get();
-      } else if (phase === 'update') {
-        const selected = new Set(operation === 'replace' ? [] : boxStart);
-        for (const id of ids) {
-          if (operation === 'remove' || (operation === 'toggle' && selected.has(id))) selected.delete(id);
-          else selected.add(id);
-        }
-        boxSelection = selected;
-      } else {
-        boxStart = boxSelection = undefined;
-      }
+      boxSelection = phase === 'update' ? new Set(selected) : undefined;
       transformControls.invalidate();
       request();
     });

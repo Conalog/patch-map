@@ -164,6 +164,8 @@ export interface InteractionOptions {
   pickConnections?: boolean;
   /** Maps a canvas hit to a logical selection ID. Return null to ignore the hit. */
   resolveSelectionTarget?: ((id: string) => string | null) | null;
+  /** Maps box candidates to selectable IDs before the SDK applies the selection operation. */
+  resolveBoxSelectionTargets?: ((ids: readonly string[]) => readonly string[]) | null;
   /** Filters pointer selection candidates. Hover and tooltip still see an excluded hit. */
   isSelectable?: ((id: string) => boolean) | null;
   /** Chooses the drag mode and default selection operation once on primary press. */
@@ -207,11 +209,10 @@ export interface ViewerEvents {
   /** Accepted runtime revision. The ID list can be empty and rendering can follow. */
   objectschange: Readonly<{revision: number; ids: readonly string[]}>;
   gesture: PointerSample & Readonly<{
-    gesture: 'box' | 'paint';
     phase: 'start' | 'update' | 'end' | 'cancel';
     ids: readonly string[];
     operation: SelectionOperation;
-  }>;
+  } & ({gesture: 'box'; selected: readonly string[]} | {gesture: 'paint'})>;
   hover: PointerSample & Readonly<{phase: 'hover' | 'move' | 'leave'}>;
   tooltip: PointerSample & Readonly<{phase: 'show' | 'move' | 'hide' | 'pin'; pinned: boolean}>;
   camerasettled: {

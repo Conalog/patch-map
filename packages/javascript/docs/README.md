@@ -761,6 +761,11 @@ the effective operation is `add`. The default `'single'` clears selection.
   the same. Cancelling from a host filter or throwing during candidate lookup ends
   the gesture with a single cancel and discards its candidates. Start and cancel carry an empty list. The host can preview a wire
   from paint updates and finalize it on end.
+- Use `interaction.resolveBoxSelectionTargets(ids)` to map box candidates to
+  selectable IDs before the SDK applies the box operation. A box gesture's
+  `selected` contains the selection to show during the drag and the committed
+  selection when the gesture ends or is cancelled. Updates use the selection
+  at press as their baseline. `selection.get()` reports committed IDs.
 - `isSelectable(id)` filters pointer selection candidates. A rejected hit
   follows the blank-click policy for selection. `click`, `hover`, and `tooltip`
   report that hit owner's ID. Pointer hit testing passes through hidden objects
