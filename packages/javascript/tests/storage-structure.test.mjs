@@ -78,10 +78,16 @@ test('flat structure resolves forward references and preserves isolated and unpl
   assert.ok(Math.abs(point.placement.x - -13) < 1e-10);
   assert.ok(Math.abs(point.placement.y - 44) < 1e-10);
   source.structure.at(-1).attributes.custom.value = 'changed';
-  map.get('G').attributes.custom.value = 'changed again';
+  const gridCopy = map.get('G');
+  gridCopy.attributes.custom.value = 'changed again';
+  gridCopy.placement.x = gridCopy.cellBounds.width = gridCopy.gap.x = -1000;
   map.childrenOf('M').push('other');
   map.get('S').links[0].target = 'other';
   assert.equal(map.get('G').attributes.custom.value, 'opaque');
+  const currentGrid = map.get('G');
+  assert.notEqual(currentGrid.placement.x, -1000);
+  assert.notEqual(currentGrid.cellBounds.width, -1000);
+  assert.notEqual(currentGrid.gap.x, -1000);
   assert.deepEqual(map.childrenOf('M'), ['S']);
   assert.equal(map.get('S').links[0].target, 'G.1.2');
 });

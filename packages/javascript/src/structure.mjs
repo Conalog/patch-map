@@ -67,11 +67,11 @@ export function structureQueries({objects, grids, relations, reverseRelations, p
     }
     const grid = grids.get(id);
     if (grid) {
-      const value = {kind: 'grid', id, placement: grid.placement, rows: grid.rows, columns: grid.columns,
-        cellBounds: grid.cellBounds, gap: grid.gap};
+      const value = {kind: 'grid', id, placement: {...grid.placement}, rows: grid.rows, columns: grid.columns,
+        cellBounds: {...grid.cellBounds}, gap: {...grid.gap}};
       if (grid.label !== undefined) value.label = grid.label;
-      if (Object.hasOwn(grid, 'attributes')) value.attributes = grid.attributes;
-      return structuredClone(value);
+      if (Object.hasOwn(grid, 'attributes')) value.attributes = copyAttributes(grid.attributes);
+      return value;
     }
     const connection = relations.get(id);
     if (connection) return structuredClone({kind: 'connection', id, links: connection.links,
