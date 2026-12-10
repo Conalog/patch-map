@@ -3,6 +3,7 @@ import {chromium} from 'playwright-core';import assert from 'node:assert/strict'
 import path from 'node:path';
 import {verifySelectionGestures, verifySelectionStroke, verifyTreeSelectionOutlines} from './selection-browser.mjs';
 import {verifyCamera} from './camera-browser.mjs';
+import {verifyGridBorders} from './grid-border-browser.mjs';
 import {verifyViewerInterface} from './viewer-interface-browser.mjs';
 import {verifyViewHighlight} from './view-highlight-browser.mjs';
 import {verifyBackendLifetime} from './backend-lifetime.mjs';
@@ -883,6 +884,7 @@ try{
  const schemaHit = await verifySchemaPublishedHit(page);
  const schemaImages = await verifySchemaImageOrientation(page);
  const camera = await verifyCamera(page);
+ await verifyGridBorders(page);
  const selectionGestures = await verifySelectionGestures(page);
  selectionGestures.strokeWidths = await verifySelectionStroke(page);
  selectionGestures.treeOutlines = await verifyTreeSelectionOutlines(page);

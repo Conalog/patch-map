@@ -5,7 +5,7 @@ import {createViewBounds} from './view-bounds.mjs';
 import {isImageTint, resolveColorToken} from './color-palette.mjs';
 import {compileStoredAppearance, normalizeStoredElement, validateElementContext} from './stored-appearance.mjs';
 import {admitStoredStructure, contains, finite, gridCellPlacement, readBounds, structureQueries} from './structure.mjs';
-import {frameAnchors, containsElement, layout} from './element-geometry.mjs';
+import {frameAnchors, containsElement, gridBackgroundBorderOutset, layout} from './element-geometry.mjs';
 import {layoutTextFrame, usesAutoTextFrame} from './text-layout.mjs';
 import {isTextWeight} from './default-font.mjs';
 
@@ -244,6 +244,13 @@ function runtimeCore(admitted, projection, view, measureText) {
     const missingBounds = object.width === undefined || object.height === undefined;
     const frames = [];
     for (const element of binding.elements) {
+      const outset = gridBackgroundBorderOutset(view, object, element);
+      if (outset && element.visible !== false && element.alpha !== 0) {
+        const {x, y, width, height} = layout(element.frame, object);
+        if (width > 0 && height > 0) frames.push({element, rectangle: {
+          x: x - outset, y: y - outset, width: width + 2 * outset, height: height + 2 * outset,
+        }});
+      }
       if (element.kind !== 'text') continue;
       const auto = usesAutoTextFrame(element.frame, object);
       if (!missingBounds && !auto) continue;

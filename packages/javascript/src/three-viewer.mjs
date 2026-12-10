@@ -8,7 +8,7 @@ import {createEditorSession} from './editor.mjs';
 import {boundsInFrame, frameCorners} from './editor-transform.mjs';
 import {createEditorTransformControls} from './editor-transform-controls.mjs';
 import {transformPoint} from './structure.mjs';
-import {frameAnchors, layout, needsReadableHalfTurn, projectElement} from './element-geometry.mjs';
+import {frameAnchors, gridBackgroundBorderOutset, layout, needsReadableHalfTurn, projectElement} from './element-geometry.mjs';
 import {createOrderedBatches, meshBounds} from './rect-batch.mjs';
 import {createGlyphAtlas} from './glyph-atlas.mjs';
 import {createImageAtlas} from './image-atlas.mjs';
@@ -161,10 +161,11 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       : undefined,
     ...options.interaction,
   } : options.interaction);
+  const viewName = editor ? 'layoutView' : options.view ?? 'layoutView';
   let core = createDocumentCore({
     structure, appearance,
     ...(metadata === undefined ? {} : {metadata}),
-  }, editor ? 'layoutView' : options.view ?? 'layoutView', measureText, options.palette);
+  }, viewName, measureText, options.palette);
   let viewDirty = true;
   let viewport, outlineColor;
   try {
@@ -1048,6 +1049,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       const style = mesh.material.userData.rectangle;
       style.radius = definition.radius ?? 0;
       style.borderWidth = definition.border?.width ?? 0;
+      style.borderOutset = gridBackgroundBorderOutset(viewName, node.placement, definition);
       style.borderColor.set(definition.border?.color ?? '#ffffff');
     }
     if (isText) {

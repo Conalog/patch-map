@@ -57,17 +57,20 @@ function makeRun(plane, material) {
     const fill = uniforms ? uniforms.color : source.material.color;
     const motion = source.userData.heightMotion;
     const visible = source.visible && source.parent.visible && frame.width !== 0 && (frame.height !== 0 || motion?.height);
+    // Expand only the submitted quad. Selection still reads the original mesh frame.
+    const borderOutset = uniforms?.borderOutset ?? 0;
+    const borderExpansion = 2 * borderOutset;
     const values = buffer.array;
     const label = glyph && source.userData.glyphLabel;
     const x = glyph ? (glyph.x - .5) * frame.width : 0;
     const y = glyph ? (glyph.y - .5) * frame.height : 0;
     values[bounds] = frame.x + x * frame.cosine - y * frame.sine;
     values[bounds + 1] = frame.y + x * frame.sine + y * frame.cosine;
-    values[bounds + 2] = visible ? frame.width * (glyph?.width ?? 1) : 0;
-    values[bounds + 3] = visible ? frame.height * (glyph?.height ?? 1) : 0;
+    values[bounds + 2] = visible ? frame.width * (glyph?.width ?? 1) + borderExpansion : 0;
+    values[bounds + 3] = visible ? frame.height * (glyph?.height ?? 1) + borderExpansion : 0;
     values[shape] = frame.sine;
     values[shape + 1] = frame.cosine;
-    values[shape + 2] = uniforms?.radius ?? 0;
+    values[shape + 2] = uniforms?.radius ? uniforms.radius + borderOutset : 0;
     values[shape + 3] = uniforms?.selectionStrokeCssPx ?? (entry.imageSlot === undefined ? -1 : -2 - entry.imageSlot);
     values[color] = fill.r * (label?.color.r ?? 1);
     values[color + 1] = fill.g * (label?.color.g ?? 1);
@@ -78,7 +81,7 @@ function makeRun(plane, material) {
     values[outline + 1] = uniforms?.borderColor.g ?? region?.v ?? 0;
     values[outline + 2] = uniforms?.borderColor.b ?? region?.du ?? 1;
     values[outline + 3] = uniforms?.borderWidth ?? region?.dv ?? 1;
-    values[timing] = visible && motion ? motion.height : values[bounds + 3];
+    values[timing] = visible && motion ? motion.height + borderExpansion : values[bounds + 3];
     values[timing + 1] = motion?.shiftY ?? 0;
     values[timing + 2] = motion?.start ?? 0;
     values[timing + 3] = motion?.end ?? 0;
