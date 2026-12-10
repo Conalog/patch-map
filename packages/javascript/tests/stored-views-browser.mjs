@@ -533,12 +533,7 @@ async function verifyEditorSelectionTools() {
     });
     assert.deepEqual(await page.screenshot({clip: draftClip}), beforeDraft);
     await page.evaluate(async style => {
-      const next = toolsEditor.export();
-      const draftIndex = next.structure.findIndex(row => row.id === 'draft');
-      next.structure[draftIndex] = {id: 'draft', kind: 'connection', attributes: {display: 'string'},
-        links: [{source: '0', target: '1'}]};
-      next.appearance.layoutView.scene.push({ref: 'draft', kind: 'line', ...style});
-      toolsEditor.replace(next);
+      toolsEditor.transaction([{type: 'set-string-members', id: 'draft', memberIds: ['0', '1'], draftStyle: style}]);
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     }, draftStyle);
     assert.ok((await page.screenshot({clip: draftClip})).equals(draftPixels),

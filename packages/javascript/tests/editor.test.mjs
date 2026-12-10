@@ -15,6 +15,46 @@ function inputDocument() {
 const move = (x, y) => ({type: 'move', id: 'inv', x, y});
 const members = (...memberIds) => ({type: 'set-string-members', id: 'string', memberIds});
 
+test('commits the first draft string link and appearance atomically and keeps incomplete edits', () => {
+  const input = inputDocument();
+  const index = input.structure.findIndex(row => row.id === 'string');
+  const {links: _links, ...originalString} = input.structure[index];
+  input.structure[index] = {...originalString, kind: 'object', placement: null};
+  input.appearance.layoutView.scene = input.appearance.layoutView.scene.filter(({ref}) => ref !== 'string');
+  const editor = createEditorSession(input);
+  const projections = [];
+  editor.projectWith((_previous, _next, replaced) => projections.push(replaced));
+  const draftStyle = {color: '#426783', width: 4, cap: 'round'};
+  const edit = (...ids) => ({...members(...ids), draftStyle, keepIncomplete: true});
+
+  assert.throws(() => editor.transaction([{...edit('roof.0.0'), draftStyle: {width: -1}}]), /INVALID_LINE_DEFINITION/);
+  assert.deepEqual(editor.export(), input);
+  assert.equal(editor.undo(), false);
+  assert.equal(editor.transaction([edit('roof.0.0')]), true);
+  const first = editor.export();
+  assert.deepEqual(first.structure[index], {...originalString,
+    links: [{source: 'roof.0.0', target: 'roof.0.0'}]});
+  assert.deepEqual(first.appearance.layoutView.scene.at(-1), {ref: 'string', kind: 'line', ...draftStyle});
+  assert.equal(createStructure(first).parentOf('string'), 'mppt');
+  assert.deepEqual(first.appearance.treeView, input.appearance.treeView);
+  assert.deepEqual(projections, [true]);
+  assert.equal(editor.undo(), true);
+  assert.deepEqual(editor.export(), input);
+  assert.equal(editor.redo(), true);
+  assert.deepEqual(editor.export(), first);
+
+  assert.equal(editor.transaction([{...edit('roof.0.0', 'roof.0.2'), draftStyle: {color: '#ffff00'}}]), true);
+  const connected = editor.export();
+  assert.equal(createStructure(connected).serialMembersOf('string').length, 2);
+  assert.deepEqual(connected.appearance, first.appearance);
+  assert.equal(projections.at(-1), false);
+  assert.equal(editor.transaction([edit()]), true);
+  assert.deepEqual(editor.export(), input);
+  assert.equal(projections.at(-1), true);
+  assert.equal(editor.undo(), true);
+  assert.deepEqual(editor.export(), connected);
+});
+
 test('notifies UI listeners after commits and history changes with no event for unchanged edits', () => {
   const editor = createEditorSession(inputDocument());
   const changes = [];

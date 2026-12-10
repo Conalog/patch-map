@@ -52,11 +52,16 @@ const payload = JSON.stringify(editedMap);
 - `transform-object` edits a placed object's position, angle or bounds.
   `transform-grid` edits a grid's placement, cell bounds or gap while preserving
   cell IDs, occupied coordinates and links. Pass only the fields to change.
-- `set-string-members` replaces the path of an existing connection whose
-  `attributes.display` is `string`. Supply distinct endpoint IDs in path order.
-  Each endpoint must be a stored object or generated grid cell. With zero or
-  one member, the transaction removes the string and its hierarchy and view
-  references. Member objects and other connections stay in the document.
+- `set-string-members` replaces the path of a string connection or gives an
+  unplaced string object its first links. The row must have
+  `attributes.display: 'string'`. Supply distinct endpoint IDs in path order.
+  Each endpoint must be a stored object or generated grid cell. For a new line,
+  supply `draftStyle` to create its layout appearance in the same transaction.
+  With zero or one member, the default removes the string and its hierarchy and
+  view references. Pass `keepIncomplete: true` to keep its ID and hierarchy while
+  editing. Zero members leaves an unplaced draft, and one member stores a link
+  to that same endpoint. Existing connections keep their appearance when their
+  links change.
 - A transaction applies its operations in order and creates one undo entry.
   Invalid operations throw before the document or history changes. An unchanged
   transaction returns `false` and preserves redo. The editor retains up to 50

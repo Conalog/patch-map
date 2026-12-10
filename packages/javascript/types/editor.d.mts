@@ -6,7 +6,13 @@ export type EditorOperation =
   | {type: 'move'; id: string; x: number; y: number}
   | {type: 'transform-object'; id: string; placement?: Partial<Placement>; bounds?: Partial<Bounds>}
   | {type: 'transform-grid'; id: string; placement?: Partial<Placement>; cellBounds?: Partial<Bounds>; gap?: Partial<Point>}
-  | {type: 'set-string-members'; id: string; memberIds: readonly string[]};
+  | {
+      type: 'set-string-members'; id: string; memberIds: readonly string[];
+      /** Keeps an empty draft or a single linked panel while the string is being edited. */
+      keepIncomplete?: boolean;
+      /** Applied when the draft first receives links. Existing lines keep their appearance. */
+      draftStyle?: LineStyle;
+    };
 
 export interface EditorChange {
   readonly revision: number;

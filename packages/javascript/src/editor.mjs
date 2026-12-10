@@ -34,24 +34,40 @@ function transformGrid(row, {placement, cellBounds, gap}) {
     ...(gap === undefined ? {} : {gap: coordinates(row.gap, gap, ['x', 'y'])})};
 }
 
-function setStringMembers(row, memberIds, objects) {
-  if (row.kind !== 'connection' || row.attributes?.display !== 'string') throw new Error('EDITOR_STRING_REQUIRED');
+function setStringMembers(row, {memberIds, keepIncomplete = false}, objects) {
+  const draft = row.kind === 'object' && row.placement === null;
+  if ((!draft && row.kind !== 'connection') || row.attributes?.display !== 'string') {
+    throw new Error('EDITOR_STRING_REQUIRED');
+  }
+  if (typeof keepIncomplete !== 'boolean') throw new Error('EDITOR_INVALID_STRING_OPTIONS');
   if (!Array.isArray(memberIds) || new Set(memberIds).size !== memberIds.length) {
     throw new Error('EDITOR_INVALID_STRING_MEMBERS');
   }
   for (const id of memberIds) {
     if (!objects.has(id)) throw new Error(`EDITOR_UNKNOWN_ENDPOINT:${id}`);
   }
-  if (memberIds.length < 2) return null;
-  const links = memberIds.slice(1).map((target, index) => ({source: memberIds[index], target}));
-  return {...row, links};
+  if (!keepIncomplete && memberIds.length < 2) return null;
+  if (!memberIds.length) {
+    if (draft) return row;
+    const next = {...row, kind: 'object', placement: null};
+    delete next.links;
+    return next;
+  }
+  const links = memberIds.length === 1
+    ? [{source: memberIds[0], target: memberIds[0]}]
+    : memberIds.slice(1).map((target, index) => ({source: memberIds[index], target}));
+  const next = {...row, kind: 'connection', links};
+  delete next.placement;
+  delete next.bounds;
+  return next;
 }
 
 function sameEdit(before, after) {
   if (before === after) return true;
-  if (after === null) return false;
+  if (after === null || before.kind !== after.kind) return false;
   if (before.kind === 'object' || before.kind === 'grid') {
     const a = before.placement, b = after.placement;
+    if (a === null || b === null) return a === b;
     if (a.x !== b.x || a.y !== b.y || (a.angle ?? 0) !== (b.angle ?? 0)) return false;
     if (before.kind === 'object') {
       return before.bounds?.width === after.bounds?.width && before.bounds?.height === after.bounds?.height;
@@ -81,6 +97,7 @@ function applyOperations(document, operations) {
   const edits = cloneSnapshotJSON(operations);
   const rows = new Map(document.structure.map(row => [row.id, row]));
   const changes = new Map();
+  let draftStrokes;
   let endpoints;
   for (const edit of edits) {
     if (!['move', 'transform-object', 'transform-grid', 'set-string-members'].includes(edit?.type)) {
@@ -94,7 +111,14 @@ function applyOperations(document, operations) {
       case 'transform-object': next = transformObject(row, edit); break;
       case 'transform-grid': next = transformGrid(row, edit); break;
       case 'set-string-members':
-        next = setStringMembers(row, edit.memberIds, endpoints ??= admitStoredStructure(document.structure).objects);
+        next = setStringMembers(row, edit, endpoints ??= admitStoredStructure(document.structure).objects);
+        if (row.kind === 'object' && next?.kind === 'connection') {
+          const {draftStyle} = edit;
+          if (draftStyle !== undefined && (!draftStyle || typeof draftStyle !== 'object' || Array.isArray(draftStyle))) {
+            throw new Error('EDITOR_INVALID_STRING_OPTIONS');
+          }
+          (draftStrokes ??= new Map()).set(row.id, {...draftStyle, ref: row.id, kind: 'line'});
+        }
         break;
     }
     if (sameEdit(rows.get(edit.id), next)) changes.delete(edit.id);
@@ -109,11 +133,25 @@ function applyOperations(document, operations) {
     if (row.kind === 'hierarchy' && (removed.has(row.source) || removed.has(row.target))) continue;
     structure.push(changes.get(row.id) ?? row);
   }
-  const appearance = removed.size ? removeAppearanceRefs(document.appearance, removed) : document.appearance;
+  let appearance = removed.size ? removeAppearanceRefs(document.appearance, removed) : document.appearance;
+  let changedStringKinds, addedLines, wiringChanged = removed.size > 0;
+  for (const [id, row] of changes) {
+    const original = rows.get(id);
+    if (original.kind !== 'connection' && row?.kind !== 'connection') continue;
+    wiringChanged = true;
+    if (!row || original.kind === row.kind) continue;
+    (changedStringKinds ??= new Set()).add(id);
+    if (row.kind === 'connection') (addedLines ??= []).push(draftStrokes.get(id));
+  }
+  if (changedStringKinds && appearance.layoutView) {
+    const retained = appearance.layoutView.scene.filter(({ref}) => !changedStringKinds.has(ref));
+    const scene = addedLines ? [...retained, ...addedLines] : retained;
+    appearance = {...appearance, layoutView: {...appearance.layoutView, scene}};
+  }
   const next = {...document, structure, appearance};
   // Finite object positions preserve admitted identities and view references.
   // Validate both views when wiring changes can affect the tree projection.
-  if ([...changes.keys()].some(id => rows.get(id).kind === 'connection')) validateStoredDocument(next);
+  if (wiringChanged) validateStoredDocument(next);
   return next;
 }
 
@@ -213,7 +251,7 @@ export function createEditorSession(document) {
       assertOpen();
       if (typeof history !== 'boolean') throw new Error('EDITOR_INVALID_HISTORY_OPTION');
       const next = applyOperations(current, operations);
-      projections.set(next, projections.get(current));
+      projections.set(next, next.appearance === current.appearance ? projections.get(current) : {});
       return record(next, history);
     },
     replace(document, {history = true} = {}) {
