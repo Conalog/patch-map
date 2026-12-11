@@ -176,6 +176,14 @@ function makeRun(plane, material) {
     flush() {
       if (lastChange < firstChange) return;
       mesh.geometry.instanceCount = count;
+      const {array} = buffer;
+      let area = 0, stroke = false;
+      for (let offset = 0; offset < count * stride; offset += stride) {
+        if (array[offset + 6] < 0) stroke = true;
+        else area += Math.abs(array[offset + 2]) * Math.max(Math.abs(array[offset + 3]), Math.abs(array[offset + 16]));
+      }
+      mesh.userData.batchArea = area;
+      mesh.userData.emptyBatch = area === 0 && !stroke;
       buffer.clearUpdateRanges();
       buffer.addUpdateRange(firstChange * stride, (lastChange - firstChange + 1) * stride);
       buffer.needsUpdate = true;

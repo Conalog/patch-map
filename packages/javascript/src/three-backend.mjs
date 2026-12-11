@@ -6,6 +6,7 @@ import {
   sRGBTransferOETF, step, texture, uniform, uv, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import {minimumGpuHeightDuration} from './height-motion.mjs';
+import {drawWithDepth} from './depth-occlusion.mjs';
 
 const orderedLayer = {
   side: DoubleSide, transparent: true, depthTest: false, depthWrite: false,
@@ -57,13 +58,13 @@ export async function openBackend(requested, capture, pixelRatio, onRuntimeFailu
   if (requested === 'webgpu' && !navigator.gpu) throw new Error('WEBGPU_UNAVAILABLE');
   let context;
   if (useWebGL) {
-    context = canvas.getContext('webgl2', {alpha: false, depth: false, antialias: true, preserveDrawingBuffer: capture});
+    context = canvas.getContext('webgl2', {alpha: false, depth: true, antialias: true, preserveDrawingBuffer: capture});
     if (!context) throw new Error('WEBGL2_UNAVAILABLE');
   }
   let renderer;
   try {
     renderer = new WebGPURenderer({
-      canvas, alpha: false, depth: false, antialias: true, forceWebGL: useWebGL, context,
+      canvas, alpha: false, depth: true, antialias: true, forceWebGL: useWebGL, context,
       outputBufferType: UnsignedByteType,
     });
   } catch (error) {
@@ -127,9 +128,9 @@ export async function openBackend(requested, capture, pixelRatio, onRuntimeFailu
   }
 }
 
-export function drawBackend(renderer, scene, camera) {
+export function drawBackend(renderer, scene, camera, view) {
   try {
-    renderer.render(scene, camera);
+    if (!view || !drawWithDepth(renderer, scene, camera, view)) renderer.render(scene, camera);
     return renderer.info.render.drawCalls;
   } finally {
     // Three 0.187 starts an internal loop during render. The viewer owns scheduling.

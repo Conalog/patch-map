@@ -136,7 +136,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     ariaLabel, selectionOutlineColor = transformOptions ? '#1099ff' : '#ef6c00',
     pixelRatio = Math.min(devicePixelRatio, 2), backend = 'auto',
   } = options;
-  const {capture = false, onFrame, initialCamera, imageAtlas: useImageAtlas = true} = diagnostics ?? {};
+  const {capture = false, onFrame, initialCamera, imageAtlas: useImageAtlas = true, depthOcclusion = true} = diagnostics ?? {};
   if ((ariaLabel !== undefined && typeof ariaLabel !== 'string') || !container?.appendChild ||
       !Number.isFinite(pixelRatio) || pixelRatio <= 0 || !['auto', 'webgpu', 'webgl2'].includes(backend)) {
     throw new Error('INVALID_VIEWER_OPTIONS');
@@ -1443,7 +1443,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       }
       unusedImages.clear();
       const drawStart = onFrame ? performance.now() : 0;
-      const draws = drawBackend(renderer, batches.scene, camera);
+      const draws = drawBackend(renderer, batches.scene, camera, depthOcclusion ? pendingView : null);
       if (stats.disposed) return;
       if (captured) {
         const canvas = renderer.domElement;

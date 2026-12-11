@@ -16,6 +16,7 @@ import {verifyElementMembership, verifyElementOrder} from './element-membership-
 import {verifyLineStrokes} from './line-stroke-browser.mjs';
 import {verifyOrderedLabels} from './ordered-labels.mjs';
 import {verifyRepeatedLabels} from './repeated-labels-browser.mjs';
+import {verifyDepthOcclusion} from './depth-occlusion-browser.mjs';
 import {verifyGlyphLabels} from './glyph-labels.mjs';
 import {verifyGlyphResources} from './glyph-resources.mjs';
 import {verifyAutoTextFrames, verifyTextLayout} from './text-layout-browser.mjs';
@@ -878,6 +879,7 @@ try{
  await fs.writeFile(path.join(artifactDir,'line-joins.png'), Buffer.from(lineStrokeImage.split(',')[1], 'base64'));
  const orderedLabels = await verifyOrderedLabels(page);
  const repeatedLabels = await verifyRepeatedLabels(page);
+ const depthOcclusion = await verifyDepthOcclusion(page);
  const glyphResources = await verifyGlyphResources(page);
  const glyphLabels = await verifyGlyphLabels(page);
  const textLayout = await verifyTextLayout(page);
@@ -895,5 +897,5 @@ try{
  const kuchinashi=process.env.PATCHMAP_TEST_SCENE
    ? await verifyConvertedSample(page,new URL(process.env.PATCHMAP_TEST_SCENE,baseURL).href) : undefined;
  assert.deepEqual(errors,[]);
- const result={convertedVariants,convertedStructureObjects,viewerInterface,publication,lifecycle,failures,queue,bulkQueue,ownership,backendLifetime,reentry,offscreen,orderedImages,elementMembership,elementOrder,svgDensity,runtimeStyles,elementOpacity,lineStrokes,orderedLabels,repeatedLabels,glyphLabels,glyphResources,textLayout,autoTextFrames,schemaGeometry,schemaHit,schemaImages,camera,selectionGestures,viewHighlight,kuchinashi,browser:browser.version(),initial,afterInteraction:state,pixel,colorPixel,disposed:true,pageErrors:errors,scope:'Small viewer correctness and optional actual-map sample', actual, mode};await fs.writeFile(path.join(artifactDir,'browser-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({pass:true,browser:result.browser,pixel,colorPixel,frames:state.stats.frames}));
+ const result={convertedVariants,convertedStructureObjects,viewerInterface,publication,lifecycle,failures,queue,bulkQueue,ownership,backendLifetime,reentry,offscreen,orderedImages,elementMembership,elementOrder,svgDensity,runtimeStyles,elementOpacity,lineStrokes,orderedLabels,repeatedLabels,depthOcclusion,glyphLabels,glyphResources,textLayout,autoTextFrames,schemaGeometry,schemaHit,schemaImages,camera,selectionGestures,viewHighlight,kuchinashi,browser:browser.version(),initial,afterInteraction:state,pixel,colorPixel,disposed:true,pageErrors:errors,scope:'Small viewer correctness and optional actual-map sample', actual, mode};await fs.writeFile(path.join(artifactDir,'browser-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({pass:true,browser:result.browser,pixel,colorPixel,frames:state.stats.frames}));
 }finally{await browser.close();}
