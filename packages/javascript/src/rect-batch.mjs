@@ -9,6 +9,17 @@ const retirementBudgetMs = 2;
 // The base label plus both palettes fit within 16 fragment texture bindings.
 const imagePaletteLimit = 3;
 const rasterPaletteLimit = 12;
+
+function sameRasterLabel(first, second) {
+  const a = first.source, b = second.source;
+  const from = a.parent, to = b.parent;
+  return first.map === second.map && first.dimsWithBackground === second.dimsWithBackground &&
+    a.material.opacity === b.material.opacity && a.material.color.equals(b.material.color) &&
+    a.position.x === b.position.x && a.position.y === b.position.y &&
+    a.scale.x === b.scale.x && a.scale.y === b.scale.y && a.rotation.z === b.rotation.z &&
+    from.position.x === to.position.x && from.position.y === to.position.y && from.rotation.z === to.rotation.z;
+}
+
 function place(source, frame, region) {
   const group = source.parent;
   const angle = group.rotation.z;
@@ -73,7 +84,7 @@ function makeRun(plane, material) {
     values[bounds + 3] = visible ? frame.height * (glyph?.height ?? 1) + borderExpansion : 0;
     values[shape] = frame.sine;
     values[shape + 1] = frame.cosine;
-    values[shape + 2] = uniforms?.radius ? uniforms.radius + borderOutset : 0;
+    values[shape + 2] = uniforms?.radius ? uniforms.radius + borderOutset : Number(entry.rasterRepeat);
     values[shape + 3] = uniforms?.selectionStrokeCssPx ?? (entry.imageSlot === undefined ? -1 : -2 - entry.imageSlot);
     values[color] = fill.r * (label?.color.r ?? 1);
     values[color + 1] = fill.g * (label?.color.g ?? 1);
@@ -238,6 +249,7 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
     for (const entry of block.entries) {
       entry.block = block;
       entry.run = null;
+      entry.rasterRepeat = false;
       block.reservedGlyphs += entry.reserved;
       if (entry.kind === 'stroke') block.hasStroke = true;
       if (entry.kind === 'text' && entry.map) {
@@ -283,7 +295,8 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
       blocks.push(block);
     }
     if (kind === 'stroke') block.hasStroke = true;
-    const entry = {source, kind, block, dimsWithBackground, map: null, reserved: 0, glyphCount: 0, active: false, alias: null, run: null};
+    const entry = {source, kind, block, dimsWithBackground, map: null, reserved: 0, glyphCount: 0,
+      rasterRepeat: false, active: false, alias: null, run: null};
     if (anchor) block.entries.splice(block.entries.indexOf(anchor), 0, entry);
     else block.entries.push(entry);
     entries.set(source, entry);
@@ -714,6 +727,26 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
     }
   }
 
+  // Hidden rects, including the editor's GPU outline slots, do not break a
+  // run of matching draws. Keep every slot for incremental edits.
+  function markRasterRepeats(block, mainRaster) {
+    let head;
+    let hasRepeats = false;
+    for (const entry of block.entries) {
+      if (entry.kind === 'rect' && !entry.source.visible) continue;
+      const eligible = entry.kind === 'text' && !entry.glyphCount && entry.map &&
+        (entry.map === mainRaster || block.rasterPalette.includes(entry.map));
+      const repeat = Boolean(eligible && head && sameRasterLabel(head, entry));
+      if (entry.rasterRepeat !== repeat) {
+        entry.rasterRepeat = repeat;
+        block.changed.add(entry);
+      }
+      if (repeat) hasRepeats = true;
+      else head = eligible ? entry : undefined;
+    }
+    block.hasRasterRepeats = hasRepeats;
+  }
+
   function disposeRun(run) {
     run.mesh.geometry.dispose();
     run.mesh.dispose();
@@ -845,6 +878,9 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
     for (const block of pendingBlocks) {
       if (block.checkImages) updateImagePalette(block);
       if (block.checkMaps) updateLabelMaterial(block);
+      const map = block.mixed?.label.value;
+      const raster = map?.userData.rasterLabel ? map : null;
+      if (raster || block.rasterPalette.length || block.hasRasterRepeats) markRasterRepeats(block, raster);
       if (block.rebuild) {
         rebuild(block);
       } else {

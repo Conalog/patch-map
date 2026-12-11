@@ -110,6 +110,7 @@ function drawLabel(color, width, height, positioned, frameWidth, frameHeight, we
     canvas.height / spanY * (height / frameHeight) * scale);
   for (const line of positioned.lines) context.fillText(line.text, (line.x - originX) / scale, (line.y - originY) / scale);
   const texture = new THREE.CanvasTexture(canvas);
+  texture.userData.rasterLabel = true;
   if (spanX !== width || spanY !== height) {
     texture.userData.labelRegion = {x: (left + spanX / 2) / width, y: (top + spanY / 2) / height,
       width: spanX / width, height: spanY / height};

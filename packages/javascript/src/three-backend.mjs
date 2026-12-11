@@ -213,6 +213,7 @@ export function rectangleLayer(labelMap = null, {
   material.colorNode = label
     ? mix(vec4(sRGBTransferOETF(label.rgb.mul(fill.rgb)), label.a.mul(alpha)), rectangle, step(0, shapeStyle.y))
     : rectangle;
+  let sampledRasterAlpha = labelMap?.userData.rasterLabel ? label.a : undefined;
   const images = imageMaps.map((map, index) => {
     const image = texture(map, labelUV);
     let sample = image;
@@ -232,9 +233,18 @@ export function rectangleLayer(labelMap = null, {
     // Arithmetic selection keeps implicit texture derivatives out of divergent
     // control flow. Only ready maps enter this palette; the plain shader above
     // has no image sampling when this block has no repeated image assets.
-    material.colorNode = mix(material.colorNode, color, float(shapeStyle.y.equal(-2 - index)));
+    const usesSlot = float(shapeStyle.y.equal(-2 - index));
+    material.colorNode = mix(material.colorNode, color, usesSlot);
+    if (map.userData.rasterLabel) sampledRasterAlpha = mix(sampledRasterAlpha ?? 0, sample.a, usesSlot);
     return image;
   });
+  if (sampledRasterAlpha) {
+    const repeated = shapeStyle.y.lessThan(0).and(shapeStyle.x.greaterThan(0));
+    const opacity = sampledRasterAlpha.mul(alpha).toVar();
+    // One opaque sample already replaces the destination. Empty samples never
+    // change it. Blend fractional coverage exactly as in an ordinary draw.
+    material.maskNode = repeated.not().or(opacity.greaterThan(0).and(opacity.lessThan(1)));
+  }
   return {material, time, zoom, dimMultiplier, label, images, strokeQuads};
 }
 
