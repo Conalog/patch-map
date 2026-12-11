@@ -8,7 +8,7 @@ import {createEditorSession} from './editor.mjs';
 import {boundsInFrame, frameCorners} from './editor-transform.mjs';
 import {createEditorTransformControls} from './editor-transform-controls.mjs';
 import {transformPoint} from './structure.mjs';
-import {frameAnchors, gridBackgroundBorderOutset, layout, needsReadableHalfTurn, projectElement} from './element-geometry.mjs';
+import {autoFrameAxis, frameAnchors, gridBackgroundBorderOutset, layout, needsReadableHalfTurn, projectElement} from './element-geometry.mjs';
 import {createOrderedBatches, meshBounds} from './rect-batch.mjs';
 import {createGlyphAtlas} from './glyph-atlas.mjs';
 import {createImageAtlas} from './image-atlas.mjs';
@@ -257,23 +257,31 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   function visibleObjectFrame(node) {
     if (!node?.visible) return null;
     let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-    for (const {definition, mesh, text} of node.elements) {
+    for (const {definition, mesh, text, autoFrame, autoLabel} of node.elements) {
       if (definition.kind === 'text' ? definition.visible === false || !text : !mesh.visible) continue;
       const halfWidth = Math.abs(mesh.scale.x) / 2, halfHeight = Math.abs(mesh.scale.y) / 2;
       if (!halfWidth || !halfHeight) continue;
-      left = Math.min(left, mesh.position.x - halfWidth);
-      top = Math.min(top, mesh.position.y - halfHeight);
-      right = Math.max(right, mesh.position.x + halfWidth);
-      bottom = Math.max(bottom, mesh.position.y + halfHeight);
+      let {x, y} = mesh.position;
+      if (node.hitByAppearance && node.elements.length === 1 && autoFrame && autoLabel) {
+        const {inkLeft, inkTop, inkWidth, inkHeight} = autoLabel.positioned;
+        const facing = definition.orientation === 'readable' && readableTextTurn(node.group.rotation.z, pendingView) ? -1 : 1;
+        // Retain the line box size for picking, with equal room around the visible text.
+        if (inkWidth > 0 && autoFrameAxis(definition.frame?.width, node.placement.width))
+          x += facing * (inkLeft + inkWidth / 2 - halfWidth);
+        if (inkHeight > 0 && autoFrameAxis(definition.frame?.height, node.placement.height))
+          y += facing * (inkTop + inkHeight / 2 - halfHeight);
+      }
+      left = Math.min(left, x - halfWidth);
+      top = Math.min(top, y - halfHeight);
+      right = Math.max(right, x + halfWidth);
+      bottom = Math.max(bottom, y + halfHeight);
     }
     if (left === Infinity) return null;
     return {...transformPoint(node.placement, left, top), width: right - left, height: bottom - top,
       angle: node.placement.angle ?? 0};
   }
 
-  function transformTarget(id) {
-    const row = core.structure.get(id);
-    const node = nodes.get(id);
+  function transformFrame(row, node, cells) {
     if (row?.kind === 'connection' && row.attributes?.display === 'string') {
       const vertices = node?.stroke?.userData.strokeQuads;
       if (!node?.group.visible || !vertices?.length) return null;
@@ -285,16 +293,20 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
         right = Math.max(right, x);
         bottom = Math.max(bottom, y);
       }
-      return {id, kind: row.kind, frame: {x: left, y: top, angle: 0, width: right - left, height: bottom - top},
-        move: false, resize: false, rotate: false};
+      return {x: left, y: top, angle: 0, width: right - left, height: bottom - top};
     }
     if (!row?.placement || !['object', 'grid', 'cell'].includes(row.kind)) return null;
-    const cells = gridNodes.get(id);
-    const frame = cells ? boundsInFrame(cells.flatMap(cell => {
+    return cells ? boundsInFrame(cells.flatMap(cell => {
       const frame = visibleObjectFrame(cell);
       return frame ? frameCorners(frame) : [];
     }), row.placement) : node?.hitByAppearance ? node.hitFrame : visibleObjectFrame(node);
+  }
+
+  function transformTarget(id) {
+    const row = core.structure.get(id), node = nodes.get(id), cells = gridNodes.get(id);
+    const frame = transformFrame(row, node, cells);
     if (!frame) return null;
+    if (row.kind === 'connection') return {id, kind: row.kind, frame, move: false, resize: false, rotate: false};
     const display = row.attributes?.display;
     const elements = node?.elements;
     const defaultResize = display === 'rect' || display === 'image' ||
@@ -306,6 +318,13 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       move: eligible && row.kind !== 'cell',
       resize: eligible && row.kind === 'object' && (transformOptions.canResize?.(row) ?? defaultResize),
       rotate: eligible && row.kind !== 'cell' && (transformOptions.canRotate?.(row) ?? true)};
+  }
+
+  function getTransformBounds(id) {
+    const frame = transformFrame(core.structure.get(id), nodes.get(id), gridNodes.get(id));
+    if (!frame) return undefined;
+    const {x, y, width, height} = frame.angle ? boundsInFrame(frameCorners(frame), {x: 0, y: 0}) : frame;
+    return {x, y, width, height};
   }
 
   function isNodeSelected(node) {
@@ -1302,11 +1321,15 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
             element.glyphScaleOK !== glyphScaleOK(element, zoom))) {
           markElement(node, element.index);
           if (inView && targetDirty.has(node.id)) visibilityDirty.add(node.id);
-        } else if (turned && element.mesh.visible && element.definition.orientation === 'readable') {
+        } else if (turned && element.definition.orientation === 'readable') {
           const turn = readableTextTurn(node.group.rotation.z, pendingView);
-          if (turn !== element.mesh.rotation.z) {
+          if (turn !== element.mesh.rotation.z && (element.mesh.visible || (node.hitByAppearance && element.autoFrame))) {
             element.mesh.rotation.z = turn;
-            batches.invalidate(element.mesh);
+            if (element.mesh.visible) batches.invalidate(element.mesh);
+            if (node.hitByAppearance && element.autoFrame) {
+              refreshHitFrame(node);
+              if (selection.has(node.selectionId) || boxSelection?.has(node.selectionId)) transformControls.invalidate();
+            }
           }
         }
       }
@@ -1714,6 +1737,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       export: editor.export,
       onChange: editor.onChange,
       ...(transformControls && {transformControls: Object.freeze({
+        getBounds: getTransformBounds,
         setEnabled: transformControls.setEnabled,
         setBoundsMode: transformControls.setBoundsMode,
       })}),

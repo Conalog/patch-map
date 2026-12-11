@@ -344,6 +344,29 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
     await page.evaluate(() => editor.transformControls.setEnabled(false));
     await frame();
     assert.equal(await handle('rotate-top-left').isVisible(), false);
+
+    const {measured, outlineBounds, fixed, missing} = await page.evaluate(async () => {
+      const map = editor.export();
+      map.structure.push({kind: 'object', id: 'auto-caption', attributes: {display: 'text'}, placement: {x: 100, y: 100}});
+      map.appearance.layoutView.scene.push({ref: 'auto-caption', elements: [{id: 'text', kind: 'text',
+        text: '123', align: 'left-top', font: {size: 32}, orientation: 'readable'}]});
+      editor.replace(map);
+      editor.camera.setState({center: [180, 125], zoom: 1, rotation: 0}, {animate: false});
+      editor.selection.set(['auto-caption']);
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const {x, y, width, height} = document.querySelector('[data-patchmap-transform-controls] path').getBBox();
+      return {measured: editor.transformControls.getBounds('auto-caption'), outlineBounds: {x, y, width, height},
+        fixed: editor.transformControls.getBounds('caption'), missing: editor.transformControls.getBounds('missing')};
+    });
+    assert.equal(measured.height, 40, 'the auto text retains its line-box height');
+    assert.ok(measured.y < 100 && measured.y > 90, 'the auto outline centers around the top-aligned visible digits');
+    for (const key of ['x', 'y', 'width', 'height']) assert.ok(Math.abs(measured[key] - outlineBounds[key]) < 1e-4);
+    assert.deepEqual(fixed, {x: 205, y: 45, width: 20, height: 14});
+    assert.equal(missing, undefined);
+    await page.evaluate(() => editor.camera.setState({center: [180, 125], zoom: 1, rotation: 180}, {animate: false}));
+    await frame();
+    const turned = await page.evaluate(() => editor.transformControls.getBounds('auto-caption'));
+    assert.ok(Math.abs(turned.y + measured.y - 200) < 1e-6, 'the outline follows the visible ink through a readable half-turn');
     await page.evaluate(() => editor.dispose());
     assert.equal(await overlay.count(), 0);
     assert.equal(await page.locator('canvas').count(), 0);

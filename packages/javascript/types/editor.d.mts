@@ -49,6 +49,8 @@ export interface Editor extends Pick<Viewer, 'structure' | 'camera' | 'selection
   };
   /** Available when the editor is created with transformControls enabled. */
   readonly transformControls?: {
+    /** Return the world-axis envelope of an object's displayed selection outline. */
+    getBounds(id: string): (Point & Bounds) | undefined;
     setEnabled(enabled: boolean): void;
     /** Draw only individual selection outlines in element-only mode. */
     setBoundsMode(mode: 'all' | 'elementOnly'): void;

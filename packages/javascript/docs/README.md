@@ -104,6 +104,10 @@ original positions, so applying the same displacement preserves spacing.
 
 A single selected object uses its oriented visible bounds. A selected string
 uses the axis-aligned bounds of its visible stroke and has no transform handles.
+A standalone text outline centers on the visible text along automatic axes
+and keeps the text frame size. Read the world-axis envelope of an individual
+outline with `editor.transformControls.getBounds(id)`. It returns `undefined`
+when that object has no displayed outline geometry.
 A group uses the axis-aligned envelope of its members. With `moveObjects` enabled, a pan or Shift
 box drag starting inside the frame moves the selected objects together. If a
 member cannot move, dragging the frame preserves the selection and its positions.
