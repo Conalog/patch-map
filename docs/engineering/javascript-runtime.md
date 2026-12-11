@@ -11,6 +11,7 @@
 - `editor.export()`는 편집 세션의 확정본을 반환한다. 압축을 요청하면 `src/snapshot.mjs`가 확정본의 표현을 재인코딩하고 검증한다. 렌더러가 실패해도 마지막 확정본은 내보낼 수 있다.
 - 선택 변형 도구는 발행된 프레임의 표시 기하와 카메라를 사용한다. `editor-transform.mjs`가 크기·회전 연산을 계산하고, `editor-transform-controls.mjs`가 포인터 수명과 화면 경계를 관리한다. 미리보기와 확정은 기존 편집 세션의 기하 및 이력 경로를 사용한다.
 - 렌더러는 표현 전체를 다시 해석하는 대신 변경 ID와 영향을 모아 필요한 자료를 갱신한다. 요소 속성 변경은 해당 요소, 배치·크기 변경은 영향을 받는 선택 영역과 결선까지 표시 갱신 대상으로 잡는다. 카메라 이동은 화면 기하·가시 범위·텍스트 LOD에 반영한다.
+- 배치도 줌 규칙은 마운트의 표시 정책이며 문서나 편집 이력에 들어가지 않는다. `src/zoom-rules.mjs`는 구간과 대상으로 규칙을 해석한다. 렌더러는 구간이나 목록이 바뀔 때 영향받는 표시를 갱신한다. 코어는 작성값과 같은 명시적 스타일 쓰기도 수락 시 기록해 규칙보다 우선할 수 있게 한다.
 
 ## 프레임 발행과 선택
 
@@ -35,6 +36,7 @@
 | 작성 문서 편집 | `src/editor.mjs` | `tests/editor.test.mjs`, `npm run test:storage-browser`, `npm run test:package` |
 | 편집 선택 경계와 변형 | `src/editor-transform.mjs`, `src/editor-transform-controls.mjs` | `tests/editor-transform.test.mjs`, `npm run test:storage-browser` |
 | 카메라와 화면 맞춤 | `src/viewport.mjs`, `src/camera-geometry.mjs`, `src/view-bounds.mjs` | `tests/viewport.test.mjs`, `tests/camera-browser.mjs` |
+| 줌 표시 규칙 | `src/zoom-rules.mjs`, `src/core.mjs`, `src/three-viewer.mjs` | `tests/zoom-rules.test.mjs`, `tests/zoom-rules-browser.mjs` (WebGL2·WebGPU) |
 | 포인터, 선택, 강조 | `src/selection-*.mjs`, `src/pointer-observation.mjs`, `src/view-highlight.mjs` | `tests/selection-browser.mjs`, `tests/view-highlight-browser.mjs` |
 | 프레임, 배칭, 이미지·글리프, 백엔드 수명 | `src/three-viewer.mjs`, `src/rect-batch.mjs`, `src/glyph-atlas.mjs`, `src/image-atlas.mjs`, `src/three-backend.mjs` | `npm run test:browser`, `tests/frame-reentry.mjs`, `tests/ordered-images.mjs` |
 | 선과 결선의 모서리 | `src/line-stroke.mjs`, `src/rect-batch.mjs` | `tests/line-stroke.test.mjs`, `npm run test:browser` |

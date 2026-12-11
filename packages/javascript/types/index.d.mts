@@ -12,10 +12,23 @@ export type {
 export type Backend = 'auto' | 'webgl2' | 'webgpu';
 export type View = 'layoutView' | 'treeView';
 
+type ZoomTarget<K extends string> = {kind: K; objectId?: string; elementId?: string};
+type ZoomRange = {minZoom?: number; maxZoom?: number};
+type ZoomCommon = {visible?: boolean; alpha?: number};
+/** Runtime layout presentation policy. Lower zoom bounds are inclusive and upper bounds exclusive. */
+export type ZoomRule = ZoomRange & (
+  | {target: ZoomTarget<'text'>; set: ZoomCommon & {fill?: string}}
+  | {target: ZoomTarget<'image'>; set: ZoomCommon & {tint?: string | number}}
+  | {target: ZoomTarget<'rect'>; set: ZoomCommon & {fill?: string; border?: {color: string}}}
+  | {target: {kind: 'line'; objectId?: string}; set: ZoomCommon & {color?: string}}
+);
+
 export interface ViewerOptions extends PatchMapData {
   /** Overrides the defaults of declared tokens for this viewer. */
   palette?: ColorPalette;
   view?: View;
+  /** Layout-only zoom presentation rules; an explicit list replaces the legacy text cutoff. */
+  zoomRules?: readonly ZoomRule[];
   camera?: CameraOptions & {initial?: CameraPose};
   interaction?: InteractionOptions;
   backend?: Backend;
@@ -34,6 +47,8 @@ export interface Viewer {
   readonly interaction: ViewerInteraction;
   readonly highlight: ViewerHighlight;
   readonly ready: Promise<void>;
+  /** Replace this layout view’s entire zoom policy. */
+  setZoomRules(rules: readonly ZoomRule[]): void;
   on<E extends keyof ViewerEvents>(type: E, listener: (event: ViewerEvents[E]) => void): () => void;
   dispose(): void;
 }

@@ -42,7 +42,7 @@ export interface ExportOptions {
   compactAppearance?: boolean;
 }
 
-export interface Editor extends Pick<Viewer, 'structure' | 'camera' | 'selection' | 'interaction' | 'highlight' | 'on' | 'ready' | 'dispose'> {
+export interface Editor extends Pick<Viewer, 'structure' | 'camera' | 'selection' | 'interaction' | 'highlight' | 'setZoomRules' | 'on' | 'ready' | 'dispose'> {
   readonly interaction: ViewerInteraction & {
     /** Resolve a selection frame or eligible canvas object at viewport-relative CSS coordinates. */
     getTargetAt(position: {clientX: number; clientY: number}): string | null;

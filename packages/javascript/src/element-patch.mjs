@@ -1,6 +1,8 @@
 import {expandInset} from './frame-inset.mjs';
 import {resolveColorToken} from './color-palette.mjs';
 
+export const liveStyleFields = Object.freeze({alpha: 1, fill: 2, tint: 4, borderColor: 8, color: 16});
+
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const common = ['id', 'frame', 'visible', 'orientation', 'extendHitArea', 'alpha'];
 const frame = ['x', 'y', 'width', 'height', 'inset', 'anchor'];

@@ -11,6 +11,7 @@ import {verifyFrameReentry} from './frame-reentry.mjs';
 import {verifyOffscreenRetention} from './offscreen.mjs';
 import {verifyOrderedImages, verifySvgDensity} from './ordered-images.mjs';
 import {verifyRuntimeStyles} from './runtime-styles-browser.mjs';
+import {verifyZoomRules} from './zoom-rules-browser.mjs';
 import {verifyElementOpacity} from './element-opacity-browser.mjs';
 import {verifyElementMembership, verifyElementOrder} from './element-membership-browser.mjs';
 import {verifyLineStrokes} from './line-stroke-browser.mjs';
@@ -874,6 +875,7 @@ try{
  assert.ok(elementOrder.every(result => result.backend === actual));
  const svgDensity = await verifySvgDensity(page);
  const runtimeStyles = await verifyRuntimeStyles(page);
+ await verifyZoomRules(page);
  const elementOpacity = await verifyElementOpacity(page);
  const {image: lineStrokeImage, ...lineStrokes} = await verifyLineStrokes(page);
  await fs.writeFile(path.join(artifactDir,'line-joins.png'), Buffer.from(lineStrokeImage.split(',')[1], 'base64'));

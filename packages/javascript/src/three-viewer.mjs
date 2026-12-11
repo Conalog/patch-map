@@ -24,6 +24,8 @@ import {createViewHighlight} from './view-highlight.mjs';
 import {appendLineStroke, connectionStrokePaths} from './line-stroke.mjs';
 import {normalizeStoredLine} from './stored-appearance.mjs';
 import {canInterpolateHeightOnGpu, gpuHeightProgress, heightAnimationMs, heightProgress} from './height-motion.mjs';
+import {liveStyleFields} from './element-patch.mjs';
+import {compileZoomRules, resolveZoomStyle} from './zoom-rules.mjs';
 
 const layer = {side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false};
 const baseLabelTexels = 256;
@@ -163,6 +165,13 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     ...options.interaction,
   } : options.interaction);
   const viewName = editor ? 'layoutView' : options.view ?? 'layoutView';
+  function readZoomPolicy(rules) {
+    if (viewName !== 'layoutView') throw new Error('ZOOM_RULES_LAYOUT_REQUIRED');
+    return compileZoomRules(rules);
+  }
+  let zoomPolicy = options.zoomRules === undefined ? undefined : readZoomPolicy(options.zoomRules);
+  let zoomBand;
+  let zoomGestureChanges;
   let core = createDocumentCore({
     structure, appearance,
     ...(metadata === undefined ? {} : {metadata}),
@@ -258,7 +267,8 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   function visibleObjectFrame(node) {
     if (!node?.visible) return null;
     let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-    for (const {definition, mesh, text, autoFrame, autoLabel} of node.elements) {
+    for (const {definition, mesh, text, autoFrame, autoLabel, zoomStyle} of node.elements) {
+      if (zoomStyle?.visible === false) continue;
       if (definition.kind === 'text' ? definition.visible === false || !text : !mesh.visible) continue;
       const halfWidth = Math.abs(mesh.scale.x) / 2, halfHeight = Math.abs(mesh.scale.y) / 2;
       if (!halfWidth || !halfHeight) continue;
@@ -282,6 +292,13 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       angle: node.placement.angle ?? 0};
   }
 
+  function objectTransformFrame(node) {
+    const frame = visibleObjectFrame(node);
+    if (frame || !node?.visible || !node.placement.width || !node.placement.height) return frame;
+    // A placed object's structural hit remains usable when its decoration is hidden.
+    return node.elements.some(element => element.zoomStyle?.visible === false) ? node.placement : null;
+  }
+
   function transformFrame(row, node, cells) {
     if (row?.kind === 'connection' && row.attributes?.display === 'string') {
       const vertices = node?.stroke?.userData.strokeQuads;
@@ -298,9 +315,9 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     }
     if (!row?.placement || !['object', 'grid', 'cell'].includes(row.kind)) return null;
     return cells ? boundsInFrame(cells.flatMap(cell => {
-      const frame = visibleObjectFrame(cell);
+      const frame = objectTransformFrame(cell);
       return frame ? frameCorners(frame) : [];
-    }), row.placement) : node?.hitByAppearance ? node.hitFrame : visibleObjectFrame(node);
+    }), row.placement) : node?.hitByAppearance ? node.hitFrame : objectTransformFrame(node);
   }
 
   function transformTarget(id) {
@@ -403,6 +420,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     }
     let positions = origins;
     return {
+      targets: ids,
       preview(dx, dy, modifiers) {
         const delta = options.resolveMoveDelta?.({x: dx, y: dy, modifiers});
         if (delta !== undefined) {
@@ -548,6 +566,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     viewport.dispose(error ? 'failed' : 'cancelled');
     stats.disposed = true;
     published = undefined;
+    zoomPolicy = zoomBand = zoomGestureChanges = undefined;
     transformControls?.dispose();
     pointer.dispose();
     selection.dispose();
@@ -675,6 +694,10 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       textPolicy: kind === 'text' ? resolveTextPolicy(definition) : null,
       alignY: frameAnchors[definition.frame?.anchor ?? 'center'][1],
       text: undefined, textColor: undefined};
+    if (zoomBand) {
+      element.zoomStyle = resolveZoomStyle(zoomBand, kind, node.id, definition.id);
+      if (element.zoomStyle) element.zoomLive = core.styleOverrides(node.id, definition.id);
+    }
     if (image?.named === false) element.initialImage = image;
     if (kind === 'text') {
       element.owner = node;
@@ -787,6 +810,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
         const links = relation?.links;
         const points = entry.style.points;
         const node = {...entry, group, lineGeometryDirty: true, lineColor: undefined};
+        if (zoomBand) node.zoomStyle = resolveZoomStyle(zoomBand, 'line', node.id);
         if (editor && relation) {
           node.pickFootprints = [];
           selectableConnections.push(node);
@@ -820,6 +844,78 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     node.dirtyElements.add(index);
   }
 
+  function updateElementZoom(node, element, index) {
+    const {definition, zoomStyle: previous} = element;
+    const next = resolveZoomStyle(zoomBand, definition.kind, node.id, definition.id);
+    if (next === previous) return;
+    element.zoomStyle = next;
+    if (next) element.zoomLive = core.styleOverrides(node.id, definition.id);
+    const visibilityChanged = (previous?.visible === false) !== (next?.visible === false);
+    if (visibilityChanged) {
+      zoomGestureChanges?.add(node.gridId ?? node.id);
+      zoomGestureChanges?.add(node.id);
+    }
+    if (!node.visible) return;
+    // The camera already visits labels once for visibility. Appearance-only targets
+    // still need to publish their bounds even when the label is outside the viewport.
+    if (definition.kind === 'text' && !node.hitByAppearance && viewDirty &&
+        previous?.fill === next?.fill && previous?.alpha === next?.alpha) return;
+    markElement(node, index);
+    // A newly exposed element must use the latest accepted values in this frame.
+    if (targetDirty.has(node.id)) visibilityDirty.add(node.id);
+  }
+
+  function updateLineZoom(node) {
+    const style = resolveZoomStyle(zoomBand, 'line', node.id);
+    if (style === node.zoomStyle) return;
+    node.zoomStyle = style;
+    dirty.add(node.id);
+  }
+
+  function updateZoomBand() {
+    const next = zoomPolicy.at(pendingView.zoom);
+    if (next === zoomBand) return;
+    if (editor && (pointer.pressed || transformControls?.active)) zoomGestureChanges = new Set();
+    const previous = zoomBand;
+    zoomBand = next;
+    const owners = new Set();
+    const broad = new Map();
+    function record({target: {kind, objectId, elementId}}) {
+      if (objectId !== undefined) owners.add(objectId);
+      else {
+        let keys = broad.get(kind);
+        if (!keys) broad.set(kind, keys = new Set());
+        keys.add(elementId);
+      }
+    }
+    for (const rule of next.rules) if (!previous?.rules.has(rule)) record(rule);
+    if (previous) for (const rule of previous.rules) if (!next.rules.has(rule)) record(rule);
+    for (const id of owners) {
+      const node = nodes.get(id);
+      if (node?.type === 'object') {
+        for (const [index, element] of node.elements.entries()) updateElementZoom(node, element, index);
+      } else if (node) updateLineZoom(node);
+    }
+    const text = broad.get('text');
+    if (text) for (const element of labels) {
+      if (!owners.has(element.owner.id) && (text.has(undefined) || text.has(element.definition.id))) {
+        updateElementZoom(element.owner, element, element.index);
+      }
+    }
+    if (broad.has('rect') || broad.has('image')) for (const node of pickOrder) {
+      if (owners.has(node.id)) continue;
+      for (let index = 0; index < node.elements.length; index++) {
+        const element = node.elements[index];
+        if (element.definition.kind === 'text') continue;
+        const keys = broad.get(element.definition.kind);
+        if (keys && (keys.has(undefined) || keys.has(element.definition.id))) updateElementZoom(node, element, index);
+      }
+    }
+    if (broad.has('line')) for (const node of nodes.values()) {
+      if (node.type !== 'object' && !owners.has(node.id)) updateLineZoom(node);
+    }
+  }
+
   function acceptTarget(node, now, visible, keys, revision, immediate, gpuTiming) {
     const next = readElementValues(core, node.id);
     for (const key of keys) {
@@ -840,7 +936,12 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
             gpu: gpuTiming && from >= 0 && from <= 1 && height >= 0 && height <= 1});
         } else node.tweens.delete(key);
       }
-      markElements(node, key);
+      const index = node.elementIndex.get(key);
+      if (index !== undefined) {
+        const element = node.elements[index];
+        if (element.zoomStyle) element.zoomLive = core.styleOverrides(node.id, key);
+        markElement(node, index);
+      }
     }
     if (!visible || !node.visible) {
       node.tweens.clear();
@@ -898,6 +999,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   }
 
   function nextLabelInView(node, element) {
+    if (element.zoomStyle?.visible === false) return false;
     // If the submitted geometry would enter the viewport, also apply a queued
     // shrink or deletion now so the former label cannot flash for one frame.
     const submittedInView = labelInView(element.labelBounds);
@@ -1071,26 +1173,32 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
             definition.wrap !== previous.wrap))) picker.invalidate(node);
     }
     const isText = definition.kind === 'text';
-    mesh.material.opacity = definition.alpha ?? 1;
+    const zoom = element.zoomStyle;
+    const live = zoom && element.zoomLive;
+    const visible = definition.visible !== false && zoom?.visible !== false;
+    const fill = (live & liveStyleFields.fill ? undefined : zoom?.fill) ?? definition.fill;
+    const alpha = (live & liveStyleFields.alpha ? undefined : zoom?.alpha) ?? definition.alpha;
+    mesh.material.opacity = alpha ?? 1;
     if (definition.kind === 'rect') {
       const style = mesh.material.userData.rectangle;
       style.radius = definition.radius ?? 0;
       style.borderWidth = definition.border?.width ?? 0;
       style.borderOutset = gridBackgroundBorderOutset(viewName, node.placement, definition);
-      style.borderColor.set(definition.border?.color ?? '#ffffff');
+      const borderColor = (live & liveStyleFields.borderColor ? undefined : zoom?.borderColor) ?? definition.border?.color;
+      style.borderColor.set(borderColor ?? '#ffffff');
     }
     if (isText) {
       const text = String(definition.text ?? '');
       const autoLabel = element.autoFrame ? prepareAutoLabel(element, node.placement, text) : undefined;
       element.textPolicy = autoLabel?.policy ?? resolveTextPolicy(definition, element.textPolicy);
       const rect = autoLabel?.rect ?? (element.rect ??= layout(definition.frame, node.placement));
-      const color = definition.fill ?? '#10243b';
+      const color = fill ?? '#10243b';
       placeMesh(mesh, rect);
       // A half-turn about the frame center preserves its world extent and hit area.
       mesh.rotation.z = definition.orientation === 'readable' ? readableTextTurn(node.group.rotation.z, pendingView) : 0;
       element.labelBounds = meshBounds(mesh);
-      element.inView = Boolean(labelInView(element.labelBounds));
-      mesh.visible = definition.visible !== false && rect.width > 0 && rect.height > 0 && element.inView && text.length > 0;
+      element.inView = zoom?.visible !== false && Boolean(labelInView(element.labelBounds));
+      mesh.visible = visible && rect.width > 0 && rect.height > 0 && element.inView && text.length > 0;
       if (mesh.visible) assignLabel(element, text, color, rect.width, rect.height, autoLabel?.positioned);
       else releaseLabel(element);
       element.text = text;
@@ -1098,12 +1206,13 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       const rect = element.rect ??= layout(definition.frame, node.placement);
       placeMesh(mesh, rect);
       orientMesh(mesh, node.placement, definition);
-      mesh.visible = definition.visible !== false && rect.width > 0 && rect.height > 0;
-      if (definition.tint !== element.tintValue) {
-        element.tintValue = definition.tint;
-        mesh.material.color.set(definition.tint ?? 0xffffff);
+      mesh.visible = visible && rect.width > 0 && rect.height > 0;
+      const tint = (live & liveStyleFields.tint ? undefined : zoom?.tint) ?? definition.tint;
+      if (tint !== element.tintValue) {
+        element.tintValue = tint;
+        mesh.material.color.set(tint ?? 0xffffff);
       }
-      refreshImage(node, element);
+      if (definition.visible === false || zoom?.visible !== false) refreshImage(node, element);
     } else {
       const fractionSource = definition.frame?.heightFraction;
       const rect = element.rect ??= layout(fractionSource === undefined ? definition.frame :
@@ -1114,14 +1223,14 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       const height = fractionSource === undefined ? rect.height : rect.height * normalized(fraction);
       const y = rect.y + element.alignY * (rect.height - height);
       const targetHeight = gpuMotion ? rect.height * normalized(gpuMotion.to) : height;
-      mesh.visible = definition.visible !== false && rect.width > 0 && (height > 0 || targetHeight > 0);
+      mesh.visible = visible && rect.width > 0 && (height > 0 || targetHeight > 0);
       mesh.position.set(rect.x + rect.width / 2, y + height / 2, 0);
       mesh.scale.set(rect.width, -height, 1);
       orientMesh(mesh, node.placement, definition);
       const alignment = .5 - element.alignY;
       mesh.userData.heightMotion = gpuMotion ? {height: targetHeight, shiftY: (targetHeight - height) * alignment,
         start: gpuMotion.start, end: gpuMotion.start + heightAnimationMs} : null;
-      const value = definition.fill;
+      const value = fill;
       const color = typeof value === 'string' ? value : '#ffffff';
       if (color !== element.color) {
         element.color = color;
@@ -1211,12 +1320,11 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   }
 
   function refreshLineGeometry(node) {
-    node.group.visible = node.style.visible !== false;
     if (node.pickFootprints) node.pickFootprints.length = 0;
     if (node.stroke) {
       const quads = node.stroke.userData.strokeQuads;
       quads.length = 0;
-      if (node.group.visible) {
+      if (node.style.visible !== false) {
         if (node.paths) {
           for (const {ids, closed} of node.paths) {
             const points = ids.map(id => {
@@ -1286,18 +1394,25 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
 
   function refreshLines(node) {
     const mesh = node.stroke ?? node.mesh;
-    const color = node.pickFootprints && selection.has(node.id) ? '#' + outlineColor.getHexString() : node.style.color;
+    const zoom = node.zoomStyle;
+    const visible = node.style.visible !== false && zoom?.visible !== false;
+    const visibilityChanged = node.group.visible !== visible;
+    node.group.visible = visible;
+    const zoomColor = zoom?.color !== undefined && !(core.styleOverrides(node.id) & liveStyleFields.color)
+      ? zoom.color : undefined;
+    const color = node.pickFootprints && selection.has(node.id) ? '#' + outlineColor.getHexString()
+      : zoomColor ?? node.style.color;
     if (color !== node.lineColor) {
       const materialColor = mesh.material.userData.rectangle?.color ?? mesh.material.color;
       applyLineColor(materialColor, color);
       node.lineColor = color;
     }
+    mesh.material.opacity = zoom?.alpha ?? node.style.alpha ?? 1;
+    if ((node.lineGeometryDirty || visibilityChanged) && node.pickFootprints &&
+        (selection.has(node.id) || boxSelection?.has(node.id))) transformControls?.invalidate();
     if (node.lineGeometryDirty) {
       refreshLineGeometry(node);
       node.lineGeometryDirty = false;
-      if (node.pickFootprints && (selection.has(node.id) || boxSelection?.has(node.id))) {
-        transformControls?.invalidate();
-      }
     }
     batches.invalidate(mesh);
   }
@@ -1311,8 +1426,9 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     camera.bottom = (height - y) / zoom;
     camera.rotation.z = -Math.atan2(sin, cos);
     camera.updateProjectionMatrix();
-    labelViewport = zoom >= .4 ? labelWindow(pendingView) : null;
-    if (published && (zoom >= .4 || published.zoom >= .4)) {
+    const previousWindow = labelViewport;
+    labelViewport = zoomPolicy || zoom >= .4 ? labelWindow(pendingView) : null;
+    if (published && (labelViewport || previousWindow)) {
       const turned = cos !== published.cos || sin !== published.sin;
       for (const element of labels) {
         const node = element.owner;
@@ -1336,6 +1452,48 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       }
     }
     viewDirty = false;
+  }
+
+  function applyPendingGeometry() {
+    for (const node of geometryDirty) {
+      const previous = node.placement;
+      applyPlacement(node);
+      if (previous && (previous.width !== node.placement.width || previous.height !== node.placement.height)) {
+        for (const element of node.elements) element.rect = undefined;
+        // Resizing can bring a pending label into view even with a stationary camera.
+        if (node.visible && targetDirty.has(node.id)) visibilityDirty.add(node.id);
+        continue;
+      }
+      if (!node.visible || !targetDirty.has(node.id)) continue;
+      for (const element of node.elements) {
+        if (element.definition.kind !== 'text' || element.inView) continue;
+        element.labelBounds = meshBounds(element.mesh);
+        // A simultaneous camera change checks these bounds against the new viewport below.
+        if (!viewDirty && nextLabelInView(node, element)) {
+          visibilityDirty.add(node.id);
+          break;
+        }
+      }
+    }
+    geometryDirty.clear();
+  }
+
+  function refreshDirty() {
+    for (const id of dirty) {
+      const node = nodes.get(id);
+      if (node.type === 'object') refreshObject(node);
+      else refreshLines(node);
+    }
+    for (const node of elementDirty) {
+      if (!dirty.has(node.id)) refreshObject(node, true);
+      node.dirtyElements.clear();
+    }
+    elementDirty.clear();
+    dirty.clear();
+  }
+
+  function lostZoomTarget(id) {
+    return zoomGestureChanges.has(id) && !transformFrame(core.structure.get(id), nodes.get(id), gridNodes.get(id));
   }
 
   function frame(now) {
@@ -1365,27 +1523,8 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       const cameraChanged = viewDirty;
       for (const node of membershipDirty) reconcileElements(node);
       membershipDirty.clear();
-      for (const node of geometryDirty) {
-        const previous = node.placement;
-        applyPlacement(node);
-        if (previous && (previous.width !== node.placement.width || previous.height !== node.placement.height)) {
-          for (const element of node.elements) element.rect = undefined;
-          // Resizing can bring a pending label into view even with a stationary camera.
-          if (node.visible && targetDirty.has(node.id)) visibilityDirty.add(node.id);
-          continue;
-        }
-        if (!node.visible || !targetDirty.has(node.id)) continue;
-        for (const element of node.elements) {
-          if (element.definition.kind !== 'text' || element.inView) continue;
-          element.labelBounds = meshBounds(element.mesh);
-          // A simultaneous camera change checks these bounds against the new viewport below.
-          if (!viewDirty && nextLabelInView(node, element)) {
-            visibilityDirty.add(node.id);
-            break;
-          }
-        }
-      }
-      geometryDirty.clear();
+      if (zoomPolicy) updateZoomBand();
+      applyPendingGeometry();
       if (viewDirty) applyCamera();
       const cameraEnd = onFrame ? performance.now() : 0;
       for (const id of visibilityDirty) {
@@ -1419,19 +1558,19 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       }
       sampleAnimations(now, effects);
       const valuesEnd = onFrame ? performance.now() : 0;
-      for (const id of dirty) {
-        const node = nodes.get(id);
-        if (node.type === 'object') refreshObject(node);
-        else refreshLines(node);
-      }
-      for (const node of elementDirty) {
-        if (!dirty.has(node.id)) refreshObject(node, true);
-        node.dirtyElements.clear();
-      }
-      elementDirty.clear();
       applyPendingSelectionOutlines();
+      refreshDirty();
+      if (zoomGestureChanges?.size) {
+        const cancelled = pointer.cancelMoveIf(lostZoomTarget) || transformControls?.cancelIfTarget(lostZoomTarget);
+        if (stats.disposed) return;
+        if (cancelled) {
+          // Roll back all participants before submitting, including visible members of a mixed selection.
+          applyPendingGeometry();
+          refreshDirty();
+        }
+      }
+      zoomGestureChanges = undefined;
       highlight.apply();
-      dirty.clear();
       const refreshEnd = onFrame ? performance.now() : 0;
       batches.prepare(now, pendingView.zoom);
       for (const image of unusedImages) {
@@ -1460,7 +1599,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       if (stats.disposed) return;
       stats.frames++;
       if (stats.frames === 1) resolveReady();
-      if (animations.size || targetDirty.size || viewport.animating || imageAtlas?.pending) request();
+      if (animations.size || targetDirty.size || visibilityDirty.size || viewport.animating || imageAtlas?.pending) request();
       if (onFrame) {
         const submitted = performance.now();
         const logical = Array.from(logicalChanges);
@@ -1592,7 +1731,26 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
           if (geometryChanged && pending) visibilityDirty.add(id);
         }
       }
-      if (dirty.size || targetDirty.size) request();
+      if (zoomBand && change.styleOverrides) {
+        for (const [id, keys] of change.styleOverrides) {
+          const node = nodes.get(id);
+          if (!node) continue;
+          if (node.type !== 'object') {
+            if (node.zoomStyle?.color !== undefined) dirty.add(id);
+            continue;
+          }
+          const pending = targetDirty.get(id)?.keys;
+          for (const key of keys) {
+            const index = node.elementIndex.get(key);
+            if (index === undefined || pending?.includes(key)) continue;
+            const element = node.elements[index];
+            if (!element.zoomStyle) continue;
+            element.zoomLive = core.styleOverrides(id, key);
+            if (node.visible) markElement(node, index);
+          }
+        }
+      }
+      if (dirty.size || elementDirty.size || targetDirty.size) request();
     });
     if (editorObjects) {
       unsubscribeObjects = core.onObjectsChange(({ids}) => publishEditorObjects(ids));
@@ -1693,6 +1851,13 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     structure: editor ? Object.freeze(Object.fromEntries(Object.keys(core.structure).map(method =>
       [method, (...args) => core.structure[method](...args)]))) : core.structure,
     camera: viewport.camera,
+    setZoomRules(rules) {
+      if (stats.disposed) throw new Error('DISPOSED');
+      const replacement = readZoomPolicy(rules);
+      if (!zoomPolicy && pendingView.zoom < .4) viewDirty = true;
+      zoomPolicy = replacement;
+      request();
+    },
     selection: selection.api,
     interaction: Object.freeze({
       ...(editor && {getTargetAt: pointer.getTargetAt}),
@@ -1776,6 +1941,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
               const stroke = meshFor(new THREE.MeshBasicMaterial(layer), group, 'stroke');
               stroke.userData.strokeQuads = [];
               node = {id, type: 'relation', draftString: true, group, stroke};
+              if (zoomBand) node.zoomStyle = resolveZoomStyle(zoomBand, 'line', id);
               nodes.set(id, node);
             }
             node.style = style;

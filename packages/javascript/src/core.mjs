@@ -1,4 +1,4 @@
-import {patchElement, sameElement} from './element-patch.mjs';
+import {liveStyleFields, patchElement, sameElement} from './element-patch.mjs';
 import {runtimeReaders} from './geometry-reader.mjs';
 import {isImageReference} from './image-source.mjs';
 import {createViewBounds} from './view-bounds.mjs';
@@ -23,6 +23,7 @@ const frameFields = new Set(['x', 'y', 'width', 'height', 'heightFraction', 'ins
 const insetSides = new Set(['top', 'right', 'bottom', 'left']);
 const objectPatchFields = new Set(['elements', 'visible', 'placement', 'bounds', 'animate', 'style']);
 const elementOperations = new Set(['add', 'update', 'remove', 'move']);
+const scalarLiveStyles = Object.entries(liveStyleFields).filter(([key]) => key !== 'borderColor');
 
 function readElementOperations(operations) {
   if (Array.isArray(operations)) throw new Error('ELEMENT_OPERATIONS_REQUIRED: use elements.update');
@@ -163,6 +164,7 @@ function runtimeCore(admitted, projection, view, measureText) {
   // addressable logical objects. Only authored layout lines enter this index.
   const {assets, bindings, lines, sequence} = bindAppearance(projection.appearance, view === 'layoutView');
   const visibilityOverrides = new Map();
+  const styleOverrideMasks = new Map();
   const queries = Object.freeze(structureQueries(admitted, alive));
   let subscriptions = [];
   const notifications = [];
@@ -271,7 +273,7 @@ function runtimeCore(admitted, projection, view, measureText) {
     return ref;
   }
 
-  function emit(ids, reason, keys, geometryIds, visibilityIds, heightActions, lineColors, membershipIds, relationIds) {
+  function emit(ids, reason, keys, geometryIds, visibilityIds, heightActions, lineColors, membershipIds, relationIds, styleOverrides) {
     const change = {ids, reason, revision: ++revision};
     if (keys) change.keys = keys;
     if (geometryIds) change.geometryIds = geometryIds;
@@ -280,6 +282,7 @@ function runtimeCore(admitted, projection, view, measureText) {
     if (lineColors) change.lineColors = lineColors;
     if (membershipIds?.size) change.membershipIds = membershipIds;
     if (relationIds?.size) change.relationIds = relationIds;
+    if (styleOverrides?.size) change.styleOverrides = styleOverrides;
     if (!subscriptions.length) return;
     // A listener can commit another change while this revision is being delivered.
     const recipients = subscriptions;
@@ -519,7 +522,7 @@ function runtimeCore(admitted, projection, view, measureText) {
     return pending.size ? pending : undefined;
   }
 
-  function commitObjects(pendingElements, pendingGeometry, pendingVisibility, publishValues, heightActions, rewritten, pendingLineColors, pendingMembership, relationIds) {
+  function commitObjects(pendingElements, pendingGeometry, pendingVisibility, publishValues, heightActions, rewritten, pendingLineColors, pendingMembership, relationIds, pendingStyleOverrides) {
     const membershipIds = commitMembership(pendingMembership);
     const keys = commitElements(pendingElements, heightActions, rewritten);
     for (const id of membershipIds ?? []) if (!keys.has(id)) keys.set(id, []);
@@ -541,6 +544,26 @@ function runtimeCore(admitted, projection, view, measureText) {
     }
     const visibilityIds = commitVisibility(pendingVisibility);
     const lineColors = pendingLineColors && commitLineColors(pendingLineColors);
+    let styleOverrides;
+    for (const [id, entries] of pendingStyleOverrides ?? []) {
+      for (const [elementId, mask] of entries) {
+        const previous = styleOverrideMasks.get(id)?.get(elementId) ?? 0;
+        if (previous === mask) continue;
+        let stored = styleOverrideMasks.get(id);
+        if (mask) {
+          if (!stored) styleOverrideMasks.set(id, stored = new Map());
+          stored.set(elementId, mask);
+        } else {
+          stored.delete(elementId);
+          if (!stored.size) styleOverrideMasks.delete(id);
+        }
+        for (const displayId of duplicates?.get(id) ?? [id]) {
+          styleOverrides ??= new Map();
+          if (!styleOverrides.has(displayId)) styleOverrides.set(displayId, new Set());
+          styleOverrides.get(displayId).add(elementId);
+        }
+      }
+    }
     const valueIds = lineColors && new Set([...keys.keys(), ...lineColors.keys()]);
     const categories = Number(keys.size > 0 || valueIds !== undefined) + Number(!!geometryIds) + Number(!!visibilityIds);
     if (!categories && !publishValues) return;
@@ -562,7 +585,7 @@ function runtimeCore(admitted, projection, view, measureText) {
       reason = 'values';
     }
     emit(ids, reason, keys.size || reason === 'values' ? keys : undefined,
-      reason === 'objects' ? geometryIds : undefined, reason === 'objects' ? visibilityIds : undefined, heightActions, lineColors, membershipIds, relationIds);
+      reason === 'objects' ? geometryIds : undefined, reason === 'objects' ? visibilityIds : undefined, heightActions, lineColors, membershipIds, relationIds, styleOverrides);
   }
 
   function editorGeometry(rows) {
@@ -647,6 +670,29 @@ function runtimeCore(admitted, projection, view, measureText) {
     let pendingVisibility;
     let pendingLineColors;
     let pendingMembership;
+    let pendingStyleOverrides;
+    function setStyleMask(id, elementId, patch) {
+      if (patch !== null && !Object.hasOwn(patch, 'alpha') && !Object.hasOwn(patch, 'fill') &&
+          !Object.hasOwn(patch, 'tint') && !Object.hasOwn(patch, 'color') && !Object.hasOwn(patch, 'border')) return;
+      let entries = pendingStyleOverrides?.get(id);
+      const previous = entries?.get(elementId) ?? styleOverrideMasks.get(id)?.get(elementId) ?? 0;
+      let mask = previous;
+      if (patch === null) mask = 0;
+      else {
+        for (const [key, bit] of scalarLiveStyles) {
+          if (Object.hasOwn(patch, key)) mask = patch[key] === null ? mask & ~bit : mask | bit;
+        }
+        if (Object.hasOwn(patch, 'border')) {
+          if (patch.border === null) mask &= ~liveStyleFields.borderColor;
+          else if (Object.hasOwn(patch.border, 'color')) mask = patch.border.color === null
+            ? mask & ~liveStyleFields.borderColor : mask | liveStyleFields.borderColor;
+        }
+      }
+      if (mask === previous) return;
+      pendingStyleOverrides ??= new Map();
+      if (!entries) pendingStyleOverrides.set(id, entries = new Map());
+      entries.set(elementId, mask);
+    }
     let publishValues = !updates.length;
     for (const update of updates) {
       const change = shared ? patch : update;
@@ -668,9 +714,11 @@ function runtimeCore(admitted, projection, view, measureText) {
         let membership = pendingMembership?.get(owner);
         if (operations.add?.length || operations.remove?.length) {
           membership = prepareMembership(binding, membership, owner, operations, context, pendingElements, heightActions);
+          for (const elementId of operations.remove ?? []) setStyleMask(owner, elementId, null);
         }
         if (operations.update) prepareElements(pendingElements, owner, operations.update, rewritten, context,
           heightActions, change.animate, membership);
+        for (const element of operations.update ?? []) setStyleMask(owner, element.id, element);
         if (operations.move?.length) membership = prepareMoves(binding, membership, operations.move);
         if (membership) (pendingMembership ??= new Map()).set(owner, membership);
         publishValues = true;
@@ -680,12 +728,13 @@ function runtimeCore(admitted, projection, view, measureText) {
       }
       if (Object.hasOwn(change, 'style')) {
         const color = prepareLineColor(owner, change.style);
+        setStyleMask(owner, undefined, change.style);
         (pendingLineColors ??= new Map()).set(owner, color);
         publishValues = true;
       }
     }
     commitObjects(pendingElements, pendingGeometry, pendingVisibility, publishValues, heightActions, rewritten, pendingLineColors,
-      pendingMembership);
+      pendingMembership, undefined, pendingStyleOverrides);
   }
 
   function subscribe(listener, service = false) {
@@ -716,6 +765,7 @@ function runtimeCore(admitted, projection, view, measureText) {
       updateMany(updates, patch) { updateObjects(updates, patch, arguments.length > 1); },
     }),
     selectionId: selectedRef,
+    styleOverrides(id, elementId) { alive(); return styleOverrideMasks.get(selectedRef(id))?.get(elementId) ?? 0; },
     viewBounds(options, angle = 0) { alive(); return bounds.measure(options, angle); },
     sequence() { alive(); return structuredClone(sequence); },
     paintPlan() {
@@ -778,6 +828,7 @@ function runtimeCore(admitted, projection, view, measureText) {
       for (const subscription of subscriptions) subscription.active = false;
       subscriptions = [];
       notifications.length = 0;
+      styleOverrideMasks.clear();
       objects.clear();
       if (objects !== admitted.objects) admitted.objects.clear();
       admitted.parents.clear();

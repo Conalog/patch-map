@@ -481,6 +481,9 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     },
     setInteraction(patch) { alive(); interaction = selectionInteraction(patch, interaction); },
     cancel() { alive(); return cancel(); },
+    cancelMoveIf(matches) {
+      return !!active?.move?.targets?.some(matches) && cancel();
+    },
     mount(element) {
       canvas = element;
       for (const [name, fn] of Object.entries(listeners)) canvas.addEventListener(name, fn);

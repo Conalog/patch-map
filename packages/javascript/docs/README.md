@@ -213,6 +213,48 @@ prefers WebGPU and falls back to WebGL2 during startup. Choose `'webgpu'` or
 also initiates release of the owned graphics resources and can be called more
 than once.
 
+## Zoom presentation rules
+
+`zoomRules` configures the JavaScript `layoutView` viewer or editor independently.
+It is not supported in `treeView` or Flutter. Omit it (or pass `undefined` at
+creation) to retain the legacy render-only text cutoff below zoom 0.4. An explicit
+list, including `[]`, replaces that cutoff. `setZoomRules(rules)` replaces the
+entire list; it requires an array. Both entry points synchronously validate and
+copy the complete list. An invalid replacement leaves the previous policy intact.
+The last valid policy before `ready` applies to the first frame and survives editor
+replacement, undo and redo. Zoom is the submitted camera zoom, where 1 is 100%.
+
+```js
+const viewer = createViewer(host, {...drawing, view: 'layoutView', zoomRules: [
+  {target: {kind: 'text'}, maxZoom: 0.4, set: {visible: false}},
+  {target: {kind: 'rect', objectId: 'roof.0.2'}, maxZoom: 0.7,
+    set: {border: {color: '#8c98a3'}}},
+]});
+viewer.setZoomRules([]); // Replace the whole list and show text at every zoom.
+```
+
+Each rule has a `target.kind` of `text`, `image`, `rect`, or `line` and a
+nonempty `set`. Optional exact `objectId` and `elementId` restrict the target;
+lines accept only `objectId`. A generated cell uses its cell ID, and a line uses
+its own logical ID. Unmatched IDs are allowed. `minZoom` is inclusive and
+`maxZoom` exclusive; omitted bounds are open. Explicit bounds must be positive,
+finite and ordered. Allowed values are `visible` and `alpha` (0–1) for all
+kinds, `fill` for text and rectangles, `tint` for images, `border.color` for
+rectangles, and `color` for lines. Colors are nonempty literal strings; image
+tint uses a three- or six-digit hex string or an integer from 0 to 0xffffff.
+Palette references are not supported in rules. A border color is visible only
+when its ordinary border width is nonzero.
+
+Rules combine by property: a target with two IDs outranks one ID, which outranks
+kind alone. At equal specificity the later rule wins. Explicit live style writes
+win over rules; resetting a property exposes its rule or authored value. Rule
+visibility combines with ordinary visibility and cannot reveal an ordinarily
+hidden target. Hidden appearance loses its appearance-based hit area while an
+object's structural body remains selectable; alpha zero retains existing hits.
+Selection IDs stay selected. Rules do not alter read-only object or preview
+queries, exports, history, or emit `objectschange`; fit and focus use ordinary
+state rather than zoom visibility.
+
 ## Viewer events
 
 Subscribe with `viewer.on(type, listener)`. The return value is a function

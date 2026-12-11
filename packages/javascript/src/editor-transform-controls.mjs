@@ -310,6 +310,9 @@ export function createEditorTransformControls({document, color, getSelection, ge
       request();
     },
     cancel(restore = true) { return finish(true, restore); },
+    cancelIfTarget(matches) {
+      return !!active?.targets.some(({id}) => matches(id)) && finish(true);
+    },
     publish(view, now) {
       if (!mounted) return;
       const cameraChanged = !published || published.x !== view.x || published.y !== view.y ||
