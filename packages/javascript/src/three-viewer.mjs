@@ -134,6 +134,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     structure, appearance, metadata,
   } = editor?.document ?? options;
   const transformOptions = editor ? options.transformControls : undefined;
+  const canSelectNonInteractive = editor ? options.canSelectNonInteractive : undefined;
   const {
     ariaLabel, selectionOutlineColor = transformOptions ? '#1099ff' : '#ef6c00',
     pixelRatio = Math.min(devicePixelRatio, 2), backend = 'auto',
@@ -146,6 +147,9 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   const edgePan = editor ? options.edgePan : undefined;
   if (edgePan !== undefined && ![edgePan?.distance, edgePan?.speed].every(value => Number.isFinite(value) && value > 0)) {
     throw new Error('INVALID_EDITOR_EDGE_PAN');
+  }
+  if (canSelectNonInteractive !== undefined && typeof canSelectNonInteractive !== 'function') {
+    throw new Error('INVALID_EDITOR_SELECTION_POLICY');
   }
   if (transformOptions !== undefined && typeof transformOptions !== 'boolean' &&
       (!transformOptions || typeof transformOptions !== 'object' || Array.isArray(transformOptions) ||
@@ -371,11 +375,17 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     for (const id of added) setSelectionOutline(id);
     for (const id of removed) setSelectionOutline(id);
   }
+  function isInteractiveSelection(id) {
+    const node = nodes.get(id);
+    return Boolean(node?.pickFootprints) || (node?.interactive && node.selectionId === id) ||
+      aliases.get(id)?.some(alias => alias.interactive) || gridNodes.get(id)?.some(cell => cell.interactive);
+  }
   const selection = createSelectionModel({
     isSelectableId(id) {
-      const node = nodes.get(id);
-      return Boolean(node?.pickFootprints) || (node?.interactive && node.selectionId === id) ||
-        aliases.get(id)?.some(alias => alias.interactive) || gridNodes.get(id)?.some(cell => cell.interactive);
+      if (isInteractiveSelection(id)) return true;
+      if (!canSelectNonInteractive) return false;
+      const row = core.structure.get(id);
+      return Boolean(row?.placement && canSelectNonInteractive(row) === true);
     },
     invalidate(added, removed) {
       transformControls?.cancel();
@@ -410,7 +420,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     for (const objectId of ids) {
       const target = core.structure.get(objectId);
       if (!target || !['object', 'grid'].includes(target.kind) || !target.placement ||
-          target.attributes?.editorLocked) return null;
+          target.attributes?.editorLocked || (canSelectNonInteractive && !isInteractiveSelection(objectId))) return null;
       origins.push(target);
     }
     const singlePlacement = origins.length === 1 ? origins[0].placement : undefined;

@@ -73,6 +73,10 @@ const payload = JSON.stringify(editedMap);
   to update host controls. The editor also exposes the canvas camera,
   interaction and highlight controls. Use `canSelectDecoration` to make selected
   non-interactive decorations editable without altering their stored interactivity.
+  Use `canSelectNonInteractive` to allow placed non-interactive objects in
+  `editor.selection.set()` and other selection API calls, for example when a
+  layer list is clicked. These objects keep their stored pointer and transform
+  behavior.
   An editor can enable `interaction.pickConnections` to pick visible connections.
   To resolve a context menu target, pass the event's `clientX` and `clientY`
   to `editor.interaction.getTargetAt(event)`. It returns a selected ID inside
