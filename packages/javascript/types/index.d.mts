@@ -183,6 +183,8 @@ export interface InteractionOptions {
   resolveBoxSelectionTargets?: ((ids: readonly string[]) => readonly string[]) | null;
   /** Filters pointer selection candidates. Hover and tooltip still see an excluded hit. */
   isSelectable?: ((id: string) => boolean) | null;
+  /** Rejects a point hit and continues looking behind it for the requested purpose. */
+  filterHitCandidate?: ((id: string, purpose: 'selection' | 'tooltip') => boolean) | null;
   /** Chooses the drag mode and default selection operation once on primary press. */
   resolveGesture?: ((context: GestureContext) => GestureDecision | null | undefined) | null;
   /** Returns the entire selection for a confirmed object click, or uses the press operation if undefined. */

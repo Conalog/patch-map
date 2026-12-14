@@ -175,14 +175,14 @@ export function createSelectionPicker(order, frameTime, duration) {
       bodyBounds = new WeakMap();
       cameraBounds = new WeakMap();
     },
-    point({x, y}) {
+    point({x, y}, filter, purpose) {
       for (let i = order.length - 1; i >= 0; i--) {
         const node = order[i];
         if (!node.visible || !node.interactive) continue;
         const placement = node.hitByAppearance ? node.hitFrame : node.placement;
         const hit = (placement && contains(placement, x, y)) || (node.hitElements &&
           extensions(node, pose => containsProjection(node.placement, pose, x, y)));
-        if (hit) return node.selectionId;
+        if (hit && (!filter || filter(node.selectionId, purpose))) return node.selectionId;
       }
       return null;
     },

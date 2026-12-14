@@ -14,7 +14,7 @@ export function connectionFootprints(points, width, target = []) {
   return target;
 }
 
-export function pickConnectionPoint(connections, {x, y}, zoom) {
+export function pickConnectionPoint(connections, {x, y}, zoom, filter, purpose) {
   const tolerance = 4 / zoom;
   for (let i = connections.length - 1; i >= 0; i--) {
     const node = connections[i];
@@ -23,7 +23,10 @@ export function pickConnectionPoint(connections, {x, y}, zoom) {
       const c = Math.cos(angle), s = Math.sin(angle);
       const dx = x - cx, dy = y - cy;
       if (Math.abs(dx * c + dy * s) <= width / 2 + tolerance &&
-          Math.abs(dy * c - dx * s) <= Math.max(height / 2, tolerance)) return node.id;
+          Math.abs(dy * c - dx * s) <= Math.max(height / 2, tolerance)) {
+        if (!filter || filter(node.id, purpose)) return node.id;
+        break;
+      }
     }
   }
   return null;

@@ -411,7 +411,7 @@ element override. When multiple serialized fields reference the same source,
 it registers the source once under a readable role name such as `edge` or
 `inverter` in `appearance.assets`. Name collisions use numbered suffixes. An `asset: null` patch restores each object's effective authored source.
 
-Standalone images, rectangles and text are structural objects. The importer sets `attributes.display` to `'rect'` for standalone rectangles and `'text'` for standalone text. Their scene entries use `ref` to link to the structural object's placement and bounds. Natural-size text can omit either structural bounds axis. It remains addressable by the same object and element APIs, including bounds updates. The converter marks standalone shapes `interactive: false`.
+Standalone images, rectangles and text are structural objects. The importer sets `attributes.display` to `'rect'` for standalone rectangles and `'text'` for standalone text. Their scene entries use `ref` to link to the structural object's placement and bounds. Natural-size text can omit either structural bounds axis. It remains addressable by the same object and element APIs, including bounds updates. The converter emits `interactive: false` for locked placements, including standalone shapes. Unlocked shapes use the default interactivity.
 
 Conversion rounds numeric stored fields to two decimal places, including opaque attribute values; decimal ties round away from zero (`10.075 → 10.08`, `-10.075 → -10.08`). It preserves strings and runtime update precision. Positive bounds or font sizes that round to zero are rejected. Only actual numeric values are rounded; text, IDs and URLs are unchanged.
 
@@ -830,6 +830,12 @@ the effective operation is `add`. The default `'single'` clears selection.
   report that hit owner's ID. Pointer hit testing passes through hidden objects
   and objects marked `interactive: false` in the appearance. Noninteractive
   objects remain visible and support ordinary object and element updates.
+- `filterHitCandidate(id, purpose)` runs on pointer hits in front-to-back order.
+  Return `false` to continue to the next hit behind it. Point clicks and
+  `getTargetAt` use the `'selection'` purpose. Hover and tooltip use the
+  `'tooltip'` purpose, including click and context-menu tooltip updates. The
+  selection resolver and `isSelectable` still apply to the accepted selection
+  candidate. This filter does not affect box, paint or programmatic selection.
 - `resolveGesture({objectId, selected, drag, operation, modifiers})` runs once per
   accepted primary press, after the selectable target is resolved. It receives
   `objectId: null` for blank or excluded targets and a detached selection array.

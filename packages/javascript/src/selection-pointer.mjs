@@ -11,7 +11,7 @@ const defaults = Object.freeze({drag: 'pan', operation: 'replace', partialInters
   paintRadius: 0, showPaintPath: true, clearOnBlankClick: 'single', deselectOnTargetDoubleClick: false,
   pinOnContextMenu: false, hoverDuringPress: false, wheelZoom: true, moveObjects: true, pickConnections: false,
   resolvePointSelection: null, resolveGesture: null, isSelectable: null, resolveSelectionTarget: null,
-  resolveBoxSelectionTargets: null});
+  resolveBoxSelectionTargets: null, filterHitCandidate: null});
 
 export function selectionInteraction(patch = {}, previous = defaults) {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch) ||
@@ -21,7 +21,8 @@ export function selectionInteraction(patch = {}, previous = defaults) {
       !clearOnBlankModes.includes(next.clearOnBlankClick) ||
       !Number.isFinite(next.paintRadius) || next.paintRadius < 0 ||
       ['partialIntersection', 'showPaintPath', 'deselectOnTargetDoubleClick', 'pinOnContextMenu', 'hoverDuringPress', 'wheelZoom', 'moveObjects', 'pickConnections'].some(k => typeof next[k] !== 'boolean') ||
-      ['isSelectable', 'resolvePointSelection', 'resolveGesture', 'resolveSelectionTarget', 'resolveBoxSelectionTargets']
+      ['isSelectable', 'resolvePointSelection', 'resolveGesture', 'resolveSelectionTarget',
+        'resolveBoxSelectionTargets', 'filterHitCandidate']
         .some(k => next[k] != null && typeof next[k] !== 'function')) {
     throw new Error('INVALID_SELECTION_INTERACTION');
   }
@@ -151,14 +152,15 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     if (!inside(start, rect)) return;
     const policy = interaction;
     const worldStart = event.button === 0 ? world(start, rect, state) : null;
-    const pressed = worldStart ? picker.point(worldStart, policy.pickConnections, state) : null;
     const g = {pointerId: event.pointerId, pointerType: event.pointerType, button: event.button,
-      policy, modifiers: modifiers(event), pressed, start, last: start, view: state, rect,
+      policy, modifiers: modifiers(event), pressed: null, start, last: start, view: state, rect,
       drag: null, dragMode: event.button === 1 ? 'pan' : policy.drag, operation: policy.operation,
       clearOnBlankClick: policy.clearOnBlankClick};
     active = g;
     try {
-      g.target = eligible(pressed, policy);
+      if (worldStart) g.pressed = picker.point(worldStart, policy.pickConnections, state, policy.filterHitCandidate, 'selection');
+      if (active !== g) return;
+      g.target = eligible(g.pressed, policy);
       if (active !== g) return;
       const frame = worldStart && policy.moveObjects && selectionFrameTarget &&
         !(g.modifiers.ctrl || g.modifiers.meta || g.modifiers.alt)
@@ -339,7 +341,8 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     const rect = canvas.getBoundingClientRect(), state = view();
     if (!state || !rect.width || !rect.height) return null;
     const p = screenAt(event, rect);
-    const id = inside(p, rect) ? picker.point(world(p, rect, state), interaction.pickConnections, state) : null;
+    const id = inside(p, rect) ? picker.point(world(p, rect, state), interaction.pickConnections, state,
+      interaction.filterHitCandidate, 'tooltip') : null;
     return observed(event, p, rect, state, id);
   }
   function pointermove(event) {
@@ -362,8 +365,10 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
   function resolveClick(g, event) {
     const state = view(), p = screenAt(event, g.rect);
     if (!inside(p, g.rect) || !sameView(g.view, state)) return;
-    const hit = picker.point(world(p, g.rect, state), g.policy.pickConnections, state);
-    if (hit !== g.pressed) return;
+    const at = world(p, g.rect, state);
+    const {pickConnections, filterHitCandidate} = g.policy;
+    const hit = picker.point(at, pickConnections, state, filterHitCandidate, 'selection');
+    if (active !== g || hit !== g.pressed) return;
     const id = eligible(hit, g.policy);
     if (active !== g || id !== g.target) return;
     const first = previousClick;
@@ -393,7 +398,13 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     }
     previousClick = rememberClick ? {id, p, time: event.timeStamp, pointerType: event.pointerType, selected: g.wasSelected} : null;
     const report = () => deliverNotifications(
-      () => { if (!disposed && observation.hasSubscribers()) observation.point(observed(event, p, g.rect, state, hit)); },
+      () => {
+        if (!disposed && observation.hasSubscribers()) {
+          const tooltip = filterHitCandidate
+            ? picker.point(at, pickConnections, state, filterHitCandidate, 'tooltip') : hit;
+          observation.point(observed(event, p, g.rect, state, tooltip));
+        }
+      },
       () => { if (!disposed) onClick({objectId: hit}); });
     return {ids, operation, report};
   }
@@ -477,7 +488,8 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
       if (!inside(point, rect)) return null;
       const at = world(point, rect, state);
       const frame = interaction.moveObjects ? selectionFrameTarget?.(at, selection.api.get()) : null;
-      return frame?.id ?? eligible(picker.point(at, interaction.pickConnections, state), interaction);
+      return frame?.id ?? eligible(picker.point(at, interaction.pickConnections, state,
+        interaction.filterHitCandidate, 'selection'), interaction);
     },
     setInteraction(patch) { alive(); interaction = selectionInteraction(patch, interaction); },
     cancel() { alive(); return cancel(); },

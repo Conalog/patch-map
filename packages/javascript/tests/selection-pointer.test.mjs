@@ -251,6 +251,32 @@ const camera = angle => ({x: 50, y: 10, zoom: 2, width: 100, height: 100, angle,
 const realPicker = () => createSelectionPicker([{selectionId: 'A', visible: true, interactive: true,
   placement: {x: 5, y: 5, width: 10, height: 10}}], () => 0, 200);
 
+test('point filtering searches through overlapping hits separately for selection and tooltip', () => {
+  const picker = createSelectionPicker(['device', 'label'].map(selectionId => ({
+    selectionId, visible: true, interactive: true, placement: {x: 0, y: 0, width: 20, height: 20},
+  })), () => 0, 200);
+  const picked = [], tooltips = [], hover = [];
+  const fixture = mountedPointer({
+    interaction: {pinOnContextMenu: true,
+      filterHitCandidate: (id, purpose) => purpose === 'selection' ? id === 'device' : id === 'label'},
+    picker: {point: (point, _connections, _view, filter, purpose) => picker.point(point, filter, purpose)},
+    isSelectableId: id => id === 'device',
+    onClick: event => picked.push(event.objectId),
+  });
+  const {pointer, fire, model} = fixture;
+  pointer.api.onHover(event => hover.push(event.objectId));
+  pointer.api.onTooltip(event => tooltips.push([event.phase, event.objectId]));
+  fire('pointermove');
+  fire('contextmenu', 5, 5, {preventDefault() {}});
+  fire('pointerdown');
+  fire('pointerup');
+  assert.deepEqual(model.api.get(), ['device']);
+  assert.deepEqual(picked, ['device']);
+  assert.deepEqual(hover, ['label']);
+  assert.deepEqual(tooltips, [['show', 'label'], ['pin', 'label'], ['show', 'label']]);
+  fixture.dispose();
+});
+
 test('rotated click, hover, tooltip and pin use the published camera inverse under CSS anisotropy', () => {
   let published = camera(90);
   const fixture = mountedPointer({view: () => published, picker: realPicker(),

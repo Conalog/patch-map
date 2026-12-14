@@ -451,20 +451,21 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       },
     };
   }
-  const editorPicker = {
-    point(point, pickConnections, view) {
-      const hit = picker.point(point);
-      return hit ?? (pickConnections ? pickConnectionPoint(selectableConnections, point, view.zoom) : null);
+  const pointerPicker = {
+    point(point, pickConnections, view, filter, purpose) {
+      const hit = picker.point(point, filter, purpose);
+      return hit ?? (editor && pickConnections
+        ? pickConnectionPoint(selectableConnections, point, view.zoom, filter, purpose) : null);
     },
     box(a, b, partial, filter, view, pickConnections) {
       const ids = picker.box(a, b, partial, filter, view);
-      if (pickConnections) ids.push(...pickConnectionBox(selectableConnections, a, b, partial, filter, view));
+      if (editor && pickConnections) ids.push(...pickConnectionBox(selectableConnections, a, b, partial, filter, view));
       return ids;
     },
     stroke: picker.stroke,
   };
   const pointer = createSelectionPointer({interaction, selection, view: () => published,
-    picker: editor ? editorPicker : picker,
+    picker: pointerPicker,
     ...(editor ? {beginMove, edgePan} : {}),
     ...(transformControls && {
       selectionFrameTarget: transformControls.selectionAt,
