@@ -236,6 +236,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   let lineColorContext;
   const unusedImages = new Set();
   const labelTextures = new Map();
+  let unclaimedLabelTextures = false;
   const pendingLabelDetails = new Set();
   let labelDetailTimer;
   let labelDetailAfter = 0;
@@ -560,8 +561,17 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     clearTimeout(labelDetailTimer);
     labelDetailTimer = undefined;
     pendingLabelDetails.clear();
-    for (const label of labelTextures.values()) disposeRasterLabel(label);
-    labelTextures.clear();
+    unclaimedLabelTextures = false;
+    for (const [key, label] of labelTextures) {
+      if (nextAssets && label.details?.size) {
+        // Matching, bounded detail textures can be claimed by the next projection.
+        label.references = 0;
+        unclaimedLabelTextures = true;
+      } else {
+        disposeRasterLabel(label);
+        labelTextures.delete(key);
+      }
+    }
     labels.clear();
     batches.dispose();
     if (!nextAssets) imageAtlas?.dispose();
@@ -1149,6 +1159,12 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       const replaced = element.detailLabel !== label;
       element.detailLabel = label;
       element.labelDetailLevel ??= 1;
+      if (replaced && label.details?.size) {
+        const level = label.details.has(4) ? 4 : 2;
+        mesh.material.map = label.details.get(level);
+        mesh.material.needsUpdate = true;
+        element.labelDetailLevel = level;
+      }
       queueLabelDetail(element, pendingView.zoom);
       if (replaced && pendingLabelDetails.has(element)) labelDetailAfter = performance.now() + detailLabelQuietMs;
     } else if (element.detailLabel) {
@@ -1714,6 +1730,15 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       }
       zoomGestureChanges = undefined;
       highlight.apply();
+      if (unclaimedLabelTextures) {
+        // The first frame has attached the visible labels of the new projection.
+        for (const [key, label] of labelTextures) {
+          if (label.references) continue;
+          disposeRasterLabel(label);
+          labelTextures.delete(key);
+        }
+        unclaimedLabelTextures = false;
+      }
       const labelDetailsPending = prepareLabelDetails();
       const refreshEnd = onFrame ? performance.now() : 0;
       batches.prepare(now, pendingView.zoom);

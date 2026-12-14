@@ -509,6 +509,8 @@ Large standalone labels on the whole-label texture path can gain detail after
 camera motion settles. The renderer keeps that detail as the camera zooms back
 out while the label remains in view. It shares matching textures and bounds the
 extra texture memory per view.
+Matching visible copies can reuse an existing detail texture on their first frame,
+including when an editor replaces its layout after a paste.
 The browser uses its sans-serif fallback for glyphs such as Korean that Fira Code
 does not cover. Omitting `font.size` uses 14 diagram units. A label at its minimum
 size applies the selected overflow policy. The reader validates element and

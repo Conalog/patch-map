@@ -77,3 +77,60 @@ export async function verifyLabelDensity(page) {
   assert.deepEqual(result.disposed, result.replaced, 'a disposed viewer does not complete pending detail work');
   return result;
 }
+
+export async function verifyLabelDetailAfterReplace(page) {
+  const result = await page.evaluate(async () => {
+    const {mountViewer} = await import('/src/three-viewer.mjs');
+    const {createEditorSession} = await import('/src/editor.mjs');
+    const host = document.body.appendChild(document.createElement('div'));
+    host.style.cssText = 'width:640px;height:440px';
+    const text = {kind: 'text', id: 'text', text: '복사할 글자', font: {size: 74, weight: 400}};
+    const original = {kind: 'object', id: 'original', placement: {x: 8, y: 6}};
+    const map = objects => ({structure: objects, appearance: {layoutView: {
+      scene: objects.map(({id}) => ({ref: id, elements: [text]})),
+    }}});
+    const originalDoc = map([original]);
+    const copiedDoc = map([original, {...original, id: 'copy', placement: {x: 8, y: 100}}]);
+    const center = [80, 54];
+    const rasters = [];
+    const fillText = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (line, ...args) {
+      if (line === text.text) rasters.push([this.canvas.width, this.canvas.height]);
+      return fillText.call(this, line, ...args);
+    };
+    let nextFrame, editor;
+    function presented(action) {
+      return new Promise(resolve => { nextFrame = resolve; action(); });
+    }
+    try {
+      editor = mountViewer(host, {
+        backend: window.patchmapBackend, pixelRatio: 2,
+        camera: {initial: {center, zoom: .5, rotation: 0}, animate: false},
+      }, {
+        onFrame() { const done = nextFrame; nextFrame = undefined; done?.(); },
+      }, createEditorSession(originalDoc));
+      await editor.ready;
+      await presented(() => editor.camera.setState({center, zoom: 2, rotation: 0}));
+      const deadline = performance.now() + 5000;
+      while (rasters.length < 2 && performance.now() < deadline) await new Promise(requestAnimationFrame);
+      const beforePaste = rasters.slice();
+      await presented(() => editor.replace(copiedDoc, {history: false}));
+      const afterPaste = rasters.slice();
+      await new Promise(resolve => setTimeout(resolve, 250));
+      const settled = rasters.slice();
+      await presented(() => editor.replace(map([]), {history: false}));
+      await presented(() => editor.replace(copiedDoc, {history: false}));
+      return {beforePaste, afterPaste, settled, reinserted: rasters.slice(settled.length)};
+    } finally {
+      CanvasRenderingContext2D.prototype.fillText = fillText;
+      editor?.dispose();
+      host.remove();
+    }
+  });
+  assert.equal(result.beforePaste.length, 2);
+  assert.ok(result.beforePaste[1][0] > result.beforePaste[0][0]);
+  assert.deepEqual(result.afterPaste, result.beforePaste, 'replacement reuses the existing visible text raster');
+  assert.deepEqual(result.settled, result.beforePaste, 'matching copies need no deferred redraw');
+  assert.deepEqual(result.reinserted, [result.beforePaste[0]], 'an unmatched texture is released on replacement');
+  return result;
+}
