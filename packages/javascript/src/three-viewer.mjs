@@ -1,7 +1,7 @@
 import {createViewport} from './viewport.mjs';
 import {createViewerListenerBoundary, createViewerSignal} from './viewer-signal.mjs';
 import {intersectsLabelWindow, labelWindow} from './camera-geometry.mjs';
-import {readElementMembership, readElementValues, readObjectGeometry} from './geometry-reader.mjs';
+import {readElementMembership, readElementValues, readObjectBinding, readObjectGeometry, readPaintEntries} from './geometry-reader.mjs';
 import * as THREE from 'three';
 import {createDocumentCore} from './core.mjs';
 import {createEditorSession, projectGridVacancies} from './editor.mjs';
@@ -38,24 +38,36 @@ const detailLabelPreparationMs = 2;
 const bulkValueUpdateCount = 1024;
 const opaqueHex = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 
-function appendedLayoutObjects(smaller, larger) {
-  const {layoutView: before, ...beforeAppearance} = smaller.appearance;
-  const {layoutView: after, ...afterAppearance} = larger.appearance;
-  const prefix = smaller.structure.length;
-  const count = larger.structure.length - prefix;
-  if (!count || after.scene.length !== before.scene.length + count ||
-      !sameStoredAppearance(beforeAppearance, afterAppearance)) return;
+function samePlacement(before, after) {
+  return before.x === after.x && before.y === after.y && before.angle === after.angle &&
+    before.width === after.width && before.height === after.height &&
+    (before.placement === null) === (after.placement === null);
+}
 
-  const ids = new Set();
-  for (let i = prefix; i < larger.structure.length; i++) {
-    const row = larger.structure[i];
-    if (row.kind !== 'object' || !row.placement || row.attributes?.parent !== undefined) return;
-    ids.add(row.id);
+function changedStructureIds(previous, next) {
+  const changed = new Set();
+  const commonLength = Math.min(previous.length, next.length);
+  let index = 0;
+  // Common case: placement edits and append/remove preserve the row order up
+  // to the first insertion or deletion. Only index the remaining rows.
+  for (; index < commonLength; index++) {
+    if (previous[index].id !== next[index].id) break;
+    if (!sameStoredAppearance(previous[index], next[index])) changed.add(next[index].id);
   }
-  if (!smaller.structure.every((row, i) => sameStoredAppearance(row, larger.structure[i])) ||
-      !before.scene.every((row, i) => sameStoredAppearance(row, after.scene[i]))) return;
-  const tail = after.scene.slice(before.scene.length);
-  if (tail.every(({ref}) => ids.delete(ref)) && !ids.size) return tail;
+  if (index === commonLength) {
+    const longer = previous.length > next.length ? previous : next;
+    for (; index < longer.length; index++) changed.add(longer[index].id);
+  } else {
+    const remaining = new Map();
+    for (let i = index; i < previous.length; i++) remaining.set(previous[i].id, previous[i]);
+    for (; index < next.length; index++) {
+      const row = next[index];
+      if (!sameStoredAppearance(remaining.get(row.id), row)) changed.add(row.id);
+      remaining.delete(row.id);
+    }
+    for (const id of remaining.keys()) changed.add(id);
+  }
+  return changed;
 }
 
 function intersectsUpdateWindow(node, window) {
@@ -219,7 +231,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     ...(metadata === undefined ? {} : {metadata}),
   }, viewName, measureText, options.palette);
   let gridVacancyPreview;
-  let hasStringPreview = false;
+  const stringPreviews = new Set();
   let renderedDocument = editor?.document;
   let viewDirty = true;
   let viewport, outlineColor;
@@ -251,7 +263,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   const imageAtlas = useImageAtlas
     ? createImageAtlas(texture => uploadAtlasTexture(renderer, texture), request, pixelRatio, viewport.zoomRange)
     : undefined;
-  let batches = createOrderedBatches(plane, imageAtlas, pixelRatio);
+  const batches = createOrderedBatches(plane, imageAtlas, pixelRatio);
   let assets = core.assets();
   const images = new Map();
   let lineColorContext;
@@ -261,7 +273,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   const pendingLabelDetails = new Set();
   let labelDetailTimer;
   let labelDetailAfter = 0;
-  let glyphAtlas = createGlyphAtlas();
+  const glyphAtlas = createGlyphAtlas();
   const glyphLayouts = new Map();
   let textMeasureContext;
   let textMeasureWeight;
@@ -570,9 +582,9 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     images.delete(image.key);
   }
 
-  function releaseProjection(nextAssets) {
+  function releaseProjection() {
     retainedCameraView = undefined;
-    hasStringPreview = false;
+    stringPreviews.clear();
     picker.dispose();
     aliases.clear();
     gridNodes.clear();
@@ -586,29 +598,12 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     labelDetailTimer = undefined;
     pendingLabelDetails.clear();
     unclaimedLabelTextures = false;
-    for (const [key, label] of labelTextures) {
-      if (nextAssets && label.details?.size) {
-        // Matching, bounded detail textures can be claimed by the next projection.
-        label.references = 0;
-        unclaimedLabelTextures = true;
-      } else {
-        disposeRasterLabel(label);
-        labelTextures.delete(key);
-      }
-    }
+    for (const label of labelTextures.values()) disposeRasterLabel(label);
+    labelTextures.clear();
     labels.clear();
     batches.dispose();
-    if (!nextAssets) imageAtlas?.dispose();
-    for (const image of images.values()) {
-      const asset = nextAssets && Object.hasOwn(nextAssets, image.key) ? nextAssets[image.key] : undefined;
-      if (!nextAssets || image.failed || image.named !== Boolean(asset) || image.source !== (asset?.source ?? image.key)) {
-        releaseImage(image);
-      } else {
-        // Transfer the texture and any in-flight load to the new projection's owners.
-        image.owners.clear();
-        image.initialElements = 0;
-      }
-    }
+    imageAtlas?.dispose();
+    for (const image of images.values()) releaseImage(image);
     glyphAtlas.dispose();
     glyphLayouts.clear();
     if (textMeasureContext) textMeasureContext.canvas.width = textMeasureContext.canvas.height = 0;
@@ -752,14 +747,14 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     mesh.visible &&= element.image?.ready === true;
   }
 
-  function createElement(node, authored, definition, object, index, before) {
+  function createElement(node, authored, definition, object, index, before, initial = false) {
     const {kind} = definition;
     const opacity = definition.alpha ?? 1;
     const material = kind === 'rect'
       ? rectMaterial(typeof definition.fill === 'string' ? definition.fill : '#ffffff', definition.radius, opacity, 0, definition.border)
       : new THREE.MeshBasicMaterial({...layer, opacity});
     const mesh = meshFor(material, node.group, kind, !node.highlighted, before);
-    const image = !before && kind === 'image' && definition.asset ? loadImage(definition.asset, node.id, true) : null;
+    const image = initial && kind === 'image' && definition.asset ? loadImage(definition.asset, node.id, true) : null;
     if (image) material.map = image.texture;
     const element = {authored, definition, mesh, image,
       autoFrame: kind === 'text' && usesAutoTextFrame(definition.frame, object),
@@ -779,8 +774,8 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     return element;
   }
 
-  function removeElement(node, element) {
-    releaseLabel(element);
+  function removeElement(node, element, preserveDetail = false) {
+    releaseLabel(element, preserveDetail);
     labels.delete(element);
     setImage(node, element, undefined);
     // A direct source is kept for its original elements' reset/visibility
@@ -840,69 +835,93 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     visibilityDirty.add(node.id);
   }
 
-  function buildScene({sequence, bindings} = core.paintPlan()) {
-    for (const entry of sequence) {
-      const group = new THREE.Group();
-      scene.add(group);
-      if (entry.type === 'object') {
-        const binding = bindings.get(entry.id);
-        const object = readObjectGeometry(core, entry.id);
-        const values = readElementValues(core, entry.id);
-        const standalone = transformControls && ['rect', 'image', 'text'].includes(object.attributes?.display);
-        const canSelectDecoration = options.canSelectDecoration;
-        const interactive = binding.interactive !== false || (editor && (canSelectDecoration
-          ? canSelectDecoration(core.structure.get(entry.id)) === true
-          : standalone && !object.attributes.editorLocked));
-        const node = {...entry, group, interactive: Boolean(interactive),
-          hitByAppearance: Boolean(standalone), decoration: binding.interactive === false,
-          selectionId: core.selectionId?.(entry.id) ?? entry.id,
-          gridId: editor ? object.group : undefined,
-          elementIndex: binding.elementIndex, visible: false, placement: null, updateBounds: undefined,
-          display: {...values}, target: values, tweens: new Map(), dirtyElements: new Set()};
-        node.elements = readElementMembership(core, entry.id).map((authored, index) =>
-          createElement(node, authored, values[authored.id], object, index));
-        node.selectionOutline = meshFor(rectMaterial(outlineColor, 0, 1, 3), group);
-        node.selectionOutline.visible = false;
-        nodes.set(entry.id, node);
-        if (node.selectionId !== node.id) {
-          if (!aliases.has(node.selectionId)) aliases.set(node.selectionId, []);
-          aliases.get(node.selectionId).push(node);
-        }
-        if (node.gridId !== undefined) {
-          if (!gridNodes.has(node.gridId)) gridNodes.set(node.gridId, []);
-          gridNodes.get(node.gridId).push(node);
-        }
-        pickOrder.push(node);
-        for (const element of node.elements) {
-          if (element.definition.extendHitArea) (node.hitElements ??= []).push(element);
-        }
-      } else {
-        const relation = entry.type === 'relation' ? core.structure.get(entry.id) : null;
-        const links = relation?.links;
-        const points = entry.style.points;
-        const node = {...entry, group, lineGeometryDirty: true, lineColor: undefined};
-        if (zoomBand) node.zoomStyle = resolveZoomStyle(zoomBand, 'line', node.id);
-        if (editor && relation) {
-          node.pickFootprints = [];
-          selectableConnections.push(node);
-        }
-        const editableString = editor && relation?.attributes?.display === 'string';
-        if (links ? editableString || links.length > 1 : points.length > 2) {
-          const material = new THREE.MeshBasicMaterial({...layer,
-            opacity: entry.style.alpha ?? 1});
-          const stroke = meshFor(material, group, 'stroke');
-          stroke.userData.strokeQuads = [];
-          node.stroke = stroke;
-          node.paths = links ? connectionStrokePaths(links) : null;
-        } else {
-          node.line = links ? links[0] : {a: points[0], b: points[1]};
-          const radius = entry.style.cap === 'round' ? (entry.style.width ?? 1) / 2 : 0;
-          node.mesh = meshFor(rectMaterial(undefined, radius, entry.style.alpha ?? 1), group);
-        }
-        nodes.set(entry.id, node);
+  function usesAppearanceForHit(object) {
+    const display = object.attributes?.display;
+    return Boolean(transformControls && (display === 'rect' || display === 'image' || display === 'text'));
+  }
+
+  function isObjectInteractive(runtime, id, object, binding, standalone) {
+    return binding.interactive !== false || Boolean(editor && (options.canSelectDecoration
+      ? options.canSelectDecoration(runtime.structure.get(id)) === true
+      : standalone && !object.attributes.editorLocked));
+  }
+
+  function buildNode(entry, before) {
+    const group = new THREE.Group();
+    scene.add(group);
+    let node;
+    if (entry.type === 'object') {
+      const binding = readObjectBinding(core, entry.id);
+      const object = readObjectGeometry(core, entry.id);
+      const standalone = usesAppearanceForHit(object);
+      const interactive = isObjectInteractive(core, entry.id, object, binding, standalone);
+      const selectionId = core.selectionId(entry.id);
+      const values = binding.values;
+      node = {...entry, group, interactive, selectionId, hitByAppearance: standalone,
+        highlighted: highlight.hasSubmitted(selectionId),
+        gridId: editor ? object.group : undefined,
+        elementIndex: binding.elementIndex, visible: false, placement: null, updateBounds: undefined,
+        display: {...values}, target: values, tweens: new Map(), dirtyElements: new Set()};
+      node.elements = binding.authored.map((authored, index) =>
+        createElement(node, authored, values[authored.id], object, index, before, true));
+      node.selectionOutline = meshFor(rectMaterial(outlineColor, 0, 1, 3), group, 'rect', false, before);
+      node.selectionOutline.visible = false;
+      for (const element of node.elements) {
+        if (element.definition.extendHitArea) (node.hitElements ??= []).push(element);
       }
-      dirty.add(entry.id);
+    } else {
+      const relation = entry.type === 'relation' ? core.structure.get(entry.id) : null;
+      const links = relation?.links;
+      const points = entry.style.points;
+      node = {...entry, style: structuredClone(entry.style), group, lineGeometryDirty: true, lineColor: undefined};
+      if (zoomBand) node.zoomStyle = resolveZoomStyle(zoomBand, 'line', node.id);
+      if (editor && relation) node.pickFootprints = [];
+      const editableString = editor && relation?.attributes?.display === 'string';
+      if (links ? editableString || links.length > 1 : points.length > 2) {
+        const material = new THREE.MeshBasicMaterial({...layer, opacity: entry.style.alpha ?? 1});
+        const stroke = meshFor(material, group, 'stroke', false, before);
+        stroke.userData.strokeQuads = [];
+        node.stroke = stroke;
+        node.paths = links ? connectionStrokePaths(links) : null;
+      } else {
+        node.line = links ? links[0] : {a: points[0], b: points[1]};
+        const radius = entry.style.cap === 'round' ? (entry.style.width ?? 1) / 2 : 0;
+        node.mesh = meshFor(rectMaterial(undefined, radius, entry.style.alpha ?? 1), group, 'rect', false, before);
+      }
     }
+    nodes.set(entry.id, node);
+    dirty.add(entry.id);
+  }
+
+  function indexScene(sequence) {
+    aliases.clear();
+    gridNodes.clear();
+    pickOrder.length = selectableConnections.length = 0;
+    for (let index = 0; index < sequence.length; index++) {
+      const {id} = sequence[index];
+      const node = nodes.get(id);
+      node.paintIndex = index;
+      if (node.type !== 'object') {
+        if (node.pickFootprints) selectableConnections.push(node);
+        continue;
+      }
+      pickOrder.push(node);
+      if (node.selectionId !== id) {
+        if (!aliases.has(node.selectionId)) aliases.set(node.selectionId, []);
+        aliases.get(node.selectionId).push(node);
+      }
+      if (node.gridId !== undefined) {
+        if (!gridNodes.has(node.gridId)) gridNodes.set(node.gridId, []);
+        gridNodes.get(node.gridId).push(node);
+      }
+    }
+    picker.orderChanged();
+  }
+
+  function buildScene() {
+    const sequence = readPaintEntries(core);
+    for (const entry of sequence) buildNode(entry);
+    indexScene(sequence);
   }
 
   function markElements(node, key) {
@@ -1101,7 +1120,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     disposeLabelTexture(label.texture);
   }
 
-  function releaseLabel(element) {
+  function releaseLabel(element, preserveDetail = false) {
     if (element.detailLabel) {
       pendingLabelDetails.delete(element);
       element.detailLabel = undefined;
@@ -1118,8 +1137,11 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     } else {
       const label = labelTextures.get(element.labelKey);
       if (!--label.references) {
-        disposeRasterLabel(label);
-        labelTextures.delete(element.labelKey);
+        if (preserveDetail && label.details?.size) unclaimedLabelTextures = true;
+        else {
+          disposeRasterLabel(label);
+          labelTextures.delete(element.labelKey);
+        }
       }
     }
     element.mesh.material.map = null;
@@ -1641,7 +1663,13 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       const previous = node.placement;
       applyPlacement(node);
       if (previous && (previous.width !== node.placement.width || previous.height !== node.placement.height)) {
-        for (const element of node.elements) element.rect = undefined;
+        for (const element of node.elements) {
+          element.rect = undefined;
+          if (element.definition.kind === 'text') {
+            element.autoFrame = usesAutoTextFrame(element.definition.frame, node.placement);
+            element.autoLabel = undefined;
+          }
+        }
         // Resizing can bring a pending label into view even with a stationary camera.
         if (node.visible && targetDirty.has(node.id)) visibilityDirty.add(node.id);
         continue;
@@ -1951,107 +1979,197 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     }
   }
 
-  function retainProjectionTail(previous, next, replacement) {
-    // Runtime overrides and previews belong to the old projection. Start with
-    // a fresh scene when they can affect a retained node or its pending updates.
-    if (!published || viewDirty || viewport.animating || core.revision || targetDirty.size ||
-        geometryDirty.size || membershipDirty.size || gridVacancyPreview !== undefined ||
-        hasStringPreview || highlight.active || nodes.size !== core.paintPlanLength()) return;
-    for (const image of images.values()) if (image.failed) return;
+  function removeNode(node) {
+    if (node.type === 'object') {
+      for (const element of node.elements) removeElement(node, element, true);
+      animations.delete(node);
+      elementDirty.delete(node);
+      geometryDirty.delete(node);
+      membershipDirty.delete(node);
+      visibilityDirty.delete(node.id);
+      targetDirty.delete(node.id);
+      immediateHeights.delete(node.id);
+    }
+    const mesh = node.selectionOutline ?? node.stroke ?? node.mesh;
+    batches.untrack(mesh);
+    mesh.material.dispose();
+    node.group.removeFromParent();
+    nodes.delete(node.id);
+    dirty.delete(node.id);
+    logicalChanges?.delete(node.id);
+  }
 
-    const adding = previous.structure.length < next.structure.length;
-    const smaller = adding ? previous : next;
-    const larger = adding ? next : previous;
-    const tail = appendedLayoutObjects(smaller, larger);
-    if (!tail) return;
-    const oldLength = core.paintPlanLength();
-    const newLength = replacement.paintPlanLength();
-    if (Math.abs(oldLength - newLength) !== tail.length) return;
-    const largerCore = adding ? replacement : core;
-    const plan = largerCore.paintPlan(Math.min(oldLength, newLength));
-    const retainedObjects = adding ? pickOrder.length : pickOrder.length - tail.length;
-    if (!plan.sequence.every(({type, id}, i) => type === 'object' && id === tail[i].ref &&
-        largerCore.selectionId(id) === id &&
-        (adding || pickOrder[retainedObjects + i]?.id === id))) return;
-    if (options.canSelectDecoration && pickOrder.some((node, i) => i < retainedObjects && node.decoration &&
-        (options.canSelectDecoration(replacement.structure.get(node.id)) === true) !== node.interactive)) return;
+  function retainObject(node, replacement, changedImages, comparisons, changedIds, overrides) {
+    const {id} = node;
+    const before = readObjectBinding(core, id);
+    const after = readObjectBinding(replacement, id);
+    const object = readObjectGeometry(replacement, id);
+    const standalone = usesAppearanceForHit(object);
+    const interactive = isObjectInteractive(replacement, id, object, after, standalone);
+    if (node.hitByAppearance !== standalone || node.interactive !== interactive ||
+        node.selectionId !== replacement.selectionId(id) || node.gridId !== object.group ||
+        membershipDirty.has(node) || targetDirty.has(id) || node.tweens.size ||
+        ((overrides || changedImages.size) && node.elements.some(element => element.zoomLive ||
+          (changedImages.size && [element.definition.asset, element.image?.key, element.initialImage?.key]
+            .some(key => changedImages.has(key)))))) return false;
+    // Most objects in a large drawing share an admitted definition.
+    let comparison = comparisons.get(before.elements);
+    if (comparison?.elements !== after.elements) {
+      comparison = {elements: after.elements, equal: sameStoredAppearance(before.elements, after.elements)};
+      comparisons.set(before.elements, comparison);
+    }
+    if (!comparison.equal) return false;
 
-    applyPendingSelectionOutlines();
-    unsubscribe?.();
-    unsubscribeObjects?.();
-    if (!adding) {
-      for (let i = 0; i < tail.length; i++) {
-        const node = pickOrder.pop();
-        for (const element of node.elements) removeElement(node, element);
-        batches.untrack(node.selectionOutline);
-        node.selectionOutline.material.dispose();
-        node.group.removeFromParent();
-        nodes.delete(node.id);
-        dirty.delete(node.id);
-        elementDirty.delete(node);
-      }
-      for (const image of unusedImages) {
-        releaseImage(image);
-        unusedImages.delete(image);
+    const moved = !samePlacement(readObjectGeometry(core, id), object);
+    if (moved || core.visible(id) !== replacement.visible(id)) {
+      if (moved) geometryDirty.add(node);
+      dirty.add(id);
+      changedIds.add(id);
+    }
+    for (let i = 0; i < node.elements.length; i++) node.elements[i].authored = after.authored[i];
+    node.elementIndex = after.elementIndex;
+    node.target = after.values;
+    return true;
+  }
+
+  function retainLine(node, entry, replacement, changedIds) {
+    if (stringPreviews.has(node.id) || !sameStoredAppearance(node.style, entry.style) ||
+        (node.zoomStyle?.color !== undefined && core.styleOverrides(node.id))) return false;
+    if (node.type !== 'relation') return true;
+
+    const before = core.structure.get(node.id);
+    const after = replacement.structure.get(node.id);
+    if ((before.attributes?.display === 'string') !== (after.attributes?.display === 'string') ||
+        !sameStoredAppearance(before.links, after.links)) return false;
+    const moved = id => !samePlacement(readObjectGeometry(core, id), readObjectGeometry(replacement, id));
+    if (after.links.some(({source, target}) => moved(source) || moved(target))) {
+      node.lineGeometryDirty = true;
+      dirty.add(node.id);
+      changedIds.add(node.id);
+    }
+    return true;
+  }
+
+  function firstMesh(node) {
+    return node.elements?.[0]?.mesh ?? node.selectionOutline ?? node.stroke ?? node.mesh;
+  }
+
+  function reconcileScene(replacement, changedIds) {
+    const previousView = published ?? retainedCameraView;
+    const sequence = readPaintEntries(replacement);
+    const nextAssets = replacement.assets();
+    const changedImages = new Set();
+    for (const image of images.values()) {
+      const asset = Object.hasOwn(nextAssets, image.key) ? nextAssets[image.key] : undefined;
+      if (image.failed || image.named !== Boolean(asset) || image.source !== (asset?.source ?? image.key)) {
+        changedImages.add(image.key);
       }
     }
+    const retained = new Set();
+    const comparisons = new WeakMap();
+    const overrides = core.revision !== 0;
+    let firstNew = sequence.length;
+    let last = -1;
+    let reordered = false;
+    for (let index = 0; index < sequence.length; index++) {
+      const entry = sequence[index];
+      const node = nodes.get(entry.id);
+      const keep = node?.type === entry.type && !node.draftString && (node.type === 'object'
+        ? retainObject(node, replacement, changedImages, comparisons, changedIds, overrides)
+        : retainLine(node, entry, replacement, changedIds));
+      if (!keep) {
+        firstNew = Math.min(firstNew, index);
+        changedIds.add(entry.id);
+        continue;
+      }
+      retained.add(node);
+      reordered ||= node.paintIndex < last;
+      last = node.paintIndex;
+    }
+
+    applyPendingSelectionOutlines();
+    const membershipChanged = nodes.size !== retained.size || sequence.length !== retained.size;
+    if (nodes.size !== retained.size) {
+      for (const node of nodes.values()) {
+        if (!retained.has(node)) {
+          changedIds.add(node.id);
+          removeNode(node);
+        }
+      }
+    }
+    for (const key of changedImages) {
+      const image = images.get(key);
+      releaseImage(image);
+      unusedImages.delete(image);
+    }
+    stringPreviews.clear();
+    unsubscribe?.();
+    unsubscribeObjects?.();
     releaseCore();
     core = replacement;
     releaseCore = core.dispose;
     core.dispose = () => dispose();
     Object.freeze(core);
-    for (const node of pickOrder) {
-      const membership = readElementMembership(core, node.id);
-      for (let i = 0; i < node.elements.length; i++) node.elements[i].authored = membership[i];
-      node.target = readElementValues(core, node.id);
+    assets = nextAssets;
+
+    if (typeof selectionOutlineColor === 'object') {
+      const nextColor = outlineColor.clone().setStyle(core.resolveColorToken(selectionOutlineColor, 'options.selectionOutlineColor'));
+      if (!outlineColor.equals(nextColor)) {
+        outlineColor.copy(nextColor);
+        for (const node of retained) {
+          const outline = node.selectionOutline;
+          if (outline) {
+            outline.material.userData.rectangle.color.copy(outlineColor);
+            batches.invalidate(outline);
+          } else if (node.pickFootprints && selection.has(node.id)) dirty.add(node.id);
+        }
+      }
     }
-    if (adding) buildScene(plan);
-    picker.dispose();
-    // Hit testing still waits for a new frame. Camera changes made before
-    // that frame must be able to re-evaluate the labels we kept.
-    retainedCameraView = published;
+
+    if (reordered) {
+      const sources = [];
+      for (const entry of sequence) {
+        if (!nodes.has(entry.id)) buildNode(entry);
+        const node = nodes.get(entry.id);
+        if (node.type === 'object') {
+          for (const element of node.elements) sources.push(element.mesh);
+          sources.push(node.selectionOutline);
+        } else sources.push(firstMesh(node));
+      }
+      order = batches.updateOrder(sources);
+    } else if (membershipChanged) {
+      let start = firstNew;
+      let inserted = false;
+      for (let index = firstNew; index < sequence.length; index++) {
+        const node = nodes.get(sequence[index].id);
+        if (!node) continue;
+        const before = firstMesh(node);
+        for (let i = start; i < index; i++) buildNode(sequence[i], before);
+        inserted ||= start < index;
+        start = index + 1;
+      }
+      for (let i = start; i < sequence.length; i++) buildNode(sequence[i]);
+      if (inserted) order = batches.updateOrder();
+    }
+    for (const image of unusedImages) releaseImage(image);
+    unusedImages.clear();
+    if (membershipChanged || reordered) indexScene(sequence);
+    // Selection uses the newly submitted order. Camera culling still needs
+    // the previous view if the camera moves before this frame is published.
+    retainedCameraView = previousView;
     published = undefined;
-    return larger.structure;
   }
 
   function replaceProjection(previous, next) {
     const replacement = createDocumentCore(next, 'layoutView', measureText, options.palette);
     const selected = selection.api.get();
-    const retainedStructure = retainProjectionTail(previous, next, replacement);
-    if (retainedStructure) {
-      transformControls?.invalidate();
-      if (labels.size) prepareFont();
-      subscribeProjection();
-      selection.api.set(selected.filter(selection.api.canSelect));
-      publishEditorObjects(new Set(retainedStructure.map(row => row.id)));
-      request();
-      return;
-    }
-    const nextAssets = replacement.assets();
-    releaseProjection(nextAssets);
-    core = replacement;
-    releaseCore = core.dispose;
-    core.dispose = () => dispose();
-    Object.freeze(core);
-    assets = nextAssets;
-    batches = createOrderedBatches(plane, imageAtlas, pixelRatio);
-    glyphAtlas = createGlyphAtlas();
-    if (typeof selectionOutlineColor === 'object') {
-      outlineColor.setStyle(core.resolveColorToken(selectionOutlineColor, 'options.selectionOutlineColor'));
-    }
-    order = 0;
-    stats.orderBuilds++;
-    published = undefined;
+    const changedIds = changedStructureIds(previous.structure, next.structure);
+    reconcileScene(replacement, changedIds);
     transformControls?.invalidate();
-    highlight.resetProjection();
-    buildScene();
-    for (const image of images.values()) {
-      if (!image.owners.size) releaseImage(image);
-    }
     if (labels.size) prepareFont();
     subscribeProjection();
     selection.api.set(selected.filter(selection.api.canSelect));
-    publishEditorObjects(new Set([...previous.structure, ...next.structure].map(row => row.id)));
+    publishEditorObjects(changedIds);
     request();
   }
 
@@ -2230,7 +2348,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
             node.stroke.material.opacity = style.alpha ?? 1;
           }
           if (!node?.stroke) return;
-          hasStringPreview = true;
+          stringPreviews.add(id);
           node.paths = connectionStrokePaths(next);
           node.lineGeometryDirty = true;
           dirty.add(id);

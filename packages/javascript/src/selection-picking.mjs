@@ -96,6 +96,11 @@ export function createSelectionPicker(order, frameTime, duration) {
   let groups;
   let memberships;
   let indexedLength = 0;
+  function orderChanged() {
+    if (groups) groups.length = 0;
+    groups = memberships = undefined;
+    indexedLength = 0;
+  }
   function regionGroups() {
     if (order.length <= indexThreshold) return null;
     // Painter order is fixed by the viewer. Rebuild on a length change too so
@@ -168,10 +173,9 @@ export function createSelectionPicker(order, frameTime, duration) {
         group.version++;
       }
     },
+    orderChanged,
     dispose() {
-      if (groups) groups.length = 0;
-      groups = memberships = undefined;
-      indexedLength = 0;
+      orderChanged();
       bodyBounds = new WeakMap();
       cameraBounds = new WeakMap();
     },

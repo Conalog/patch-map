@@ -36,8 +36,7 @@ export function createViewHighlight({request, setTarget, setDimMultiplier}) {
 
   return {
     api: Object.freeze({set, clear}),
-    get active() { return desired !== inactive || submitted !== inactive; },
-    resetProjection() { submitted = inactive; },
+    hasSubmitted(id) { return submitted.ids.has(id); },
     apply() {
       if (desired === submitted) return;
       for (const id of submitted.ids) if (!desired.ids.has(id)) setTarget(id, false);

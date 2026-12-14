@@ -384,6 +384,29 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
     if (membershipChanged) for (const changed of membershipChanged) rebuildBlockMembership(changed);
   }
 
+  function updateOrder(sources) {
+    let index = 0;
+    for (const block of blocks) {
+      if (sources && !block.entries.every((entry, i) => entry.source === sources[index + i])) {
+        block.entries = block.entries.map((_, i) => entries.get(sources[index + i]));
+        rebuildBlockMembership(block);
+      }
+      let lastRun;
+      for (const entry of block.entries) {
+        const order = index++;
+        // A retained run keeps its instance buffer. Only its painter position
+        // moves. Changed blocks assign their run positions when prepared.
+        if (!block.rebuild && entry.run && entry.run !== lastRun) {
+          entry.run.mesh.renderOrder = order;
+          lastRun = entry.run;
+        }
+        entry.source.renderOrder = order;
+        if (entry.alias) entry.alias.renderOrder = order;
+      }
+    }
+    return index;
+  }
+
   // Only live glyph ranges count against a block. An overflow label is drawn
   // with its ordinary whole-string texture at the same painter position.
   function reserveGlyphs(source, needed) {
@@ -907,7 +930,7 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
   }
 
   return {
-    scene, prepare, track, untrack, orderBefore, invalidate, reserveGlyphs, setSelectionOutlineVisible, setHighlightTarget,
+    scene, prepare, track, untrack, orderBefore, updateOrder, invalidate, reserveGlyphs, setSelectionOutlineVisible, setHighlightTarget,
     setDimMultiplier(value) { rectangles.dimMultiplier.value = value; },
     dispose() {
       clearTimeout(retirementTimer);

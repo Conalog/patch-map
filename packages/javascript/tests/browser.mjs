@@ -21,6 +21,7 @@ import {verifyDepthOcclusion} from './depth-occlusion-browser.mjs';
 import {verifyGlyphLabels} from './glyph-labels.mjs';
 import {verifyGlyphResources} from './glyph-resources.mjs';
 import {verifyLabelCullingAfterPaste, verifyLabelDensity, verifyLabelDetailAfterReplace} from './label-density-browser.mjs';
+import {verifyEditorReconciliation, verifyOutlineAfterPaletteChange} from './editor-reconciliation-browser.mjs';
 import {verifyAutoTextFrames, verifyTextLayout} from './text-layout-browser.mjs';
 import {verifySchemaGeometry, verifySchemaPublishedHit, verifySchemaImageOrientation} from './schema-geometry-browser.mjs';
 
@@ -887,6 +888,8 @@ try{
  await verifyLabelDensity(page);
  await verifyLabelDetailAfterReplace(page);
  await verifyLabelCullingAfterPaste(page);
+ await verifyEditorReconciliation(page);
+ await verifyOutlineAfterPaletteChange(page);
  const glyphLabels = await verifyGlyphLabels(page);
  const textLayout = await verifyTextLayout(page);
  const autoTextFrames = await verifyAutoTextFrames(page);
