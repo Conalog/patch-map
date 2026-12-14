@@ -506,8 +506,9 @@ Zoom scales text along with the drawing. Measurement and rasterization use
 the bundled Fira Code 6.2 Variable and a 1.25 em line advance. The shared glyph
 atlas is for weight 600. Other weights use the whole-label texture path.
 Large standalone labels on the whole-label texture path can gain detail after
-camera motion settles. The renderer retains their current texture during
-motion, shares matching textures, and bounds the extra texture memory per view.
+camera motion settles. The renderer keeps that detail as the camera zooms back
+out while the label remains in view. It shares matching textures and bounds the
+extra texture memory per view.
 The browser uses its sans-serif fallback for glyphs such as Korean that Fira Code
 does not cover. Omitting `font.size` uses 14 diagram units. A label at its minimum
 size applies the selected overflow policy. The reader validates element and

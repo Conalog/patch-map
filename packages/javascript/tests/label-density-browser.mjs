@@ -10,7 +10,7 @@ export async function verifyLabelDensity(page) {
     const center = [80, 54];
     let nextFrame;
     const viewer = createDiagnosticViewer(host, {
-      backend: window.patchmapBackend, pixelRatio: 2,
+      backend: window.patchmapBackend, pixelRatio: 2, capture: true,
       structure: ids.map((id, i) => ({id, kind: 'object', placement: {x: 8 + i * 12, y: 6}})),
       appearance: {layoutView: {scene: ids.map(ref => ({ref, elements: [text]}))}},
       camera: {initial: {center, zoom: .5, rotation: 0}, animate: false},
@@ -21,6 +21,15 @@ export async function verifyLabelDensity(page) {
     }
     const stats = viewer.diagnostics.stats;
     const measure = () => ({uploads: stats.textUploads, detailBytes: stats.labelDetailBytes});
+    const capture = () => {
+      const frame = viewer.diagnostics.frameCanvas;
+      const copy = document.createElement('canvas');
+      copy.width = frame.width;
+      copy.height = frame.height;
+      const context = copy.getContext('2d');
+      context.drawImage(frame, 0, 0);
+      return context.getImageData(0, 0, copy.width, copy.height).data;
+    };
     const zoomTo = zoom => viewer.camera.setState({center, zoom, rotation: 0}, {animate: false});
     const waitForDetail = async () => {
       const deadline = performance.now() + 5000;
@@ -32,10 +41,17 @@ export async function verifyLabelDensity(page) {
     try {
       await viewer.ready;
       const initial = measure();
+      const initialPixels = capture();
       await presented(() => zoomTo(2));
       const firstZoomFrame = measure();
       const settled = await waitForDetail();
       await presented(() => zoomTo(.5));
+      const firstShrinkPixels = capture();
+      // Let any deferred texture swap run after the zoom-out frame.
+      await new Promise(resolve => setTimeout(resolve, 250));
+      const shrinkPixels = capture();
+      const shrinkKeptDetail = shrinkPixels.some((value, i) => value !== initialPixels[i]) &&
+        shrinkPixels.every((value, i) => value === firstShrinkPixels[i]);
       await presented(() => zoomTo(2));
       await new Promise(resolve => setTimeout(resolve, 160));
       const revisit = measure();
@@ -45,7 +61,7 @@ export async function verifyLabelDensity(page) {
       const replaced = measure();
       viewer.dispose();
       await new Promise(resolve => setTimeout(resolve, 160));
-      return {initial, firstZoomFrame, settled, revisit, replaced, disposed: measure()};
+      return {initial, firstZoomFrame, settled, shrinkKeptDetail, revisit, replaced, disposed: measure()};
     } finally {
       viewer.dispose();
       host.remove();
@@ -55,6 +71,7 @@ export async function verifyLabelDensity(page) {
   assert.deepEqual(result.firstZoomFrame, result.initial);
   assert.equal(result.settled.uploads, result.initial.uploads + 1, 'matching labels share the detail texture');
   assert.ok(result.settled.detailBytes > 0 && result.settled.detailBytes <= 24 * 1024 ** 2);
+  assert.ok(result.shrinkKeptDetail, 'zooming out preserves the sharper texture after the camera settles');
   assert.deepEqual(result.revisit, result.settled, 'zooming back reuses the retained texture');
   assert.deepEqual(result.replaced, {uploads: result.settled.uploads + 1, detailBytes: 0});
   assert.deepEqual(result.disposed, result.replaced, 'a disposed viewer does not complete pending detail work');

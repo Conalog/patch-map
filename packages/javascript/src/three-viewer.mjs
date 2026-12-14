@@ -1120,17 +1120,21 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   }
 
   function labelDetailLevel(element, zoom) {
+    // The current detail belongs to the visible label. Releasing the label
+    // clears it, so zooming out alone never switches back to a smaller texture.
+    const currentLevel = element.labelDetailLevel;
+    if (currentLevel === 4) return currentLevel;
     const {texture, textLayout, frameWidth, frameHeight} = element.detailLabel;
     const {x, y} = element.mesh.scale;
     const screenWidth = pixelRatio * zoom * Math.abs(x);
     const screenHeight = pixelRatio * zoom * Math.abs(y);
     if (textLayout.fontSize * Math.max(screenWidth / frameWidth, screenHeight / frameHeight) < detailLabelMinScreenEm) {
-      return 1;
+      return currentLevel;
     }
     const region = texture.userData.labelRegion;
     const magnification = Math.max(screenWidth * (region?.width ?? 1) / texture.image.width,
       screenHeight * (region?.height ?? 1) / texture.image.height);
-    if (magnification <= 1.25) return 1;
+    if (magnification <= 1.25) return currentLevel;
     return magnification <= 2.5 ? 2 : 4;
   }
 
