@@ -768,10 +768,17 @@ function runtimeCore(admitted, projection, view, measureText) {
     styleOverrides(id, elementId) { alive(); return styleOverrideMasks.get(selectedRef(id))?.get(elementId) ?? 0; },
     viewBounds(options, angle = 0) { alive(); return bounds.measure(options, angle); },
     sequence() { alive(); return structuredClone(sequence); },
-    paintPlan() {
+    paintPlanLength() { alive(); return sequence.length; },
+    paintPlan(start = 0) {
       alive();
-      const plan = structuredClone({sequence, bindings});
-      for (const [id, visible] of visibilityOverrides) plan.bindings.get(id).visible = visible;
+      const entries = start ? sequence.slice(start) : sequence;
+      const plan = structuredClone({sequence: entries, bindings: start
+        ? new Map(entries.filter(entry => entry.type === 'object').map(({id}) => [id, bindings.get(id)]))
+        : bindings});
+      for (const [id, visible] of visibilityOverrides) {
+        const binding = plan.bindings.get(id);
+        if (binding) binding.visible = visible;
+      }
       return plan;
     },
     object(id) { alive(); return structuredClone(object(id)); },

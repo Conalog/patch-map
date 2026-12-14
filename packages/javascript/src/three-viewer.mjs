@@ -22,7 +22,7 @@ import {createSelectionPicker} from './selection-picking.mjs';
 import {createSelectionPointer, selectionInteraction} from './selection-pointer.mjs';
 import {createViewHighlight} from './view-highlight.mjs';
 import {appendLineStroke, connectionStrokePaths} from './line-stroke.mjs';
-import {normalizeStoredLine} from './stored-appearance.mjs';
+import {normalizeStoredLine, sameStoredAppearance} from './stored-appearance.mjs';
 import {canInterpolateHeightOnGpu, gpuHeightProgress, heightAnimationMs, heightProgress} from './height-motion.mjs';
 import {liveStyleFields} from './element-patch.mjs';
 import {compileZoomRules, resolveZoomStyle} from './zoom-rules.mjs';
@@ -37,6 +37,26 @@ const detailLabelNewTexturesPerFrame = 8;
 const detailLabelPreparationMs = 2;
 const bulkValueUpdateCount = 1024;
 const opaqueHex = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+
+function appendedLayoutObjects(smaller, larger) {
+  const {layoutView: before, ...beforeAppearance} = smaller.appearance;
+  const {layoutView: after, ...afterAppearance} = larger.appearance;
+  const prefix = smaller.structure.length;
+  const count = larger.structure.length - prefix;
+  if (!count || after.scene.length !== before.scene.length + count ||
+      !sameStoredAppearance(beforeAppearance, afterAppearance)) return;
+
+  const ids = new Set();
+  for (let i = prefix; i < larger.structure.length; i++) {
+    const row = larger.structure[i];
+    if (row.kind !== 'object' || !row.placement || row.attributes?.parent !== undefined) return;
+    ids.add(row.id);
+  }
+  if (!smaller.structure.every((row, i) => sameStoredAppearance(row, larger.structure[i])) ||
+      !before.scene.every((row, i) => sameStoredAppearance(row, after.scene[i]))) return;
+  const tail = after.scene.slice(before.scene.length);
+  if (tail.every(({ref}) => ids.delete(ref)) && !ids.size) return tail;
+}
 
 function intersectsUpdateWindow(node, window) {
   if (!node.visible) return false;
@@ -199,6 +219,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     ...(metadata === undefined ? {} : {metadata}),
   }, viewName, measureText, options.palette);
   let gridVacancyPreview;
+  let hasStringPreview = false;
   let renderedDocument = editor?.document;
   let viewDirty = true;
   let viewport, outlineColor;
@@ -260,6 +281,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     glyphPages: 0, glyphLabels: 0, glyphInstances: 0, orderBuilds: 1, assetErrors: 0, backend: null, disposed: false};
   const pendingView = viewport.pending;
   let published;
+  let retainedCameraView;
   let publishedAt = 0;
   let renderer;
   let releaseBackend;
@@ -549,6 +571,8 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   }
 
   function releaseProjection(nextAssets) {
+    retainedCameraView = undefined;
+    hasStringPreview = false;
     picker.dispose();
     aliases.clear();
     gridNodes.clear();
@@ -816,8 +840,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     visibilityDirty.add(node.id);
   }
 
-  function buildScene() {
-    const {sequence, bindings} = core.paintPlan();
+  function buildScene({sequence, bindings} = core.paintPlan()) {
     for (const entry of sequence) {
       const group = new THREE.Group();
       scene.add(group);
@@ -831,7 +854,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
           ? canSelectDecoration(core.structure.get(entry.id)) === true
           : standalone && !object.attributes.editorLocked));
         const node = {...entry, group, interactive: Boolean(interactive),
-          hitByAppearance: Boolean(standalone),
+          hitByAppearance: Boolean(standalone), decoration: binding.interactive === false,
           selectionId: core.selectionId?.(entry.id) ?? entry.id,
           gridId: editor ? object.group : undefined,
           elementIndex: binding.elementIndex, visible: false, placement: null, updateBounds: undefined,
@@ -1576,7 +1599,8 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
 
   function applyCamera() {
     const {x, y, zoom, width, height, cos, sin} = pendingView;
-    if (published?.width !== width || published?.height !== height) renderer.setSize(width, height, false);
+    const previousView = published ?? retainedCameraView;
+    if (previousView?.width !== width || previousView?.height !== height) renderer.setSize(width, height, false);
     camera.left = -x / zoom;
     camera.right = (width - x) / zoom;
     camera.top = -y / zoom;
@@ -1585,8 +1609,8 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     camera.updateProjectionMatrix();
     const previousWindow = labelViewport;
     labelViewport = zoomPolicy || zoom >= .4 ? labelWindow(pendingView) : null;
-    if (published && (labelViewport || previousWindow)) {
-      const turned = cos !== published.cos || sin !== published.sin;
+    if (previousView && (labelViewport || previousWindow)) {
+      const turned = cos !== previousView.cos || sin !== previousView.sin;
       for (const element of labels) {
         const node = element.owner;
         if (!node.visible) continue;
@@ -1762,6 +1786,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
         captured.getContext('2d').drawImage(canvas, 0, 0);
       }
       published = {...pendingView};
+      retainedCameraView = undefined;
       publishedAt = now;
       if (cameraChanged || viewport.animating) viewport.published(published);
       transformControls?.publish(published, now);
@@ -1926,9 +1951,82 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     }
   }
 
+  function retainProjectionTail(previous, next, replacement) {
+    // Runtime overrides and previews belong to the old projection. Start with
+    // a fresh scene when they can affect a retained node or its pending updates.
+    if (!published || viewDirty || viewport.animating || core.revision || targetDirty.size ||
+        geometryDirty.size || membershipDirty.size || gridVacancyPreview !== undefined ||
+        hasStringPreview || highlight.active || nodes.size !== core.paintPlanLength()) return;
+    for (const image of images.values()) if (image.failed) return;
+
+    const adding = previous.structure.length < next.structure.length;
+    const smaller = adding ? previous : next;
+    const larger = adding ? next : previous;
+    const tail = appendedLayoutObjects(smaller, larger);
+    if (!tail) return;
+    const oldLength = core.paintPlanLength();
+    const newLength = replacement.paintPlanLength();
+    if (Math.abs(oldLength - newLength) !== tail.length) return;
+    const largerCore = adding ? replacement : core;
+    const plan = largerCore.paintPlan(Math.min(oldLength, newLength));
+    const retainedObjects = adding ? pickOrder.length : pickOrder.length - tail.length;
+    if (!plan.sequence.every(({type, id}, i) => type === 'object' && id === tail[i].ref &&
+        largerCore.selectionId(id) === id &&
+        (adding || pickOrder[retainedObjects + i]?.id === id))) return;
+    if (options.canSelectDecoration && pickOrder.some((node, i) => i < retainedObjects && node.decoration &&
+        (options.canSelectDecoration(replacement.structure.get(node.id)) === true) !== node.interactive)) return;
+
+    applyPendingSelectionOutlines();
+    unsubscribe?.();
+    unsubscribeObjects?.();
+    if (!adding) {
+      for (let i = 0; i < tail.length; i++) {
+        const node = pickOrder.pop();
+        for (const element of node.elements) removeElement(node, element);
+        batches.untrack(node.selectionOutline);
+        node.selectionOutline.material.dispose();
+        node.group.removeFromParent();
+        nodes.delete(node.id);
+        dirty.delete(node.id);
+        elementDirty.delete(node);
+      }
+      for (const image of unusedImages) {
+        releaseImage(image);
+        unusedImages.delete(image);
+      }
+    }
+    releaseCore();
+    core = replacement;
+    releaseCore = core.dispose;
+    core.dispose = () => dispose();
+    Object.freeze(core);
+    for (const node of pickOrder) {
+      const membership = readElementMembership(core, node.id);
+      for (let i = 0; i < node.elements.length; i++) node.elements[i].authored = membership[i];
+      node.target = readElementValues(core, node.id);
+    }
+    if (adding) buildScene(plan);
+    picker.dispose();
+    // Hit testing still waits for a new frame. Camera changes made before
+    // that frame must be able to re-evaluate the labels we kept.
+    retainedCameraView = published;
+    published = undefined;
+    return larger.structure;
+  }
+
   function replaceProjection(previous, next) {
     const replacement = createDocumentCore(next, 'layoutView', measureText, options.palette);
     const selected = selection.api.get();
+    const retainedStructure = retainProjectionTail(previous, next, replacement);
+    if (retainedStructure) {
+      transformControls?.invalidate();
+      if (labels.size) prepareFont();
+      subscribeProjection();
+      selection.api.set(selected.filter(selection.api.canSelect));
+      publishEditorObjects(new Set(retainedStructure.map(row => row.id)));
+      request();
+      return;
+    }
     const nextAssets = replacement.assets();
     releaseProjection(nextAssets);
     core = replacement;
@@ -2132,6 +2230,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
             node.stroke.material.opacity = style.alpha ?? 1;
           }
           if (!node?.stroke) return;
+          hasStringPreview = true;
           node.paths = connectionStrokePaths(next);
           node.lineGeometryDirty = true;
           dirty.add(id);

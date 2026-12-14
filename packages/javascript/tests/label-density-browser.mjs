@@ -134,3 +134,57 @@ export async function verifyLabelDetailAfterReplace(page) {
   assert.deepEqual(result.reinserted, [result.beforePaste[0]], 'an unmatched texture is released on replacement');
   return result;
 }
+
+export async function verifyLabelCullingAfterPaste(page) {
+  const cases = await page.evaluate(async () => {
+    const {mountViewer} = await import('/src/three-viewer.mjs');
+    const {createEditorSession} = await import('/src/editor.mjs');
+    const host = document.body.appendChild(document.createElement('div'));
+    host.style.cssText = 'width:640px;height:440px';
+    const original = {kind: 'object', id: 'original', placement: {x: 1000, y: 1000}};
+    const copy = {...original, id: 'copy', placement: {x: 1000, y: 1080}};
+    const map = structure => ({structure, appearance: {layoutView: {
+      scene: structure.map(({id}) => ({ref: id, elements: [
+        {kind: 'text', id: 'label', text: id + ' 도면', font: {size: 74, weight: 400}},
+      ]})),
+    }}});
+    const fillText = CanvasRenderingContext2D.prototype.fillText;
+    const drawn = new Set();
+    CanvasRenderingContext2D.prototype.fillText = function (line, ...args) {
+      if (line.endsWith(' 도면')) drawn.add(line);
+      return fillText.call(this, line, ...args);
+    };
+    try {
+      const results = [];
+      for (const pasteFirst of [true, false]) {
+        drawn.clear();
+        let nextFrame;
+        const editor = mountViewer(host, {
+          backend: window.patchmapBackend,
+          camera: {initial: {center: [0, 0], zoom: 2, rotation: 0}, animate: false},
+        }, {
+          onFrame() { const done = nextFrame; nextFrame = undefined; done?.(); },
+        }, createEditorSession(map([original])));
+        try {
+          await editor.ready;
+          const before = [...drawn];
+          const submitted = new Promise(resolve => { nextFrame = resolve; });
+          const move = () => editor.camera.setState({center: [1060, 1090], zoom: 2, rotation: 0});
+          if (!pasteFirst) move();
+          editor.replace(map([original, copy]));
+          if (pasteFirst) move();
+          await submitted;
+          results.push({before, after: [...drawn].sort()});
+        } finally { editor.dispose(); }
+      }
+      return results;
+    } finally {
+      CanvasRenderingContext2D.prototype.fillText = fillText;
+      host.remove();
+    }
+  });
+  for (const {before, after} of cases) {
+    assert.deepEqual(before, []);
+    assert.deepEqual(after, ['copy 도면', 'original 도면']);
+  }
+}
