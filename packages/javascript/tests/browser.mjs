@@ -171,7 +171,7 @@ async function verifyFramePublication(page) {
     .find(o => o.id === 'B').elements.find(e => e.id === 'caption'));
   assert.equal((await displayedCaption()).visible, false);
   assert.equal(await pick(73, 82), null);
-  await sample(73, 82, [237, 241, 247, 255]);
+  await sample(73, 82, [250, 250, 250, 255]);
   await page.evaluate(() => frameTest.advance());
   assert.equal((await displayedCaption()).text, 'INV');
   assert.equal((await displayedCaption()).visible, true);
@@ -186,7 +186,7 @@ async function verifyFramePublication(page) {
   assert.deepEqual(await page.evaluate(() => frameTest.viewer.selection.get()), ['B']);
   assert.deepEqual(await page.evaluate(() => frameTest.viewer.camera.getState()), initialView);
   assert.equal(await pick(73, 82), null);
-  await sample(73, 82, [237, 241, 247, 255]);
+  await sample(73, 82, [250, 250, 250, 255]);
   await sample(65, 57, [0, 255, 0, 255]);
 
   await page.evaluate(() => frameTest.viewer.objects.update('B', {visible: false}));
@@ -205,7 +205,7 @@ async function verifyFramePublication(page) {
   await sample(68, 59, [0, 255, 0, 255]);
   await page.evaluate(() => frameTest.advance());
   assert.equal(await pick(30, 33), 'A');
-  await sample(68, 61, [237, 241, 247, 255]);
+  await sample(68, 61, [250, 250, 250, 255]);
   await sample(83, 60, [0, 255, 0, 255]);
 
   await page.evaluate(() => { frameTest.host.style.width = '200px'; });

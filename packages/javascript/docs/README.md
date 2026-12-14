@@ -20,6 +20,8 @@ be used in a Node project without DOM types. The converter validates legacy data
 at runtime. Use `BlueprintInput` when authoring legacy fixtures in TypeScript.
 `/diagnostics` remains an untyped entry for local instrumentation.
 
+The default canvas background for viewers and editors is `#FAFAFA`.
+
 ## Edit a map
 
 Mount a layout editor with `createEditor(host, mapData, options?)`. Its canvas

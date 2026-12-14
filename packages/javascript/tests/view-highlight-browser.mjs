@@ -299,7 +299,7 @@ export async function verifyLateHighlightImage(page) {
       while (viewer.diagnostics.stats.frames === before) await new Promise(requestAnimationFrame);
       return {dimmed, cleared: sample()};
     });
-    const expected = alpha => [237 * (1 - alpha), 255 * alpha + 241 * (1 - alpha), 255 * alpha + 247 * (1 - alpha), 255];
+    const expected = alpha => [250 * (1 - alpha), 250 + 5 * alpha, 250 + 5 * alpha, 255];
     for (const [name, alpha] of [['dimmed', .16], ['cleared', .5]]) {
       assert.ok(result[name].every((channel, i) => Math.abs(channel - expected(alpha)[i]) <= 2), JSON.stringify({name, result}));
     }
@@ -367,7 +367,7 @@ export async function verifyKuchinashiHighlight(page, fixture) {
           await nextFrame(() => viewer.highlight.clear());
           const original = sample();
           if (highlighted.some((value, i) => Math.abs(value - original[i]) > 2)) throw new Error('Real member did not retain its original pixel: ' + id);
-          if (Math.max(...highlighted.slice(0, 3).map((value, i) => Math.abs(value - [237, 241, 247][i]))) > 5) clearPixels++;
+          if (Math.max(...highlighted.slice(0, 3).map(value => Math.abs(value - 250))) > 5) clearPixels++;
           await nextFrame(() => viewer.highlight.set(active, {dimMultiplier: 0}));
         }
         if (clearPixels !== 24) throw new Error('A highlighted Kuchinashi member contributed no probe pixel: ' + clearPixels);

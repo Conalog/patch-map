@@ -2196,8 +2196,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
 
   // Initial text prepares the font alongside the backend. The first text added
   // to a text-free view uses the same loader before its first frame.
-  const clearColor = editor ? '#fafafa' : undefined;
-  openBackend(backend, capture, pixelRatio, dispose, lifetime.signal, clearColor).then(async ({renderer: candidate, actual, release}) => {
+  openBackend(backend, capture, pixelRatio, dispose, lifetime.signal).then(async ({renderer: candidate, actual, release}) => {
     if (stats.disposed) {
       release().catch(() => {});
       return;

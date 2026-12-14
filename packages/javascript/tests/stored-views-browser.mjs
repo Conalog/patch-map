@@ -247,8 +247,7 @@ async function verifyEditorRoundTrip() {
     assert.equal(final.sameCanvas, true);
     assert.deepEqual(final.camera, initial.camera);
     assert.deepEqual(final.selection, ['inverter']);
-    const viewerClear = [237, 241, 247, 255];
-    assert.deepEqual(await sampleFrame(), [viewerClear, viewerClear, viewerClear]);
+    assert.deepEqual(await sampleFrame(), removed);
     await page.evaluate(() => reopened.dispose());
   } finally {
     await page.close();

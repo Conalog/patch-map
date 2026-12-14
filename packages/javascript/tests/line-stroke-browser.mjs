@@ -69,7 +69,7 @@ export async function verifyLineStrokes(page) {
     }
   });
 
-  const clear = [237,241,247,255];
+  const clear = [250,250,250,255];
   const {initial} = result;
   for (const kind of ['polyline','connection']) {
     for (const join of ['bevel','round','miter']) {
