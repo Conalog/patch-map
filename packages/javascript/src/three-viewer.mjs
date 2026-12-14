@@ -30,6 +30,11 @@ import {compileZoomRules, resolveZoomStyle} from './zoom-rules.mjs';
 const layer = {side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false};
 const baseLabelTexels = 256;
 const minTexelsPerEm = 32;
+const detailLabelMinScreenEm = 128;
+const detailLabelQuietMs = 100;
+const detailLabelByteLimit = 24 * 1024 ** 2;
+const detailLabelNewTexturesPerFrame = 8;
+const detailLabelPreparationMs = 2;
 const bulkValueUpdateCount = 1024;
 const opaqueHex = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 
@@ -84,8 +89,7 @@ function readableTextTurn(angle, view) {
   return needsReadableHalfTurn(cos * view.cos - sin * view.sin, sin * view.cos + cos * view.sin) ? Math.PI : 0;
 }
 
-function drawLabel(color, width, height, positioned, frameWidth, frameHeight, weight) {
-  const canvas = document.createElement('canvas');
+function labelRaster(width, height, positioned, frameWidth, frameHeight) {
   // Width/height describe the sampling grid, not an allocation. Large frames
   // only need a texture for the ink intersecting them, plus a filtering gutter.
   let left = 0, top = 0, right = width, bottom = height;
@@ -99,8 +103,17 @@ function drawLabel(color, width, height, positioned, frameWidth, frameHeight, we
   // Bound genuinely long or multiline ink as well as empty padding.
   const cappedWidth = Math.min(4096, spanX), cappedHeight = Math.min(4096, spanY);
   const reduction = Math.min(1, Math.sqrt(1024 ** 2 / (cappedWidth * cappedHeight)));
-  canvas.width = Math.max(1, Math.floor(cappedWidth * reduction));
-  canvas.height = Math.max(1, Math.floor(cappedHeight * reduction));
+  return {width, height, left, top, spanX, spanY,
+    canvasWidth: Math.max(1, Math.floor(cappedWidth * reduction)),
+    canvasHeight: Math.max(1, Math.floor(cappedHeight * reduction))};
+}
+
+function drawLabel(label, raster) {
+  const {color, textLayout: positioned, frameWidth, frameHeight, weight} = label;
+  const {width, height, left, top, spanX, spanY, canvasWidth, canvasHeight} = raster;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvasWidth;
+  canvas.height = canvasHeight;
   const context = canvas.getContext('2d');
   const scale = positioned.fontSize / 64;
   context.fillStyle = color;
@@ -119,6 +132,11 @@ function drawLabel(color, width, height, positioned, frameWidth, frameHeight, we
   }
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
+}
+
+function disposeLabelTexture(texture) {
+  texture.dispose();
+  texture.image = null;
 }
 
 export function createViewer(container, options) {
@@ -218,6 +236,9 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   let lineColorContext;
   const unusedImages = new Set();
   const labelTextures = new Map();
+  const pendingLabelDetails = new Set();
+  let labelDetailTimer;
+  let labelDetailAfter = 0;
   let glyphAtlas = createGlyphAtlas();
   const glyphLayouts = new Map();
   let textMeasureContext;
@@ -234,7 +255,8 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   const geometryDirty = new Set();
   const membershipDirty = new Set();
   const animations = new Set();
-  const stats = {frames: 0, objectRefreshes: 0, elementRefreshes: 0, textUploads: 0, glyphPages: 0, glyphLabels: 0, glyphInstances: 0, orderBuilds: 1, assetErrors: 0, backend: null, disposed: false};
+  const stats = {frames: 0, objectRefreshes: 0, elementRefreshes: 0, textUploads: 0, labelDetailBytes: 0,
+    glyphPages: 0, glyphLabels: 0, glyphInstances: 0, orderBuilds: 1, assetErrors: 0, backend: null, disposed: false};
   const pendingView = viewport.pending;
   let published;
   let publishedAt = 0;
@@ -535,7 +557,10 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     unsubscribeObjects?.();
     unsubscribeObjects = undefined;
     scene.traverse(node => node.material?.dispose());
-    for (const label of labelTextures.values()) label.texture.dispose();
+    clearTimeout(labelDetailTimer);
+    labelDetailTimer = undefined;
+    pendingLabelDetails.clear();
+    for (const label of labelTextures.values()) disposeRasterLabel(label);
     labelTextures.clear();
     labels.clear();
     batches.dispose();
@@ -1035,7 +1060,20 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     return labelInView(bounds);
   }
 
+  function disposeRasterLabel(label) {
+    for (const texture of label.details?.values() ?? []) {
+      stats.labelDetailBytes -= texture.image.width * texture.image.height * 4;
+      disposeLabelTexture(texture);
+    }
+    disposeLabelTexture(label.texture);
+  }
+
   function releaseLabel(element) {
+    if (element.detailLabel) {
+      pendingLabelDetails.delete(element);
+      element.detailLabel = undefined;
+      element.labelDetailLevel = 1;
+    }
     if (!element.labelKey) return;
     const glyph = element.mesh.userData.glyphLabel;
     if (glyph) {
@@ -1047,8 +1085,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     } else {
       const label = labelTextures.get(element.labelKey);
       if (!--label.references) {
-        label.texture.dispose();
-        label.texture.image = null;
+        disposeRasterLabel(label);
         labelTextures.delete(element.labelKey);
       }
     }
@@ -1082,6 +1119,89 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     return zoom >= element.glyphMinZoom && zoom <= element.glyphMaxZoom;
   }
 
+  function labelDetailLevel(element, zoom) {
+    const {texture, textLayout, frameWidth, frameHeight} = element.detailLabel;
+    const {x, y} = element.mesh.scale;
+    const screenWidth = pixelRatio * zoom * Math.abs(x);
+    const screenHeight = pixelRatio * zoom * Math.abs(y);
+    if (textLayout.fontSize * Math.max(screenWidth / frameWidth, screenHeight / frameHeight) < detailLabelMinScreenEm) {
+      return 1;
+    }
+    const region = texture.userData.labelRegion;
+    const magnification = Math.max(screenWidth * (region?.width ?? 1) / texture.image.width,
+      screenHeight * (region?.height ?? 1) / texture.image.height);
+    if (magnification <= 1.25) return 1;
+    return magnification <= 2.5 ? 2 : 4;
+  }
+
+  function queueLabelDetail(element, zoom) {
+    if (labelDetailLevel(element, zoom) === element.labelDetailLevel) pendingLabelDetails.delete(element);
+    else pendingLabelDetails.add(element);
+  }
+
+  function bindLabelDetail(element, label) {
+    const {owner, mesh} = element;
+    if (element.glyphRasterScale === Infinity && owner.placement.group === undefined && owner.elements.length === 1) {
+      const replaced = element.detailLabel !== label;
+      element.detailLabel = label;
+      element.labelDetailLevel ??= 1;
+      queueLabelDetail(element, pendingView.zoom);
+      if (replaced && pendingLabelDetails.has(element)) labelDetailAfter = performance.now() + detailLabelQuietMs;
+    } else if (element.detailLabel) {
+      element.detailLabel = undefined;
+      element.labelDetailLevel = 1;
+      pendingLabelDetails.delete(element);
+      mesh.material.map = label.texture;
+      mesh.material.needsUpdate = true;
+    }
+  }
+
+  function prepareLabelDetails() {
+    if (!pendingLabelDetails.size) return false;
+    const start = performance.now();
+    if (start < labelDetailAfter) {
+      // Retain the current texture during camera input. Wake the normal frame
+      // scheduler once the camera has settled, without rendering while idle.
+      labelDetailTimer ??= setTimeout(() => {
+        labelDetailTimer = undefined;
+        if (pendingLabelDetails.size) request();
+      }, labelDetailAfter - start);
+      return false;
+    }
+    clearTimeout(labelDetailTimer);
+    labelDetailTimer = undefined;
+    const deadline = start + detailLabelPreparationMs;
+    let created = 0;
+    for (const element of pendingLabelDetails) {
+      pendingLabelDetails.delete(element);
+      const label = element.detailLabel;
+      const level = labelDetailLevel(element, pendingView.zoom);
+      let texture = level === 1 ? label.texture : label.details?.get(level);
+      if (!texture && stats.labelDetailBytes < detailLabelByteLimit) {
+        const raster = labelRaster(label.width * level, label.height * level,
+          label.textLayout, label.frameWidth, label.frameHeight);
+        const bytes = raster.canvasWidth * raster.canvasHeight * 4;
+        // Capped rasters can already fill their sampling budget at the base size.
+        if (stats.labelDetailBytes + bytes <= detailLabelByteLimit &&
+            bytes > label.texture.image.width * label.texture.image.height * 4) {
+          texture = drawLabel(label, raster);
+          (label.details ??= new Map()).set(level, texture);
+          stats.labelDetailBytes += bytes;
+          stats.textUploads++;
+          created++;
+        }
+      }
+      if (texture && texture !== element.mesh.material.map) {
+        element.mesh.material.map = texture;
+        element.mesh.material.needsUpdate = true;
+        element.labelDetailLevel = level;
+        batches.invalidate(element.mesh);
+      }
+      if (created >= detailLabelNewTexturesPerFrame || performance.now() >= deadline) break;
+    }
+    return pendingLabelDetails.size > 0;
+  }
+
   function measureText(text, weight) {
     if (!textMeasureContext) {
       const canvas = document.createElement('canvas');
@@ -1106,8 +1226,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     const key = JSON.stringify([color, text, baseWidth, baseHeight, frameWidth, frameHeight, policy.key]);
     const positioned = (glyphLayouts.get(key) ?? labelTextures.get(key))?.textLayout
       ?? measured ?? textLayout(text, element.definition, frameWidth, frameHeight, measureText, policy);
-    // Choose density from the fitted font as well as the frame. The sampling
-    // grid stays fixed during a zoom gesture and does not allocate blank space.
+    // The base density follows the fitted font and frame, independent of zoom.
     const width = Math.max(baseWidth, Math.min(Number.MAX_SAFE_INTEGER, Math.ceil(frameWidth / positioned.fontSize * minTexelsPerEm)));
     const height = Math.max(baseHeight, Math.min(Number.MAX_SAFE_INTEGER, Math.ceil(frameHeight / positioned.fontSize * minTexelsPerEm)));
     // Both the camera and the element's current size affect glyph magnification.
@@ -1120,7 +1239,10 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     if (element.labelKey === key) {
       element.glyphMaxZoom = 1 / (large * Math.max(1, element.glyphRasterScale));
       element.glyphMinZoom = 1 / (32 * small * element.glyphRasterScale);
-      if (element.glyphScaleOK === glyphScaleOK(element, pendingView.zoom)) return;
+      if (element.glyphScaleOK === glyphScaleOK(element, pendingView.zoom)) {
+        if (!element.mesh.userData.glyphLabel) bindLabelDetail(element, labelTextures.get(key));
+        return;
+      }
     }
     releaseLabel(element);
     const glyph = policy.weight === defaultTextWeight ? glyphLayout(key, color, width, height, positioned, frameWidth, frameHeight) : null;
@@ -1138,16 +1260,18 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       stats.glyphInstances += glyph.glyphs.length;
       return;
     }
-    if (!labelTextures.has(key)) {
-      labelTextures.set(key, {texture: drawLabel(color, width, height, positioned, frameWidth, frameHeight, policy.weight),
-        textLayout: positioned, references: 0});
+    let label = labelTextures.get(key);
+    if (!label) {
+      label = {color, width, height, frameWidth, frameHeight, weight: policy.weight, textLayout: positioned, references: 0};
+      label.texture = drawLabel(label, labelRaster(width, height, positioned, frameWidth, frameHeight));
+      labelTextures.set(key, label);
       stats.textUploads++;
     }
-    const label = labelTextures.get(key);
     label.references++;
     element.labelKey = key;
     element.mesh.material.map = label.texture;
     element.mesh.material.needsUpdate = true;
+    bindLabelDetail(element, label);
   }
 
   function orientMesh(mesh, object, definition) {
@@ -1447,6 +1571,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
         const node = element.owner;
         if (!node.visible) continue;
         const inView = Boolean(nextLabelInView(node, element));
+        if (inView && element.detailLabel) queueLabelDetail(element, zoom);
         if (inView !== element.inView || (inView && element.labelKey &&
             element.glyphScaleOK !== glyphScaleOK(element, zoom))) {
           markElement(node, element.index);
@@ -1534,6 +1659,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     try {
       if (viewport.animating && viewport.advance(now)) viewDirty = true;
       const cameraChanged = viewDirty;
+      if (cameraChanged) labelDetailAfter = performance.now() + detailLabelQuietMs;
       for (const node of membershipDirty) reconcileElements(node);
       membershipDirty.clear();
       if (zoomPolicy) updateZoomBand();
@@ -1584,6 +1710,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       }
       zoomGestureChanges = undefined;
       highlight.apply();
+      const labelDetailsPending = prepareLabelDetails();
       const refreshEnd = onFrame ? performance.now() : 0;
       batches.prepare(now, pendingView.zoom);
       for (const image of unusedImages) {
@@ -1612,7 +1739,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       if (stats.disposed) return;
       stats.frames++;
       if (stats.frames === 1) resolveReady();
-      if (animations.size || targetDirty.size || visibilityDirty.size || viewport.animating || imageAtlas?.pending) request();
+      if (labelDetailsPending || animations.size || targetDirty.size || visibilityDirty.size || viewport.animating || imageAtlas?.pending) request();
       if (onFrame) {
         const submitted = performance.now();
         const logical = Array.from(logicalChanges);
