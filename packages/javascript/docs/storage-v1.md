@@ -131,6 +131,8 @@ const definitions = {panel, wire:{kind:'line', color:'#276fa1', width:3, cap:'ro
 
 격자의 `cellOverrides`에서 가시성을 생략하면 셀은 격자 공통 표현에 적용된 `visible`을 상속한다. 셀의 `visible`, `overrides.visible`, 셀에서 지정한 공유 정의의 `visible` 순서로 가시성을 지정할 수 있다. 격자 scene의 `visible:false`는 모든 셀을 숨긴다.
 
+격자 scene의 `interactive: false`는 공통 표현, `cellOverrides`, `children`, 직접 참조로 표시한 모든 소속 셀에 적용한다. 셀별 `interactive` 설정은 저장본에 그대로 남는다. 격자를 다시 `interactive: true`로 바꾸면 공통 표현을 상속한 셀은 포인터에 반응하고, 개별 바인딩이나 셀의 공유 정의에 지정한 설정은 다시 적용된다.
+
 인라인 `elements`와 공유 `definition`은 배타적이다. `overrides`는 공유 또는 상속한 표현에 적용한다. 기존 요소 ID로 병합하고 생략한 필드와 요소 순서를 상속한다. `kind`는 정의와 요소의 유형을 지정하므로 예외에 쓸 수 없다. 저장 표현에서 요소를 추가·삭제·재정렬하거나 종류를 교체하려면 요소 배열을 작성한다.
 
 공유 정의의 테두리를 숨길 셀은 `border: {width: 0}`을 저장한다. 저장 예외의 `border: null`은 검증 오류다. 실행 중 변경한 테두리 두께에 `width: null`을 보내면 예외까지 적용한 작성값으로 복원한다.

@@ -272,6 +272,7 @@ export function compileStoredAppearance(input, graph, selectedView, paletteOverr
     return name;
   }
   const layoutScene = [];
+  const lockedGrids = new Set();
   function reserve(key) {
     check(id(key) && !used.has(key), 'DUPLICATE_OR_INVALID_SCENE_ID');
     used.add(key);
@@ -285,6 +286,7 @@ export function compileStoredAppearance(input, graph, selectedView, paletteOverr
       if (object.width === undefined || object.height === undefined)
         for (const element of registered[style.definition].elements) validateElementContext(element, object);
       layoutScene.push({objectId: ref, ...style,
+        ...(lockedGrids.has(object.group) && {interactive: false}),
         ...(object.width === undefined || object.height === undefined ? {contentSized:true} : {})});
     }
   }
@@ -292,7 +294,7 @@ export function compileStoredAppearance(input, graph, selectedView, paletteOverr
   function gridNode(entry, grid, path) {
     reserve(entry.ref);
     if (Object.hasOwn(entry, 'children')) {
-      allowed(entry, ['ref','children','visible'], 'MIXED_GRID_APPEARANCE');
+      allowed(entry, ['ref','children','visible','interactive'], 'MIXED_GRID_APPEARANCE');
       checkViewFlags(entry);
       for (const child of array(entry.children, 'INVALID_GRID_CHILDREN')) {
         allowed(child, ['ref', ...cellStyleFields], 'INVALID_GRID_CHILD');
@@ -314,7 +316,8 @@ export function compileStoredAppearance(input, graph, selectedView, paletteOverr
       const ref = grid.cells[r]?.[c];
       check(ref != null && !exceptions.has(ref), 'INVALID_CELL_OVERRIDE_TARGET');
       const style = binding(exception, `${path}.cellOverrides[${r},${c}]`, registered[common.definition]);
-      if (exception.interactive === undefined && entry.interactive !== undefined) style.interactive = entry.interactive;
+      if (exception.interactive === undefined && exception.overrides?.interactive === undefined &&
+          exception.definition === undefined) style.interactive = common.interactive;
       const replacementVisibility = exception.definition === undefined ? undefined : registered[style.definition].visible;
       style.visible = entry.visible !== false &&
         (exception.visible ?? exception.overrides?.visible ?? replacementVisibility ?? common.visible);
@@ -324,7 +327,10 @@ export function compileStoredAppearance(input, graph, selectedView, paletteOverr
   }
   if (appearance.layoutView !== undefined) {
     allowed(appearance.layoutView, ['scene'], 'INVALID_LAYOUT_VIEW');
-    for (const entry of array(appearance.layoutView.scene,'INVALID_LAYOUT_SCENE')) {
+    const scene = array(appearance.layoutView.scene, 'INVALID_LAYOUT_SCENE');
+    for (const entry of scene)
+      if (entry?.interactive === false && graph.grids.has(entry.ref)) lockedGrids.add(entry.ref);
+    for (const entry of scene) {
       check(record(entry), 'INVALID_SCENE_ENTRY');
       const {ref} = entry;
       check(id(ref), 'SCENE_OBJECT_REF_REQUIRED');

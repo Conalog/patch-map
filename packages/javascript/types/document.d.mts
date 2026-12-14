@@ -190,6 +190,7 @@ type ObjectSceneEntry = ObjectPresentation & {
 interface GridChildrenEntry {
   ref: string;
   visible?: boolean;
+  interactive?: boolean;
   children: readonly (ObjectPresentation & {ref: string; visible?: boolean; interactive?: boolean})[];
 }
 

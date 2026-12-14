@@ -471,6 +471,7 @@ export function convertBlueprint(data) {
       }
       const attributes = { ...metadataAttrs, ...attrs };
       delete attributes.label;
+      delete attributes.editorLocked;
       if (item.type === 'rect' || item.type === 'text') attributes.display = item.type;
       if (attributes.display === 'inverter') {
         inverterWiring.set(id, {type: attributes.inverterType, wiring: attributes.wiring});
@@ -551,7 +552,7 @@ export function convertBlueprint(data) {
           ref: id,
           definition,
           ...(shown ? {} : {visible: false}),
-          ...(interactive && item.type === 'item' ? {} : {interactive: false}),
+          ...(interactive || row.placement === null || attributes.display === 'string' ? {} : {interactive: false}),
         });
       }
     }
