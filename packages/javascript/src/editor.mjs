@@ -6,6 +6,48 @@ import {createViewerListenerBoundary, createViewerSignal} from './viewer-signal.
 
 const historyLimit = 50;
 
+export function projectGridVacancies(document, id) {
+  const grid = document.structure.find(row => row.id === id && row.kind === 'grid');
+  if (!grid || (!grid.emptyCells?.length && !grid.filledCells)) return document;
+  const {rows, columns, emptyCells, filledCells, ...frame} = grid;
+  const occupied = filledCells && new Set(filledCells.map(([row, column]) => row * columns + column));
+  const reserved = new Set(document.structure.map(row => row.id));
+  const vacancies = [], excluded = [];
+  const add = (row, column) => {
+    const cell = [row, column];
+    if (reserved.has(`${id}.${row}.${column}`)) excluded.push(cell);
+    else vacancies.push(cell);
+  };
+  if (occupied) {
+    for (let row = 0; row < rows; row++) {
+      for (let column = 0; column < columns; column++) {
+        if (!occupied.has(row * columns + column)) add(row, column);
+      }
+    }
+  } else {
+    for (const [row, column] of emptyCells) add(row, column);
+  }
+  if (!vacancies.length) return document;
+  const scene = [...document.appearance.layoutView.scene];
+  const index = scene.findIndex(entry => entry.ref === id);
+  const entry = scene[index];
+  if (!entry || entry.children) {
+    const template = entry?.children.find(child => child.visible !== false) ?? entry?.children[0] ?? {
+      elements: [{id: 'background', kind: 'rect', fill: '#ffffff', border: {color: '#808080', width: 1}}],
+    };
+    const children = [...(entry?.children ?? []), ...vacancies.map(([row, column]) =>
+      ({...template, ref: `${id}.${row}.${column}`, visible: false}))];
+    if (entry) scene[index] = {...entry, children};
+    else scene.push({ref: id, children});
+  } else {
+    scene[index] = {...entry, cellOverrides: [...(entry.cellOverrides ?? []),
+      ...vacancies.map(cell => ({cell, visible: false}))]};
+  }
+  const structure = document.structure.map(row => row === grid
+    ? {...frame, rows, columns, ...(excluded.length && {emptyCells: excluded})} : row);
+  return {...document, structure, appearance: {...document.appearance, layoutView: {scene}}};
+}
+
 function moveObject(row, {x, y}) {
   return transformObject(row, {placement: {x, y}});
 }

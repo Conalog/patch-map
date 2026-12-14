@@ -4,7 +4,7 @@ import {intersectsLabelWindow, labelWindow} from './camera-geometry.mjs';
 import {readElementMembership, readElementValues, readObjectGeometry} from './geometry-reader.mjs';
 import * as THREE from 'three';
 import {createDocumentCore} from './core.mjs';
-import {createEditorSession} from './editor.mjs';
+import {createEditorSession, projectGridVacancies} from './editor.mjs';
 import {boundsInFrame, frameCorners} from './editor-transform.mjs';
 import {createEditorTransformControls} from './editor-transform-controls.mjs';
 import {transformPoint} from './structure.mjs';
@@ -180,6 +180,8 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     structure, appearance,
     ...(metadata === undefined ? {} : {metadata}),
   }, viewName, measureText, options.palette);
+  let gridVacancyPreview;
+  let renderedDocument = editor?.document;
   let viewDirty = true;
   let viewport, outlineColor;
   try {
@@ -1807,8 +1809,10 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       try {
         pointer.cancel();
         transformControls?.cancel();
-        if (replace) replaceProjection(previous, next);
+        const projected = gridVacancyPreview === undefined ? next : projectGridVacancies(next, gridVacancyPreview);
+        if (replace || renderedDocument !== previous || projected !== next) replaceProjection(renderedDocument, projected);
         else core.applyEditorDocument(previous, next);
+        renderedDocument = projected;
       } catch (error) {
         dispose(error);
       }
@@ -1920,6 +1924,19 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       })}),
       preview: Object.freeze({
         get: id => core.objects.get(id),
+        setGridVacancies(id) {
+          if (stats.disposed) throw new Error('DISPOSED');
+          if (id === gridVacancyPreview) return;
+          const document = editor.document;
+          const projected = id === undefined ? document : projectGridVacancies(document, id);
+          if (projected !== renderedDocument) {
+            pointer.cancel();
+            transformControls?.cancel();
+            replaceProjection(renderedDocument, projected);
+            renderedDocument = projected;
+          }
+          gridVacancyPreview = id;
+        },
         transform(operations) { core.previewEditorGeometry(editor.geometryRows(operations)); },
         resetTransforms(ids) { core.previewEditorGeometry(editor.geometryRows(ids, true)); },
         setStringLinks(id, links, draftStyle) {

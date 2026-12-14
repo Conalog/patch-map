@@ -60,6 +60,8 @@ export interface Editor extends Pick<Viewer, 'structure' | 'camera' | 'selection
   /** Temporary presentation overrides that never enter exported data or undo history. */
   readonly preview: {
     get(id: string): ViewerObject | undefined;
+    /** Make a grid's vacant slots available to preview updates and picking. Omit the ID to clear it. */
+    setGridVacancies(gridId?: string): void;
     transform(operations: readonly (Extract<EditorOperation, {type: 'transform-object' | 'transform-grid'}>)[]): void;
     resetTransforms(ids: readonly string[]): void;
     /** Preview string links. Supply a stroke style for a draft string with no authored line. */

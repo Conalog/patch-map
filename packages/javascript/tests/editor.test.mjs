@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {createEditorSession} from '../src/editor.mjs';
+import {createEditorSession, projectGridVacancies} from '../src/editor.mjs';
 import {createStructure} from '@conalog/patch-map/headless';
 import {createDocumentCore} from '../src/core.mjs';
 
@@ -14,6 +14,25 @@ function inputDocument() {
 
 const move = (x, y) => ({type: 'move', id: 'inv', x, y});
 const members = (...memberIds) => ({type: 'set-string-members', id: 'string', memberIds});
+
+test('temporary sparse grid slots do not replace occupied IDs or modify authored rows', () => {
+  const tile = [{id: 'tile', kind: 'rect', fill: '#fff'}];
+  const document = {
+    structure: [
+      {id: 'grid', kind: 'grid', placement: {x: 0, y: 0}, rows: 1, columns: 3,
+        cellBounds: {width: 20, height: 20}, filledCells: [[0, 0]]},
+      {id: 'grid.0.2', kind: 'object', placement: {x: 100, y: 0}, bounds: {width: 20, height: 20}},
+    ],
+    appearance: {layoutView: {scene: [{ref: 'grid', children: [{ref: 'grid.0.0', elements: tile}]}]}},
+  };
+  const preview = projectGridVacancies(document, 'grid');
+  assert.deepEqual(createStructure(preview).cellsOf('grid'), ['grid.0.0', 'grid.0.1']);
+  assert.deepEqual(preview.appearance.layoutView.scene[0].children[1], {
+    ref: 'grid.0.1', elements: tile, visible: false,
+  });
+  assert.deepEqual(createStructure(document).cellsOf('grid'), ['grid.0.0']);
+  assert.equal(document.appearance.layoutView.scene[0].children.length, 1);
+});
 
 test('commits the first draft string link and appearance atomically and keeps incomplete edits', () => {
   const input = inputDocument();

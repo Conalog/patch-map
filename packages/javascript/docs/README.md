@@ -85,6 +85,10 @@ const payload = JSON.stringify(editedMap);
 - Use `editor.preview.updateMany()` to temporarily change object visibility and
   element presentation, for example to reveal hidden cells during editing.
   Preview state is excluded from exports and does not create a history entry.
+  `editor.preview.setGridVacancies(gridId)` makes empty slots in one grid
+  available for preview updates and picking. They start hidden. Call it
+  without an ID to remove the preview slots. To fill a slot, edit the
+  authored grid occupancy and commit the new layout.
   Use `editor.preview.setStringLinks(id, links, draftStyle)` to preview a draft
   string with the same stroke that the host will commit. Existing connections
   use their authored stroke. Omit `links` to clear the preview.

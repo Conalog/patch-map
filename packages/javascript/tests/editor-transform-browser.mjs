@@ -50,6 +50,22 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
       return [box.x + box.width / 2, box.y + box.height / 2];
     };
 
+    const beforeVacancyPreview = await page.evaluate(() => editor.export());
+    await page.evaluate(() => {
+      editor.preview.setGridVacancies('grid');
+      const slot = editor.preview.get('grid.0.0');
+      if (slot.appearance.visible) throw new Error('Vacant slot must start hidden');
+      editor.preview.updateMany([{objectId: 'grid.0.0', visible: true, elements: [{id: 'body', alpha: .3}]}]);
+    });
+    await frame();
+    assert.deepEqual(await page.evaluate(() => editor.structure.cellsOf('grid')), ['grid.0.0','grid.0.1','grid.0.2']);
+    assert.equal(await page.evaluate(() => editor.selection.canSelect('grid.0.0')), true);
+    assert.deepEqual(await page.evaluate(() => editor.export()), beforeVacancyPreview);
+    assert.equal(await page.evaluate(() => editor.undo()), false);
+    await page.evaluate(() => editor.preview.setGridVacancies());
+    await frame();
+    assert.deepEqual(await page.evaluate(() => editor.structure.cellsOf('grid')), ['grid.0.1','grid.0.2']);
+
     const selectionIds = ['rect', 'equipment'];
     const placements = () => page.evaluate(ids => editor.export().structure
       .filter(({id}) => ids.includes(id)).map(({placement: {x, y}}) => [x, y]), selectionIds);
