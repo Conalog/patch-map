@@ -49,7 +49,7 @@ async function configureGpuCanvas(backend) {
   }
 }
 
-export async function openBackend(requested, capture, pixelRatio, onRuntimeFailure, signal) {
+export async function openBackend(requested, capture, pixelRatio, onRuntimeFailure, signal, clearColor = '#edf1f7') {
   // Multiple synchronous mount/dispose pairs must not consume live context slots.
   await Promise.resolve();
   signal?.throwIfAborted();
@@ -117,13 +117,13 @@ export async function openBackend(requested, capture, pixelRatio, onRuntimeFailu
     // Pack encoded sRGB so both backends composite transparent layers like the WebGL2 reference.
     renderer.outputColorSpace = LinearSRGBColorSpace;
     renderer.setPixelRatio(pixelRatio);
-    renderer.setClearColor(new Color('#edf1f7').convertLinearToSRGB());
+    renderer.setClearColor(new Color(clearColor).convertLinearToSRGB());
     initialized = true;
     return {renderer, actual, release};
   } catch (error) {
     await release().catch(() => {});
     signal?.throwIfAborted();
-    if (retryWebGL) return openBackend('webgl2', capture, pixelRatio, onRuntimeFailure, signal);
+    if (retryWebGL) return openBackend('webgl2', capture, pixelRatio, onRuntimeFailure, signal, clearColor);
     throw error;
   }
 }

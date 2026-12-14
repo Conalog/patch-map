@@ -181,7 +181,7 @@ async function verifyEditorRoundTrip() {
       }, screenshot.toString('base64'));
     }
 
-    const red = [255, 0, 0, 255], clear = [237, 241, 247, 255];
+    const red = [255, 0, 0, 255], clear = [250, 250, 250, 255];
     const moved = [clear, red, red], shortened = [clear, clear, red], removed = [clear, clear, clear];
     assert.deepEqual(await sampleFrame(), [red, clear, red]);
     await page.mouse.move(30, 60);
@@ -247,7 +247,8 @@ async function verifyEditorRoundTrip() {
     assert.equal(final.sameCanvas, true);
     assert.deepEqual(final.camera, initial.camera);
     assert.deepEqual(final.selection, ['inverter']);
-    assert.deepEqual(await sampleFrame(), removed);
+    const viewerClear = [237, 241, 247, 255];
+    assert.deepEqual(await sampleFrame(), [viewerClear, viewerClear, viewerClear]);
     await page.evaluate(() => reopened.dispose());
   } finally {
     await page.close();
