@@ -4,6 +4,7 @@ import {isImageReference} from './image-source.mjs';
 import {createViewBounds} from './view-bounds.mjs';
 import {isImageTint, resolveColorToken} from './color-palette.mjs';
 import {compileStoredAppearance, normalizeStoredElement, validateElementContext} from './stored-appearance.mjs';
+import {isRectangleRadius} from './rectangle-style.mjs';
 import {admitStoredStructure, contains, finite, gridCellPlacement, readBounds, structureQueries} from './structure.mjs';
 import {frameAnchors, containsElement, gridBackgroundBorderOutset, layout} from './element-geometry.mjs';
 import {layoutTextFrame, usesAutoTextFrame} from './text-layout.mjs';
@@ -102,7 +103,7 @@ function validateElement(element, assets, previous, template = false) {
   if (element.fill !== previous?.fill && element.fill !== undefined && typeof element.fill !== 'string') throw new Error('INVALID_ELEMENT_FILL');
   if (element.alpha !== previous?.alpha && element.alpha !== undefined && (!nonnegative(element.alpha) || element.alpha > 1)) throw new Error('INVALID_ELEMENT_ALPHA');
   if (element.kind === 'rect') {
-    if ((element.radius !== previous?.radius && element.radius !== undefined && !nonnegative(element.radius)) ||
+    if ((element.radius !== previous?.radius && element.radius !== undefined && !isRectangleRadius(element.radius)) ||
         (element.border !== previous?.border && element.border !== undefined && (!record(element.border) ||
           Object.keys(element.border).some(key => key !== 'width' && key !== 'color') ||
           (element.border.width !== undefined && !nonnegative(element.border.width)) ||

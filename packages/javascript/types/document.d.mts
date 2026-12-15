@@ -77,6 +77,14 @@ interface ElementFields<Size extends FrameSize | 'auto' = FrameSize> {
   alpha?: number;
 }
 
+/** A common radius or four unscaled distances in the rectangle's local frame. */
+export type RectangleRadius = number | {
+  topLeft: number;
+  topRight: number;
+  bottomRight: number;
+  bottomLeft: number;
+};
+
 export interface RectangleElement<Color extends StoredColor = StoredColor> extends ElementFields {
   kind: 'rect';
   frame?: ElementFrame & {heightFraction?: number};
@@ -84,7 +92,7 @@ export interface RectangleElement<Color extends StoredColor = StoredColor> exten
   animate?: boolean;
   fill?: Color;
   border?: {width?: number; color?: Color};
-  radius?: number;
+  radius?: RectangleRadius;
 }
 
 export interface ImageElement<Color extends StoredColor = StoredColor> extends ElementFields {
@@ -124,7 +132,7 @@ export interface ElementPatch {
   alpha?: number | null;
   fill?: StoredColor | null;
   border?: {width?: number | null; color?: StoredColor | null} | null;
-  radius?: number | null;
+  radius?: RectangleRadius | null;
   /** Only accepted when the element ID refers to an image. Null restores the authored tint. */
   tint?: StoredColor | number | null;
   asset?: string | null;

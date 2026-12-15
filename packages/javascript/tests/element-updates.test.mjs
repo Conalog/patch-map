@@ -88,6 +88,28 @@ test('nested null restores authored values and omission retains accepted state',
   assert.deepEqual(bar.frame, {heightFraction: .4, inset: 4, anchor: 'bottom'});
 });
 
+test('rectangle radius replaces all corners and resets to the authored radius', () => {
+  const source = fixture();
+  source.appearance.definitions.panel.elements[0].radius = 6;
+  const core = createDocumentCore(source);
+  const read = () => core.elementValues('roof.0.0').background.radius;
+  const update = radius => core.objects.update('roof.0.0', {elements:{update:[{id:'background',radius}]}});
+  const corners = {topLeft: 12, topRight: 4, bottomRight: 0, bottomLeft: 8};
+  update(corners);
+  assert.deepEqual(read(), corners);
+  corners.topLeft = 100;
+  assert.equal(read().topLeft, 12);
+  assert.throws(() => update({topLeft: 4}), /INVALID_RECT_STYLE/);
+  assert.throws(() => update({...corners, bottomRight: -1}), /INVALID_RECT_STYLE/);
+  assert.equal(read().topLeft, 12);
+  update(3);
+  assert.equal(read(), 3);
+  update(null);
+  assert.equal(read(), 6);
+  assert.equal(core.elementValues('roof.0.1').background.radius, 6);
+  core.dispose();
+});
+
 test('axis inset patches merge and restore individual sides', () => {
   const source = fixture();
   source.appearance.definitions.panel.elements[1].frame.inset = {x: 2, y: 4, right: 7};

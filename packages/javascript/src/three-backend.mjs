@@ -159,7 +159,7 @@ export function uploadAtlasTexture(renderer, texture) {
 }
 
 export function rectangleLayer(labelMap = null, {
-  time = uniform(0), zoom = uniform(1), dimMultiplier = uniform(1), strokeQuads = false,
+  time = uniform(0), zoom = uniform(1), dimMultiplier = uniform(1), strokeQuads = false, rectStyles = false,
 } = {}, imageMaps = []) {
   const material = new MeshBasicNodeMaterial(orderedLayer);
   const bounds = attribute('rectBounds', 'vec4');
@@ -192,7 +192,13 @@ export function rectangleLayer(labelMap = null, {
   const fill = varying(attribute('rectFill', 'vec4'));
   const alpha = fill.a.mul(varying(mix(1, dimMultiplier, attribute('dimBackground', 'float'))));
   const border = varying(attribute('rectBorder', 'vec4'));
-  const radius = min(shapeStyle.x, min(size.x, size.y).mul(.5));
+  let corner = shapeStyle.x;
+  if (rectStyles) {
+    const corners = varying(attribute('rectCorners', 'vec4'));
+    const top = uv().y.greaterThanEqual(.5);
+    corner = uv().x.lessThan(.5).select(top.select(corners.x, corners.w), top.select(corners.y, corners.z));
+  }
+  const radius = min(corner, min(size.x, size.y).mul(.5));
   const q = abs(uv().sub(.5).mul(size)).sub(size.mul(.5).sub(radius));
   const distance = length(max(q, vec2(0))).add(min(max(q.x, q.y), 0)).sub(radius);
   const aa = max(fwidth(distance), .01);
@@ -201,7 +207,16 @@ export function rectangleLayer(labelMap = null, {
     step(.0001, shapeStyle.y));
   const outline = smoothstep(border.a.negate().sub(aa), aa.sub(border.a), distance).mul(step(.0001, border.a));
   const fillCoverage = strokeQuads ? shapeStyle.x.lessThan(0).select(1, coverage) : coverage;
-  const rectangle = vec4(sRGBTransferOETF(mix(fill.rgb, border.rgb, outline)), alpha.mul(fillCoverage).mul(stroke));
+  let color = mix(fill.rgb, border.rgb, outline);
+  let opacity = alpha.mul(fillCoverage).mul(stroke);
+  if (rectStyles) {
+    const fillOpacity = shapeStyle.x.lessThan(0).select(1, shapeStyle.x);
+    const inside = float(1).sub(outline).mul(fillOpacity);
+    const painted = inside.add(outline);
+    color = fill.rgb.mul(inside).add(border.rgb.mul(outline)).div(max(painted, .000001));
+    opacity = opacity.mul(painted);
+  }
+  const rectangle = vec4(sRGBTransferOETF(color), opacity);
   const labelUV = uv().mul(border.zw).add(border.xy);
   let label = labelMap ? texture(labelMap, labelUV) : null;
   if (labelMap?.userData.glyphAtlas) {
@@ -246,7 +261,7 @@ export function rectangleLayer(labelMap = null, {
     // change it. Blend fractional coverage exactly as in an ordinary draw.
     material.maskNode = repeated.not().or(opacity.greaterThan(0).and(opacity.lessThan(1)));
   }
-  return {material, time, zoom, dimMultiplier, label, images, strokeQuads};
+  return {material, time, zoom, dimMultiplier, label, images, strokeQuads, rectStyles};
 }
 
 export function textureLayer(source, dimMultiplier) {

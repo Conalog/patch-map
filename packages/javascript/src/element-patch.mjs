@@ -31,7 +31,10 @@ export function patchElement(current, patch, authored, colors, shape = current.k
       next = authored[key];
       if (sameElement(current[key], next)) continue;
     } else if (record(value)) {
-      if (key === 'fill' || key === 'tint' || key === 'color') {
+      if (key === 'radius') {
+        if (sameElement(current.radius, value)) continue;
+        next = {...value};
+      } else if (key === 'fill' || key === 'tint' || key === 'color') {
         next = resolveColorToken(colors, value, key === 'color' ? 'elements.border.color' : `elements.${key}`);
       } else {
         let previous = current[key];

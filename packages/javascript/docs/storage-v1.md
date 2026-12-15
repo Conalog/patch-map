@@ -64,6 +64,8 @@
 
 `appearance` 바로 아래에 `assets`, `palette`, `definitions`, `layoutView`, `treeView`를 둘 수 있다. 표현은 구조 ID를 `ref`로 참조한다. `definition`은 공유 정의의 이름 문자열만 받는다. 공유하지 않는 객체는 `elements`를 직접 작성하고, 결선은 `kind: 'line'`과 스타일을 직접 작성한다. 객체 정의는 순서 있는 `elements`에 `rect`, `text`, `image`를 조합한다. 몸체와 값 막대 모두 `rect`를 사용한다. 외부 이미지는 직접 URL을 적거나 이름을 통해 `assets[name].source`를 참조한다.
 
+사각형의 `radius`는 네 모서리에 공통으로 쓰는 숫자 또는 `{topLeft, topRight, bottomRight, bottomLeft}` 객체다. 각 값은 사각형 자체 좌표계에서의 유한한 0 이상의 길이다. 표시할 때 각 반경은 짧은 변 길이의 절반까지 적용된다. 사각형 채우기를 제거하려면 `fill: '#00000000'`을 사용한다. `border`, 요소 전체의 `alpha`, 사각형의 선택 영역은 그대로 적용된다.
+
 ```js
 const panel = {elements: [
   {id:'body', kind:'rect', fill:'#d6e4ef'},

@@ -3,7 +3,7 @@ import {rectangleLayer, textureLayer} from './three-backend.mjs';
 
 const names = ['rectBounds', 'rectShape', 'rectFill', 'rectBorder', 'rectTiming'];
 const dimOffset = names.length * 4;
-const stride = dimOffset + 1;
+const cornerOffset = dimOffset + 1;
 const idleRunMs = 2000;
 const retirementBudgetMs = 2;
 // The base label plus both palettes fit within 16 fragment texture bindings.
@@ -51,7 +51,8 @@ export function meshBounds(mesh) {
     top: frame.y - halfHeight, bottom: frame.y + halfHeight};
 }
 
-function makeRun(plane, material) {
+function makeRun(plane, material, rectStyles) {
+  const stride = cornerOffset + (rectStyles ? 4 : 0);
   const mesh = new THREE.Mesh(new THREE.InstancedBufferGeometry(), material);
   mesh.frustumCulled = false;
   let capacity = 0;
@@ -84,7 +85,9 @@ function makeRun(plane, material) {
     values[bounds + 3] = visible ? frame.height * (glyph?.height ?? 1) + borderExpansion : 0;
     values[shape] = frame.sine;
     values[shape + 1] = frame.cosine;
-    values[shape + 2] = uniforms?.radius ? uniforms.radius + borderOutset : Number(entry.rasterRepeat);
+    values[shape + 2] = uniforms
+      ? rectStyles ? uniforms.fillOpacity ?? 1 : uniforms.radius ? uniforms.radius + borderOutset : 0
+      : Number(entry.rasterRepeat);
     values[shape + 3] = uniforms?.selectionStrokeCssPx ?? (entry.imageSlot === undefined ? -1 : -2 - entry.imageSlot);
     values[color] = fill.r * (label?.color.r ?? 1);
     values[color + 1] = fill.g * (label?.color.g ?? 1);
@@ -100,6 +103,18 @@ function makeRun(plane, material) {
     values[timing + 2] = motion?.start ?? 0;
     values[timing + 3] = motion?.end ?? 0;
     values[bounds + dimOffset] = entry.dimsWithBackground;
+    if (rectStyles && uniforms) {
+      const target = bounds + cornerOffset;
+      const radius = uniforms.radius ?? 0;
+      if (typeof radius === 'number') {
+        values.fill(radius ? radius + borderOutset : 0, target, target + 4);
+      } else {
+        values[target] = radius.topLeft ? radius.topLeft + borderOutset : 0;
+        values[target + 1] = radius.topRight ? radius.topRight + borderOutset : 0;
+        values[target + 2] = radius.bottomRight ? radius.bottomRight + borderOutset : 0;
+        values[target + 3] = radius.bottomLeft ? radius.bottomLeft + borderOutset : 0;
+      }
+    }
     firstChange = Math.min(firstChange, index);
     lastChange = Math.max(lastChange, index);
   }
@@ -118,6 +133,7 @@ function makeRun(plane, material) {
       geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(buffer, 4, index * 4));
     }
     geometry.setAttribute('dimBackground', new THREE.InterleavedBufferAttribute(buffer, 1, dimOffset));
+    if (rectStyles) geometry.setAttribute('rectCorners', new THREE.InterleavedBufferAttribute(buffer, 4, cornerOffset));
     mesh.geometry.dispose();
     mesh.geometry = geometry;
     return index;
@@ -146,7 +162,7 @@ function makeRun(plane, material) {
   }
 
   return {
-    mesh,
+    mesh, rectStyles,
     begin(order) {
       count = 0;
       mesh.renderOrder = order;
@@ -196,6 +212,7 @@ function makeRun(plane, material) {
 export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
   const scene = new THREE.Scene();
   const rectangles = rectangleLayer();
+  const rectangleLayers = [rectangles];
   const blockSize = imageAtlas ? 768 : 512;
   const glyphLimit = blockSize * 4;
   const blocks = [];
@@ -209,9 +226,16 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
   const retiredImages = new Set();
   const atlasLayers = [];
   let retirementTimer;
-  let strokeRectangles;
   let preparedZoom = 1;
   const frame = {};
+
+  function requireRectStyles(block, source) {
+    const style = source.material.userData.rectangle;
+    if (block.rectStyles || !style || (typeof (style.radius ?? 0) === 'number' && (style.fillOpacity ?? 1) === 1)) return;
+    // Keep the compact path for untouched blocks. Avoid resizing a block's
+    // instance buffers again when the user toggles its styles during editing.
+    block.rectStyles = block.checkMaps = block.rebuild = true;
+  }
 
   function createBlock() {
     const block = {entries: [], runs: [], activeRuns: 0, changed: new Set(), rebuild: true,
@@ -260,6 +284,7 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
       entry.rasterRepeat = false;
       block.reservedGlyphs += entry.reserved;
       if (entry.kind === 'stroke') block.hasStroke = true;
+      if (entry.kind === 'rect') requireRectStyles(block, entry.source);
       if (entry.kind === 'text' && entry.map) {
         block.visibleLabels++;
         block.maps.set(entry.map, (block.maps.get(entry.map) ?? 0) + 1);
@@ -303,6 +328,7 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
       blocks.push(block);
     }
     if (kind === 'stroke') block.hasStroke = true;
+    if (kind === 'rect') requireRectStyles(block, source);
     const entry = {source, kind, block, dimsWithBackground, map: null, reserved: 0, glyphCount: 0,
       rasterRepeat: false, active: false, alias: null, run: null};
     if (anchor) block.entries.splice(block.entries.indexOf(anchor), 0, entry);
@@ -423,6 +449,7 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
   function invalidate(source) {
     const entry = entries.get(source);
     const block = entry.block;
+    if (entry.kind === 'rect') requireRectStyles(block, source);
     if (entry.kind === 'stroke') {
       const count = source.userData.strokeQuads.length / 8;
       if (count !== entry.strokeCount) {
@@ -632,13 +659,13 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
   }
 
   function rectangleMaterial(block) {
-    if (!block.hasStroke) return rectangles;
-    strokeRectangles ??= rectangleLayer(null, {...rectangles, strokeQuads: true});
-    return strokeRectangles;
+    const index = Number(Boolean(block.hasStroke)) + 2 * Number(Boolean(block.rectStyles));
+    return rectangleLayers[index] ??= rectangleLayer(null, {...rectangles,
+      strokeQuads: Boolean(block.hasStroke), rectStyles: Boolean(block.rectStyles)});
   }
 
   function atlasMaterial(block, map) {
-    const index = block.hasStroke ? 1 : 0;
+    const index = Number(Boolean(block.hasStroke)) + 2 * Number(Boolean(block.rectStyles));
     return atlasLayers[index] ??= rectangleLayer(map, rectangleMaterial(block));
   }
 
@@ -648,7 +675,7 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
     if (!layer) {
       const map = base.label?.value ?? null;
       const palette = [...block.imagePalette, ...block.rasterPalette];
-      const key = `${base.strokeQuads}:${map?.id ?? -1}:${palette.map(image => image.id).join(':')}`;
+      const key = `${base.strokeQuads}:${base.rectStyles}:${map?.id ?? -1}:${palette.map(image => image.id).join(':')}`;
       layer = imageLayers.get(key);
       if (!layer) {
         layer = rectangleLayer(map, base, palette);
@@ -709,7 +736,7 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
       }
     }
     block.separateLabels = separate;
-    if (map === previous) return;
+    if (map === previous && (!block.mixed || block.mixed.rectStyles === Boolean(block.rectStyles))) return;
     // Mixed image variants also hold the label texture. Drop them before the
     // ordinary label layer releases its last reference to that texture.
     releaseImageLayers(block);
@@ -723,7 +750,7 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
     if (map?.userData.glyphAtlas) {
       block.mixed = atlasMaterial(block, map);
     } else if (map) {
-      const key = `${!!block.hasStroke}:${map.id}`;
+      const key = `${!!block.hasStroke}:${!!block.rectStyles}:${map.id}`;
       block.mixed = mixedLayers.get(key);
       if (!block.mixed) {
         block.mixed = rectangleLayer(map, rectangleMaterial(block));
@@ -837,8 +864,13 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
         if (!activeRun || activeRun.mesh.material !== material ||
             (splitGlyphRuns && runGlyphs + entry.glyphCount > glyphLimit)) {
           activeRun = block.runs[runIndex];
+          if (activeRun && activeRun.rectStyles !== base.rectStyles) {
+            scene.remove(activeRun.mesh);
+            disposeRun(activeRun);
+            activeRun = undefined;
+          }
           if (!activeRun) {
-            activeRun = makeRun(plane, material);
+            activeRun = makeRun(plane, material, base.rectStyles);
             block.runs[runIndex] = activeRun;
             scene.add(activeRun.mesh);
           }
@@ -948,9 +980,7 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
         layer.material.dispose();
       }
       atlasLayers.length = 0;
-      strokeRectangles?.material.dispose();
-      strokeRectangles = undefined;
-      rectangles.material.dispose();
+      for (const layer of rectangleLayers) layer?.material.dispose();
       imageBlocks.clear();
       zoomDependentBlocks.clear();
       retiredImages.clear();

@@ -79,8 +79,11 @@ export async function verifyDepthOcclusion(page) {
       const stacked = compare();
       const moved = await change(viewer => viewer.objects.update('front-img', {placement: {x: 47}}), initial);
       const hidden = await change(viewer => viewer.objects.update('front-img', {visible: false}), read(units[0]));
+      const unfilled = await change(viewer => viewer.objects.update('rect-263', {elements:{update:[
+        {id:'paint',radius:{topLeft:6,topRight:1,bottomRight:3,bottomLeft:0},fill:'#00000000'},
+      ]}}), read(units[0]));
       const selected = await change(viewer => viewer.selection.set(['rect-99']), read(units[0]));
-      return {stacked, moved, hidden, selected, ids: units.map(({viewer}) => viewer.selection.get())};
+      return {stacked, moved, hidden, unfilled, selected, ids: units.map(({viewer}) => viewer.selection.get())};
     } finally {
       for (const {host, viewer} of units) {
         viewer.dispose();
@@ -89,12 +92,13 @@ export async function verifyDepthOcclusion(page) {
       WebGPURenderer.prototype.render = render;
     }
   });
-  for (const state of ['stacked', 'moved', 'hidden', 'selected']) {
+  for (const state of ['stacked', 'moved', 'hidden', 'unfilled', 'selected']) {
     assert.equal(result[state].matched, true, `${state}: ${JSON.stringify(result[state])}`);
     assert.deepEqual(result[state].passes, [true, false]);
   }
   assert.equal(result.moved.changed, true);
   assert.equal(result.hidden.changed, true);
+  assert.equal(result.unfilled.changed, true);
   assert.deepEqual(result.ids, [['rect-99'], ['rect-99']]);
   return result;
 }

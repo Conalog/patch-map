@@ -26,6 +26,7 @@ import {normalizeStoredLine, sameStoredAppearance} from './stored-appearance.mjs
 import {canInterpolateHeightOnGpu, gpuHeightProgress, heightAnimationMs, heightProgress} from './height-motion.mjs';
 import {liveStyleFields} from './element-patch.mjs';
 import {compileZoomRules, resolveZoomStyle} from './zoom-rules.mjs';
+import {applyRectangleFill} from './rectangle-style.mjs';
 
 const layer = {side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false};
 const baseLabelTexels = 256;
@@ -105,8 +106,10 @@ function normalized(value) {
 function rectMaterial(color = '#ffffff', radius = 0, opacity = 1, selectionStrokeCssPx = 0, border = {}) {
   const material = new THREE.MeshBasicMaterial(layer);
   material.opacity = opacity;
-  material.userData.rectangle = {radius, color: new THREE.Color(color), selectionStrokeCssPx,
+  const style = {radius, color: new THREE.Color(), fillOpacity: 1, selectionStrokeCssPx,
     borderColor: new THREE.Color(border.color ?? '#ffffff'), borderWidth: border.width ?? 0};
+  applyRectangleFill(style, color);
+  material.userData.rectangle = style;
   return material;
 }
 
@@ -1436,7 +1439,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       const color = typeof value === 'string' ? value : '#ffffff';
       if (color !== element.color) {
         element.color = color;
-        mesh.material.userData.rectangle.color.set(color);
+        applyRectangleFill(mesh.material.userData.rectangle, color);
       }
     }
     batches.invalidate(mesh);

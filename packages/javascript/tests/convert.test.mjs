@@ -572,7 +572,9 @@ test('conversion rounds the composed authored alpha at the element and line boun
   assert.equal(definitionOf(document,'nested-icon').elements[0].alpha,.01);
   assert.equal(definitionOf(document,'wire').alpha,.04);
   assert.equal(definitionOf(document,'hex').elements[0].alpha,0);
-  assert.equal(definitionOf(document,'transparent').elements[0].alpha,0);
+  const unfilled = definitionOf(document,'transparent').elements[0];
+  assert.equal(unfilled.fill,'#00000000');
+  assert.equal(unfilled.alpha,undefined);
   createDocumentCore(document).dispose();
 });
 
@@ -597,6 +599,20 @@ test('wrapped legacy records sort by effective z-index before painting at every 
     assert.equal(core.hit(10,10),'front');
     assert.equal(core.hit(110,10),'child-front');
   } finally { core.dispose(); }
+});
+
+test('converted rectangles preserve individual radii and an empty fill independently of the border and alpha', () => {
+  const radius = {topLeft: 12, topRight: 4, bottomRight: 0, bottomLeft: 8};
+  const doc = convertBlueprint([
+    {id:'frame',type:'rect',size:40,radius,fill:'transparent',attrs:{alpha:.7},
+      stroke:{width:2,color:'#226644'}},
+  ]);
+  const [rect] = definitionOf(doc,'frame').elements;
+  assert.deepEqual(rect.radius, radius);
+  assert.equal(rect.fill, '#00000000');
+  assert.equal(rect.alpha, .7);
+  assert.deepEqual(rect.border, {width:2,color:'#226644'});
+  createDocumentCore(doc).dispose();
 });
 
 test('legacy grid values retain visible string cells, hide only zero and skip unsupported values', () => {
