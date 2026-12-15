@@ -176,7 +176,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   let core = createDocumentCore({
     structure, appearance,
     ...(metadata === undefined ? {} : {metadata}),
-  }, viewName, measureText, options.palette);
+  }, viewName, measureText, options.palette, editor?.prepareLayoutIndex(editor.document, options.palette));
   let gridVacancyPreview;
   const stringPreviews = new Set();
   let renderedDocument = editor?.document;
@@ -1889,7 +1889,8 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   }
 
   function replaceProjection(previous, next) {
-    const replacement = createDocumentCore(next, 'layoutView', measureText, options.palette);
+    const replacement = createDocumentCore(next, 'layoutView', measureText, options.palette,
+      editor.prepareLayoutIndex(next, options.palette));
     const selected = selection.api.get();
     const changedIds = changedStructureIds(previous.structure, next.structure);
     reconcileScene(replacement, changedIds);
@@ -2015,6 +2016,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       replace: editor.replace,
       undo: editor.undo,
       redo: editor.redo,
+      appearance: editor.appearance,
       export: editor.export,
       onChange: editor.onChange,
       ...(transformControls && {transformControls: Object.freeze({

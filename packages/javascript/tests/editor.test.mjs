@@ -309,3 +309,77 @@ test('host-owned history applies to transactions and replacements unless overrid
   editor.transaction([move(70, 80)]);
   assert.equal(editor.redo(), false);
 });
+
+test('committed layout resolves tokens, definitions, unplaced objects and detached values', () => {
+  const input = inputDocument();
+  input.appearance.palette = {brand: {base: '#102030'}};
+  input.appearance.definitions.panel.elements[0].fill = {token: 'brand.base'};
+  input.appearance.layoutView.scene.push({ref: 'mppt', definition: 'panel'});
+  const editor = createEditorSession(input);
+  const get = editor.appearance.get;
+  assert.equal(get('missing'), undefined);
+  assert.equal(get('meter'), undefined); // Tree-only binding.
+  assert.equal(get('note').interactive, false);
+  assert.equal(get('mppt').elements[0].fill, '#102030');
+  const panel = get('roof.0.0');
+  assert.equal(panel.elements[0].fill, '#102030');
+  panel.elements[0].fill = '#123456';
+  assert.equal(get('roof.0.0').elements[0].fill, '#102030');
+  assert.equal(get('roof.0.2').elements[0].fill, '#e6bd67');
+  assert.deepEqual(get('string'), {kind: 'line', visible: true,
+    style: {width: 3, color: '#276fa1', cap: 'round', join: 'round'}});
+  assert.deepEqual(editor.export(), input);
+  editor.dispose();
+  assert.throws(() => get('note'), /DISPOSED/);
+});
+
+test('grid masks preserve cell activation and authored locks for both binding forms', () => {
+  for (const children of [false, true]) {
+    const input = inputDocument();
+    const group = input.appearance.layoutView.scene[0];
+    const flags = {visible: false, interactive: false};
+    if (children) {
+      delete group.definition;
+      delete group.cellOverrides;
+      group.children = [{ref: 'roof.0.0', definition: 'panel'}, {ref: 'roof.0.2', definition: 'panel', ...flags}];
+    } else Object.assign(group.cellOverrides[0], flags);
+    Object.assign(group, flags);
+    const editor = createEditorSession(input);
+    const get = editor.appearance.get;
+    assert.deepEqual(get('roof'), {kind: 'grid', ...flags});
+    assert.equal(get('roof.0.1'), undefined);
+    assert.equal(get('roof.0.0').active, true);
+    assert.equal(get('roof.0.0').visible, false);
+    assert.equal(get('roof.0.0').interactive, false);
+    assert.equal(get('roof.0.2').active, false);
+    group.visible = group.interactive = true;
+    const seen = [];
+    editor.onChange(() => seen.push(get('roof.0.0').visible));
+    editor.replace(input);
+    assert.equal(get('roof.0.0').interactive, true);
+    assert.equal(get('roof.0.2').interactive, false);
+    assert.equal(get('roof.0.2').visible, false);
+    editor.undo();
+    editor.redo();
+    editor.transaction([move(23, 57)]);
+    assert.deepEqual(seen, [true, false, true, true]);
+    group.ref = 'invalid';
+    assert.throws(() => editor.replace(input));
+    assert.equal(get('roof.0.0').visible, true);
+    editor.dispose();
+  }
+});
+
+test('string presentation follows draft conversion and history', () => {
+  const editor = createEditorSession(inputDocument());
+  const get = editor.appearance.get;
+  editor.transaction([{...members(), keepIncomplete: true}]);
+  assert.equal(get('string'), undefined);
+  editor.transaction([{...members('roof.0.0'), keepIncomplete: true, draftStyle: {color: '#102030'}}]);
+  assert.equal(get('string').style.color, '#102030');
+  editor.undo();
+  assert.equal(get('string'), undefined);
+  editor.undo();
+  assert.equal(get('string').style.color, '#276fa1');
+  editor.dispose();
+});

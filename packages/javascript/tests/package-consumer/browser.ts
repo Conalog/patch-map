@@ -57,6 +57,11 @@ async function verifyExportRoundTrip(host: HTMLElement) {
   try {
     await editor.ready;
     editor.transaction([{type: 'move', id: 'board-0', x: 45, y: 5}]);
+    const appearance = editor.appearance.get('board-0');
+    if (appearance?.kind !== 'elements' || !appearance.interactive ||
+        !appearance.elements.some(element => element.id === 'caption')) {
+      throw new Error('Missing committed editor appearance');
+    }
     const plain = editor.export();
     stored = JSON.parse(JSON.stringify(editor.export({compactAppearance: true}))) as PatchMapData;
     if (JSON.stringify(stored).length >= JSON.stringify(plain).length ||

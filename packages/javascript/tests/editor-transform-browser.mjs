@@ -53,6 +53,7 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
     const beforeVacancyPreview = await page.evaluate(() => editor.export());
     await page.evaluate(() => {
       editor.preview.setGridVacancies('grid');
+      if (editor.appearance.get('grid.0.0') !== undefined) throw new Error('Vacancy leaked into authored grid');
       const slot = editor.preview.get('grid.0.0');
       if (slot.appearance.visible) throw new Error('Vacant slot must start hidden');
       editor.preview.updateMany([{objectId: 'grid.0.0', visible: true, elements: [{id: 'body', alpha: .3}]}]);
@@ -65,6 +66,15 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
     await page.evaluate(() => editor.preview.setGridVacancies());
     await frame();
     assert.deepEqual(await page.evaluate(() => editor.structure.cellsOf('grid')), ['grid.0.1','grid.0.2']);
+
+    const appearance = await page.evaluate(() => {
+      editor.preview.updateMany([{objectId: 'rect', visible: false, elements: [{id: 'body', fill: '#ffeedd'}]}]);
+      const preview = editor.preview.get('rect').appearance;
+      const stored = editor.appearance.get('rect');
+      editor.preview.updateMany([{objectId: 'rect', visible: true, elements: [{id: 'body', fill: '#123456'}]}]);
+      return [preview.visible, preview.elements[0].fill, stored.visible, stored.elements[0].fill];
+    });
+    assert.deepEqual(appearance, [false, '#ffeedd', true, '#123456']);
 
     const selectionIds = ['rect', 'equipment'];
     const placements = () => page.evaluate(ids => editor.export().structure
@@ -388,13 +398,19 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
     assert.equal(await page.locator('canvas').count(), 0);
     await page.evaluate(async ({backend, map}) => {
       const {createEditor} = await import('/src/index.mjs');
+      map.appearance.palette = {brand: {base: '#112233'}};
+      map.appearance.layoutView.scene[0].elements[0].fill = {token: 'brand.base'};
       window.editor = createEditor(document.getElementById('map'), map, {
-        backend, history: false, transformControls: true,
+        backend, history: false, transformControls: true, palette: {brand: {base: '#445566'}},
         camera: {initial: {center: [180, 125], zoom: 1, rotation: 0}},
       });
       await editor.ready;
       editor.selection.set(['rect']);
     }, {backend, map: beforeVacancyPreview});
+    assert.deepEqual(await page.evaluate(() => [
+      editor.appearance.get('rect').elements[0].fill,
+      editor.preview.get('rect').appearance.elements[0].fill,
+    ]), ['#112233', '#445566']);
     await frame();
     await page.mouse.move(70, 68);
     await page.mouse.down();

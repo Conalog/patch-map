@@ -101,6 +101,34 @@ const payload = JSON.stringify(editedMap);
   cell IDs. The authored coordinates returned by `editor.export()` update
   only after the transform commits.
 
+### Read committed layout appearance
+
+Use `editor.appearance.get(id)` for inspector values after the latest accepted
+edit, including undo and redo. Saving is unnecessary. Each result is a detached
+copy with shared definitions, overrides and the blueprint palette resolved.
+Temporary previews, host palette overrides and zoom rules do not affect it.
+
+```js
+const style = editor.appearance.get('roof.0.2');
+if (style?.kind === 'elements') {
+  console.log(style.visible, style.interactive, style.elements);
+}
+```
+
+- Objects and cells return `kind: 'elements'`, including resolved `visible`
+  and `interactive`. For cells, `active` gives visibility before the grid
+  visibility mask. A hidden grid can contain active cells. A locked grid
+  makes its cells noninteractive without changing their stored settings.
+- A grid returns `kind: 'grid'` and its own `visible` and `interactive` flags.
+  Read a cell ID for the cell's elements.
+- Connections and polylines return `kind: 'line'` or `'polyline'`, `visible`
+  and `style`. Optional drawing defaults can remain omitted.
+- An unplaced object with a layout binding still has an appearance. Unknown
+  IDs, missing layout bindings and preview-only vacancies return `undefined`.
+
+Use `editor.preview.get(id)` for runtime overrides, `editor.structure.get(id)`
+for live geometry, and `editor.export()` for original tokens and references.
+
 ### Use the built-in transform controls
 
 Pass `{transformControls: true}` to `createEditor` to draw the selection frame

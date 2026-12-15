@@ -173,7 +173,7 @@ export function normalizeStoredElement(element, colors, path) {
   return element;
 }
 
-export function compileStoredAppearance(input, graph, selectedView, paletteOverrides) {
+export function compileStoredAppearance(input, graph, selectedView, paletteOverrides, layoutIndex) {
   allowed(input, ['assets','palette','definitions','layoutView','treeView'], 'INVALID_APPEARANCE_FIELDS');
   check(['treeView','layoutView'].includes(selectedView) && record(input[selectedView]), 'UNKNOWN_VIEW');
   const appearance = structuredClone(input);
@@ -277,22 +277,31 @@ export function compileStoredAppearance(input, graph, selectedView, paletteOverr
     check(id(key) && !used.has(key), 'DUPLICATE_OR_INVALID_SCENE_ID');
     used.add(key);
   }
-  function addObject(ref, style) {
+  function addObject(ref, style, groupVisible = true) {
     reserve(ref);
     // Unplaced equipment still participates in structure queries and connections.
     const object = graph.objects.get(ref);
+    const visible = groupVisible && style.visible;
+    const interactive = !lockedGrids.has(object.group) && style.interactive;
+    // Capture committed bindings before projection drops unplaced objects.
+    // A hidden group masks its cells without deactivating them.
+    if (layoutIndex) {
+      const value = {kind: 'elements', visible, interactive, elements: registered[style.definition].elements};
+      if (object.group !== undefined) value.active = style.visible;
+      layoutIndex.set(ref, value);
+    }
     if (object.placement !== null) {
       requireAssets(style);
       if (object.width === undefined || object.height === undefined)
         for (const element of registered[style.definition].elements) validateElementContext(element, object);
-      layoutScene.push({objectId: ref, ...style,
-        ...(lockedGrids.has(object.group) && {interactive: false}),
+      layoutScene.push({objectId: ref, ...style, visible, interactive,
         ...(object.width === undefined || object.height === undefined ? {contentSized:true} : {})});
     }
   }
   const cellStyleFields = ['definition','elements','overrides','visible','interactive'];
   function gridNode(entry, grid, path) {
     reserve(entry.ref);
+    layoutIndex?.set(entry.ref, {kind: 'grid', visible: entry.visible ?? true, interactive: entry.interactive ?? true});
     if (Object.hasOwn(entry, 'children')) {
       allowed(entry, ['ref','children','visible','interactive'], 'MIXED_GRID_APPEARANCE');
       checkViewFlags(entry);
@@ -300,13 +309,13 @@ export function compileStoredAppearance(input, graph, selectedView, paletteOverr
         allowed(child, ['ref', ...cellStyleFields], 'INVALID_GRID_CHILD');
         check(graph.objects.get(child.ref)?.group === grid.id, 'GRID_MEMBERSHIP_MISMATCH');
         const style = binding(child, `${path}.children[${child.ref}]`);
-        if (entry.visible === false) style.visible = false;
-        addObject(child.ref, style);
+        addObject(child.ref, style, entry.visible);
       }
       return;
     }
     allowed(entry, ['ref','cellOverrides',...cellStyleFields], 'INVALID_GRID_APPEARANCE');
     const common = binding(entry, path);
+    if (entry.visible === false) common.visible = registered[common.definition].visible ?? true;
     const exceptions = new Map();
     for (const exception of array(entry.cellOverrides ?? [], 'INVALID_CELL_OVERRIDES')) {
       allowed(exception, ['cell',...cellStyleFields], 'INVALID_CELL_OVERRIDE');
@@ -319,11 +328,10 @@ export function compileStoredAppearance(input, graph, selectedView, paletteOverr
       if (exception.interactive === undefined && exception.overrides?.interactive === undefined &&
           exception.definition === undefined) style.interactive = common.interactive;
       const replacementVisibility = exception.definition === undefined ? undefined : registered[style.definition].visible;
-      style.visible = entry.visible !== false &&
-        (exception.visible ?? exception.overrides?.visible ?? replacementVisibility ?? common.visible);
+      style.visible = exception.visible ?? exception.overrides?.visible ?? replacementVisibility ?? common.visible;
       exceptions.set(ref, style);
     }
-    for (const ref of grid.members) addObject(ref, exceptions.get(ref) ?? common);
+    for (const ref of grid.members) addObject(ref, exceptions.get(ref) ?? common, entry.visible);
   }
   if (appearance.layoutView !== undefined) {
     allowed(appearance.layoutView, ['scene'], 'INVALID_LAYOUT_VIEW');
@@ -343,6 +351,10 @@ export function compileStoredAppearance(input, graph, selectedView, paletteOverr
         const line = lineBinding(entry, path);
         checkViewFlags(entry);
         const geometry = polyline ? {kind:'polyline', id:ref, points:polyline.points} : {relationId:ref};
+        if (layoutIndex) {
+          const {kind, visible, ...style} = line;
+          layoutIndex.set(ref, {kind: polyline ? 'polyline' : kind, visible: entry.visible ?? visible ?? true, style});
+        }
         layoutScene.push({...line, ...geometry, visible:entry.visible ?? line.visible});
       } else {
         check(graph.objects.has(ref), 'UNKNOWN_SCENE_REF');

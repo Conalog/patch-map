@@ -1,6 +1,6 @@
 import type {ElementPatch, LineStyle, PatchMapData} from './document.mjs';
 import type {Bounds, Placement, Point, Structure} from './headless.mjs';
-import type {Viewer, ViewerInteraction, ViewerObject, ViewerOptions} from './index.mjs';
+import type {ObjectAppearance, Viewer, ViewerInteraction, ViewerObject, ViewerOptions} from './index.mjs';
 
 export type EditorOperation =
   | {type: 'move'; id: string; x: number; y: number}
@@ -46,7 +46,20 @@ export interface ExportOptions {
   compactAppearance?: boolean;
 }
 
+export type EditorAppearance =
+  | (Extract<ObjectAppearance, {kind: 'elements'}> & {
+      interactive: boolean;
+      /** Cell visibility before the group visibility mask. Only present for cells. */
+      active?: boolean;
+    })
+  | {kind: 'grid'; visible: boolean; interactive: boolean}
+  | Exclude<ObjectAppearance, {kind: 'elements'}>;
+
 export interface Editor extends Pick<Viewer, 'structure' | 'camera' | 'selection' | 'interaction' | 'highlight' | 'setZoomRules' | 'on' | 'ready' | 'dispose'> {
+  /** Detached, resolved layout values at the latest commit, excluding runtime overrides. */
+  readonly appearance: {
+    get(id: string): EditorAppearance | undefined;
+  };
   readonly interaction: ViewerInteraction & {
     /** Resolve a selection frame or eligible canvas object at viewport-relative CSS coordinates. */
     getTargetAt(position: {clientX: number; clientY: number}): string | null;

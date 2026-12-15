@@ -1,6 +1,6 @@
 import {snapshotDocument, validateStoredDocument} from './snapshot.mjs';
 import {cloneSnapshotJSON} from './snapshot-json.mjs';
-import {sameStoredAppearance} from './stored-appearance.mjs';
+import {compileStoredAppearance, sameStoredAppearance} from './stored-appearance.mjs';
 import {admitStoredStructure, finite, storedObjectBounds} from './structure.mjs';
 import {createViewerListenerBoundary, createViewerSignal} from './viewer-signal.mjs';
 
@@ -221,6 +221,19 @@ export function createEditorSession(document, defaultHistory = true) {
   if (typeof defaultHistory !== 'boolean') throw new Error('EDITOR_INVALID_HISTORY_OPTION');
   let current = snapshotDocument(document);
   let rawRows;
+  let layoutIndex;
+
+  // Use the normal layout compilation whenever it represents the committed
+  // document. A preview with extra cells or a host palette must not supply it.
+  function committedLayout() {
+    if (!layoutIndex) {
+      const index = new Map();
+      compileStoredAppearance(current.appearance, admitStoredStructure(current.structure), 'layoutView', undefined, index);
+      layoutIndex = index;
+    }
+    return layoutIndex;
+  }
+
   const projections = new WeakMap([[current, {}]]);
   const past = [];
   const future = [];
@@ -238,6 +251,7 @@ export function createEditorSession(document, defaultHistory = true) {
 
   function close() {
     closed = true;
+    layoutIndex = undefined;
     project = undefined;
     publications.length = 0;
     past.length = 0;
@@ -248,6 +262,7 @@ export function createEditorSession(document, defaultHistory = true) {
 
   function publish(next) {
     const previous = current;
+    if (projections.get(previous) !== projections.get(next)) layoutIndex = undefined;
     current = next;
     if (previous !== next) rawRows = undefined;
     const state = Object.freeze({revision: ++revision, canUndo: past.length > 0, canRedo: future.length > 0});
@@ -289,6 +304,22 @@ export function createEditorSession(document, defaultHistory = true) {
 
   return {
     get document() { return current; },
+    prepareLayoutIndex(projected, palette) {
+      if (layoutIndex) return;
+      if (projected !== current || palette !== undefined) {
+        committedLayout();
+        return;
+      }
+      layoutIndex = new Map();
+      return layoutIndex;
+    },
+    appearance: Object.freeze({
+      get(id) {
+        assertOpen();
+        const value = committedLayout().get(id);
+        return value && structuredClone(value);
+      },
+    }),
     projectWith(listener) { project = listener; },
     close,
     dispose() {
