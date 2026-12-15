@@ -23,7 +23,7 @@ import {verifyGlyphLabels} from './glyph-labels.mjs';
 import {verifyGlyphResources} from './glyph-resources.mjs';
 import {verifyLabelCullingAfterPaste, verifyLabelDensity, verifyLabelDetailAfterReplace} from './label-density-browser.mjs';
 import {verifyEditorReconciliation, verifyOutlineAfterPaletteChange} from './editor-reconciliation-browser.mjs';
-import {verifyAutoTextFrames, verifyTextLayout} from './text-layout-browser.mjs';
+import {verifyAutoTextFrames, verifyTextLayout, verifyTextSpacing} from './text-layout-browser.mjs';
 import {verifySchemaGeometry, verifySchemaPublishedHit, verifySchemaImageOrientation} from './schema-geometry-browser.mjs';
 
 async function verifyViewerOwnership(page) {
@@ -894,6 +894,7 @@ try{
  const glyphLabels = await verifyGlyphLabels(page);
  const textLayout = await verifyTextLayout(page);
  const autoTextFrames = await verifyAutoTextFrames(page);
+ const textSpacing = await verifyTextSpacing(page);
  const schemaGeometry = await verifySchemaGeometry(page);
  const schemaHit = await verifySchemaPublishedHit(page);
  const schemaImages = await verifySchemaImageOrientation(page);
@@ -908,5 +909,5 @@ try{
  const kuchinashi=process.env.PATCHMAP_TEST_SCENE
    ? await verifyConvertedSample(page,new URL(process.env.PATCHMAP_TEST_SCENE,baseURL).href) : undefined;
  assert.deepEqual(errors,[]);
- const result={convertedVariants,convertedStructureObjects,viewerInterface,publication,lifecycle,failures,queue,bulkQueue,ownership,backendLifetime,reentry,offscreen,orderedImages,elementMembership,elementOrder,svgDensity,runtimeStyles,elementOpacity,lineStrokes,orderedLabels,repeatedLabels,depthOcclusion,glyphLabels,glyphResources,textLayout,autoTextFrames,schemaGeometry,schemaHit,schemaImages,camera,selectionGestures,viewHighlight,kuchinashi,browser:browser.version(),initial,afterInteraction:state,pixel,colorPixel,disposed:true,pageErrors:errors,scope:'Small viewer correctness and optional actual-map sample', actual, mode};await fs.writeFile(path.join(artifactDir,'browser-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({pass:true,browser:result.browser,pixel,colorPixel,frames:state.stats.frames}));
+ const result={convertedVariants,convertedStructureObjects,viewerInterface,publication,lifecycle,failures,queue,bulkQueue,ownership,backendLifetime,reentry,offscreen,orderedImages,elementMembership,elementOrder,svgDensity,runtimeStyles,elementOpacity,lineStrokes,orderedLabels,repeatedLabels,depthOcclusion,glyphLabels,glyphResources,textLayout,autoTextFrames,textSpacing,schemaGeometry,schemaHit,schemaImages,camera,selectionGestures,viewHighlight,kuchinashi,browser:browser.version(),initial,afterInteraction:state,pixel,colorPixel,disposed:true,pageErrors:errors,scope:'Small viewer correctness and optional actual-map sample', actual, mode};await fs.writeFile(path.join(artifactDir,'browser-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({pass:true,browser:result.browser,pixel,colorPixel,frames:state.stats.frames}));
 }finally{await browser.close();}

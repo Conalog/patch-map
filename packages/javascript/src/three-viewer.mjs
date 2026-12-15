@@ -14,6 +14,7 @@ import {createGlyphAtlas} from './glyph-atlas.mjs';
 import {createImageAtlas} from './image-atlas.mjs';
 import {defaultTextWeight, loadDefaultFont, textFont} from './default-font.mjs';
 import {layoutTextFrame, resolveTextPolicy, textLayout, usesAutoTextFrame} from './text-layout.mjs';
+import {trackedGlyphs} from './canvas-text-spacing.mjs';
 import {isSvgSource} from './image-source.mjs';
 import {drawBackend, openBackend, uploadAtlasTexture} from './three-backend.mjs';
 import {createSelectionModel} from './selection-model.mjs';
@@ -144,7 +145,7 @@ function labelRaster(width, height, positioned, frameWidth, frameHeight) {
 }
 
 function drawLabel(label, raster) {
-  const {color, textLayout: positioned, frameWidth, frameHeight, weight} = label;
+  const {color, textLayout: positioned, frameWidth, frameHeight, weight, letterSpacing} = label;
   const {width, height, left, top, spanX, spanY, canvasWidth, canvasHeight} = raster;
   const canvas = document.createElement('canvas');
   canvas.width = canvasWidth;
@@ -158,7 +159,18 @@ function drawLabel(label, raster) {
   const originX = left / width * frameWidth, originY = top / height * frameHeight;
   context.scale(canvas.width / spanX * (width / frameWidth) * scale,
     canvas.height / spanY * (height / frameHeight) * scale);
-  for (const line of positioned.lines) context.fillText(line.text, (line.x - originX) / scale, (line.y - originY) / scale);
+  const spacing = letterSpacing / scale;
+  if (spacing && !('letterSpacing' in context)) {
+    for (const line of positioned.lines) {
+      const {glyphs, width} = trackedGlyphs(context, line.text, spacing);
+      const left = (line.x - originX) / scale - width / 2;
+      const y = (line.y - originY) / scale;
+      for (const {glyph, x} of glyphs) context.fillText(glyph, left + x, y);
+    }
+  } else {
+    if (spacing) context.letterSpacing = `${spacing}px`;
+    for (const line of positioned.lines) context.fillText(line.text, (line.x - originX) / scale, (line.y - originY) / scale);
+  }
   const texture = new THREE.CanvasTexture(canvas);
   texture.userData.rasterLabel = true;
   if (spanX !== width || spanY !== height) {
@@ -280,6 +292,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   const glyphLayouts = new Map();
   let textMeasureContext;
   let textMeasureWeight;
+  let textMeasureSpacing = 0;
   const labels = new Set();
   const nodes = new Map();
   const pickOrder = [];
@@ -1152,12 +1165,12 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     element.labelKey = null;
   }
 
-  function glyphLayout(key, color, width, height, positioned, frameWidth, frameHeight) {
+  function glyphLayout(key, color, width, height, positioned, frameWidth, frameHeight, letterSpacing) {
     let layout = glyphLayouts.get(key);
     if (layout) return layout;
     // Other CSS color syntaxes use the browser's existing Canvas color parser.
     if (typeof color !== 'string' || !/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(color)) return null;
-    layout = glyphAtlas.layout(positioned, frameWidth, frameHeight, width, height);
+    layout = glyphAtlas.layout(positioned, frameWidth, frameHeight, width, height, letterSpacing);
     if (glyphAtlas.texture && !stats.glyphPages) {
       glyphAtlas.texture.userData.glyphAtlas = true;
       stats.glyphPages = 1;
@@ -1270,7 +1283,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     return pendingLabelDetails.size > 0;
   }
 
-  function measureText(text, weight) {
+  function measureText(text, weight, spacing = 0) {
     if (!textMeasureContext) {
       const canvas = document.createElement('canvas');
       canvas.width = canvas.height = 1;
@@ -1282,7 +1295,18 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       textMeasureContext.font = textFont(weight);
       textMeasureWeight = weight;
     }
-    return textMeasureContext.measureText(text);
+    if (spacing !== textMeasureSpacing) {
+      if (!('letterSpacing' in textMeasureContext)) return trackedGlyphs(textMeasureContext, text, spacing);
+      textMeasureContext.letterSpacing = `${spacing}px`;
+      textMeasureSpacing = spacing;
+    }
+    const metrics = textMeasureContext.measureText(text);
+    if (!spacing || !text) return metrics;
+    // Canvas includes tracking after the last glyph in advance, but its ink
+    // bounds and centered drawing position still use the Canvas origin.
+    return {width: Math.max(0, metrics.width - spacing), advanceWidth: metrics.width, actualBoundingBoxLeft: metrics.actualBoundingBoxLeft,
+      actualBoundingBoxRight: metrics.actualBoundingBoxRight, actualBoundingBoxAscent: metrics.actualBoundingBoxAscent,
+      actualBoundingBoxDescent: metrics.actualBoundingBoxDescent};
   }
 
   function assignLabel(element, text, color, frameWidth, frameHeight, measured) {
@@ -1313,7 +1337,8 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       }
     }
     releaseLabel(element);
-    const glyph = policy.weight === defaultTextWeight ? glyphLayout(key, color, width, height, positioned, frameWidth, frameHeight) : null;
+    const glyph = policy.weight === defaultTextWeight
+      ? glyphLayout(key, color, width, height, positioned, frameWidth, frameHeight, policy.letterSpacing) : null;
     element.glyphRasterScale = glyph?.rasterScale ?? Infinity;
     element.glyphMaxZoom = 1 / (large * Math.max(1, element.glyphRasterScale));
     element.glyphMinZoom = 1 / (32 * small * element.glyphRasterScale);
@@ -1330,7 +1355,8 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     }
     let label = labelTextures.get(key);
     if (!label) {
-      label = {color, width, height, frameWidth, frameHeight, weight: policy.weight, textLayout: positioned, references: 0};
+      label = {color, width, height, frameWidth, frameHeight, weight: policy.weight, letterSpacing: policy.letterSpacing,
+        textLayout: positioned, references: 0};
       label.texture = drawLabel(label, labelRaster(width, height, positioned, frameWidth, frameHeight));
       labelTextures.set(key, label);
       stats.textUploads++;

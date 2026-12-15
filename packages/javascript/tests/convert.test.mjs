@@ -419,6 +419,19 @@ test('conversion applies the built-in inverter label policy and reads the remain
   createDocumentCore(document).dispose();
 });
 
+test('legacy conversion carries authored text spacing without baking automatic line height', () => {
+  const document = convertBlueprint([
+    {id:'title', type:'text', text:'가나다', style:{fontSize:16, lineHeight:28, letterSpacing:2.5}},
+    {id:'item', type:'item', size:40, components:[{id:'label', type:'text', text:'AB',
+      style:{lineHeight:0, letterSpacing:0}}]},
+  ]);
+  const [title] = definitionOf(document, 'title').elements;
+  const [label] = definitionOf(document, 'item').elements;
+  assert.deepEqual([title.lineHeight, title.letterSpacing], [28, 2.5]);
+  assert.equal(Object.hasOwn(label, 'lineHeight'), false);
+  assert.equal(label.letterSpacing, 0);
+});
+
 test('standalone overflow remains distinct from component style overflow and fixed splits are omitted',()=>{
   const document=convertBlueprint([
     {id:'title',type:'text',text:'A long title',size:{width:40,height:20},overflow:'ellipsis',style:{fontSize:9,fontWeight:400}},

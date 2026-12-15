@@ -17,7 +17,7 @@ function record(value) {
 const commonFields = ['id', 'kind', 'frame', 'visible', 'orientation', 'extendHitArea', 'alpha'];
 const elementFields = {
   rect: new Set([...commonFields, 'fill', 'border', 'radius', 'animate']),
-  text: new Set([...commonFields, 'text', 'fill', 'font', 'wrap', 'overflow', 'align']),
+  text: new Set([...commonFields, 'text', 'fill', 'font', 'lineHeight', 'letterSpacing', 'wrap', 'overflow', 'align']),
   image: new Set([...commonFields, 'asset', 'tint']),
 };
 const frameFields = new Set(['x', 'y', 'width', 'height', 'heightFraction', 'inset', 'anchor']);
@@ -45,7 +45,7 @@ function nonnegative(value) {
 }
 
 function validateTextPolicy(element, previous) {
-  const {text, font, align, wrap, overflow} = element;
+  const {text, font, lineHeight, letterSpacing, align, wrap, overflow} = element;
   if (text !== previous?.text && text !== undefined && typeof text !== 'string') throw new Error('INVALID_TEXT_VALUE');
   if (font !== previous?.font && font !== undefined) {
     if (!record(font) || Object.keys(font).some(key => key !== 'size' && key !== 'weight')) throw new Error('INVALID_TEXT_FONT');
@@ -63,6 +63,10 @@ function validateTextPolicy(element, previous) {
         (element.frame?.width === 'auto' || element.frame?.height === 'auto')) throw new Error('TEXT_FONT_FIT_REQUIRES_FRAME_SIZE');
   }
   if (wrap !== previous?.wrap && wrap !== undefined && wrap !== 'none' && wrap !== 'word') throw new Error('INVALID_TEXT_WRAP');
+  if (lineHeight !== previous?.lineHeight && lineHeight !== undefined &&
+      (!Number.isFinite(lineHeight) || lineHeight <= 0)) throw new Error('INVALID_TEXT_LINE_HEIGHT');
+  if (letterSpacing !== previous?.letterSpacing && letterSpacing !== undefined &&
+      !nonnegative(letterSpacing)) throw new Error('INVALID_TEXT_LETTER_SPACING');
   if (overflow !== previous?.overflow && overflow !== undefined && !['clip', 'ellipsis'].includes(overflow)) throw new Error('INVALID_TEXT_OVERFLOW');
   if (align !== previous?.align && align !== undefined && (typeof align !== 'string' ||
       align === 'none' || !Object.hasOwn(frameAnchors, align))) throw new Error('INVALID_TEXT_ALIGN');

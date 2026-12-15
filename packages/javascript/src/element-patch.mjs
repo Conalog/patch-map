@@ -8,7 +8,7 @@ const common = ['id', 'frame', 'visible', 'orientation', 'extendHitArea', 'alpha
 const frame = ['x', 'y', 'width', 'height', 'inset', 'anchor'];
 const fields = {
   rect: new Set([...common, 'fill', 'border', 'radius']),
-  text: new Set([...common, 'text', 'fill', 'font', 'wrap', 'overflow', 'align']),
+  text: new Set([...common, 'text', 'fill', 'font', 'lineHeight', 'letterSpacing', 'wrap', 'overflow', 'align']),
   image: new Set([...common, 'asset', 'tint']),
   frame: new Set(frame),
   rectangleFrame: new Set([...frame, 'heightFraction']),

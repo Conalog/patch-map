@@ -114,6 +114,10 @@ export interface TextElement<Color extends StoredColor = StoredColor> extends El
   fill?: Color;
   /** The weight defaults to 600. */
   font?: {size?: TextSize; weight?: TextWeight};
+  /** Positive baseline-to-baseline distance in drawing units. Defaults to 1.25 times the fitted font size. */
+  lineHeight?: number;
+  /** Nonnegative extra space between characters in drawing units. Defaults to 0. */
+  letterSpacing?: number;
   wrap?: TextWrap;
   overflow?: TextOverflow;
   align?: FrameAlignment;
@@ -138,6 +142,8 @@ export interface ElementPatch {
   asset?: string | null;
   text?: string | null;
   font?: {size?: number | {min?: number | null; max?: number | null} | null; weight?: TextWeight | null} | null;
+  lineHeight?: number | null;
+  letterSpacing?: number | null;
   wrap?: TextWrap | null;
   overflow?: TextOverflow | null;
   align?: FrameAlignment | null;
