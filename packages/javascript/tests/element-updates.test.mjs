@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createDocumentCore} from '../src/core.mjs';
+import {liveStyleFields as fields} from '../src/element-patch.mjs';
 import {canInterpolateHeightOnGpu, gpuHeightProgress} from '../src/height-motion.mjs';
 
 function fixture() {
@@ -16,6 +17,45 @@ function fixture() {
     layoutView: {scene: [{ref: 'roof', definition: 'panel'}]},
   }};
 }
+
+test('explicit style presence is atomic, sparse and cleared on reset or removal', () => {
+  const doc = fixture();
+  doc.appearance.definitions.panel.elements[0].border = {width: 1, color: '#000000'};
+  doc.structure.push({kind:'polyline', id:'line', points:[[0, 0], [10, 10]]});
+  doc.appearance.layoutView.scene.push({ref:'line', kind:'line', color:'#112233'});
+  const core = createDocumentCore(doc), changes = [], publicChanges = [];
+  core.subscribe(change => changes.push(change));
+  core.onObjectsChange(change => publicChanges.push(change));
+  const id = 'roof.0.0';
+  core.objects.update(id, {elements:{update:[{id:'background', fill:'#ffffff', border:{color:'#000000'}}]}});
+  assert.equal(core.styleOverrides(id, 'background'), fields.fill | fields.borderColor);
+  assert.deepEqual(changes.at(-1).styleOverrides, new Map([[id, new Set(['background'])]]));
+  assert.deepEqual(publicChanges.at(-1).ids, []);
+  assert.equal('styleOverrides' in publicChanges.at(-1), false);
+  core.objects.update('line', {style:{color:'#112233'}});
+  assert.equal(core.styleOverrides('line'), fields.color);
+  assert.deepEqual(changes.at(-1).styleOverrides, new Map([['line', new Set([undefined])]]));
+  const revision = core.revision;
+  assert.throws(() => core.objects.updateMany([
+    {objectId:id, elements:{update:[{id:'background', fill:null}]}},
+    {objectId:'line', style:{color:42}},
+  ]));
+  assert.equal(core.revision, revision);
+  assert.equal(core.styleOverrides(id, 'background'), fields.fill | fields.borderColor);
+  core.objects.updateMany([
+    {objectId:id, elements:{update:[{id:'background', fill:null, border:null, alpha:1}]}},
+    {objectId:id, elements:{update:[{id:'background', fill:'#ffffff', alpha:null}]}},
+    {objectId:'line', style:{color:null}},
+  ]);
+  assert.equal(core.styleOverrides(id, 'background'), fields.fill);
+  assert.equal(core.styleOverrides('line'), 0);
+  core.objects.updateMany([
+    {objectId:id, elements:{remove:['background']}},
+    {objectId:id, elements:{add:[{id:'background', kind:'rect', fill:'#ffffff'}]}},
+  ]);
+  assert.equal(core.styleOverrides(id, 'background'), 0);
+  core.dispose();
+});
 
 test('direct updates preserve shared definitions, original document, and unaffected objects', () => {
   const source = fixture(), original = structuredClone(source);
@@ -46,6 +86,28 @@ test('nested null restores authored values and omission retains accepted state',
   core.objects.update('roof.0.0', {elements: {update: [{id: 'bar', frame: null}]}});
   bar = core.elementValues('roof.0.0').bar;
   assert.deepEqual(bar.frame, {heightFraction: .4, inset: 4, anchor: 'bottom'});
+});
+
+test('rectangle radius replaces all corners and resets to the authored radius', () => {
+  const source = fixture();
+  source.appearance.definitions.panel.elements[0].radius = 6;
+  const core = createDocumentCore(source);
+  const read = () => core.elementValues('roof.0.0').background.radius;
+  const update = radius => core.objects.update('roof.0.0', {elements:{update:[{id:'background',radius}]}});
+  const corners = {topLeft: 12, topRight: 4, bottomRight: 0, bottomLeft: 8};
+  update(corners);
+  assert.deepEqual(read(), corners);
+  corners.topLeft = 100;
+  assert.equal(read().topLeft, 12);
+  assert.throws(() => update({topLeft: 4}), /INVALID_RECT_STYLE/);
+  assert.throws(() => update({...corners, bottomRight: -1}), /INVALID_RECT_STYLE/);
+  assert.equal(read().topLeft, 12);
+  update(3);
+  assert.equal(read(), 3);
+  update(null);
+  assert.equal(read(), 6);
+  assert.equal(core.elementValues('roof.0.1').background.radius, 6);
+  core.dispose();
 });
 
 test('axis inset patches merge and restore individual sides', () => {

@@ -36,5 +36,6 @@ export function blueprintRectangleOpacity(alpha, fill) {
   const positive = maxConversionDecimal(0,numerator);
   const translucent = compareConversionDecimals(positive,denominator) < 0;
   const factor = translucent ? positive : denominator;
-  return {alpha: roundConversionRatio(multiplyConversionDecimals(alpha,factor),denominator), translucent};
+  return {alpha: roundConversionRatio(multiplyConversionDecimals(alpha,factor),denominator), translucent,
+    transparent: compareConversionDecimals(positive,0) === 0};
 }

@@ -17,6 +17,7 @@ import {blueprintText, blueprintTextColor} from './blueprint-text.mjs';
 import {inverterWiringNodes} from './blueprint-wiring.mjs';
 import {allocateHierarchyId} from './hierarchy-id.mjs';
 import {readPolylinePoints} from './structure.mjs';
+import {isRectangleRadius} from './rectangle-style.mjs';
 
 const defaultObjectImage = resolveBlueprintImage('object');
 const defaultBlueprintColors = new Map([
@@ -334,7 +335,9 @@ export function convertBlueprint(data) {
         const fillToken = colorToken(rawFill), tintToken = colorToken(rawTint);
         const fill = resolvedColor(rawFill, fillToken);
         const tint = resolvedColor(rawTint, tintToken);
-        const {alpha:rectAlpha,translucent} = blueprintRectangleOpacity(componentAlpha,fill);
+        const {alpha:combinedAlpha,translucent,transparent} = blueprintRectangleOpacity(componentAlpha,fill);
+        const emptyFill = item.type === 'rect' && transparent;
+        const rectAlpha = emptyFill ? roundConversionNumber(componentAlpha) : combinedAlpha;
         const themedFill = defaultBlueprintColors.has(fillToken), themedTint = defaultBlueprintColors.has(tintToken);
         let color;
         if (!translucent) {
@@ -350,8 +353,8 @@ export function convertBlueprint(data) {
           kind: 'rect',
           visible: component.show !== false,
           ...(rectAlpha !== 1 ? {alpha: rectAlpha} : {}),
-          fill: color ?? blueprintRectangleFill(fill, tint),
-          radius: typeof source.radius === 'number' ? source.radius : 0,
+          fill: emptyFill ? '#00000000' : color ?? blueprintRectangleFill(fill, tint),
+          radius: isRectangleRadius(source.radius) ? source.radius : 0,
         };
         if (source.borderWidth > 0)
           element.border = {
@@ -471,6 +474,7 @@ export function convertBlueprint(data) {
       }
       const attributes = { ...metadataAttrs, ...attrs };
       delete attributes.label;
+      delete attributes.editorLocked;
       if (item.type === 'rect' || item.type === 'text') attributes.display = item.type;
       if (attributes.display === 'inverter') {
         inverterWiring.set(id, {type: attributes.inverterType, wiring: attributes.wiring});
@@ -551,7 +555,7 @@ export function convertBlueprint(data) {
           ref: id,
           definition,
           ...(shown ? {} : {visible: false}),
-          ...(interactive && item.type === 'item' ? {} : {interactive: false}),
+          ...(interactive || row.placement === null || attributes.display === 'string' ? {} : {interactive: false}),
         });
       }
     }

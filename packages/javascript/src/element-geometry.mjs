@@ -7,6 +7,13 @@ export const frameAnchors = Object.freeze({
   'left-top': [0, 0], 'right-top': [1, 0], 'left-bottom': [0, 1], 'right-bottom': [1, 1],
   none: [0, 0],
 });
+
+export function gridBackgroundBorderOutset(view, object, element) {
+  if (view !== 'layoutView' || object.group === undefined || element.kind !== 'rect' ||
+      (element.id !== 'background' && !element.id.startsWith('background:'))) return 0;
+  return (element.border?.width ?? 0) / 2;
+}
+
 export function needsReadableHalfTurn(cosine, sine) {
   // A vertical label has one stable reading direction: -90°.
   return cosine < -1e-7 || (Math.abs(cosine) <= 1e-7 && sine >= 0);

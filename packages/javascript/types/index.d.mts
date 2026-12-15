@@ -1,7 +1,9 @@
 import type {Coordinate, Point, Structure, StructureQueries} from './headless.mjs';
-import type {ColorPalette, ElementDefinition, LineStyle, ObjectPatch, ObjectUpdate, StoredColor, StoredDocument} from './document.mjs';
+import type {ColorPalette, ElementDefinition, LineStyle, ObjectPatch, ObjectUpdate, StoredColor, PatchMapData} from './document.mjs';
 
 export type * from './document.mjs';
+export {createEditor} from './editor.mjs';
+export type {Editor, EditorChange, EditorOperation, EditorOptions, ExportOptions} from './editor.mjs';
 export type {
   Bounds, CellCoordinate, Coordinate, Placement, Point, StoredPolyline, StoredStructure,
   Structure, StructureDocument, StructureQueries,
@@ -10,10 +12,23 @@ export type {
 export type Backend = 'auto' | 'webgl2' | 'webgpu';
 export type View = 'layoutView' | 'treeView';
 
-export interface ViewerOptions extends StoredDocument {
+type ZoomTarget<K extends string> = {kind: K; objectId?: string; elementId?: string};
+type ZoomRange = {minZoom?: number; maxZoom?: number};
+type ZoomCommon = {visible?: boolean; alpha?: number};
+/** Runtime layout presentation policy. Lower zoom bounds are inclusive and upper bounds exclusive. */
+export type ZoomRule = ZoomRange & (
+  | {target: ZoomTarget<'text'>; set: ZoomCommon & {fill?: string}}
+  | {target: ZoomTarget<'image'>; set: ZoomCommon & {tint?: string | number}}
+  | {target: ZoomTarget<'rect'>; set: ZoomCommon & {fill?: string; border?: {color: string}}}
+  | {target: {kind: 'line'; objectId?: string}; set: ZoomCommon & {color?: string}}
+);
+
+export interface ViewerOptions extends PatchMapData {
   /** Overrides the defaults of declared tokens for this viewer. */
   palette?: ColorPalette;
   view?: View;
+  /** Layout-only zoom presentation rules; an explicit list replaces the legacy text cutoff. */
+  zoomRules?: readonly ZoomRule[];
   camera?: CameraOptions & {initial?: CameraPose};
   interaction?: InteractionOptions;
   backend?: Backend;
@@ -24,11 +39,6 @@ export interface ViewerOptions extends StoredDocument {
 
 export function createViewer(host: HTMLElement, options: ViewerOptions): Viewer;
 
-export interface SnapshotOptions {
-  /** Re-encode eligible appearances when the resulting document is smaller. */
-  compactAppearance?: boolean;
-}
-
 export interface Viewer {
   readonly objects: ViewerObjects;
   readonly structure: StructureQueries;
@@ -37,8 +47,8 @@ export interface Viewer {
   readonly interaction: ViewerInteraction;
   readonly highlight: ViewerHighlight;
   readonly ready: Promise<void>;
-  /** Return the latest accepted object state as a detached v1 document. */
-  snapshot(options?: SnapshotOptions): StoredDocument;
+  /** Replace this layout view’s entire zoom policy. */
+  setZoomRules(rules: readonly ZoomRule[]): void;
   on<E extends keyof ViewerEvents>(type: E, listener: (event: ViewerEvents[E]) => void): () => void;
   dispose(): void;
 }
@@ -66,7 +76,13 @@ interface AnimationOptions {
 
 export interface CameraOptions extends AnimationOptions {
   zoomLimits?: readonly [min: number, max: number];
-  wheel?: {activationModifier?: 'none' | 'control'};
+  wheel?: {
+    activationModifier?: 'none' | 'control';
+    /** Positive logarithmic zoom change per pixel of vertical wheel input. Defaults to 0.001. */
+    sensitivity?: number;
+    /** Positive pixel multiplier for non-pixel wheel deltas. Defaults to 1. */
+    lineHeight?: number;
+  };
 }
 
 export interface CameraPose {
@@ -148,6 +164,7 @@ interface GestureContext extends Omit<PointSelectionContext, 'objectId' | 'selec
 interface GestureDecision {
   drag?: DragMode;
   operation?: SelectionOperation;
+  clearOnBlankClick?: 'single' | 'double' | 'never';
 }
 
 export interface InteractionOptions {
@@ -155,13 +172,25 @@ export interface InteractionOptions {
   operation?: SelectionOperation;
   partialIntersection?: boolean;
   paintRadius?: number;
+  /** Shows the paint trail during a drag. Defaults to true. */
+  showPaintPath?: boolean;
   clearOnBlankClick?: 'single' | 'double' | 'never';
   deselectOnTargetDoubleClick?: boolean;
   pinOnContextMenu?: boolean;
   hoverDuringPress?: boolean;
   wheelZoom?: boolean;
+  /** Whether a primary pan gesture over an editor object may move it. Defaults to true. */
+  moveObjects?: boolean;
+  /** In an editor, include visible connections as pointer targets. */
+  pickConnections?: boolean;
+  /** Maps a canvas hit to a logical selection ID. Return null to ignore the hit. */
+  resolveSelectionTarget?: ((id: string) => string | null) | null;
+  /** Maps box candidates to selectable IDs before the SDK applies the selection operation. */
+  resolveBoxSelectionTargets?: ((ids: readonly string[]) => readonly string[]) | null;
   /** Filters pointer selection candidates. Hover and tooltip still see an excluded hit. */
   isSelectable?: ((id: string) => boolean) | null;
+  /** Rejects a point hit and continues looking behind it for the requested purpose. */
+  filterHitCandidate?: ((id: string, purpose: 'selection' | 'tooltip') => boolean) | null;
   /** Chooses the drag mode and default selection operation once on primary press. */
   resolveGesture?: ((context: GestureContext) => GestureDecision | null | undefined) | null;
   /** Returns the entire selection for a confirmed object click, or uses the press operation if undefined. */
@@ -203,11 +232,10 @@ export interface ViewerEvents {
   /** Accepted runtime revision. The ID list can be empty and rendering can follow. */
   objectschange: Readonly<{revision: number; ids: readonly string[]}>;
   gesture: PointerSample & Readonly<{
-    gesture: 'box' | 'paint';
     phase: 'start' | 'update' | 'end' | 'cancel';
     ids: readonly string[];
     operation: SelectionOperation;
-  }>;
+  } & ({gesture: 'box'; selected: readonly string[]} | {gesture: 'paint'})>;
   hover: PointerSample & Readonly<{phase: 'hover' | 'move' | 'leave'}>;
   tooltip: PointerSample & Readonly<{phase: 'show' | 'move' | 'hide' | 'pin'; pinned: boolean}>;
   camerasettled: {

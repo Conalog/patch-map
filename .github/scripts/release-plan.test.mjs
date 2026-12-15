@@ -153,7 +153,7 @@ function asPullRequest(candidate, number, baseFiles) {
 }
 
 test('release planner dependency remains pinned to the verified engine', () => {
-  assert.equal(require('release-please/package.json').version, '17.11.2');
+  assert.equal(require('release-please/package.json').version, '17.12.1');
 });
 
 test('paginated rename paths assign releases to both the source and destination owners', async () => {

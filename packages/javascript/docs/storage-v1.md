@@ -38,7 +38,7 @@
 
 공유 정의는 여러 객체의 초기 표현을 저장하는 데 쓰인다. 객체가 같은 정의를 참조해도 뷰어의 객체 편집은 해당 객체에만 적용된다.
 
-`viewer.snapshot({compactAppearance: true})`는 배치 객체, 격자와 셀의 표현, 선과 결선, 트리 기본값과 노드에서 반복되는 표현을 찾는다. 정의 종류와 요소의 ID·종류·순서가 같은 표현을 비교하고, 저장 `overrides`를 적용한 값이 원래 값과 같은 후보만 사용한다. 문서 전체 JSON이 줄어들면 기존 정의를 재사용하거나, 여러 정의를 하나로 합치거나, 한 사용처에 표현을 직접 저장할 수 있다. 격자와 트리의 상속 관계는 보존한다. [SDK 사용법](README.md#snapshot-an-edited-document)
+`editor.export({compactAppearance: true})`는 배치 객체, 격자와 셀의 표현, 선과 결선, 트리 기본값과 노드에서 반복되는 표현을 찾는다. 정의 종류와 요소의 ID·종류·순서가 같은 표현을 비교하고, 저장 `overrides`를 적용한 값이 원래 값과 같은 후보만 사용한다. 문서 전체 JSON이 줄어들면 기존 정의를 재사용하거나, 여러 정의를 하나로 합치거나, 한 사용처에 표현을 직접 저장할 수 있다. 격자와 트리의 상속 관계는 보존한다. [SDK 사용법](README.md#export-the-edited-map)
 
 ## 구조를 저장하는 방법
 
@@ -63,6 +63,8 @@
 ## 두 뷰의 표현
 
 `appearance` 바로 아래에 `assets`, `palette`, `definitions`, `layoutView`, `treeView`를 둘 수 있다. 표현은 구조 ID를 `ref`로 참조한다. `definition`은 공유 정의의 이름 문자열만 받는다. 공유하지 않는 객체는 `elements`를 직접 작성하고, 결선은 `kind: 'line'`과 스타일을 직접 작성한다. 객체 정의는 순서 있는 `elements`에 `rect`, `text`, `image`를 조합한다. 몸체와 값 막대 모두 `rect`를 사용한다. 외부 이미지는 직접 URL을 적거나 이름을 통해 `assets[name].source`를 참조한다.
+
+사각형의 `radius`는 네 모서리에 공통으로 쓰는 숫자 또는 `{topLeft, topRight, bottomRight, bottomLeft}` 객체다. 각 값은 사각형 자체 좌표계에서의 유한한 0 이상의 길이다. 표시할 때 각 반경은 짧은 변 길이의 절반까지 적용된다. 사각형 채우기를 제거하려면 `fill: '#00000000'`을 사용한다. `border`, 요소 전체의 `alpha`, 사각형의 선택 영역은 그대로 적용된다.
 
 ```js
 const panel = {elements: [
@@ -114,6 +116,8 @@ const definitions = {panel, wire:{kind:'line', color:'#276fa1', width:3, cap:'ro
 
 `font.weight`는 `300`, `400`, `500`, `600`, `700` 중 하나이며 기본은 `600`이다. 실행 중 `font: {weight: null}`은 해당 요소의 도면 작성값을 복원하며 작성값이 생략된 경우 `600`으로 렌더링한다.
 
+`lineHeight`는 줄 기준선 사이의 거리이며 양의 유한수다. 생략하면 적용된 글자 크기의 1.25배를 쓴다. `letterSpacing`은 글자 사이에 더하는 간격이며 0 이상의 유한수다. 생략하면 0을 쓴다. 두 값의 단위는 도면 로컬 단위다. 줄바꿈, 자동 크기와 선택 영역에도 같은 간격을 적용한다. 실행 중 두 필드의 `null` 패치는 각각 도면에 작성된 값을 복원한다.
+
 `wrap`의 기본값 `'none'`은 직접 작성한 개행만 적용한다. `'word'`는 직접 작성한 개행을 보존하며 나눌 수 있는 공백에서 자동으로 줄을 바꾼다. 긴 단어는 한 줄에 유지한다. 크기와 줄바꿈을 적용한 후에도 넘치면 `overflow: 'clip'`(기본)은 프레임 경계에서 자르고, `'ellipsis'`는 생략되는 줄의 끝에 `…`를 붙인다. 기호 하나도 들어가지 않는 너비에서는 해당 줄이 비어 보인다.
 
 ```js
@@ -131,9 +135,13 @@ const definitions = {panel, wire:{kind:'line', color:'#276fa1', width:3, cap:'ro
 
 격자의 `cellOverrides`에서 가시성을 생략하면 셀은 격자 공통 표현에 적용된 `visible`을 상속한다. 셀의 `visible`, `overrides.visible`, 셀에서 지정한 공유 정의의 `visible` 순서로 가시성을 지정할 수 있다. 격자 scene의 `visible:false`는 모든 셀을 숨긴다.
 
+격자 scene의 `interactive: false`는 공통 표현, `cellOverrides`, `children`, 직접 참조로 표시한 모든 소속 셀에 적용한다. 셀별 `interactive` 설정은 저장본에 그대로 남는다. 격자를 다시 `interactive: true`로 바꾸면 공통 표현을 상속한 셀은 포인터에 반응하고, 개별 바인딩이나 셀의 공유 정의에 지정한 설정은 다시 적용된다.
+
 인라인 `elements`와 공유 `definition`은 배타적이다. `overrides`는 공유 또는 상속한 표현에 적용한다. 기존 요소 ID로 병합하고 생략한 필드와 요소 순서를 상속한다. `kind`는 정의와 요소의 유형을 지정하므로 예외에 쓸 수 없다. 저장 표현에서 요소를 추가·삭제·재정렬하거나 종류를 교체하려면 요소 배열을 작성한다.
 
 공유 정의의 테두리를 숨길 셀은 `border: {width: 0}`을 저장한다. 저장 예외의 `border: null`은 검증 오류다. 실행 중 변경한 테두리 두께에 `width: null`을 보내면 예외까지 적용한 작성값으로 복원한다.
+
+JavaScript 배치도에서 격자 셀의 사각형 배경(`background` 또는 `background:`로 시작하는 요소 ID)은 프레임 경계를 중심으로 테두리를 그린다. 격자 간격과 셀 크기는 구조에 저장한 값대로 계산한다. 선택은 기존 구조와 요소 프레임으로 판정하며, 카메라 맞춤에는 화면에 표시되는 배경 테두리의 바깥쪽까지 포함한다.
 
 격자 셀과 트리 노드는 상위 기본 표현을 상속해 `definition` 없이 `overrides`만 지정할 수 있다. 공유 이미지 정의는 자산을 생략하고 각 사용처의 `overrides.elements`에서 채울 수 있다. 실제 배치에 적용된 이미지는 해석 가능한 `asset`이 필요하다.
 

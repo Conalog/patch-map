@@ -178,9 +178,8 @@ test('scene omits true defaults while preserving hidden and noninteractive conte
   const document = convertBlueprint(source);
   const entries = new Map(document.appearance.layoutView.scene.map(row=>[row.ref??row.id,row]));
   for (const id of ['a','b','g','title','wire','background']) assert.equal(Object.hasOwn(entries.get(id),'visible'),false,id);
-  for (const id of ['a','b','g','hidden-item','hidden-grid']) assert.equal(Object.hasOwn(entries.get(id),'interactive'),false,id);
+  for (const id of ['a','b','g','title','background','hidden-item','hidden-grid']) assert.equal(Object.hasOwn(entries.get(id),'interactive'),false,id);
   for (const id of ['hidden-item','hidden-grid','hidden-title','hidden-wire']) assert.equal(entries.get(id).visible,false,id);
-  assert.equal(entries.get('background').interactive,false);
   const core = createDocumentCore(document);
   try {
     assert.equal(core.visible('a'),true);
@@ -189,7 +188,7 @@ test('scene omits true defaults while preserving hidden and noninteractive conte
     assert.equal(core.binding('g.0.0').interactive,true);
     assert.equal(core.visible('hidden-item'),false);
     assert.equal(core.visible('hidden-grid.0.0'),false);
-    assert.equal(core.binding('background').interactive,false);
+    assert.equal(core.binding('background').interactive,true);
   } finally { core.dispose(); }
   assert.deepEqual(source,original);
 });
@@ -206,14 +205,18 @@ test('legacy locks leave objects and grid cells visible while removing them from
     ]},
     {...grid('locked-grid', 90), locked:true},
     grid('locked-template', 120, true),
-    {...item('unlocked', 150), locked:false},
+    {...item('unlocked', 150), locked:false, attrs:{metadata:{editorLocked:true}, x:150, y:0}},
+    {...item('unplaced', 0), locked:true, attrs:{x:null, y:null}},
   ]);
   const entries = new Map(document.appearance.layoutView.scene.map(entry => [entry.ref, entry]));
   for (const id of ['locked', 'child', 'child-grid', 'locked-grid', 'locked-template']) {
     assert.equal(entries.get(id).interactive, false, id);
     assert.equal(entries.get(id).visible, undefined, id);
   }
-  assert.equal(Object.hasOwn(entries.get('unlocked'), 'interactive'), false);
+  for (const id of ['unlocked', 'unplaced']) {
+    assert.equal(Object.hasOwn(entries.get(id), 'interactive'), false);
+    assert.equal(document.structure.find(row => row.id === id).attributes?.editorLocked, undefined);
+  }
   const core = createDocumentCore(document);
   try {
     for (const [x, id] of [[5, 'locked'], [35, 'child'], [65, 'child-grid.0.0'],
@@ -416,6 +419,19 @@ test('conversion applies the built-in inverter label policy and reads the remain
   createDocumentCore(document).dispose();
 });
 
+test('legacy conversion carries authored text spacing without baking automatic line height', () => {
+  const document = convertBlueprint([
+    {id:'title', type:'text', text:'가나다', style:{fontSize:16, lineHeight:28, letterSpacing:2.5}},
+    {id:'item', type:'item', size:40, components:[{id:'label', type:'text', text:'AB',
+      style:{lineHeight:0, letterSpacing:0}}]},
+  ]);
+  const [title] = definitionOf(document, 'title').elements;
+  const [label] = definitionOf(document, 'item').elements;
+  assert.deepEqual([title.lineHeight, title.letterSpacing], [28, 2.5]);
+  assert.equal(Object.hasOwn(label, 'lineHeight'), false);
+  assert.equal(label.letterSpacing, 0);
+});
+
 test('standalone overflow remains distinct from component style overflow and fixed splits are omitted',()=>{
   const document=convertBlueprint([
     {id:'title',type:'text',text:'A long title',size:{width:40,height:20},overflow:'ellipsis',style:{fontSize:9,fontWeight:400}},
@@ -469,7 +485,7 @@ test('standalone text keeps structure identity with bounded or natural content f
   assert.deepEqual(document.structure.map(row=>row.id), ['natural','bounded']);
   assert.deepEqual(document.structure[1].bounds,{width:160,height:20});
   assert.deepEqual(document.appearance.layoutView.scene[0],
-    {ref:'natural',interactive:false,elements:definitionOf(document,'natural').elements});
+    {ref:'natural',elements:definitionOf(document,'natural').elements});
   assert.equal(Object.hasOwn(document.appearance.layoutView.scene[0],'definition'),false);
   const core = createDocumentCore(document);
   try {
@@ -569,7 +585,9 @@ test('conversion rounds the composed authored alpha at the element and line boun
   assert.equal(definitionOf(document,'nested-icon').elements[0].alpha,.01);
   assert.equal(definitionOf(document,'wire').alpha,.04);
   assert.equal(definitionOf(document,'hex').elements[0].alpha,0);
-  assert.equal(definitionOf(document,'transparent').elements[0].alpha,0);
+  const unfilled = definitionOf(document,'transparent').elements[0];
+  assert.equal(unfilled.fill,'#00000000');
+  assert.equal(unfilled.alpha,undefined);
   createDocumentCore(document).dispose();
 });
 
@@ -594,6 +612,20 @@ test('wrapped legacy records sort by effective z-index before painting at every 
     assert.equal(core.hit(10,10),'front');
     assert.equal(core.hit(110,10),'child-front');
   } finally { core.dispose(); }
+});
+
+test('converted rectangles preserve individual radii and an empty fill independently of the border and alpha', () => {
+  const radius = {topLeft: 12, topRight: 4, bottomRight: 0, bottomLeft: 8};
+  const doc = convertBlueprint([
+    {id:'frame',type:'rect',size:40,radius,fill:'transparent',attrs:{alpha:.7},
+      stroke:{width:2,color:'#226644'}},
+  ]);
+  const [rect] = definitionOf(doc,'frame').elements;
+  assert.deepEqual(rect.radius, radius);
+  assert.equal(rect.fill, '#00000000');
+  assert.equal(rect.alpha, .7);
+  assert.deepEqual(rect.border, {width:2,color:'#226644'});
+  createDocumentCore(doc).dispose();
 });
 
 test('legacy grid values retain visible string cells, hide only zero and skip unsupported values', () => {
@@ -1161,15 +1193,15 @@ test('all standalone primitives retain structure identity, attributes, hierarchy
     {id:'device',type:'item',size:40},
     {id:'title',type:'text',text:'Area',attrs:{x:10,y:20,metadata:{parent:'device',display:'caption',note:'keep'}}},
     {id:'backdrop',type:'image',source:'/map.png',size:{width:100,height:60}},
-    {id:'box',type:'rect',fill:'white',size:20},
-    {id:'wire',type:'relations',links:[{source:'title',target:'box'}]},
+    {id:'box',type:'rect',fill:'white',size:20,locked:true},
+    {id:'wire',type:'relations',locked:true,links:[{source:'title',target:'box'}]},
   ];
   const document=convertBlueprint(input);
   const core=createDocumentCore(document);
   try {
     for(const id of ['title','backdrop','box']) {
       assert.equal(core.structure.get(id).kind,'object');
-      assert.equal(core.binding(id).interactive,false);
+      assert.equal(core.binding(id).interactive,id !== 'box');
       assert.equal(core.objects.get(id).appearance.elements[0].id, {title:'text',backdrop:'image',box:'rect'}[id]);
       assert.equal(document.appearance.layoutView.scene.some(e=>e.id===id),false);
     }

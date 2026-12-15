@@ -19,6 +19,11 @@ export function transformPoint(object, x, y) {
   };
 }
 
+export function gridCellPlacement(placement, bounds, gap, row, column) {
+  return {...transformPoint(placement, column * (bounds.width + gap.x), row * (bounds.height + gap.y)),
+    angle: placement.angle ?? 0};
+}
+
 export function contains(object, x, y) {
   if (object.placement === null) return false;
   const radians = (object.angle ?? 0) * Math.PI / 180;
@@ -35,6 +40,15 @@ export function readBounds(value = {}) {
   return {width: positive(value.width, 'width'), height: positive(value.height, 'height')};
 }
 
+function copyAttributes(attributes) {
+  if (Object.getPrototypeOf(attributes) !== Object.prototype) return structuredClone(attributes);
+  for (const key of Object.keys(attributes)) {
+    const value = attributes[key];
+    if (value !== null && typeof value === 'object') return structuredClone(attributes);
+  }
+  return {...attributes};
+}
+
 export function structureQueries({objects, grids, relations, reverseRelations, polylines, hierarchies, parents, children}, assertActive) {
   function get(id) {
     assertActive?.();
@@ -48,16 +62,16 @@ export function structureQueries({objects, grids, relations, reverseRelations, p
         ...(object.height === undefined ? {} : {height:object.height}),
       };
       if (object.label !== undefined) value.label = object.label;
-      if (Object.hasOwn(object, 'attributes')) value.attributes = object.attributes;
-      return structuredClone(value);
+      if (Object.hasOwn(object, 'attributes')) value.attributes = copyAttributes(object.attributes);
+      return value;
     }
     const grid = grids.get(id);
     if (grid) {
-      const value = {kind: 'grid', id, placement: grid.placement, rows: grid.rows, columns: grid.columns,
-        cellBounds: grid.cellBounds, gap: grid.gap};
+      const value = {kind: 'grid', id, placement: {...grid.placement}, rows: grid.rows, columns: grid.columns,
+        cellBounds: {...grid.cellBounds}, gap: {...grid.gap}};
       if (grid.label !== undefined) value.label = grid.label;
-      if (Object.hasOwn(grid, 'attributes')) value.attributes = grid.attributes;
-      return structuredClone(value);
+      if (Object.hasOwn(grid, 'attributes')) value.attributes = copyAttributes(grid.attributes);
+      return value;
     }
     const connection = relations.get(id);
     if (connection) return structuredClone({kind: 'connection', id, links: connection.links,
@@ -135,7 +149,7 @@ function storedBounds(value) {
   return readBounds(value);
 }
 
-function storedObjectBounds(value) {
+export function storedObjectBounds(value) {
   if (!record(value) || Object.keys(value).some(key => key !== 'width' && key !== 'height')) throw new Error('INVALID_OBJECT_BOUNDS');
   return Object.fromEntries(Object.entries(value).map(([axis, size]) => [axis, positive(size, axis)]));
 }
@@ -254,8 +268,7 @@ export function admitStoredStructure(rows) {
       const id = `${input.id}.${row}.${column}`;
       if (ids.has(id)) throw new Error('DUPLICATE_OR_INVALID_ID');
       ids.add(id);
-      const point = transformPoint(origin, column * (size.width + gap.x), row * (size.height + gap.y));
-      const coordinates = {...point, angle: origin.angle};
+      const coordinates = gridCellPlacement(origin, size, gap, row, column);
       objects.set(id, {id, ...coordinates, ...size, placement: {...coordinates}, bounds: {...size}, group: input.id, row, column});
       if (!Object.hasOwn(grid.cells, row)) grid.cells[row] = Object.create(null);
       grid.cells[row][column] = id;

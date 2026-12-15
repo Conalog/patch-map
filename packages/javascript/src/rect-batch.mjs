@@ -3,9 +3,23 @@ import {rectangleLayer, textureLayer} from './three-backend.mjs';
 
 const names = ['rectBounds', 'rectShape', 'rectFill', 'rectBorder', 'rectTiming'];
 const dimOffset = names.length * 4;
-const stride = dimOffset + 1;
+const cornerOffset = dimOffset + 1;
 const idleRunMs = 2000;
 const retirementBudgetMs = 2;
+// The base label plus both palettes fit within 16 fragment texture bindings.
+const imagePaletteLimit = 3;
+const rasterPaletteLimit = 12;
+
+function sameRasterLabel(first, second) {
+  const a = first.source, b = second.source;
+  const from = a.parent, to = b.parent;
+  return first.map === second.map && first.dimsWithBackground === second.dimsWithBackground &&
+    a.material.opacity === b.material.opacity && a.material.color.equals(b.material.color) &&
+    a.position.x === b.position.x && a.position.y === b.position.y &&
+    a.scale.x === b.scale.x && a.scale.y === b.scale.y && a.rotation.z === b.rotation.z &&
+    from.position.x === to.position.x && from.position.y === to.position.y && from.rotation.z === to.rotation.z;
+}
+
 function place(source, frame, region) {
   const group = source.parent;
   const angle = group.rotation.z;
@@ -37,7 +51,8 @@ export function meshBounds(mesh) {
     top: frame.y - halfHeight, bottom: frame.y + halfHeight};
 }
 
-function makeRun(plane, material) {
+function makeRun(plane, material, rectStyles) {
+  const stride = cornerOffset + (rectStyles ? 4 : 0);
   const mesh = new THREE.Mesh(new THREE.InstancedBufferGeometry(), material);
   mesh.frustumCulled = false;
   let capacity = 0;
@@ -57,17 +72,22 @@ function makeRun(plane, material) {
     const fill = uniforms ? uniforms.color : source.material.color;
     const motion = source.userData.heightMotion;
     const visible = source.visible && source.parent.visible && frame.width !== 0 && (frame.height !== 0 || motion?.height);
+    // Expand only the submitted quad. Selection still reads the original mesh frame.
+    const borderOutset = uniforms?.borderOutset ?? 0;
+    const borderExpansion = 2 * borderOutset;
     const values = buffer.array;
     const label = glyph && source.userData.glyphLabel;
     const x = glyph ? (glyph.x - .5) * frame.width : 0;
     const y = glyph ? (glyph.y - .5) * frame.height : 0;
     values[bounds] = frame.x + x * frame.cosine - y * frame.sine;
     values[bounds + 1] = frame.y + x * frame.sine + y * frame.cosine;
-    values[bounds + 2] = visible ? frame.width * (glyph?.width ?? 1) : 0;
-    values[bounds + 3] = visible ? frame.height * (glyph?.height ?? 1) : 0;
+    values[bounds + 2] = visible ? frame.width * (glyph?.width ?? 1) + borderExpansion : 0;
+    values[bounds + 3] = visible ? frame.height * (glyph?.height ?? 1) + borderExpansion : 0;
     values[shape] = frame.sine;
     values[shape + 1] = frame.cosine;
-    values[shape + 2] = uniforms?.radius ?? 0;
+    values[shape + 2] = uniforms
+      ? rectStyles ? uniforms.fillOpacity ?? 1 : uniforms.radius ? uniforms.radius + borderOutset : 0
+      : Number(entry.rasterRepeat);
     values[shape + 3] = uniforms?.selectionStrokeCssPx ?? (entry.imageSlot === undefined ? -1 : -2 - entry.imageSlot);
     values[color] = fill.r * (label?.color.r ?? 1);
     values[color + 1] = fill.g * (label?.color.g ?? 1);
@@ -78,11 +98,23 @@ function makeRun(plane, material) {
     values[outline + 1] = uniforms?.borderColor.g ?? region?.v ?? 0;
     values[outline + 2] = uniforms?.borderColor.b ?? region?.du ?? 1;
     values[outline + 3] = uniforms?.borderWidth ?? region?.dv ?? 1;
-    values[timing] = visible && motion ? motion.height : values[bounds + 3];
+    values[timing] = visible && motion ? motion.height + borderExpansion : values[bounds + 3];
     values[timing + 1] = motion?.shiftY ?? 0;
     values[timing + 2] = motion?.start ?? 0;
     values[timing + 3] = motion?.end ?? 0;
     values[bounds + dimOffset] = entry.dimsWithBackground;
+    if (rectStyles && uniforms) {
+      const target = bounds + cornerOffset;
+      const radius = uniforms.radius ?? 0;
+      if (typeof radius === 'number') {
+        values.fill(radius ? radius + borderOutset : 0, target, target + 4);
+      } else {
+        values[target] = radius.topLeft ? radius.topLeft + borderOutset : 0;
+        values[target + 1] = radius.topRight ? radius.topRight + borderOutset : 0;
+        values[target + 2] = radius.bottomRight ? radius.bottomRight + borderOutset : 0;
+        values[target + 3] = radius.bottomLeft ? radius.bottomLeft + borderOutset : 0;
+      }
+    }
     firstChange = Math.min(firstChange, index);
     lastChange = Math.max(lastChange, index);
   }
@@ -101,6 +133,7 @@ function makeRun(plane, material) {
       geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(buffer, 4, index * 4));
     }
     geometry.setAttribute('dimBackground', new THREE.InterleavedBufferAttribute(buffer, 1, dimOffset));
+    if (rectStyles) geometry.setAttribute('rectCorners', new THREE.InterleavedBufferAttribute(buffer, 4, cornerOffset));
     mesh.geometry.dispose();
     mesh.geometry = geometry;
     return index;
@@ -129,7 +162,7 @@ function makeRun(plane, material) {
   }
 
   return {
-    mesh,
+    mesh, rectStyles,
     begin(order) {
       count = 0;
       mesh.renderOrder = order;
@@ -159,6 +192,14 @@ function makeRun(plane, material) {
     flush() {
       if (lastChange < firstChange) return;
       mesh.geometry.instanceCount = count;
+      const {array} = buffer;
+      let area = 0, stroke = false;
+      for (let offset = 0; offset < count * stride; offset += stride) {
+        if (array[offset + 6] < 0) stroke = true;
+        else area += Math.abs(array[offset + 2]) * Math.max(Math.abs(array[offset + 3]), Math.abs(array[offset + 16]));
+      }
+      mesh.userData.batchArea = area;
+      mesh.userData.emptyBatch = area === 0 && !stroke;
       buffer.clearUpdateRanges();
       buffer.addUpdateRange(firstChange * stride, (lastChange - firstChange + 1) * stride);
       buffer.needsUpdate = true;
@@ -171,6 +212,7 @@ function makeRun(plane, material) {
 export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
   const scene = new THREE.Scene();
   const rectangles = rectangleLayer();
+  const rectangleLayers = [rectangles];
   const blockSize = imageAtlas ? 768 : 512;
   const glyphLimit = blockSize * 4;
   const blocks = [];
@@ -184,14 +226,21 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
   const retiredImages = new Set();
   const atlasLayers = [];
   let retirementTimer;
-  let strokeRectangles;
   let preparedZoom = 1;
   const frame = {};
+
+  function requireRectStyles(block, source) {
+    const style = source.material.userData.rectangle;
+    if (block.rectStyles || !style || (typeof (style.radius ?? 0) === 'number' && (style.fillOpacity ?? 1) === 1)) return;
+    // Keep the compact path for untouched blocks. Avoid resizing a block's
+    // instance buffers again when the user toggles its styles during editing.
+    block.rectStyles = block.checkMaps = block.rebuild = true;
+  }
 
   function createBlock() {
     const block = {entries: [], runs: [], activeRuns: 0, changed: new Set(), rebuild: true,
       maps: new Map(), visibleLabels: 0, checkMaps: false, separateLabels: false,
-      labelSlots: false, mixed: null, reservedGlyphs: 0,
+      labelSlots: false, mixed: null, reservedGlyphs: 0, rasterPalette: [],
       imageMaps: new Map(), visibleImages: new Map(), imagePalette: [], imageLayers: new Map(), checkImages: false};
     pendingBlocks.add(block);
     return block;
@@ -218,6 +267,7 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
     block.imageMaps.clear();
     block.visibleImages.clear();
     block.imagePalette.length = 0;
+    block.rasterPalette.length = 0;
     block.changed.clear();
     block.visibleLabels = block.reservedGlyphs = 0;
     block.hasStroke = false;
@@ -231,8 +281,10 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
     for (const entry of block.entries) {
       entry.block = block;
       entry.run = null;
+      entry.rasterRepeat = false;
       block.reservedGlyphs += entry.reserved;
       if (entry.kind === 'stroke') block.hasStroke = true;
+      if (entry.kind === 'rect') requireRectStyles(block, entry.source);
       if (entry.kind === 'text' && entry.map) {
         block.visibleLabels++;
         block.maps.set(entry.map, (block.maps.get(entry.map) ?? 0) + 1);
@@ -276,7 +328,9 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
       blocks.push(block);
     }
     if (kind === 'stroke') block.hasStroke = true;
-    const entry = {source, kind, block, dimsWithBackground, map: null, reserved: 0, glyphCount: 0, active: false, alias: null, run: null};
+    if (kind === 'rect') requireRectStyles(block, source);
+    const entry = {source, kind, block, dimsWithBackground, map: null, reserved: 0, glyphCount: 0,
+      rasterRepeat: false, active: false, alias: null, run: null};
     if (anchor) block.entries.splice(block.entries.indexOf(anchor), 0, entry);
     else block.entries.push(entry);
     entries.set(source, entry);
@@ -356,6 +410,29 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
     if (membershipChanged) for (const changed of membershipChanged) rebuildBlockMembership(changed);
   }
 
+  function updateOrder(sources) {
+    let index = 0;
+    for (const block of blocks) {
+      if (sources && !block.entries.every((entry, i) => entry.source === sources[index + i])) {
+        block.entries = block.entries.map((_, i) => entries.get(sources[index + i]));
+        rebuildBlockMembership(block);
+      }
+      let lastRun;
+      for (const entry of block.entries) {
+        const order = index++;
+        // A retained run keeps its instance buffer. Only its painter position
+        // moves. Changed blocks assign their run positions when prepared.
+        if (!block.rebuild && entry.run && entry.run !== lastRun) {
+          entry.run.mesh.renderOrder = order;
+          lastRun = entry.run;
+        }
+        entry.source.renderOrder = order;
+        if (entry.alias) entry.alias.renderOrder = order;
+      }
+    }
+    return index;
+  }
+
   // Only live glyph ranges count against a block. An overflow label is drawn
   // with its ordinary whole-string texture at the same painter position.
   function reserveGlyphs(source, needed) {
@@ -372,6 +449,7 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
   function invalidate(source) {
     const entry = entries.get(source);
     const block = entry.block;
+    if (entry.kind === 'rect') requireRectStyles(block, source);
     if (entry.kind === 'stroke') {
       const count = source.userData.strokeQuads.length / 8;
       if (count !== entry.strokeCount) {
@@ -458,7 +536,7 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
           block.checkImages = true;
           block.rebuild = true;
         }
-      } else if (block.imagePalette.length < 2 && readyImage(map) &&
+      } else if (block.imagePalette.length < imagePaletteLimit && readyImage(map) &&
           !imageAtlas?.get(map) && !block.imagePalette.includes(map)) {
         // TextureLoader keeps its map identity while the image becomes ready.
         block.checkImages = true;
@@ -571,7 +649,7 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
       ? [...block.imagePalette.filter(map => ordinary.has(map)), ...ordinary]
       : [...block.imagePalette, ...block.imageMaps.keys()];
     for (const map of choices) {
-      if (palette.length === 2) break;
+      if (palette.length >= imagePaletteLimit) break;
       if (repeated(map) && !palette.includes(map)) palette.push(map);
     }
     if (palette.length === block.imagePalette.length && palette.every((map, i) => map === block.imagePalette[i])) return;
@@ -581,25 +659,26 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
   }
 
   function rectangleMaterial(block) {
-    if (!block.hasStroke) return rectangles;
-    strokeRectangles ??= rectangleLayer(null, {...rectangles, strokeQuads: true});
-    return strokeRectangles;
+    const index = Number(Boolean(block.hasStroke)) + 2 * Number(Boolean(block.rectStyles));
+    return rectangleLayers[index] ??= rectangleLayer(null, {...rectangles,
+      strokeQuads: Boolean(block.hasStroke), rectStyles: Boolean(block.rectStyles)});
   }
 
   function atlasMaterial(block, map) {
-    const index = block.hasStroke ? 1 : 0;
+    const index = Number(Boolean(block.hasStroke)) + 2 * Number(Boolean(block.rectStyles));
     return atlasLayers[index] ??= rectangleLayer(map, rectangleMaterial(block));
   }
 
   function imageMaterial(block, base) {
-    if (!block.imagePalette.length) return base.material;
+    if (!block.imagePalette.length && !block.rasterPalette.length) return base.material;
     let layer = block.imageLayers.get(base);
     if (!layer) {
       const map = base.label?.value ?? null;
-      const key = `${base.strokeQuads}:${map?.id ?? -1}:${block.imagePalette.map(image => image.id).join(':')}`;
+      const palette = [...block.imagePalette, ...block.rasterPalette];
+      const key = `${base.strokeQuads}:${base.rectStyles}:${map?.id ?? -1}:${palette.map(image => image.id).join(':')}`;
       layer = imageLayers.get(key);
       if (!layer) {
-        layer = rectangleLayer(map, base, block.imagePalette);
+        layer = rectangleLayer(map, base, palette);
         layer.key = key;
         layer.blocks = 0;
         imageLayers.set(key, layer);
@@ -623,27 +702,45 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
     block.checkMaps = false;
     const previous = block.mixed?.label.value ?? null;
     const map = dominantMap(block, previous);
-    const separate = block.maps.size > (map ? 1 : 0);
+    // Raster fallbacks can use ordinary mipmapped textures in the same ordered
+    // run as the rectangles and images. Glyph-atlas labels keep their own path.
+    const previousRaster = block.rasterPalette;
+    const repeated = texture => texture !== map && !texture.userData.glyphAtlas && block.maps.get(texture) >= 2;
+    const raster = previousRaster.filter(repeated);
+    for (const texture of block.maps.keys()) {
+      if (raster.length >= rasterPaletteLimit) break;
+      if (repeated(texture) && !raster.includes(texture)) raster.push(texture);
+    }
+    if (raster.length !== previousRaster.length || raster.some((texture, i) => texture !== previousRaster[i])) {
+      releaseImageLayers(block);
+      block.rasterPalette = raster;
+      block.rebuild = true;
+    }
+    const separate = block.maps.size > (map ? 1 : 0) + raster.length;
     // Reserve positions only in blocks that actually use the mixed draw. Keep
     // those slots through zoom-out; a diverse visible block uses the plain runs.
     const slots = map !== null || (!block.visibleLabels && block.labelSlots);
     if (slots !== block.labelSlots) block.rebuild = true;
     block.labelSlots = slots;
-    if (block.separateLabels || separate) {
+    if (block.separateLabels || separate || raster.length) {
       if (map !== previous) block.rebuild = true;
       else for (const entry of block.changed) {
-        if (entry.kind === 'text' && Boolean(!entry.glyphCount && entry.map && entry.map !== map) !== entry.active) {
+        if (entry.kind !== 'text') continue;
+        const rasterSlot = raster.indexOf(entry.map);
+        const slot = rasterSlot < 0 ? undefined : block.imagePalette.length + rasterSlot;
+        const separateEntry = !entry.glyphCount && entry.map && entry.map !== map && slot === undefined;
+        if (entry.imageSlot !== slot || Boolean(separateEntry) !== entry.active) {
           block.rebuild = true;
           break;
         }
       }
     }
     block.separateLabels = separate;
-    if (map === previous) return;
+    if (map === previous && (!block.mixed || block.mixed.rectStyles === Boolean(block.rectStyles))) return;
     // Mixed image variants also hold the label texture. Drop them before the
     // ordinary label layer releases its last reference to that texture.
     releaseImageLayers(block);
-    if (block.imagePalette.length) block.rebuild = true;
+    if (block.imagePalette.length || raster.length) block.rebuild = true;
     if (block.mixed && !previous.userData.glyphAtlas && --block.mixed.blocks === 0) {
       mixedLayers.delete(block.mixed.key);
       block.mixed.label.value = null;
@@ -653,7 +750,7 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
     if (map?.userData.glyphAtlas) {
       block.mixed = atlasMaterial(block, map);
     } else if (map) {
-      const key = `${!!block.hasStroke}:${map.id}`;
+      const key = `${!!block.hasStroke}:${!!block.rectStyles}:${map.id}`;
       block.mixed = mixedLayers.get(key);
       if (!block.mixed) {
         block.mixed = rectangleLayer(map, rectangleMaterial(block));
@@ -686,6 +783,26 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
         if (!i) entry.index = slot;
       } else run.write(entry.index + i, frame, entry, glyphs[i]);
     }
+  }
+
+  // Hidden rects, including the editor's GPU outline slots, do not break a
+  // run of matching draws. Keep every slot for incremental edits.
+  function markRasterRepeats(block, mainRaster) {
+    let head;
+    let hasRepeats = false;
+    for (const entry of block.entries) {
+      if (entry.kind === 'rect' && !entry.source.visible) continue;
+      const eligible = entry.kind === 'text' && !entry.glyphCount && entry.map &&
+        (entry.map === mainRaster || block.rasterPalette.includes(entry.map));
+      const repeat = Boolean(eligible && head && sameRasterLabel(head, entry));
+      if (entry.rasterRepeat !== repeat) {
+        entry.rasterRepeat = repeat;
+        block.changed.add(entry);
+      }
+      if (repeat) hasRepeats = true;
+      else head = eligible ? entry : undefined;
+    }
+    block.hasRasterRepeats = hasRepeats;
   }
 
   function disposeRun(run) {
@@ -730,7 +847,9 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
         continue;
       }
       const region = entry.kind === 'image' && entry.useAtlas ? imageAtlas?.get(entry.map) : undefined;
-      const imageSlot = entry.kind === 'image' ? block.imagePalette.indexOf(region?.texture ?? entry.map) : -1;
+      const rasterSlot = entry.kind === 'text' && !entry.glyphCount ? block.rasterPalette.indexOf(entry.map) : -1;
+      const imageSlot = rasterSlot >= 0 ? block.imagePalette.length + rasterSlot :
+        entry.kind === 'image' ? block.imagePalette.indexOf(region?.texture ?? entry.map) : -1;
       entry.imageSlot = imageSlot < 0 ? undefined : imageSlot;
       entry.imageRegion = imageSlot < 0 ? undefined : region;
       const labelSlot = entry.kind === 'text' && block.labelSlots && (!entry.map || entry.map === block.mixed?.label.value);
@@ -745,8 +864,13 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
         if (!activeRun || activeRun.mesh.material !== material ||
             (splitGlyphRuns && runGlyphs + entry.glyphCount > glyphLimit)) {
           activeRun = block.runs[runIndex];
+          if (activeRun && activeRun.rectStyles !== base.rectStyles) {
+            scene.remove(activeRun.mesh);
+            disposeRun(activeRun);
+            activeRun = undefined;
+          }
           if (!activeRun) {
-            activeRun = makeRun(plane, material);
+            activeRun = makeRun(plane, material, base.rectStyles);
             block.runs[runIndex] = activeRun;
             scene.add(activeRun.mesh);
           }
@@ -817,6 +941,9 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
     for (const block of pendingBlocks) {
       if (block.checkImages) updateImagePalette(block);
       if (block.checkMaps) updateLabelMaterial(block);
+      const map = block.mixed?.label.value;
+      const raster = map?.userData.rasterLabel ? map : null;
+      if (raster || block.rasterPalette.length || block.hasRasterRepeats) markRasterRepeats(block, raster);
       if (block.rebuild) {
         rebuild(block);
       } else {
@@ -835,7 +962,7 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
   }
 
   return {
-    scene, prepare, track, untrack, orderBefore, invalidate, reserveGlyphs, setSelectionOutlineVisible, setHighlightTarget,
+    scene, prepare, track, untrack, orderBefore, updateOrder, invalidate, reserveGlyphs, setSelectionOutlineVisible, setHighlightTarget,
     setDimMultiplier(value) { rectangles.dimMultiplier.value = value; },
     dispose() {
       clearTimeout(retirementTimer);
@@ -853,9 +980,7 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
         layer.material.dispose();
       }
       atlasLayers.length = 0;
-      strokeRectangles?.material.dispose();
-      strokeRectangles = undefined;
-      rectangles.material.dispose();
+      for (const layer of rectangleLayers) layer?.material.dispose();
       imageBlocks.clear();
       zoomDependentBlocks.clear();
       retiredImages.clear();

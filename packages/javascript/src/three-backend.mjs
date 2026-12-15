@@ -6,6 +6,7 @@ import {
   sRGBTransferOETF, step, texture, uniform, uv, varying, vec2, vec3, vec4,
 } from 'three/tsl';
 import {minimumGpuHeightDuration} from './height-motion.mjs';
+import {drawWithDepth} from './depth-occlusion.mjs';
 
 const orderedLayer = {
   side: DoubleSide, transparent: true, depthTest: false, depthWrite: false,
@@ -57,13 +58,13 @@ export async function openBackend(requested, capture, pixelRatio, onRuntimeFailu
   if (requested === 'webgpu' && !navigator.gpu) throw new Error('WEBGPU_UNAVAILABLE');
   let context;
   if (useWebGL) {
-    context = canvas.getContext('webgl2', {alpha: false, depth: false, antialias: true, preserveDrawingBuffer: capture});
+    context = canvas.getContext('webgl2', {alpha: false, depth: true, antialias: true, preserveDrawingBuffer: capture});
     if (!context) throw new Error('WEBGL2_UNAVAILABLE');
   }
   let renderer;
   try {
     renderer = new WebGPURenderer({
-      canvas, alpha: false, depth: false, antialias: true, forceWebGL: useWebGL, context,
+      canvas, alpha: false, depth: true, antialias: true, forceWebGL: useWebGL, context,
       outputBufferType: UnsignedByteType,
     });
   } catch (error) {
@@ -116,7 +117,7 @@ export async function openBackend(requested, capture, pixelRatio, onRuntimeFailu
     // Pack encoded sRGB so both backends composite transparent layers like the WebGL2 reference.
     renderer.outputColorSpace = LinearSRGBColorSpace;
     renderer.setPixelRatio(pixelRatio);
-    renderer.setClearColor(new Color('#edf1f7').convertLinearToSRGB());
+    renderer.setClearColor(new Color('#fafafa').convertLinearToSRGB());
     initialized = true;
     return {renderer, actual, release};
   } catch (error) {
@@ -127,9 +128,9 @@ export async function openBackend(requested, capture, pixelRatio, onRuntimeFailu
   }
 }
 
-export function drawBackend(renderer, scene, camera) {
+export function drawBackend(renderer, scene, camera, view) {
   try {
-    renderer.render(scene, camera);
+    if (!view || !drawWithDepth(renderer, scene, camera, view)) renderer.render(scene, camera);
     return renderer.info.render.drawCalls;
   } finally {
     // Three 0.187 starts an internal loop during render. The viewer owns scheduling.
@@ -158,7 +159,7 @@ export function uploadAtlasTexture(renderer, texture) {
 }
 
 export function rectangleLayer(labelMap = null, {
-  time = uniform(0), zoom = uniform(1), dimMultiplier = uniform(1), strokeQuads = false,
+  time = uniform(0), zoom = uniform(1), dimMultiplier = uniform(1), strokeQuads = false, rectStyles = false,
 } = {}, imageMaps = []) {
   const material = new MeshBasicNodeMaterial(orderedLayer);
   const bounds = attribute('rectBounds', 'vec4');
@@ -183,7 +184,7 @@ export function rectangleLayer(labelMap = null, {
   material.positionNode = vec3(position, 0);
 
   // Positive widths mark selection outlines. Measure their edge distance in CSS pixels.
-  // Filled rectangles (0), labels (-1), and image slots (-2/-3) retain their tags.
+  // Filled rectangles (0), labels (-1), and palette slots (-2 and below) retain their tags.
   const units = shape.w.greaterThan(0).select(zoom, 1);
   const size = varying(abs(vec2(bounds.z, height)).mul(units));
   const strokeWidth = min(shape.w, max(2, shape.w.mul(zoom)));
@@ -191,7 +192,13 @@ export function rectangleLayer(labelMap = null, {
   const fill = varying(attribute('rectFill', 'vec4'));
   const alpha = fill.a.mul(varying(mix(1, dimMultiplier, attribute('dimBackground', 'float'))));
   const border = varying(attribute('rectBorder', 'vec4'));
-  const radius = min(shapeStyle.x, min(size.x, size.y).mul(.5));
+  let corner = shapeStyle.x;
+  if (rectStyles) {
+    const corners = varying(attribute('rectCorners', 'vec4'));
+    const top = uv().y.greaterThanEqual(.5);
+    corner = uv().x.lessThan(.5).select(top.select(corners.x, corners.w), top.select(corners.y, corners.z));
+  }
+  const radius = min(corner, min(size.x, size.y).mul(.5));
   const q = abs(uv().sub(.5).mul(size)).sub(size.mul(.5).sub(radius));
   const distance = length(max(q, vec2(0))).add(min(max(q.x, q.y), 0)).sub(radius);
   const aa = max(fwidth(distance), .01);
@@ -200,7 +207,16 @@ export function rectangleLayer(labelMap = null, {
     step(.0001, shapeStyle.y));
   const outline = smoothstep(border.a.negate().sub(aa), aa.sub(border.a), distance).mul(step(.0001, border.a));
   const fillCoverage = strokeQuads ? shapeStyle.x.lessThan(0).select(1, coverage) : coverage;
-  const rectangle = vec4(sRGBTransferOETF(mix(fill.rgb, border.rgb, outline)), alpha.mul(fillCoverage).mul(stroke));
+  let color = mix(fill.rgb, border.rgb, outline);
+  let opacity = alpha.mul(fillCoverage).mul(stroke);
+  if (rectStyles) {
+    const fillOpacity = shapeStyle.x.lessThan(0).select(1, shapeStyle.x);
+    const inside = float(1).sub(outline).mul(fillOpacity);
+    const painted = inside.add(outline);
+    color = fill.rgb.mul(inside).add(border.rgb.mul(outline)).div(max(painted, .000001));
+    opacity = opacity.mul(painted);
+  }
+  const rectangle = vec4(sRGBTransferOETF(color), opacity);
   const labelUV = uv().mul(border.zw).add(border.xy);
   let label = labelMap ? texture(labelMap, labelUV) : null;
   if (labelMap?.userData.glyphAtlas) {
@@ -213,6 +229,7 @@ export function rectangleLayer(labelMap = null, {
   material.colorNode = label
     ? mix(vec4(sRGBTransferOETF(label.rgb.mul(fill.rgb)), label.a.mul(alpha)), rectangle, step(0, shapeStyle.y))
     : rectangle;
+  let sampledRasterAlpha = labelMap?.userData.rasterLabel ? label.a : undefined;
   const images = imageMaps.map((map, index) => {
     const image = texture(map, labelUV);
     let sample = image;
@@ -232,10 +249,19 @@ export function rectangleLayer(labelMap = null, {
     // Arithmetic selection keeps implicit texture derivatives out of divergent
     // control flow. Only ready maps enter this palette; the plain shader above
     // has no image sampling when this block has no repeated image assets.
-    material.colorNode = mix(material.colorNode, color, float(shapeStyle.y.equal(-2 - index)));
+    const usesSlot = float(shapeStyle.y.equal(-2 - index));
+    material.colorNode = mix(material.colorNode, color, usesSlot);
+    if (map.userData.rasterLabel) sampledRasterAlpha = mix(sampledRasterAlpha ?? 0, sample.a, usesSlot);
     return image;
   });
-  return {material, time, zoom, dimMultiplier, label, images, strokeQuads};
+  if (sampledRasterAlpha) {
+    const repeated = shapeStyle.y.lessThan(0).and(shapeStyle.x.greaterThan(0));
+    const opacity = sampledRasterAlpha.mul(alpha).toVar();
+    // One opaque sample already replaces the destination. Empty samples never
+    // change it. Blend fractional coverage exactly as in an ordinary draw.
+    material.maskNode = repeated.not().or(opacity.greaterThan(0).and(opacity.lessThan(1)));
+  }
+  return {material, time, zoom, dimMultiplier, label, images, strokeQuads, rectStyles};
 }
 
 export function textureLayer(source, dimMultiplier) {

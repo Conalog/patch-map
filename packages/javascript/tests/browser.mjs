@@ -3,6 +3,8 @@ import {chromium} from 'playwright-core';import assert from 'node:assert/strict'
 import path from 'node:path';
 import {verifySelectionGestures, verifySelectionStroke, verifyTreeSelectionOutlines} from './selection-browser.mjs';
 import {verifyCamera} from './camera-browser.mjs';
+import {verifyGridBorders} from './grid-border-browser.mjs';
+import {verifyRectangleStyle} from './rectangle-style-browser.mjs';
 import {verifyViewerInterface} from './viewer-interface-browser.mjs';
 import {verifyViewHighlight} from './view-highlight-browser.mjs';
 import {verifyBackendLifetime} from './backend-lifetime.mjs';
@@ -10,13 +12,18 @@ import {verifyFrameReentry} from './frame-reentry.mjs';
 import {verifyOffscreenRetention} from './offscreen.mjs';
 import {verifyOrderedImages, verifySvgDensity} from './ordered-images.mjs';
 import {verifyRuntimeStyles} from './runtime-styles-browser.mjs';
+import {verifyZoomRules} from './zoom-rules-browser.mjs';
 import {verifyElementOpacity} from './element-opacity-browser.mjs';
 import {verifyElementMembership, verifyElementOrder} from './element-membership-browser.mjs';
 import {verifyLineStrokes} from './line-stroke-browser.mjs';
 import {verifyOrderedLabels} from './ordered-labels.mjs';
+import {verifyRepeatedLabels} from './repeated-labels-browser.mjs';
+import {verifyDepthOcclusion} from './depth-occlusion-browser.mjs';
 import {verifyGlyphLabels} from './glyph-labels.mjs';
 import {verifyGlyphResources} from './glyph-resources.mjs';
-import {verifyAutoTextFrames, verifyTextLayout} from './text-layout-browser.mjs';
+import {verifyLabelCullingAfterPaste, verifyLabelDensity, verifyLabelDetailAfterReplace} from './label-density-browser.mjs';
+import {verifyEditorReconciliation, verifyOutlineAfterPaletteChange} from './editor-reconciliation-browser.mjs';
+import {verifyAutoTextFrames, verifyTextLayout, verifyTextSpacing} from './text-layout-browser.mjs';
 import {verifySchemaGeometry, verifySchemaPublishedHit, verifySchemaImageOrientation} from './schema-geometry-browser.mjs';
 
 async function verifyViewerOwnership(page) {
@@ -165,12 +172,12 @@ async function verifyFramePublication(page) {
     .find(o => o.id === 'B').elements.find(e => e.id === 'caption'));
   assert.equal((await displayedCaption()).visible, false);
   assert.equal(await pick(73, 82), null);
-  await sample(73, 82, [237, 241, 247, 255]);
+  await sample(73, 82, [250, 250, 250, 255]);
   await page.evaluate(() => frameTest.advance());
   assert.equal((await displayedCaption()).text, 'INV');
   assert.equal((await displayedCaption()).visible, true);
   assert.equal(await pick(73, 82), 'B');
-  await sample(73, 82, [119, 121, 251, 255]);
+  await sample(73, 82, [125, 125, 252, 255]);
   await sample(65, 62, [0, 255, 0, 255]);
   await page.evaluate(() => frameTest.viewer.objects.update('B', {
     bounds: {width: 40, height: 40}, elements:{update: [{id:"caption",text:null}]},
@@ -180,7 +187,7 @@ async function verifyFramePublication(page) {
   assert.deepEqual(await page.evaluate(() => frameTest.viewer.selection.get()), ['B']);
   assert.deepEqual(await page.evaluate(() => frameTest.viewer.camera.getState()), initialView);
   assert.equal(await pick(73, 82), null);
-  await sample(73, 82, [237, 241, 247, 255]);
+  await sample(73, 82, [250, 250, 250, 255]);
   await sample(65, 57, [0, 255, 0, 255]);
 
   await page.evaluate(() => frameTest.viewer.objects.update('B', {visible: false}));
@@ -199,7 +206,7 @@ async function verifyFramePublication(page) {
   await sample(68, 59, [0, 255, 0, 255]);
   await page.evaluate(() => frameTest.advance());
   assert.equal(await pick(30, 33), 'A');
-  await sample(68, 61, [237, 241, 247, 255]);
+  await sample(68, 61, [250, 250, 250, 255]);
   await sample(83, 60, [0, 255, 0, 255]);
 
   await page.evaluate(() => { frameTest.host.style.width = '200px'; });
@@ -871,18 +878,29 @@ try{
  assert.ok(elementOrder.every(result => result.backend === actual));
  const svgDensity = await verifySvgDensity(page);
  const runtimeStyles = await verifyRuntimeStyles(page);
+ await verifyZoomRules(page);
  const elementOpacity = await verifyElementOpacity(page);
  const {image: lineStrokeImage, ...lineStrokes} = await verifyLineStrokes(page);
  await fs.writeFile(path.join(artifactDir,'line-joins.png'), Buffer.from(lineStrokeImage.split(',')[1], 'base64'));
  const orderedLabels = await verifyOrderedLabels(page);
+ const repeatedLabels = await verifyRepeatedLabels(page);
+ const depthOcclusion = await verifyDepthOcclusion(page);
  const glyphResources = await verifyGlyphResources(page);
+ await verifyLabelDensity(page);
+ await verifyLabelDetailAfterReplace(page);
+ await verifyLabelCullingAfterPaste(page);
+ await verifyEditorReconciliation(page);
+ await verifyOutlineAfterPaletteChange(page);
  const glyphLabels = await verifyGlyphLabels(page);
  const textLayout = await verifyTextLayout(page);
  const autoTextFrames = await verifyAutoTextFrames(page);
+ const textSpacing = await verifyTextSpacing(page);
  const schemaGeometry = await verifySchemaGeometry(page);
  const schemaHit = await verifySchemaPublishedHit(page);
  const schemaImages = await verifySchemaImageOrientation(page);
  const camera = await verifyCamera(page);
+ await verifyGridBorders(page);
+ await verifyRectangleStyle(page);
  const selectionGestures = await verifySelectionGestures(page);
  selectionGestures.strokeWidths = await verifySelectionStroke(page);
  selectionGestures.treeOutlines = await verifyTreeSelectionOutlines(page);
@@ -891,5 +909,5 @@ try{
  const kuchinashi=process.env.PATCHMAP_TEST_SCENE
    ? await verifyConvertedSample(page,new URL(process.env.PATCHMAP_TEST_SCENE,baseURL).href) : undefined;
  assert.deepEqual(errors,[]);
- const result={convertedVariants,convertedStructureObjects,viewerInterface,publication,lifecycle,failures,queue,bulkQueue,ownership,backendLifetime,reentry,offscreen,orderedImages,elementMembership,elementOrder,svgDensity,runtimeStyles,elementOpacity,lineStrokes,orderedLabels,glyphLabels,glyphResources,textLayout,autoTextFrames,schemaGeometry,schemaHit,schemaImages,camera,selectionGestures,viewHighlight,kuchinashi,browser:browser.version(),initial,afterInteraction:state,pixel,colorPixel,disposed:true,pageErrors:errors,scope:'Small viewer correctness and optional actual-map sample', actual, mode};await fs.writeFile(path.join(artifactDir,'browser-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({pass:true,browser:result.browser,pixel,colorPixel,frames:state.stats.frames}));
+ const result={convertedVariants,convertedStructureObjects,viewerInterface,publication,lifecycle,failures,queue,bulkQueue,ownership,backendLifetime,reentry,offscreen,orderedImages,elementMembership,elementOrder,svgDensity,runtimeStyles,elementOpacity,lineStrokes,orderedLabels,repeatedLabels,depthOcclusion,glyphLabels,glyphResources,textLayout,autoTextFrames,textSpacing,schemaGeometry,schemaHit,schemaImages,camera,selectionGestures,viewHighlight,kuchinashi,browser:browser.version(),initial,afterInteraction:state,pixel,colorPixel,disposed:true,pageErrors:errors,scope:'Small viewer correctness and optional actual-map sample', actual, mode};await fs.writeFile(path.join(artifactDir,'browser-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({pass:true,browser:result.browser,pixel,colorPixel,frames:state.stats.frames}));
 }finally{await browser.close();}

@@ -89,7 +89,7 @@ export function createGlyphAtlas() {
     canvas = null;
   }
 
-  function layout(positioned, frameWidth, frameHeight, width, height) {
+  function layout(positioned, frameWidth, frameHeight, width, height, letterSpacing) {
     if (closed || positioned.clipped || !positioned.lines.length ||
         !Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) return null;
     let characters = positioned.lines.length - 1;
@@ -105,14 +105,17 @@ export function createGlyphAtlas() {
     if (!numeric || !prepare()) return null;
     useFont(context);
     context.textAlign = 'center';
+    const spacing = letterSpacing ? letterSpacing / positioned.fontSize * 64 : 0;
     const scale = positioned.fontSize / 64 * width / frameWidth;
     const scaleY = positioned.fontSize / 64 * height / frameHeight;
     const result = [];
     for (const positionedLine of positioned.lines) {
       const line = positionedLine.text;
       const m = context.measureText(line);
+      const spacedWidth = spacing ? m.width + Math.max(0, line.length - 1) * spacing : m.width;
+      if (spacing && Math.abs(spacedWidth - positionedLine.spacedWidth) > 1 / 64) return null;
       const center = positionedLine.x * width / frameWidth;
-      const origin = center - m.width * scale / 2;
+      const origin = center - (positionedLine.advanceWidth ?? m.width) * scale / 2;
       const baseline = positionedLine.y * height / frameHeight;
       let pen = 0;
       let previous = '';
@@ -125,7 +128,7 @@ export function createGlyphAtlas() {
             adjustment = context.measureText(pair).width - font.glyphs.get(previous).advance - glyph.advance;
             font.pairs.set(pair, adjustment);
           }
-          pen += adjustment;
+          pen += adjustment + spacing;
         }
         if (glyph.ink) {
           const left = origin + (pen + glyph.left) * scale;
@@ -153,7 +156,7 @@ export function createGlyphAtlas() {
         previous = character;
       }
       // Contextual shaping/ligatures beyond pair kerning use the full Canvas path.
-      if (Math.abs(pen - m.width) > 1 / 64) return null;
+      if (Math.abs(pen - spacedWidth) > 1 / 64) return null;
     }
     return {glyphs: result, rasterScale: Math.max(scale, scaleY)};
   }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {mkdir, realpath, writeFile} from 'node:fs/promises';
 import {chromium} from 'playwright-core';
+import {verifyEditorTransforms} from './editor-transform-browser.mjs';
 
 const origin = process.env.PATCHMAP_TEST_URL ?? 'http://127.0.0.1:' + (process.env.PORT ?? 4319);
 const identity = await (await fetch(new URL('/__patchmap_test_identity', origin))).json();
@@ -136,7 +137,510 @@ async function verifyLayoutGestures() {
   }
 }
 
+async function verifyEditorRoundTrip() {
+  const page = await browser.newPage({viewport: {width: 260, height: 150}});
+  try {
+    await page.goto(new URL('/tests/fixtures/browser.html', origin).href);
+    await page.evaluate(async backend => {
+      const {createEditor} = await import('/src/index.mjs');
+      const host = document.getElementById('map');
+      host.style.height = '150px';
+      const equipment = ['inverter', 'panel-1', 'panel-2'];
+      const options = {backend, pixelRatio: 1, camera: {initial: {center: [130, 75], zoom: 1, rotation: 0}}};
+      const editor = createEditor(host, {
+        structure: [
+          ...equipment.map((id, index) => ({kind: 'object', id,
+            placement: {x: 27 + index * 100, y: 57}, bounds: {width: 6, height: 6}})),
+          {id: 'string', kind: 'connection', attributes: {display: 'string'}, links: [
+            {source: 'inverter', target: 'panel-1'}, {source: 'panel-1', target: 'panel-2'},
+          ]},
+        ],
+        appearance: {layoutView: {scene: [
+          ...equipment.map(ref => ({ref, elements: [{id: 'body', kind: 'rect', fill: '#000000'}]})),
+          {ref: 'string', kind: 'line', width: 8, color: '#ff0000'},
+        ]}},
+      }, options);
+      const changes = [];
+      editor.onChange(change => changes.push(change));
+      await editor.ready;
+      window.editing = {editor, host, canvas: host.querySelector('canvas'), changes, options};
+    }, backend);
+
+    async function sampleFrame() {
+      await page.evaluate(async () => {
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+      });
+      const screenshot = await page.screenshot();
+      return page.evaluate(async png => {
+        const bitmap = await createImageBitmap(await (await fetch('data:image/png;base64,' + png)).blob());
+        const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+        ctx.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        return [[80, 60], [80, 90], [180, 60]].map(([x, y]) => [...ctx.getImageData(x, y, 1, 1).data]);
+      }, screenshot.toString('base64'));
+    }
+
+    const red = [255, 0, 0, 255], clear = [250, 250, 250, 255];
+    const moved = [clear, red, red], shortened = [clear, clear, red], removed = [clear, clear, clear];
+    assert.deepEqual(await sampleFrame(), [red, clear, red]);
+    await page.mouse.move(30, 60);
+    await page.mouse.down();
+    await page.mouse.move(30, 120, {steps: 3});
+    assert.deepEqual(await sampleFrame(), moved);
+    assert.deepEqual(await page.evaluate(() => {
+      const {editor, changes} = editing;
+      return {authored: editor.export().structure[0].placement.y,
+        preview: editor.structure.get('inverter').placement.y, edits: changes.length};
+    }), {authored: 57, preview: 117, edits: 0});
+
+    await page.mouse.up();
+    await page.mouse.down();
+    await page.mouse.move(30, 60, {steps: 3});
+    assert.deepEqual(await sampleFrame(), [red, clear, red]);
+    assert.equal(await page.evaluate(() => editing.editor.interaction.cancelGesture()), true);
+    await page.mouse.up();
+    assert.deepEqual(await sampleFrame(), moved);
+
+    const initial = await page.evaluate(() => {
+      const {editor, changes} = editing;
+      window.stringInFit = () => {
+        let found = false;
+        editor.camera.fit(undefined, {filter: candidate => {
+          if (candidate.id === 'string') found = true;
+          return false;
+        }});
+        return found;
+      };
+      const state = {edits: [...changes], camera: editor.camera.getState(),
+        movedY: editor.export().structure[0].placement.y};
+      editor.transaction([{type: 'set-string-members', id: 'string', memberIds: ['panel-1', 'panel-2']}]);
+      return state;
+    });
+    assert.deepEqual(initial.edits, [{revision: 1, canUndo: true, canRedo: false}]);
+    assert.equal(initial.movedY, 117);
+    assert.deepEqual(await sampleFrame(), shortened);
+    assert.deepEqual(await page.evaluate(() => editing.editor.structure.connectionsOf('inverter')), []);
+
+    await page.evaluate(() => editing.editor.transaction([{type: 'set-string-members', id: 'string', memberIds: ['panel-1']}]));
+    assert.deepEqual(await sampleFrame(), removed);
+    assert.equal(await page.evaluate(() => stringInFit()), false);
+    assert.equal(await page.evaluate(() => editing.editor.structure.get('string')), undefined);
+    assert.equal(await page.evaluate(() => editing.editor.undo()), true);
+    assert.deepEqual(await sampleFrame(), shortened);
+    assert.equal(await page.evaluate(() => stringInFit()), true);
+    assert.equal(await page.evaluate(() => editing.editor.redo()), true);
+    assert.deepEqual(await sampleFrame(), removed);
+
+    const final = await page.evaluate(async () => {
+      const {createViewer} = await import('/src/index.mjs');
+      const {editor, host, canvas, options} = editing;
+      const state = {sameCanvas: canvas === host.querySelector('canvas') && canvas.isConnected,
+        camera: editor.camera.getState(), selection: editor.selection.get()};
+      const saved = JSON.parse(JSON.stringify(editor.export({compactAppearance: true})));
+      editor.dispose();
+      const reopened = createViewer(host, {...saved, ...options});
+      await reopened.ready;
+      window.reopened = reopened;
+      return state;
+    });
+    assert.equal(final.sameCanvas, true);
+    assert.deepEqual(final.camera, initial.camera);
+    assert.deepEqual(final.selection, ['inverter']);
+    assert.deepEqual(await sampleFrame(), removed);
+    await page.evaluate(() => reopened.dispose());
+  } finally {
+    await page.close();
+  }
+}
+
+async function verifyEditorImageHistory() {
+  const page = await browser.newPage({viewport: {width: 260, height: 150}});
+  const loads = new Map();
+  try {
+    // A second image allocation can finish from Chromium's decoded image cache.
+    // Hold those loads so the test still observes any frame that lost its texture.
+    await page.addInitScript(() => {
+      const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+      const started = new Set();
+      Object.defineProperty(HTMLImageElement.prototype, 'src', {...src, set(value) {
+        if (value.startsWith('/editor-history-') && !value.endsWith('-new.svg')) {
+          if (started.has(value)) return;
+          started.add(value);
+        }
+        src.set.call(this, value);
+      }});
+    });
+    await page.route('**/editor-history-*.svg', async route => {
+      const name = new URL(route.request().url()).pathname;
+      loads.set(name, (loads.get(name) ?? 0) + 1);
+      const color = name === '/editor-history-new.svg' ? '#1260e0' : '#ff0000';
+      await route.fulfill({contentType: 'image/svg+xml', headers: {'Cache-Control': 'no-store'},
+        body: `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="${color}"/></svg>`});
+    });
+    await page.goto(new URL('/tests/fixtures/browser.html', origin).href);
+    await page.evaluate(async backend => {
+      const {createEditor} = await import('/src/index.mjs');
+      const host = document.getElementById('map');
+      host.style.height = '150px';
+      const initial = {
+        structure: ['named', 'direct'].map((id, index) => ({kind: 'object', id,
+          placement: {x: 30 + index * 100, y: 55}, bounds: {width: 40, height: 40}})),
+        appearance: {assets: {logo: {source: '/editor-history-named.svg'}}, layoutView: {scene: [
+          {ref: 'named', elements: [{id: 'body', kind: 'image', asset: 'logo'}]},
+          {ref: 'direct', elements: [{id: 'body', kind: 'image', asset: '/editor-history-direct.svg'}]},
+        ]}},
+      };
+      const editor = createEditor(host, initial,
+        {backend, pixelRatio: 1, camera: {initial: {center: [130, 75], zoom: 1, rotation: 0}}});
+      await editor.ready;
+      window.imageHistory = {editor, initial, canvas: host.querySelector('canvas')};
+    }, backend);
+
+    async function sample() {
+      const screenshot = await page.screenshot();
+      return page.evaluate(async png => {
+        const bitmap = await createImageBitmap(await (await fetch('data:image/png;base64,' + png)).blob());
+        const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+        context.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        return [50, 150].map(x => [...context.getImageData(x, 75, 1, 1).data]);
+      }, screenshot.toString('base64'));
+    }
+
+    const red = [255, 0, 0, 255], blue = [18, 96, 224, 255];
+    const initialPixels = [red, red];
+    async function waitForPixels(expected) {
+      for (let attempt = 0; attempt < 30; attempt++) {
+        const actual = await sample();
+        if (actual.every((pixel, i) => pixel.every((channel, j) => channel === expected[i][j]))) return;
+      }
+      assert.deepEqual(await sample(), expected);
+    }
+    await waitForPixels(initialPixels);
+    await page.evaluate(() => {
+      const {editor, initial} = imageHistory;
+      const changed = structuredClone(initial);
+      changed.structure[0].placement.x += 5;
+      editor.replace(changed);
+      imageHistory.changed = changed;
+    });
+    assert.deepEqual(await sample(), initialPixels);
+    for (const action of ['undo', 'redo', 'serviceUndo', 'serviceRedo']) {
+      await page.evaluate(action => {
+        const {editor, initial, changed} = imageHistory;
+        if (action === 'serviceUndo' || action === 'serviceRedo') {
+          editor.replace(action === 'serviceUndo' ? initial : changed, {history: false});
+        } else editor[action]();
+      }, action);
+      assert.deepEqual(await sample(), initialPixels, action + ' keeps both images visible');
+    }
+    assert.deepEqual(await page.evaluate(() => imageHistory.canvas === document.querySelector('#map canvas')), true);
+    assert.equal(loads.get('/editor-history-named.svg'), 1);
+    assert.equal(loads.get('/editor-history-direct.svg'), 1);
+
+    await page.evaluate(() => {
+      const {editor, changed} = imageHistory;
+      const replaced = structuredClone(changed);
+      replaced.appearance.assets.logo.source = '/editor-history-new.svg';
+      editor.replace(replaced, {history: false});
+    });
+    await waitForPixels([blue, red]);
+    assert.equal(loads.get('/editor-history-new.svg'), 1);
+    assert.equal(loads.get('/editor-history-direct.svg'), 1);
+    await page.evaluate(() => imageHistory.editor.dispose());
+  } finally {
+    await page.close();
+  }
+}
+
+async function verifyEditorSelectionTools() {
+  const page = await browser.newPage({viewport: {width: 300, height: 160}});
+  try {
+    await page.goto(new URL('/tests/fixtures/browser.html', origin).href);
+    await page.evaluate(async backend => {
+      const {createEditor} = await import('/src/index.mjs');
+      const host = document.getElementById('map');
+      host.style.height = '160px';
+      const structure = [30, 100, 180].map((x, index) => ({
+        id: String(index), kind: 'object', placement: {x, y: 45}, bounds: {width: 24, height: 25},
+      }));
+      structure.push({kind: 'grid', id: 'roof', rows: 1, columns: 2, placement: {x: 230, y: 45},
+        cellBounds: {width: 18, height: 25}, gap: {x: 6, y: 0}});
+      const appearance = {layoutView: {scene: structure.map(row => ({
+        ref: row.id, ...(row.id === '0' && {interactive: false}), elements: [{id: 'body', kind: 'rect', fill: '#000000'}],
+      }))}};
+      const editor = createEditor(host, {structure, appearance}, {
+        backend, canSelectDecoration: row => row.id === '0', camera: {initial: {center: [150, 80], zoom: 1, rotation: 0}},
+        edgePan: {distance: 20, speed: 400},
+        resolveMoveDelta: ({x, y, modifiers}) => ({x: Math.trunc(x), y: modifiers.shift ? 0 : Math.trunc(y)}),
+        interaction: {
+          resolveGesture: ({objectId, modifiers}) => modifiers.shift
+            ? {drag: 'box', operation: 'add', clearOnBlankClick: 'never'}
+            : {drag: objectId === null ? 'box' : 'pan'},
+        },
+      });
+      await editor.ready;
+      window.toolsEditor = editor;
+    }, backend);
+
+    async function drag(x, y, toX, toY) {
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(toX, toY, {steps: 4});
+      await page.mouse.up();
+    }
+
+    await page.mouse.click(40, 55);
+    await page.keyboard.down('Shift');
+    await page.mouse.click(78, 35);
+    assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), ['0']);
+    await drag(80, 25, 215, 83);
+    await page.keyboard.up('Shift');
+    assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), ['0', '1', '2']);
+
+    await drag(40, 55, 52, 64);
+    assert.deepEqual(await page.evaluate(() => toolsEditor.export().structure.filter(row => row.kind === 'object').map(row => row.placement)),
+      [42, 112, 192].map(x => ({x, y: 54})));
+    assert.equal(await page.evaluate(() => toolsEditor.undo()), true);
+    assert.deepEqual(await page.evaluate(() => toolsEditor.export().structure.filter(row => row.kind === 'object').map(row => row.placement)),
+      [30, 100, 180].map(x => ({x, y: 45})));
+    await page.mouse.move(40, 55);
+    await page.mouse.down();
+    await page.keyboard.down('Shift');
+    await page.mouse.move(52.75, 64.75, {steps: 4});
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+    assert.deepEqual(await page.evaluate(() => toolsEditor.export().structure[0].placement), {x: 42, y: 45});
+    assert.equal(await page.evaluate(() => toolsEditor.undo()), true);
+    await page.evaluate(async () => {
+      toolsEditor.interaction.configure({resolveGesture: null, drag: 'pan', moveObjects: false});
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+    });
+    const camera = await page.evaluate(() => toolsEditor.camera.getState());
+    await drag(40, 55, 54, 64);
+    await page.waitForFunction(before => {
+      const center = toolsEditor.camera.getState().center;
+      return center[0] !== before.center[0] || center[1] !== before.center[1];
+    }, camera);
+    assert.equal(await page.evaluate(() => toolsEditor.export().structure[0].placement.x), 30);
+    await page.evaluate(async () => {
+      toolsEditor.camera.setState({center: [150, 80], zoom: 1, rotation: 0}, {animate: false});
+      toolsEditor.interaction.configure({moveObjects: true, resolveSelectionTarget(id) {
+        return toolsEditor.structure.get(id)?.gridId ?? id;
+      }});
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+    });
+    await page.mouse.click(238, 55);
+    assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), ['roof']);
+    await drag(238, 55, 248, 63);
+    assert.deepEqual(await page.evaluate(() => [toolsEditor.structure.get('roof').placement,
+      toolsEditor.structure.get('roof.0.1').placement]), [{x: 240, y: 53, angle: 0}, {x: 264, y: 53, angle: 0}]);
+    await page.evaluate(() => toolsEditor.interaction.configure({resolveSelectionTarget: null}));
+    await page.mouse.click(272, 63);
+    assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), ['roof.0.1']);
+    const projection = await page.evaluate(async () => {
+      const editor = toolsEditor;
+      const host = document.getElementById('map');
+      const canvas = host.querySelector('canvas');
+      const structure = editor.structure;
+      const camera = editor.camera.getState();
+      editor.selection.add(['1']);
+      const next = editor.export();
+      next.structure = next.structure.filter(row => row.id !== 'roof');
+      next.appearance.layoutView.scene = next.appearance.layoutView.scene.filter(row => row.ref !== 'roof');
+      next.structure.push({id: 'new', kind: 'object', placement: {x: 235, y: 94}, bounds: {width: 25, height: 20}});
+      next.appearance.layoutView.scene.push({ref: 'new', elements: [{id: 'body', kind: 'rect', fill: '#2468ac'}]});
+      editor.replace(next);
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      return {canvas: canvas === host.querySelector('canvas'), camera: editor.camera.getState(), initialCamera: camera,
+        selected: editor.selection.get(), newX: structure.get('new').placement.x, old: structure.get('roof') ?? null};
+    });
+    assert.deepEqual(projection, {canvas: true, camera: projection.initialCamera, initialCamera: projection.initialCamera,
+      selected: ['1'], newX: 235, old: null});
+    await page.mouse.click(244, 100);
+    assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), ['new']);
+    assert.equal(await page.evaluate(() => toolsEditor.undo()), true);
+    assert.equal(await page.evaluate(() => toolsEditor.structure.get('roof').placement.x), 240);
+    assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), []);
+    const saved = await page.evaluate(async () => {
+      const editor = toolsEditor;
+      const document = editor.export();
+      document.structure.push({kind: 'connection', id: 'wire', attributes: {display: 'string'}, links: [{source: '1', target: '2'}]});
+      document.appearance.layoutView.scene.push({ref: 'wire', kind: 'line', color: '#000000', width: 2});
+      editor.replace(document);
+      editor.interaction.configure({drag: 'box', pickConnections: true});
+      editor.preview.updateMany([{objectId: 'roof.0.1', visible: false}]);
+      editor.preview.transform([{type: 'transform-object', id: '0', placement: {x: 28}},
+        {type: 'transform-object', id: '0', bounds: {width: 31}}]);
+      if (editor.structure.get('0').placement.x !== 28 || editor.structure.get('0').bounds.width !== 31 ||
+          editor.export().structure[0].placement.x !== 30) {
+        throw new Error('Editor resize preview changed authored geometry');
+      }
+      editor.preview.resetTransforms(['0']);
+      if (editor.structure.get('0').bounds.width !== 24) throw new Error('Editor resize preview was not restored');
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      return {export: editor.export(), visible: editor.preview.get('roof.0.1').appearance.visible};
+    });
+    assert.equal(saved.visible, false);
+    assert.equal(saved.export.appearance.layoutView.scene.find(row => row.ref === 'roof').cellOverrides, undefined);
+    await page.mouse.click(150, 58);
+    assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), ['wire']);
+    await drag(145, 54, 160, 62);
+    assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), ['wire']);
+    await page.evaluate(async () => {
+      toolsEditor.preview.setStringLinks('wire', [{source: '0', target: '1'}]);
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+    });
+    assert.deepEqual(await page.evaluate(() => toolsEditor.export().structure.find(row => row.id === 'wire').links),
+      [{source: '1', target: '2'}]);
+    await page.mouse.click(75, 58);
+    assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), ['wire']);
+    await page.evaluate(async () => {
+      toolsEditor.preview.setStringLinks('wire');
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+    });
+    await page.mouse.click(75, 58);
+    assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), []);
+    await page.evaluate(() => toolsEditor.interaction.configure({pickConnections: false}));
+    await page.mouse.click(150, 58);
+    assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), []);
+    await page.evaluate(() => {
+      const next = toolsEditor.export();
+      next.structure.push({id: 'draft', kind: 'object', placement: null, attributes: {display: 'string'}});
+      toolsEditor.replace(next);
+    });
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const draftClip = {x: 65, y: 50, width: 30, height: 16};
+    const draftStyle = {color: '#287449', width: 8, cap: 'round', join: 'bevel', alpha: .65};
+    const beforeDraft = await page.screenshot({clip: draftClip});
+    await page.evaluate(async style => {
+      toolsEditor.preview.setStringLinks('draft', [{source: '0', target: '1'}], style);
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }, draftStyle);
+    const draftPixels = await page.screenshot({clip: draftClip});
+    assert.notDeepEqual(draftPixels, beforeDraft);
+    assert.equal(await page.evaluate(() => toolsEditor.export().structure.find(row => row.id === 'draft').placement), null);
+    await page.evaluate(async () => {
+      toolsEditor.preview.setStringLinks('draft');
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    assert.deepEqual(await page.screenshot({clip: draftClip}), beforeDraft);
+    await page.evaluate(async style => {
+      toolsEditor.transaction([{type: 'set-string-members', id: 'draft', memberIds: ['0', '1'], draftStyle: style}]);
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }, draftStyle);
+    assert.ok((await page.screenshot({clip: draftClip})).equals(draftPixels),
+      'preview and committed string must render the same stroke');
+    await page.mouse.move(75, 25);
+    await page.mouse.down();
+    await page.mouse.move(296, 90, {steps: 5});
+    await page.waitForFunction(() => toolsEditor.camera.getState().center[0] > 255);
+    await page.mouse.up();
+    assert((await page.evaluate(() => toolsEditor.selection.get())).includes('1'));
+    await page.evaluate(async () => {
+      toolsEditor.camera.setState({center: [150, 80], zoom: 1, rotation: 0}, {animate: false});
+      toolsEditor.interaction.configure({drag: 'pan'});
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    await page.mouse.move(40, 55);
+    await page.mouse.down();
+    await page.mouse.move(296, 55, {steps: 5});
+    await page.waitForFunction(() => toolsEditor.camera.getState().center[0] > 175);
+    await page.mouse.up();
+    assert((await page.evaluate(() => toolsEditor.export().structure[0].placement.x)) > 300);
+    await page.evaluate(() => toolsEditor.dispose());
+  } finally {
+    await page.close();
+  }
+}
+
+async function verifyEditorFailure() {
+  const page = await browser.newPage();
+  try {
+    await page.goto(new URL('/tests/fixtures/browser.html', origin).href);
+    const result = await page.evaluate(async backend => {
+      const {createEditor} = await import('/src/index.mjs');
+      const {WebGPURenderer} = await import('three/webgpu');
+      const prototype = WebGPURenderer.prototype;
+      const originalRender = prototype.render;
+      const originalContext = HTMLCanvasElement.prototype.getContext;
+      const host = document.getElementById('map');
+      const drawing = {
+        structure: [{kind: 'object', id: 'panel', placement: {x: 0, y: 0}, bounds: {width: 20, height: 20}}],
+        appearance: {layoutView: {scene: [{ref: 'panel', elements: [{id: 'body', kind: 'rect'}]}]}},
+      };
+      const move = {type: 'move', id: 'panel', x: 42, y: 10};
+      const message = call => {
+        try { call(); return null; } catch (error) { return error.message; }
+      };
+      const result = {};
+      let editor;
+      try {
+        HTMLCanvasElement.prototype.getContext = function(kind, ...args) {
+          return kind === 'webgl2' ? null : originalContext.call(this, kind, ...args);
+        };
+        editor = createEditor(host, drawing, {backend: 'webgl2'});
+        result.startupFailure = await editor.ready.then(() => null, error => error.message);
+        result.beforeReadyExport = editor.export().structure[0].placement.x;
+        result.noCanvasOnFailure = !host.querySelector('canvas');
+        editor.dispose();
+
+        HTMLCanvasElement.prototype.getContext = originalContext;
+        editor = createEditor(host, drawing, {backend});
+        editor.dispose();
+        result.cancellation = await editor.ready.then(() => null, error => error.message);
+        result.disposedExport = message(() => editor.export());
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+        result.noCanvasOnCancel = !host.querySelector('canvas');
+
+        let renderer;
+        prototype.render = function(...args) {
+          renderer = this;
+          return originalRender.apply(this, args);
+        };
+        editor = createEditor(host, drawing, {backend});
+        let changes = 0;
+        const off = editor.onChange(() => changes++);
+        await editor.ready;
+        editor.transaction([move]);
+        const failed = new Promise(resolve => editor.on('error', error => resolve(error.message)));
+        renderer.onError({api: 'test', message: 'editor failure'});
+        result.lateFailure = await failed;
+        result.recoveredX = editor.export().structure[0].placement.x;
+        result.closedEdit = message(() => editor.undo());
+        result.changes = changes;
+        result.unsubscribed = !off();
+        result.noCanvasOnRendererFailure = !host.querySelector('canvas');
+        return result;
+      } finally {
+        editor?.dispose();
+        HTMLCanvasElement.prototype.getContext = originalContext;
+        prototype.render = originalRender;
+      }
+    }, backend);
+    assert.deepEqual(result, {startupFailure: 'WEBGL2_UNAVAILABLE', beforeReadyExport: 0, noCanvasOnFailure: true,
+      cancellation: 'DISPOSED', disposedExport: 'DISPOSED', noCanvasOnCancel: true,
+      lateFailure: 'RENDERER_GPU_ERROR: editor failure', recoveredX: 42, closedEdit: 'DISPOSED',
+      changes: 1, unsubscribed: true, noCanvasOnRendererFailure: true});
+  } finally {
+    await page.close();
+  }
+}
+
 try {
+  await verifyEditorImageHistory();
+  await verifyEditorTransforms(browser, origin, backend, artifactDir);
+  await verifyEditorRoundTrip();
+  await verifyEditorSelectionTools();
+  await verifyEditorFailure();
   await verifyLayoutGestures();
   for (const specimen of cases) for (const view of ['layoutView','treeView']) {
     const page = await browser.newPage({viewport:{width:600,height:400}, deviceScaleFactor:1});

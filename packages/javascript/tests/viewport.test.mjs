@@ -502,7 +502,7 @@ test('dispose resolves outstanding animate, clears timers and rejects every publ
   t.mock.timers.tick(1000); assert.equal(notified, false);
   for (const operation of [() => camera.getState(), () => camera.fit(), () => camera.panBy([1, 1]),
     () => camera.zoomBy(2), () => camera.setState({center: [0, 0], zoom: 1, rotation: 0}),
-    () => model.wheelActivationModifier, () => camera.rotateBy(-model.pending.angle), () => model.resize(1, 1)]) assert.throws(operation, /DISPOSED/);
+    () => model.wheelSettings, () => camera.rotateBy(-model.pending.angle), () => model.resize(1, 1)]) assert.throws(operation, /DISPOSED/);
 });
 
 test('failed submission cancels at current unnormalized angle with failed status', async t => {
@@ -1161,6 +1161,8 @@ test('D37 invalid atomic pose and configuration preserve current animation and s
     () => camera.setState({center: [2, 5], zoom: Number.MIN_VALUE, rotation: 15}),
     () => camera.setState({center: [2, 5], zoom: 3, rotation: 15}, {animate: null}),
     () => camera.configure({animate: false, wheel: {activationModifier: 'shift'}}),
+    () => camera.configure({animate: false, wheel: {sensitivity: 0}}),
+    () => camera.configure({animate: false, wheel: {lineHeight: Infinity}}),
     () => camera.configure({animate: false, zoomLimits: [4, 2]}),
     () => camera.configure({animate: false, zoomLimits: [Number.MIN_VALUE, Number.MIN_VALUE]}),
   ]) {
@@ -1180,9 +1182,9 @@ test('D37 configure updates wheel policy and limits, preserves center, and disab
   const view = fixture(t, {camera: {initial: {center: [10, -20], zoom: 3, rotation: 47}, animate: true}});
   const {model, camera} = view;
   model.resize(800, 600); view.publish();
-  assert.equal(model.wheelActivationModifier, 'none');
-  camera.configure({wheel: {activationModifier: 'control'}});
-  assert.equal(model.wheelActivationModifier, 'control');
+  assert.deepEqual(model.wheelSettings, {activationModifier: 'none', sensitivity: .001, lineHeight: 1});
+  camera.configure({wheel: {activationModifier: 'control', sensitivity: .002, lineHeight: 20}});
+  assert.deepEqual(model.wheelSettings, {activationModifier: 'control', sensitivity: .002, lineHeight: 20});
   const handle = camera.rotateTo(90);
   model.advance(0); model.advance(100); view.publish();
   camera.configure({animate: false});
@@ -1192,7 +1194,7 @@ test('D37 configure updates wheel policy and limits, preserves center, and disab
   const pose = camera.getState();
   pose.center.forEach((coordinate, axis) => close(coordinate, [10, -20][axis]));
   assert.equal(pose.zoom, 2); assert.equal(pose.rotation, 90);
-  assert.equal(model.wheelActivationModifier, 'none');
+  assert.deepEqual(model.wheelSettings, {activationModifier: 'none', sensitivity: .002, lineHeight: 20});
   camera.panBy([20, 0]); assert.equal(model.animating, false);
   camera.zoomBy(.01); assert.equal(model.pending.zoom, .5);
 });

@@ -13,58 +13,169 @@ under a separate dependency name, for example
 `npm install @conalog/patch-map-three@file:vendor/conalog-patch-map-1.0.0-alpha.13.tgz`.
 The tarball declares its exact Three.js dependency.
 
-The root entry exports types such as `StoredDocument`, `ViewerOptions` and
+The root entry exports types such as `PatchMapData`, `ViewerOptions` and
 `Viewer`. Import `StructureDocument` and `StructureQueries` from `/headless`
 or `ConvertedDocument` from `/convert`. Both subpaths can
 be used in a Node project without DOM types. The converter validates legacy data
 at runtime. Use `BlueprintInput` when authoring legacy fixtures in TypeScript.
 `/diagnostics` remains an untyped entry for local instrumentation.
 
-## Snapshot an edited document
+The default canvas background for viewers and editors is `#FAFAFA`.
 
-Call `viewer.snapshot()` after applying edits through `viewer.objects`. It returns
-a detached v1 document with the latest accepted placement, size, visibility,
-element order and values, and line colors. The method can run before the next
-rendered frame and validates each view present in the result.
+## Edit a map
 
-```js
-viewer.objects.update('inverter-1', {placement: {x: 200}});
-const payload = JSON.stringify(viewer.snapshot());
-```
-
-The snapshot includes all accepted object updates, including values written by
-a live data feed. Camera, selection, highlights and viewer palette overrides are
-view settings. The stored palette and untouched tokens remain in the document.
-Colors changed through object updates use their resolved values. Appearance
-changes apply to the active view and the other view keeps its authored appearance.
-
-The snapshot returns plain, finite JSON data for storage. It omits object
-properties set to `undefined` and stores valid `Date` values inside metadata as
-ISO strings. Undefined array entries and invalid dates cause snapshot errors.
-The host chooses where to save the resulting document.
-
-When saving without compaction, revealing a cell in a hidden inline grid
-keeps the grid's inline elements and records hidden cells as visibility
-overrides.
-
-With `compactAppearance: true`, the snapshot compares inline, exact shared, and shared-with-overrides encodings
-across layout objects, grid presentations and cells, lines, and tree nodes and
-defaults. It derives shared values and differences from each presentation and
-applies the stored override rules to check reconstruction. It adopts an
-encoding only when the full compact JSON becomes smaller. The original encoding
-wins ties. Existing definitions can be re-encoded across views, and unused
-definitions can be removed. Grid cells and tree nodes that inherit a
-presentation keep their inheritance. Updates remain local to each object.
-Editing an `overrides` value in the returned document changes only its own row.
+Mount a layout editor with `createEditor(host, mapData, options?)`. Its canvas
+supports selection, camera navigation, and pointer edits. Drag an interactive
+placed object to move it. Drag a selected object to move the selected placed
+objects together. Connected lines follow the drag. Release commits one undo
+step, and cancelling restores the original positions. Dragging empty space
+pans. Set `interaction.moveObjects` to `false` for a pan tool that also pans
+when starting over an object. Box and paint selection are also available.
+An editor can select a grid or its individual cells. Use
+`interaction.resolveSelectionTarget` to map a hit on a cell to its grid ID
+when the host is in a group selection mode.
 
 ```js
-const snapshot = viewer.snapshot({compactAppearance: true});
+import {createEditor} from '@conalog/patch-map';
+
+const editor = createEditor(host, mapData);
+await editor.ready;
+
+// The host supplies controls for the selected string and its panel IDs.
+editor.transaction([{type: 'set-string-members', id: 'string-1', memberIds: ['roof.0.0']}]);
+editor.undo(); // Restore the string and its links on the same canvas.
+editor.redo();
+const editedMap = editor.export();
+const payload = JSON.stringify(editedMap);
 ```
 
-Compaction runs only on export. It keeps applying smaller encodings until
-another pass no longer reduces the JSON size, then returns the last accepted
-encoding. If that result fails v1 document validation, the pre-compaction
-snapshot is returned.
+- `move` sets the absolute `x` and `y` of a placed object. Its angle, bounds
+  and ID are preserved. Link endpoints follow the resulting geometry.
+- `transform-object` edits a placed object's position, angle or bounds.
+  `transform-grid` edits a grid's placement, cell bounds or gap while preserving
+  cell IDs, occupied coordinates and links. Pass only the fields to change.
+- `set-string-members` replaces the path of a string connection or gives an
+  unplaced string object its first links. The row must have
+  `attributes.display: 'string'`. Supply distinct endpoint IDs in path order.
+  Each endpoint must be a stored object or generated grid cell. For a new line,
+  supply `draftStyle` to create its layout appearance in the same transaction.
+  With zero or one member, the default removes the string and its hierarchy and
+  view references. Pass `keepIncomplete: true` to keep its ID and hierarchy while
+  editing. Zero members leaves an unplaced draft, and one member stores a link
+  to that same endpoint. Existing connections keep their appearance when their
+  links change.
+- A transaction applies its operations in order and creates one undo entry.
+  Invalid operations throw before the document or history changes. An unchanged
+  transaction returns `false` and preserves redo. The editor retains up to 50
+  undo entries. Undo and redo return whether they changed the document.
+  `editor.onChange(listener)` reports the accepted revision and `canUndo` and
+  `canRedo` after a transaction, undo, or redo. It returns an unsubscribe function.
+- Use `editor.structure` to query string membership, `editor.selection` to
+  inspect or update the selection, and `editor.on('selectionchange', listener)`
+  to update host controls. The editor also exposes the canvas camera,
+  interaction and highlight controls. Use `canSelectDecoration` to make selected
+  non-interactive decorations editable without altering their stored interactivity.
+  Use `canSelectNonInteractive` to allow placed non-interactive objects in
+  `editor.selection.set()` and other selection API calls, for example when a
+  layer list is clicked. These objects keep their stored pointer and transform
+  behavior.
+  An editor can enable `interaction.pickConnections` to pick visible connections.
+  To resolve a context menu target, pass the event's `clientX` and `clientY`
+  to `editor.interaction.getTargetAt(event)`. It returns a selected ID inside
+  the selection frame, an eligible object ID, or `null` for empty space.
+  The lookup leaves selection unchanged.
+- Use `editor.preview.updateMany()` to temporarily change object visibility and
+  element presentation, for example to reveal hidden cells during editing.
+  Preview state is excluded from exports and does not create a history entry.
+  `editor.preview.setGridVacancies(gridId)` makes empty slots in one grid
+  available for preview updates and picking. They start hidden. Call it
+  without an ID to remove the preview slots. To fill a slot, edit the
+  authored grid occupancy and commit the new layout.
+  Use `editor.preview.setStringLinks(id, links, draftStyle)` to preview a draft
+  string with the same stroke that the host will commit. Existing connections
+  use their authored stroke. Omit `links` to clear the preview.
+  Hosts that draw their own controls can use `preview.transform()` and
+  `preview.resetTransforms()` to manage a temporary resize or rotation.
+  To display live coordinates, read `editor.structure.get(id).placement`
+  on `objectschange`. For grid transforms, the event can report the affected
+  cell IDs. The authored coordinates returned by `editor.export()` update
+  only after the transform commits.
+
+### Use the built-in transform controls
+
+Pass `{transformControls: true}` to `createEditor` to draw the selection frame
+and transform controls in the editor. Clicking a grid cell selects its grid
+by default, and Shift adds objects during box selection. A host can provide
+its own interaction rules through the existing `interaction` options.
+
+Use `resolveMoveOrigin` to adjust a single object's starting position and
+`resolveMoveDelta` to adjust the drag displacement. Group moves use their
+original positions, so applying the same displacement preserves spacing.
+
+A single selected object uses its oriented visible bounds. A selected string
+uses the axis-aligned bounds of its visible stroke and has no transform handles.
+A standalone text outline centers on the visible text along automatic axes
+and keeps the text frame size. Read the world-axis envelope of an individual
+outline with `editor.transformControls.getBounds(id)`. It returns `undefined`
+when that object has no displayed outline geometry.
+A group uses the axis-aligned envelope of its members. With `moveObjects` enabled, a pan or Shift
+box drag starting inside the frame moves the selected objects together. If a
+member cannot move, dragging the frame preserves the selection and its positions.
+Shift constrains the default move to the axis with the greater displacement.
+Hosts can customize the displacement with `resolveMoveDelta`. Shift box selection
+can start outside the frame. A click in the empty part of the frame preserves the
+selection. `resolveGesture` receives a selected object ID as the drag target when
+pressing the frame. Point selection uses the object
+under the pointer. Rectangles and images support resize
+from each corner or edge. The resize frame covers the resizable subset.
+The handles stay visible while pressing or moving the selection.
+Drag just outside any corner to rotate around the center of the selection.
+Only rotatable members move. Hold Shift for proportional resizing or
+absolute 15-degree rotation snapping. Escape or pointer cancellation restores
+the original geometry. Each completed drag creates one undo step.
+
+Use `transformControls: {keepAspectRatio, canResize, canRotate}` to customize
+the gestures for your map. `canResize` applies to placed objects and
+`canRotate` applies to placed objects and grids. Read-only or mode-specific
+hosts can call `editor.transformControls.setEnabled(false)` to hide the
+handles while keeping selection outlines. Use
+`editor.transformControls.setBoundsMode('elementOnly')` to suppress the
+shared outline when editing individual grid cells.
+
+Use `editor.replace(nextMap)` for a complete authored change such as adding or
+removing rows or changing definitions. The replacement is validated before
+commit and retains the canvas and camera. Existing selection IDs are retained
+when they are still selectable. Images used by both revisions keep their loaded
+textures when their asset identity and source match, including during undo and redo.
+Pass `{ history: false }` to apply the map and
+clear SDK undo and redo when the host owns the command history. The same option
+is available on `editor.transaction()`.
+
+The handle is available immediately after synchronous input validation.
+`editor.ready` resolves after the first successful frame. Startup failure or
+early disposal rejects `ready`. Renderer failure after the first frame emits
+`error`, ends editing, and releases the canvas and subscriptions. The last
+committed document remains available for export after renderer failure.
+Call `editor.dispose()` when the host unmounts to release the editor and end
+access to its document.
+
+### Export the edited map
+
+`editor.export()` returns detached `PatchMapData` in the v1 format
+and is available before the first frame. The result reflects the latest
+transaction, undo, or redo. It excludes unfinished drag previews, camera,
+selection, and live display state. The host owns permissions and persistence.
+Open the export in a viewer to display its layout or tree. Opening a new
+editor from the export starts a new undo history.
+
+```js
+const compact = editor.export({compactAppearance: true});
+```
+
+The optional compaction compares inline, shared, and shared-with-overrides
+appearance encodings across the layout and tree. It preserves the effective
+appearance and picks a new encoding only when it reduces the JSON size. The
+ordinary export preserves the committed encoding.
 
 ## Open a stored document
 
@@ -111,6 +222,48 @@ prefers WebGPU and falls back to WebGL2 during startup. Choose `'webgpu'` or
 `dispose()` detaches the canvas and releases subscriptions synchronously. It
 also initiates release of the owned graphics resources and can be called more
 than once.
+
+## Zoom presentation rules
+
+`zoomRules` configures the JavaScript `layoutView` viewer or editor independently.
+It is not supported in `treeView` or Flutter. Omit it (or pass `undefined` at
+creation) to retain the legacy render-only text cutoff below zoom 0.4. An explicit
+list, including `[]`, replaces that cutoff. `setZoomRules(rules)` replaces the
+entire list; it requires an array. Both entry points synchronously validate and
+copy the complete list. An invalid replacement leaves the previous policy intact.
+The last valid policy before `ready` applies to the first frame and survives editor
+replacement, undo and redo. Zoom is the submitted camera zoom, where 1 is 100%.
+
+```js
+const viewer = createViewer(host, {...drawing, view: 'layoutView', zoomRules: [
+  {target: {kind: 'text'}, maxZoom: 0.4, set: {visible: false}},
+  {target: {kind: 'rect', objectId: 'roof.0.2'}, maxZoom: 0.7,
+    set: {border: {color: '#8c98a3'}}},
+]});
+viewer.setZoomRules([]); // Replace the whole list and show text at every zoom.
+```
+
+Each rule has a `target.kind` of `text`, `image`, `rect`, or `line` and a
+nonempty `set`. Optional exact `objectId` and `elementId` restrict the target;
+lines accept only `objectId`. A generated cell uses its cell ID, and a line uses
+its own logical ID. Unmatched IDs are allowed. `minZoom` is inclusive and
+`maxZoom` exclusive; omitted bounds are open. Explicit bounds must be positive,
+finite and ordered. Allowed values are `visible` and `alpha` (0–1) for all
+kinds, `fill` for text and rectangles, `tint` for images, `border.color` for
+rectangles, and `color` for lines. Colors are nonempty literal strings; image
+tint uses a three- or six-digit hex string or an integer from 0 to 0xffffff.
+Palette references are not supported in rules. A border color is visible only
+when its ordinary border width is nonzero.
+
+Rules combine by property: a target with two IDs outranks one ID, which outranks
+kind alone. At equal specificity the later rule wins. Explicit live style writes
+win over rules; resetting a property exposes its rule or authored value. Rule
+visibility combines with ordinary visibility and cannot reveal an ordinarily
+hidden target. Hidden appearance loses its appearance-based hit area while an
+object's structural body remains selectable; alpha zero retains existing hits.
+Selection IDs stay selected. Rules do not alter read-only object or preview
+queries, exports, history, or emit `objectschange`; fit and focus use ordinary
+state rather than zoom visibility.
 
 ## Viewer events
 
@@ -268,7 +421,7 @@ element override. When multiple serialized fields reference the same source,
 it registers the source once under a readable role name such as `edge` or
 `inverter` in `appearance.assets`. Name collisions use numbered suffixes. An `asset: null` patch restores each object's effective authored source.
 
-Standalone images, rectangles and text are structural objects. The importer sets `attributes.display` to `'rect'` for standalone rectangles and `'text'` for standalone text. Their scene entries use `ref` to link to the structural object's placement and bounds. Natural-size text can omit either structural bounds axis. It remains addressable by the same object and element APIs, including bounds updates. The converter marks standalone shapes `interactive: false`.
+Standalone images, rectangles and text are structural objects. The importer sets `attributes.display` to `'rect'` for standalone rectangles and `'text'` for standalone text. Their scene entries use `ref` to link to the structural object's placement and bounds. Natural-size text can omit either structural bounds axis. It remains addressable by the same object and element APIs, including bounds updates. The converter emits `interactive: false` for locked placements, including standalone shapes. Unlocked shapes use the default interactivity.
 
 Conversion rounds numeric stored fields to two decimal places, including opaque attribute values; decimal ties round away from zero (`10.075 → 10.08`, `-10.075 → -10.08`). It preserves strings and runtime update precision. Positive bounds or font sizes that round to zero are rejected. Only actual numeric values are rounded; text, IDs and URLs are unchanged.
 
@@ -354,6 +507,12 @@ positions the frame within them. Camera fit includes auto-sized text frames.
 Zoom scales text along with the drawing. Measurement and rasterization use
 the bundled Fira Code 6.2 Variable and a 1.25 em line advance. The shared glyph
 atlas is for weight 600. Other weights use the whole-label texture path.
+Large standalone labels on the whole-label texture path can gain detail after
+camera motion settles. The renderer keeps that detail as the camera zooms back
+out while the label remains in view. It shares matching textures and bounds the
+extra texture memory per view.
+Matching visible copies can reuse an existing detail texture on their first frame,
+including when an editor replaces its layout after a paste.
 The browser uses its sans-serif fallback for glyphs such as Korean that Fira Code
 does not cover. Omitting `font.size` uses 14 diagram units. A label at its minimum
 size applies the selected overflow policy. The reader validates element and
@@ -424,6 +583,7 @@ if (saved) viewer.camera.setState(saved, {animate: false});
 - Animated fit moves the target center toward the screen center while changing zoom by equal ratios. Fit uses smoothstep over 320–400 ms depending on the zoom ratio. Other commands use a 250 ms cubic ease-out by default. Repeated relative commands accumulate their destinations.
 - `rotateTo(degrees, {path, durationMs, animate})` returns `{cancel, finished}`. The default path, `raw`, preserves the requested angle, including full turns. The `clockwise`, `counterclockwise` and `shortest` paths normalize the reported angle to `[0, 360)` after the final frame is submitted. This angle is available from `getState().rotation` and `finished.angle`. Completion reports `completed`, `cancelled` or `failed`.
 - `viewer.camera.configure({zoomLimits: [min, max], wheel: {activationModifier: 'control'}})` constrains scale and requires Ctrl or ⌘ to activate wheel zoom. The mount options under `camera` accept the same settings. The default interactive range of 0.1–8 accommodates scales established by content fitting. Wheel zoom keeps the cursor anchor fixed and leaves native scrolling available if rejected or at a limit.
+- `camera.wheel.sensitivity` is the positive logarithmic zoom change per pixel of vertical wheel input. It defaults to `0.001`. `camera.wheel.lineHeight` is the positive pixel multiplier for non-pixel wheel events and defaults to `1`. Configuring one wheel setting retains the other settings.
 - `camerasettled` reports the view after 100 ms of quiet following camera submission. Each event describes the latest stable pose. Use `camera.getState()` to read the current submitted pose when subscribing. An individual `fit()` or `focus()` has no completion event. The event's `worldBounds` is the axis-aligned rectangle enclosing the visible area in **world coordinates**, in left/top/right/bottom order.
 
 ## Stored scene appearances
@@ -660,7 +820,9 @@ the effective operation is `add`. The default `'single'` clears selection.
   segments, including between pointer events. `paintRadius` is in CSS pixels
   and defaults to 0. Its footprint stays circular when CSS scales the canvas
   by different amounts on each axis. Box and paint preview during the drag and commit once on
-  release. If the canvas moves or the camera changes during a box drag, the
+  release. A host that gives live feedback from paint updates can set
+  `showPaintPath: false` to hide the trail while keeping selection and gesture
+  events. If the canvas moves or the camera changes during a box drag, the
   screen rectangle selects the objects underneath it in the last submitted
   frame at release. A primary mouse click within the movement threshold accepts
   a matching release after early capture loss in all three modes. Mouse box and paint drags accept the final release outside
@@ -675,11 +837,22 @@ the effective operation is `add`. The default `'single'` clears selection.
   the same. Cancelling from a host filter or throwing during candidate lookup ends
   the gesture with a single cancel and discards its candidates. Start and cancel carry an empty list. The host can preview a wire
   from paint updates and finalize it on end.
+- Use `interaction.resolveBoxSelectionTargets(ids)` to map box candidates to
+  selectable IDs before the SDK applies the box operation. A box gesture's
+  `selected` contains the selection to show during the drag and the committed
+  selection when the gesture ends or is cancelled. Updates use the selection
+  at press as their baseline. `selection.get()` reports committed IDs.
 - `isSelectable(id)` filters pointer selection candidates. A rejected hit
   follows the blank-click policy for selection. `click`, `hover`, and `tooltip`
   report that hit owner's ID. Pointer hit testing passes through hidden objects
   and objects marked `interactive: false` in the appearance. Noninteractive
   objects remain visible and support ordinary object and element updates.
+- `filterHitCandidate(id, purpose)` runs on pointer hits in front-to-back order.
+  Return `false` to continue to the next hit behind it. Point clicks and
+  `getTargetAt` use the `'selection'` purpose. Hover and tooltip use the
+  `'tooltip'` purpose, including click and context-menu tooltip updates. The
+  selection resolver and `isSelectable` still apply to the accepted selection
+  candidate. This filter does not affect box, paint or programmatic selection.
 - `resolveGesture({objectId, selected, drag, operation, modifiers})` runs once per
   accepted primary press, after the selectable target is resolved. It receives
   `objectId: null` for blank or excluded targets and a detached selection array.
@@ -775,7 +948,8 @@ do not request an extra draw.
 
 ## SDK scope
 
-The SDK supports viewing, selection, object updates, and document snapshots.
+The SDK supports viewing, selection, runtime object updates, and authored
+edits to placement and string membership with v1 export.
 The host owns persistence and map replacement. To
 swap drawings, open a viewer for the new document, wait for its `ready`,
 then show the new view and dispose the previous one. Store and restore

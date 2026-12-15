@@ -206,7 +206,7 @@ async function verifyLongLivedHeightClock(page) {
       window.cancelAnimationFrame = cancel;
     }
   });
-  assert.deepEqual(result, {first: {height: 0, pixel: [237, 241, 247, 255]}, final: {height: 8, pixel: [0, 255, 0, 255]},
+  assert.deepEqual(result, {first: {height: 0, pixel: [250, 250, 250, 255]}, final: {height: 8, pixel: [0, 255, 0, 255]},
     changes: [{revision: 1, ids: ['panel']}], applied: [['panel', 1, ['bar']]], effects: [['panel', 1, 'bar']], pending: 0});
 }
 
@@ -254,7 +254,7 @@ async function verifyQuantizedHeightClock(page) {
     };
   });
   try {
-    const background = [237, 241, 247, 255], green = [0, 255, 0, 255];
+    const background = [250, 250, 250, 255], green = [0, 255, 0, 255];
     const unchanged = {height: 0, fraction: 0, effects: [], pixel: background};
     assert.deepEqual(await page.evaluate(() => quantizedHeight.step(0, .5)), unchanged);
     assert.deepEqual(await page.evaluate(() => quantizedHeight.step(63)), unchanged);
@@ -355,7 +355,7 @@ async function verifyReadableRectangleHeight(page) {
   }, points);
   try {
     const fullHits = ['panel', 'panel', null], halfHits = ['panel', null, null];
-    const green = [0, 255, 0, 255], background = [237, 241, 247, 255];
+    const green = [0, 255, 0, 255], background = [250, 250, 250, 255];
     const fullPixels = [green, green, background], halfPixels = [green, background, background];
     async function assertPicks(expected) {
       for (const [x, y] of points) await page.mouse.click(x, y);

@@ -77,6 +77,14 @@ interface ElementFields<Size extends FrameSize | 'auto' = FrameSize> {
   alpha?: number;
 }
 
+/** A common radius or four unscaled distances in the rectangle's local frame. */
+export type RectangleRadius = number | {
+  topLeft: number;
+  topRight: number;
+  bottomRight: number;
+  bottomLeft: number;
+};
+
 export interface RectangleElement<Color extends StoredColor = StoredColor> extends ElementFields {
   kind: 'rect';
   frame?: ElementFrame & {heightFraction?: number};
@@ -84,7 +92,7 @@ export interface RectangleElement<Color extends StoredColor = StoredColor> exten
   animate?: boolean;
   fill?: Color;
   border?: {width?: number; color?: Color};
-  radius?: number;
+  radius?: RectangleRadius;
 }
 
 export interface ImageElement<Color extends StoredColor = StoredColor> extends ElementFields {
@@ -106,6 +114,10 @@ export interface TextElement<Color extends StoredColor = StoredColor> extends El
   fill?: Color;
   /** The weight defaults to 600. */
   font?: {size?: TextSize; weight?: TextWeight};
+  /** Positive baseline-to-baseline distance in drawing units. Defaults to 1.25 times the fitted font size. */
+  lineHeight?: number;
+  /** Nonnegative extra space between characters in drawing units. Defaults to 0. */
+  letterSpacing?: number;
   wrap?: TextWrap;
   overflow?: TextOverflow;
   align?: FrameAlignment;
@@ -124,12 +136,14 @@ export interface ElementPatch {
   alpha?: number | null;
   fill?: StoredColor | null;
   border?: {width?: number | null; color?: StoredColor | null} | null;
-  radius?: number | null;
+  radius?: RectangleRadius | null;
   /** Only accepted when the element ID refers to an image. Null restores the authored tint. */
   tint?: StoredColor | number | null;
   asset?: string | null;
   text?: string | null;
   font?: {size?: number | {min?: number | null; max?: number | null} | null; weight?: TextWeight | null} | null;
+  lineHeight?: number | null;
+  letterSpacing?: number | null;
   wrap?: TextWrap | null;
   overflow?: TextOverflow | null;
   align?: FrameAlignment | null;
@@ -190,6 +204,7 @@ type ObjectSceneEntry = ObjectPresentation & {
 interface GridChildrenEntry {
   ref: string;
   visible?: boolean;
+  interactive?: boolean;
   children: readonly (ObjectPresentation & {ref: string; visible?: boolean; interactive?: boolean})[];
 }
 
@@ -226,6 +241,6 @@ export interface StoredAppearance {
   treeView?: TreeView;
 }
 
-export interface StoredDocument extends StructureDocument {
+export interface PatchMapData extends StructureDocument {
   appearance: StoredAppearance;
 }

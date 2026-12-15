@@ -1,1 +1,1 @@
-export {createViewer} from './three-viewer.mjs';
+export {createEditor, createViewer} from './three-viewer.mjs';

@@ -201,7 +201,7 @@ export async function verifySelectionGestures(page) {
       viewer.interaction.cancelGesture();
       viewer.selection.set(ids);
       viewer.interaction.configure({drag: 'pan', operation: 'replace', partialIntersection: false,
-        paintRadius: 2, clearOnBlankClick: 'single', deselectOnTargetDoubleClick: false,
+        paintRadius: 2, showPaintPath: true, clearOnBlankClick: 'single', deselectOnTargetDoubleClick: false,
         pinOnContextMenu: false, hoverDuringPress: false, wheelZoom: true,
         resolvePointSelection: null, resolveGesture: null, isSelectable: null, ...interaction});
       viewer.diagnostics.setCamera({pan: {x: 0, y: 0}, zoom: 1});
@@ -455,13 +455,26 @@ export async function verifySelectionGestures(page) {
     await page.mouse.move(25, 95); await page.mouse.down();
     await page.mouse.move(165, 95); // One event spans all four cells.
     await page.mouse.move(25, 95); await page.mouse.move(350, 95);
+    const paintPath = page.locator('body > canvas[aria-hidden="true"]');
+    assert.equal(await paintPath.count(), 1);
     state = await selected(['roof.1.1']); assert.deepEqual(state.changes, []);
     await page.mouse.up();
+    assert.equal(await paintPath.count(), 0);
     state = await selected(['roof.1.0', 'roof.1.2', 'roof.1.3']);
     assert.equal(state.changes.length, 1); assert.deepEqual(state.pointers, state.changes);
     assert.deepEqual(state.legacy, []);
     event(state.changes[0], {selected: state.selected, added: state.selected, removed: ['roof.1.1'], source: 'pointer', gesture: 'paint'});
     result.paint = true;
+
+    await reset([], {drag: 'paint', showPaintPath: false});
+    await page.mouse.move(25, 95); await page.mouse.down(); await page.mouse.move(165, 95);
+    assert.equal(await paintPath.count(), 0);
+    const live = await selected([]);
+    assert.ok(live.gestures.some(({phase, ids}) => phase === 'update' && ids.includes('roof.1.1')));
+    await page.mouse.up();
+    const committed = await read();
+    assert.deepEqual(committed.selected, committed.gestures.at(-1).ids);
+    assert.ok(committed.selected.includes('roof.1.1'));
 
     for (const [scaleX, scaleY] of [[2, 1], [1, 2]]) {
       await page.evaluate(([x, y]) => {

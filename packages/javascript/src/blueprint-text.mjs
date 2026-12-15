@@ -24,5 +24,8 @@ export function blueprintText(style = {}, naturalSize = false) {
   const wrap = style.wordWrap === true ? 'word' : 'none';
   const overflow = style.overflow === 'ellipsis' ? 'ellipsis' : 'clip';
   const alpha = Number.isFinite(style.alpha) ? Math.max(0, Math.min(1, style.alpha)) : 1;
-  return {policy:{font,wrap,overflow},alpha};
+  const spacing = {};
+  if (positive(style.lineHeight)) spacing.lineHeight = style.lineHeight;
+  if (Number.isFinite(style.letterSpacing) && style.letterSpacing >= 0) spacing.letterSpacing = style.letterSpacing;
+  return {policy:{font,...spacing,wrap,overflow},alpha};
 }

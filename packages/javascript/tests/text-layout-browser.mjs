@@ -313,6 +313,76 @@ export async function verifyAutoTextFrames(page) {
   }
 }
 
+export async function verifyTextSpacing(page) {
+  const result = await page.evaluate(async () => {
+    const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
+    const host = document.body.appendChild(document.createElement('div'));
+    host.style.cssText = 'position:fixed;left:0;top:0;width:240px;height:160px;z-index:50000';
+    const viewer = createDiagnosticViewer(host, {
+      backend: window.patchmapBackend, capture: true, pixelRatio: 1,
+      initialCamera:{pan:{x:0,y:0}, zoom:1},
+      structure:[{kind:'object', id:'note', placement:{x:30,y:30}}],
+      appearance:{layoutView:{scene:[{ref:'note', elements:[
+        {kind:'text', id:'label', text:'123\n123', align:'left-top', font:{size:16}, fill:'#123456'},
+      ]}]}},
+    });
+    const readback = document.createElement('canvas');
+    readback.width = 240;
+    readback.height = 160;
+    const context = readback.getContext('2d', {willReadFrequently:true});
+    function inspect() {
+      context.drawImage(viewer.diagnostics.frameCanvas, 0, 0);
+      const {data} = context.getImageData(0, 0, 240, 160);
+      const rows = [];
+      let left = 240, right = -1;
+      for (let y = 0; y < 160; y++) {
+        let ink = false;
+        for (let x = 0; x < 240; x++) {
+          const offset = 4 * (y * 240 + x);
+          if (data[offset] > 70 || data[offset + 1] > 110 || data[offset + 2] > 135) continue;
+          ink = true;
+          left = Math.min(left, x);
+          right = Math.max(right, x);
+        }
+        if (ink && !rows.some(start => y - start < 14)) rows.push(y);
+      }
+      return {rows, width: right - left + 1, bounds: viewer.diagnostics.core.viewBounds({targets:'note'}),
+        glyphLabels: viewer.diagnostics.stats.glyphLabels};
+    }
+    async function change(patch) {
+      const before = viewer.diagnostics.stats.frames;
+      viewer.objects.update('note', {elements:{update:[{id:'label', ...patch}]}});
+      while (viewer.diagnostics.stats.frames === before) await new Promise(requestAnimationFrame);
+      return inspect();
+    }
+    try {
+      await viewer.ready;
+      const original = inspect();
+      const atlas = await change({lineHeight:31, letterSpacing:6});
+      const canvas = await change({fill:'rgb(18,52,86)'});
+      const reset = await change({fill:null, lineHeight:null, letterSpacing:null});
+      const korean = await change({text:'한e\u0301글\n한e\u0301글', font:{weight:400}});
+      const trackedKorean = await change({lineHeight:31, letterSpacing:6});
+      return {original, atlas, canvas, reset, korean, trackedKorean};
+    } finally {viewer.dispose(); host.remove();}
+  });
+  const {original, atlas, canvas, reset} = result;
+  assert.deepEqual(reset, original);
+  assert.equal(original.rows[1] - original.rows[0], 20);
+  assert.equal(atlas.glyphLabels, 1);
+  assert.equal(canvas.glyphLabels, 0);
+  for (const observed of [atlas, canvas]) {
+    assert.equal(observed.bounds.bottom, 92);
+    assert.ok(Math.abs(observed.bounds.right - original.bounds.right - 12) < .2, JSON.stringify(result));
+    assert.ok(Math.abs(observed.rows[1] - observed.rows[0] - 31) <= 1, JSON.stringify(result));
+    assert.ok(Math.abs(observed.width - original.width - 12) <= 2, JSON.stringify(result));
+  }
+  assert.equal(result.trackedKorean.glyphLabels, 0);
+  assert.ok(Math.abs(result.trackedKorean.bounds.right - result.korean.bounds.right - 12) < .2, JSON.stringify(result));
+  assert.ok(Math.abs(result.trackedKorean.rows[1] - result.trackedKorean.rows[0] - 31) <= 1, JSON.stringify(result));
+  return result;
+}
+
 export async function verifyTextPolicyCache(page) {
   const result = await page.evaluate(async () => {
     const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');

@@ -3,6 +3,46 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createDocumentCore} from '../src/core.mjs';
 import {createStructure} from '../src/structure.mjs';
+import {preserveUndefinedOverrides} from '../src/snapshot-overrides.mjs';
+
+test('grid lock masks all placed cells and preserves their individual hit behavior on export and unlock', () => {
+  const elements = [{id:'panel', kind:'rect', fill:'#123456', border:{width:1, color:'#000000'}}];
+  const document = {
+    structure: ['compact', 'explicit'].map((id, i) => ({id, kind:'grid', placement:{x:0,y:i * 20},
+      rows:1, columns:3, cellBounds:{width:10,height:10}})),
+    appearance: {
+      definitions: {panel:{elements}, locked:{elements, interactive:false}},
+      layoutView:{scene: [
+        {ref:'compact', definition:'panel', interactive:false, cellOverrides:[
+          {cell:[0,0], interactive:true}, {cell:[0,1], definition:'locked'},
+          {cell:[0,2], overrides:{elements:[{id:'panel', border:undefined}]}},
+        ]},
+        {ref:'explicit.0.2', elements},
+        {ref:'explicit', interactive:false, children:[
+          {ref:'explicit.0.0', elements, interactive:true}, {ref:'explicit.0.1', definition:'locked'},
+        ]},
+      ]},
+    },
+  };
+  const flags = input => {
+    const core = createDocumentCore(input);
+    try {
+      return document.structure.map(({id}) => [0, 1, 2].map(i => {
+        const cell = id + '.0.' + i;
+        assert.equal(core.visible(cell), true);
+        return core.binding(cell).interactive;
+      }));
+    } finally { core.dispose(); }
+  };
+  assert.deepEqual(flags(document), [[false,false,false], [false,false,false]]);
+  const snapshot = structuredClone(document);
+  preserveUndefinedOverrides(snapshot);
+  const restored = JSON.parse(JSON.stringify(snapshot));
+  assert.deepEqual(flags(restored), [[false,false,false], [false,false,false]]);
+  restored.appearance.layoutView.scene[0].interactive = true;
+  restored.appearance.layoutView.scene[2].interactive = true;
+  assert.deepEqual(flags(restored), [[true,false,true], [true,false,true]]);
+});
 
 test('view palettes override individual nested colors and preserve the effective colors on reset', () => {
   const token = token => ({token});
