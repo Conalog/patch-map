@@ -217,7 +217,8 @@ function retainProjectionRows(previous, next) {
   return changed ? rows : previous;
 }
 
-export function createEditorSession(document) {
+export function createEditorSession(document, defaultHistory = true) {
+  if (typeof defaultHistory !== 'boolean') throw new Error('EDITOR_INVALID_HISTORY_OPTION');
   let current = snapshotDocument(document);
   let rawRows;
   const projections = new WeakMap([[current, {}]]);
@@ -309,14 +310,14 @@ export function createEditorSession(document) {
       }
       return [...changed.values()];
     },
-    transaction(operations, {history = true} = {}) {
+    transaction(operations, {history = defaultHistory} = {}) {
       assertOpen();
       if (typeof history !== 'boolean') throw new Error('EDITOR_INVALID_HISTORY_OPTION');
       const next = applyOperations(current, operations);
       projections.set(next, next.appearance === current.appearance ? projections.get(current) : {});
       return record(next, history);
     },
-    replace(document, {history = true} = {}) {
+    replace(document, {history = defaultHistory} = {}) {
       assertOpen();
       if (typeof history !== 'boolean') throw new Error('EDITOR_INVALID_HISTORY_OPTION');
       const next = snapshotDocument(document);

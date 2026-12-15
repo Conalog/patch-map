@@ -21,6 +21,8 @@ export interface EditorChange {
 }
 
 export type EditorOptions = Omit<ViewerOptions, keyof PatchMapData | 'view'> & {
+  /** Record gestures and edits in SDK history by default. Defaults to true. */
+  history?: boolean;
   /** Allow an authored decoration to be selected while editing without changing its stored interactivity. */
   canSelectDecoration?: (object: Structure) => boolean;
   /** Admit placed noninteractive objects through the selection API, while leaving pointer picking and transforms disabled. */

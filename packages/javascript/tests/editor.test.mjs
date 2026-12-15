@@ -296,3 +296,16 @@ test('keeps authored documents detached from caller data and viewer updates', ()
   assert.deepEqual(exported.metadata, {plant: 'roof'});
   core.dispose();
 });
+
+test('host-owned history applies to transactions and replacements unless overridden', () => {
+  assert.throws(() => createEditorSession(inputDocument(), null), /EDITOR_INVALID_HISTORY_OPTION/);
+  const editor = createEditorSession(inputDocument(), false);
+  assert.equal(editor.transaction([move(90, 80)]), true);
+  assert.equal(editor.undo(), false);
+  assert.equal(editor.replace(inputDocument()), true);
+  assert.equal(editor.undo(), false);
+  editor.transaction([move(90, 80)], {history: true});
+  assert.equal(editor.undo(), true);
+  editor.transaction([move(70, 80)]);
+  assert.equal(editor.redo(), false);
+});

@@ -386,6 +386,25 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
     await page.evaluate(() => editor.dispose());
     assert.equal(await overlay.count(), 0);
     assert.equal(await page.locator('canvas').count(), 0);
+    await page.evaluate(async ({backend, map}) => {
+      const {createEditor} = await import('/src/index.mjs');
+      window.editor = createEditor(document.getElementById('map'), map, {
+        backend, history: false, transformControls: true,
+        camera: {initial: {center: [180, 125], zoom: 1, rotation: 0}},
+      });
+      await editor.ready;
+      editor.selection.set(['rect']);
+    }, {backend, map: beforeVacancyPreview});
+    await frame();
+    await page.mouse.move(70, 68);
+    await page.mouse.down();
+    await page.mouse.move(90, 78, {steps: 3});
+    await page.mouse.up();
+    await frame();
+    const moved = await page.evaluate(() => editor.export().structure.find(row => row.id === 'rect'));
+    assert.equal(moved.placement.x, 70);
+    assert.equal(await page.evaluate(() => editor.undo()), false);
+    await page.evaluate(() => editor.dispose());
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

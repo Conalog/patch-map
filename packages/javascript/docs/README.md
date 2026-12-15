@@ -147,9 +147,11 @@ removing rows or changing definitions. The replacement is validated before
 commit and retains the canvas and camera. Existing selection IDs are retained
 when they are still selectable. Images used by both revisions keep their loaded
 textures when their asset identity and source match, including during undo and redo.
-Pass `{ history: false }` to apply the map and
-clear SDK undo and redo when the host owns the command history. The same option
-is available on `editor.transaction()`.
+When the host owns undo and redo, pass `{ history: false }` to `createEditor`.
+This disables SDK history for pointer gestures, `editor.replace()` and
+`editor.transaction()` by default. The default is `true` when omitted.
+Each method can override the setting for one call. Committing a change with
+history disabled clears both SDK stacks and still emits the change event.
 
 The handle is available immediately after synchronous input validation.
 `editor.ready` resolves after the first successful frame. Startup failure or

@@ -123,7 +123,7 @@ export function createViewer(container, options) {
 }
 
 export function createEditor(container, mapData, options) {
-  return mountViewer(container, options, undefined, createEditorSession(mapData));
+  return mountViewer(container, options, undefined, createEditorSession(mapData, options?.history));
 }
 
 export function mountViewer(container, options = {}, diagnostics, editor) {
