@@ -42,9 +42,12 @@ export async function verifyRuntimeStyles(page) {
       const label = ctx.getImageData(110, 10, 40, 60).data;
       let ink = 0, accentInk = 0;
       for (let i = 0; i < label.length; i += 4) {
-        if (label[i] <= 245 || label[i + 3] <= 245) continue;
-        ink++;
-        if (label[i + 1] === 102 && label[i + 2] === 0) accentInk++;
+        if (label[i + 3] !== 255 || label[i] <= 250) continue;
+        // Ignore the FAFAFA canvas while counting antialiased white and orange glyphs.
+        const accent = label[i + 1] > label[i + 2] && label[i + 2] < 250;
+        const white = label[i] === label[i + 1] && label[i] === label[i + 2];
+        if (white || accent) ink++;
+        if (accent) accentInk++;
       }
       return {left: pixel(18, 40), right: pixel(42, 40), neighbor: pixel(68, 40), swatch:pixel(180,40),
         border:pixel(161,40), wire:pixel(50,96), movedWire:pixel(120,108), guide:pixel(50,114), ink, accentInk};
@@ -117,7 +120,8 @@ export async function verifyRuntimeStyles(page) {
   assert.deepEqual(result.replaced.border, [0, 0, 255]);
   assert.deepEqual(result.replaced.wire, [255, 102, 0]);
   assert.deepEqual(result.replaced.guide, [0, 0, 255]);
-  assert.ok(result.replaced.ink >= 3 * result.initial.ink && result.initial.ink > 0);
+  assert.ok(result.replaced.ink >= 3 * result.initial.ink && result.initial.ink > 0,
+    JSON.stringify({initialInk: result.initial.ink, resizedInk: result.replaced.ink}));
   assert.equal(result.sharedWhileHidden, 1);
   assert.equal(result.fallbackWhileHidden, true);
   assert.deepEqual(result.unbatched, [0, 0, 255]);

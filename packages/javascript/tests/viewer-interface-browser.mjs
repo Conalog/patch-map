@@ -121,7 +121,7 @@ export async function verifyViewerInterface(page) {
   });
   try {
     assert.deepEqual(mounted, {before: undefined, earlyError: 'DISPOSED',
-      keys: ['camera','dispose','highlight','interaction','objects','on','ready','selection','structure'],
+      keys: ['camera','dispose','highlight','interaction','objects','on','ready','selection','setZoomRules','structure'],
       selectionKeys: ['add','canSelect','clear','get','remove','set','toggle'], interactionKeys: ['cancelGesture','configure'],
       layoutSelectable: [true, false, false], treeSelectable: [true, false, false],
       initial: {center: [105, 65], zoom: 2, rotation: 0}, canvasName: 'Panel layout', accepted: 0,

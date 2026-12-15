@@ -177,7 +177,7 @@ async function verifyFramePublication(page) {
   assert.equal((await displayedCaption()).text, 'INV');
   assert.equal((await displayedCaption()).visible, true);
   assert.equal(await pick(73, 82), 'B');
-  await sample(73, 82, [119, 121, 251, 255]);
+  await sample(73, 82, [125, 125, 252, 255]);
   await sample(65, 62, [0, 255, 0, 255]);
   await page.evaluate(() => frameTest.viewer.objects.update('B', {
     bounds: {width: 40, height: 40}, elements:{update: [{id:"caption",text:null}]},

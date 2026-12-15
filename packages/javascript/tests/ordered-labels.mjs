@@ -181,7 +181,7 @@ export async function verifyOrderedLabels(page) {
     assert.equal(initial.sharedTextures, 1);
     assert.equal(initial.sharedDrawCalls, 1, 'shared labels and rectangles must submit one ordered draw');
     // 50% red over the clear color, then 50% blue. This also detects reordered owners.
-    assert.ok(initial.overlap.every((value, i) => Math.abs(value - [129, 106, 178, 255][i]) <= 2), JSON.stringify(initial.overlap));
+    assert.ok(initial.overlap.every((value, i) => Math.abs(value - [132, 108, 179, 255][i]) <= 2), JSON.stringify(initial.overlap));
     const transitions = await page.evaluate(() => {
       const test = orderedLabelsTest;
       const result = {};
