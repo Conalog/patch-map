@@ -1858,10 +1858,13 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
 
   const listeners = {
     wheel(event) {
-      if (!pointer.wheelEnabled() || (viewport.wheelActivationModifier === 'control' && !event.ctrlKey && !event.metaKey)) return;
+      if (!pointer.wheelEnabled()) return;
+      const {activationModifier, sensitivity, lineHeight} = viewport.wheelSettings;
+      if (activationModifier === 'control' && !event.ctrlKey && !event.metaKey) return;
       const p = point(event, pendingView);
       if (!p || !Number.isFinite(event.deltaY)) return;
-      const factor = Math.exp(Math.max(-700, Math.min(700, -event.deltaY * .001)));
+      const delta = event.deltaY * (event.deltaMode ? lineHeight : 1);
+      const factor = Math.exp(Math.max(-700, Math.min(700, -delta * sensitivity)));
       if (viewport.wheelZoomBy(factor, [p.x, p.y])) event.preventDefault();
     },
   };

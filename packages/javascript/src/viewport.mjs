@@ -1,6 +1,7 @@
 import {screenToWorld} from './camera-geometry.mjs';
 
 const fields = ['x', 'y', 'zoom', 'width', 'height', 'angle', 'cos', 'sin'];
+const defaultWheelSettings = Object.freeze({activationModifier: 'none', sensitivity: .001, lineHeight: 1});
 
 function finite(value, name) {
   if (!Number.isFinite(value)) throw new RangeError(`INVALID_${name}`);
@@ -148,15 +149,22 @@ export function createViewport(options = {}, {bounds, request, alive, geometryPe
   if (minZoom > maxZoom) throw new RangeError('INVALID_ZOOM_LIMITS');
   let animationEnabled = config.animate === undefined ? true : config.animate;
   if (typeof animationEnabled !== 'boolean') throw new TypeError('INVALID_CAMERA_ANIMATION');
-  function wheelModifier(wheel, fallback = 'none') {
-    if (wheel === undefined) return fallback;
-    if (!wheel || typeof wheel !== 'object' || Array.isArray(wheel) ||
-        (wheel.activationModifier !== undefined && !['none', 'control'].includes(wheel.activationModifier))) {
+  function readWheelSettings(wheel, previous = defaultWheelSettings) {
+    if (wheel === undefined) return previous;
+    if (!wheel || typeof wheel !== 'object' || Array.isArray(wheel)) throw new TypeError('INVALID_WHEEL_OPTIONS');
+    const {
+      activationModifier = previous.activationModifier,
+      sensitivity = previous.sensitivity,
+      lineHeight = previous.lineHeight,
+    } = wheel;
+    if (!['none', 'control'].includes(activationModifier) ||
+        !Number.isFinite(sensitivity) || sensitivity <= 0 ||
+        !Number.isFinite(lineHeight) || lineHeight <= 0) {
       throw new TypeError('INVALID_WHEEL_OPTIONS');
     }
-    return wheel.activationModifier ?? fallback;
+    return Object.freeze({activationModifier, sensitivity, lineHeight});
   }
-  let activationModifier = wheelModifier(config.wheel);
+  let wheelSettings = readWheelSettings(config.wheel);
   const initialCamera = options.initialCamera;
   if (initialCamera !== undefined && (!Number.isFinite(initialCamera?.pan?.x) ||
       !Number.isFinite(initialCamera?.pan?.y) || !Number.isFinite(initialCamera?.zoom) || initialCamera.zoom <= 0)) {
@@ -484,7 +492,7 @@ export function createViewport(options = {}, {bounds, request, alive, geometryPe
       check();
       if (!input || typeof input !== 'object' || Array.isArray(input)) throw new TypeError('INVALID_CAMERA_OPTIONS');
       const enabled = animationChoice(input);
-      const modifier = wheelModifier(input.wheel, activationModifier);
+      const nextWheel = readWheelSettings(input.wheel, wheelSettings);
       let limits;
       if (input.zoomLimits !== undefined) {
         limits = pair(input.zoomLimits, 'ZOOM_LIMITS');
@@ -504,7 +512,7 @@ export function createViewport(options = {}, {bounds, request, alive, geometryPe
       }
       if (limits) { [minZoom, maxZoom] = limits; configuredLimits = true; }
       animationEnabled = enabled;
-      activationModifier = modifier;
+      wheelSettings = nextWheel;
     },
   });
   function targetOptions(targets, input) {
@@ -545,7 +553,7 @@ export function createViewport(options = {}, {bounds, request, alive, geometryPe
       includeZoom(pending.zoom);
     },
     zoomRange: () => [minZoom, maxZoom],
-    get wheelActivationModifier() { check(); return activationModifier; },
+    get wheelSettings() { check(); return wheelSettings; },
     dragPanBy: delta => panBy(delta, undefined, true),
     wheelZoomBy: (factor, anchor) => zoomBy(factor, anchor, undefined, true),
     resize(width, height) {

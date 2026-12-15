@@ -76,7 +76,13 @@ interface AnimationOptions {
 
 export interface CameraOptions extends AnimationOptions {
   zoomLimits?: readonly [min: number, max: number];
-  wheel?: {activationModifier?: 'none' | 'control'};
+  wheel?: {
+    activationModifier?: 'none' | 'control';
+    /** Positive logarithmic zoom change per pixel of vertical wheel input. Defaults to 0.001. */
+    sensitivity?: number;
+    /** Positive pixel multiplier for non-pixel wheel deltas. Defaults to 1. */
+    lineHeight?: number;
+  };
 }
 
 export interface CameraPose {
