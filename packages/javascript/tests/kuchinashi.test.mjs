@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import test from 'node:test';
-import {createStructure} from '../src/structure.mjs';
+import {createReader} from '@conalog/patch-map/headless';
 import {convertKuchinashiV1} from '../tools/kuchinashi-v1.mjs';
 
 const px = value => ({unit: 'px', value});
@@ -34,7 +34,7 @@ function records() {
 
 test('conversion preserves identity, source and element order, sizes, and link endpoints', () => {
   const {document, initial} = convertKuchinashiV1(records(), resources);
-  const parsed = createStructure(document);
+  const {structure: parsed} = createReader(document);
   assert.equal(parsed.get('cells.0.0'), undefined);
   assert.equal(parsed.get('cells.0.1').placement.x, 59);
   assert.equal(parsed.get('cells.0.2').placement.x, 103);

@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {createStructure} from '@conalog/patch-map/headless';
+import {createReader} from '@conalog/patch-map/headless';
 import {createDocumentCore} from '../src/core.mjs';
 
 const fixture = () => JSON.parse(readFileSync(new URL('./fixtures/small.json', import.meta.url), 'utf8'));
 
 test('structure alone preserves cell positions, connection links and inverse lookup', () => {
   const document = fixture();
-  const map = createStructure(document);
+  const {structure: map} = createReader(document);
   const view = createDocumentCore(document);
   assert.equal(map.get('G1.0.1'), undefined);
   assert.deepEqual(map.get('G1.0.2'), view.objects.get('G1.0.2').structure);
@@ -34,13 +34,13 @@ test('structure rejects invalid occupancy, duplicate generated ID and missing en
   ]) {
     const input = fixture();
     change(input.structure);
-    assert.throws(() => createStructure(input), expected);
+    assert.throws(() => createReader(input).structure, expected);
   }
 });
 
 test('live structural queries use current placements and return detached records', () => {
   const document = fixture();
-  const standalone = createStructure(document);
+  const {structure: standalone} = createReader(document);
   const core = createDocumentCore(document);
   const live = core.structure;
   assert.ok(Object.isFrozen(live));
@@ -66,8 +66,8 @@ test('live structural queries use current placements and return detached records
 test('root and headless package entries expose their v1 factories', async () => {
   const root = await import('@conalog/patch-map');
   const headless = await import('@conalog/patch-map/headless');
-  assert.deepEqual(Object.keys(root), ['captureEditorFragment', 'createEditor', 'createLayoutReader', 'createViewer', 'remapEditorFragment']);
-  assert.deepEqual(Object.keys(headless), ['createStructure']);
+  assert.deepEqual(Object.keys(root), ['captureEditorFragment', 'createEditor', 'createViewer', 'remapEditorFragment']);
+  assert.deepEqual(Object.keys(headless), ['createReader']);
   await assert.rejects(import('@conalog/patch-map/core'), {code: 'ERR_PACKAGE_PATH_NOT_EXPORTED'});
   const host = {appendChild: () => assert.fail('a rejected document mounted a canvas')};
   const invalidStorage = {structure: {objects: []}, appearance: {scene: []}};
@@ -76,12 +76,12 @@ test('root and headless package entries expose their v1 factories', async () => 
     assert.throws(() => root.createViewer(host, {...options, pixelRatio: 1}), /STRUCTURE_ARRAY_REQUIRED/);
   }
   for (const invalid of [undefined, null, document.structure]) {
-    assert.throws(() => createStructure(invalid), /STRUCTURE_OBJECT_REQUIRED/);
+    assert.throws(() => createReader(invalid).structure, /STRUCTURE_OBJECT_REQUIRED/);
   }
   for (const invalid of [{}, {structure: {objects: []}}]) {
-    assert.throws(() => createStructure(invalid), /STRUCTURE_ARRAY_REQUIRED/);
+    assert.throws(() => createReader(invalid).structure, /STRUCTURE_ARRAY_REQUIRED/);
   }
-  assert.equal(createStructure({structure: []}).get('missing'), undefined);
+  assert.equal(createReader({structure: []}).structure.get('missing'), undefined);
 });
 
 test('headless reads structure without DOM, Three.js, a view runtime or appearance', () => {
@@ -96,11 +96,11 @@ test('headless reads structure without DOM, Three.js, a view runtime or appearan
       return result;
     }});
     assert.equal(typeof document, 'undefined');
-    const {createStructure} = await import('@conalog/patch-map/headless');
+    const {createReader} = await import('@conalog/patch-map/headless');
     const stored = {structure: [{kind: 'object', id: 'P',
       placement: {x: 3, y: 4}, bounds: {width: 10, height: 20}}]};
-    assert.equal(createStructure(stored).get('P').placement.x, 3);
-    const structure = createStructure({...stored, get appearance() { assert.fail('appearance was read'); }});
+    assert.equal(createReader(stored).structure.get('P').placement.x, 3);
+    const structure = createReader({...stored, get appearance() { assert.fail('appearance was read'); }}).structure;
     assert.deepEqual(Object.keys(structure).sort(),
       ['cellsOf', 'childrenOf', 'connectionsOf', 'get', 'parentOf', 'serialMembersOf']);
     assert.deepEqual(structure.get('P').bounds, {width: 10, height: 20});

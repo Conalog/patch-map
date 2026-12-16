@@ -163,6 +163,8 @@ async function run() {
       {objectId:'guide',style:{color:{token:'primary.base'}}},
     ]);
     const accepted = viewer.objects.get('panel');
+    if (JSON.stringify(viewer.appearance.get('panel')) !== JSON.stringify(accepted?.appearance))
+      throw Error('Viewer appearance does not reflect the current object');
     if ('snapshot' in viewer || accepted?.structure.kind !== 'object' || accepted.structure.placement?.x !== 200) {
       throw new Error('Unexpected Viewer API or missing accepted geometry before the first frame');
     }

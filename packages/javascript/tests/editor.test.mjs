@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {createEditorSession, projectGridVacancies} from '../src/editor.mjs';
-import {createStructure} from '@conalog/patch-map/headless';
+import {createReader} from '@conalog/patch-map/headless';
 import {createDocumentCore} from '../src/core.mjs';
 
 function inputDocument() {
@@ -26,11 +26,11 @@ test('temporary sparse grid slots do not replace occupied IDs or modify authored
     appearance: {layoutView: {scene: [{ref: 'grid', children: [{ref: 'grid.0.0', elements: tile}]}]}},
   };
   const preview = projectGridVacancies(document, 'grid');
-  assert.deepEqual(createStructure(preview).cellsOf('grid'), ['grid.0.0', 'grid.0.1']);
+  assert.deepEqual(createReader(preview).structure.cellsOf('grid'), ['grid.0.0', 'grid.0.1']);
   assert.deepEqual(preview.appearance.layoutView.scene[0].children[1], {
     ref: 'grid.0.1', elements: tile, visible: false,
   });
-  assert.deepEqual(createStructure(document).cellsOf('grid'), ['grid.0.0']);
+  assert.deepEqual(createReader(document).structure.cellsOf('grid'), ['grid.0.0']);
   assert.equal(document.appearance.layoutView.scene[0].children.length, 1);
 });
 
@@ -54,7 +54,7 @@ test('commits the first draft string link and appearance atomically and keeps in
   assert.deepEqual(first.structure[index], {...originalString,
     links: [{source: 'roof.0.0', target: 'roof.0.0'}]});
   assert.deepEqual(first.appearance.layoutView.scene.at(-1), {ref: 'string', kind: 'line', ...draftStyle});
-  assert.equal(createStructure(first).parentOf('string'), 'mppt');
+  assert.equal(createReader(first).structure.parentOf('string'), 'mppt');
   assert.deepEqual(first.appearance.treeView, input.appearance.treeView);
   assert.deepEqual(projections, [true]);
   assert.equal(editor.undo(), true);
@@ -64,7 +64,7 @@ test('commits the first draft string link and appearance atomically and keeps in
 
   assert.equal(editor.transaction([{...edit('roof.0.0', 'roof.0.2'), draftStyle: {color: '#ffff00'}}]), true);
   const connected = editor.export();
-  assert.equal(createStructure(connected).serialMembersOf('string').length, 2);
+  assert.equal(createReader(connected).structure.serialMembersOf('string').length, 2);
   assert.deepEqual(connected.appearance, first.appearance);
   assert.equal(projections.at(-1), false);
   assert.equal(editor.transaction([edit()]), true);
@@ -98,7 +98,7 @@ test('moves equipment and edits a string with independent undo and redo steps', 
   assert.equal(editor.transaction([members('roof.1.2', 'roof.0.2')]), true);
 
   const document = JSON.parse(JSON.stringify(editor.export()));
-  const structure = createStructure(document);
+  const {structure} = createReader(document);
   assert.deepEqual(structure.get('inv').placement, {x: 245, y: 90, angle: 0});
   assert.deepEqual(structure.serialMembersOf('string'), ['roof.1.2', 'roof.0.2']);
   assert.equal(structure.parentOf('string'), 'mppt');
@@ -106,8 +106,8 @@ test('moves equipment and edits a string with independent undo and redo steps', 
   assert.deepEqual(document.metadata, input.metadata);
 
   assert.equal(editor.undo(), true);
-  assert.deepEqual(createStructure(editor.export()).get('string'), createStructure(input).get('string'));
-  assert.equal(createStructure(editor.export()).get('inv').placement.x, 245);
+  assert.deepEqual(createReader(editor.export()).structure.get('string'), createReader(input).structure.get('string'));
+  assert.equal(createReader(editor.export()).structure.get('inv').placement.x, 245);
   assert.equal(editor.undo(), true);
   assert.deepEqual(editor.export(), input);
   assert.equal(editor.undo(), false);
@@ -133,7 +133,7 @@ test('projects object and panel group transforms together and restores absent bo
         cellBounds: {height: 60}, gap: {x: 10}},
     ]), true);
     const after = editor.export();
-    const authored = createStructure(after);
+    const {structure: authored} = createReader(after);
     assert.deepEqual(core.structure.get('inv'), authored.get('inv'));
     assert.deepEqual(core.structure.get('free'), authored.get('free'));
     assert.deepEqual(core.structure.get('roof'), authored.get('roof'));
@@ -144,7 +144,7 @@ test('projects object and panel group transforms together and restores absent bo
     editor.undo();
     assert.deepEqual(editor.export(), before);
     assert.equal(core.structure.get('free').bounds, undefined);
-    assert.deepEqual(core.structure.get(cellIds[0]), createStructure(before).get(cellIds[0]));
+    assert.deepEqual(core.structure.get(cellIds[0]), createReader(before).structure.get(cellIds[0]));
     editor.redo();
     assert.deepEqual(editor.export(), after);
   } finally {
@@ -188,11 +188,11 @@ test('reuses the live projection for geometry-only object replacements and their
     row.placement = {x: 222, y: 91, angle: 38};
     row.bounds.width = 44;
     assert.equal(editor.transaction([{type:'set', at:'row', key:'inv', value:row}]), true);
-    assert.deepEqual(core.structure.get('inv'), createStructure(next).get('inv'));
+    assert.deepEqual(core.structure.get('inv'), createReader(next).structure.get('inv'));
     assert.equal(editor.undo(), true);
-    assert.deepEqual(core.structure.get('inv'), createStructure(initial).get('inv'));
+    assert.deepEqual(core.structure.get('inv'), createReader(initial).structure.get('inv'));
     assert.equal(editor.redo(), true);
-    assert.deepEqual(core.structure.get('inv'), createStructure(next).get('inv'));
+    assert.deepEqual(core.structure.get('inv'), createReader(next).structure.get('inv'));
     assert.deepEqual(replacements, [false, false, false]);
 
     assert.equal(editor.objects.update('inv', {label:'Renamed equipment'}), true);
@@ -210,8 +210,8 @@ test('removes short strings, preserving panels and unrelated data in both views'
     const editor = createEditorSession(input);
     assert.equal(editor.transaction([members(...remaining)]), true);
     const exported = JSON.parse(JSON.stringify(editor.export()));
-    const before = createStructure(input);
-    const structure = createStructure(exported);
+    const {structure: before} = createReader(input);
+    const {structure} = createReader(exported);
 
     assert.equal(structure.get('string'), undefined);
     assert.equal(structure.parentOf('string'), undefined);
@@ -470,7 +470,7 @@ test('grid edits preserve independent IDs and reject dangling connection endpoin
   const changes = [slot([0,2],false), members('roof.0.0','roof.1.2')];
   assert.equal(editor.transaction(changes), true);
   assert.equal(editor.objects.get('roof.0.2'), undefined);
-  assert.deepEqual(editor.objects.get('roof.1.2').structure, createStructure(input).get('roof.1.2'));
+  assert.deepEqual(editor.objects.get('roof.1.2').structure, createReader(input).structure.get('roof.1.2'));
   editor.undo();
   assert.deepEqual(editor.export(), input);
 });

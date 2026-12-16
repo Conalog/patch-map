@@ -9,7 +9,7 @@ import type {
   PatchMapData,
 } from './document.mjs';
 import type {Bounds, Placement, Point, Structure, StoredStructure, CellCoordinate} from './headless.mjs';
-import type {ObjectAppearance, Viewer, ViewerInteraction, ViewerObject, ViewerOptions} from './index.mjs';
+import type {Viewer, ViewerInteraction, ViewerObject, ViewerOptions} from './index.mjs';
 
 export type EditorOperation =
   | {type: 'move'; id: string; x: number; y: number}
@@ -128,14 +128,7 @@ export interface ExportOptions {
   compactAppearance?: boolean;
 }
 
-export type EditorAppearance =
-  | (Extract<ObjectAppearance, {kind: 'elements'}> & {
-      interactive: boolean;
-      /** Cell visibility before the group visibility mask. Only present for cells. */
-      active?: boolean;
-    })
-  | {kind: 'grid'; visible: boolean; interactive: boolean}
-  | Exclude<ObjectAppearance, {kind: 'elements'}>;
+export type EditorAppearance = import('./headless.mjs').ReaderAppearance;
 
 export interface Editor extends Pick<
   Viewer,

@@ -1,6 +1,6 @@
 import {snapshotDocument} from './snapshot.mjs';
 import {cloneSnapshotJSON} from './snapshot-json.mjs';
-import {compileStoredAppearance} from './stored-appearance.mjs';
+import {readLayoutIndex} from './layout-bindings.mjs';
 import {admitStoredStructure, finite, storedObjectBounds} from './structure.mjs';
 import {createViewerListenerBoundary, createViewerSignal} from './viewer-signal.mjs';
 import {createEditorRecords} from './editor-records.mjs';
@@ -230,9 +230,7 @@ export function createEditorSession(document, defaultHistory = true) {
   }
   function committedLayout() {
     if (!layoutIndex) {
-      const index = new Map();
-      compileStoredAppearance(current.appearance, admitStoredStructure(current.structure), 'layoutView', undefined, index);
-      layoutIndex = index;
+      layoutIndex = readLayoutIndex(current.appearance, admitStoredStructure(current.structure));
     }
     return layoutIndex;
   }

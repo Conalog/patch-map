@@ -205,6 +205,12 @@ function runtimeCore(admitted, projection, view, measureText) {
     if (aliases?.has(id)) return undefined;
     const structure = queries.get(id);
     if (!structure) return undefined;
+    return {structure, appearance: getAppearance(id)};
+  }
+
+  function getAppearance(id) {
+    alive();
+    if (aliases?.has(id)) return undefined;
     const binding = bindings.get(id);
     const line = lines.get(id)?.style;
     let appearance;
@@ -217,7 +223,7 @@ function runtimeCore(admitted, projection, view, measureText) {
       }
       appearance = {kind: line.kind === 'polyline' ? 'polyline' : 'line', visible: line.visible !== false, style};
     }
-    return {structure, appearance};
+    return appearance;
   }
 
   function prepareGeometry(current, patch, fields) {
@@ -820,6 +826,7 @@ function runtimeCore(admitted, projection, view, measureText) {
     applyEditorBindings,
     previewEditorGeometry,
     resolveColorToken(reference, path) { alive(); return resolveColorToken(colors, reference, path); },
+    appearance: Object.freeze({get: getAppearance}),
     objects: Object.freeze({
       get: getObject,
       update(id, patch) { updateObjects([id], patch, true); },

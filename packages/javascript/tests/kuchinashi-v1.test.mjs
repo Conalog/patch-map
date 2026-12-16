@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import test from 'node:test';
-import {createStructure} from '@conalog/patch-map/headless';
+import {createReader} from '@conalog/patch-map/headless';
 import {convertBlueprint} from '../src/convert.mjs';
 import {createDocumentCore} from '../src/core.mjs';
 import {convertKuchinashiV1} from '../tools/kuchinashi-v1.mjs';
@@ -257,7 +257,7 @@ test('both converters normalize Pixi reference endpoints before matching or clas
   const original = structuredClone(source);
   for (const convert of [convertBlueprint, source => convertKuchinashiV1(source).document]) {
     const result = convert(source);
-    const graph = createStructure(result);
+    const {structure: graph} = createReader(result);
     assert.deepEqual(graph.get('S').links, [
       {source:'G.0.0',target:'G.0.2'},
       {source:'G.0.2',target:'I'},
@@ -281,7 +281,7 @@ test('both converters preserve general self loops and classify singleton strings
       style:{color:'#fff',cap:'round',join:'round'}});
   }
   for (const convert of [convertBlueprint, source => convertKuchinashiV1(source).document]) {
-    const graph = createStructure(convert(source));
+    const {structure: graph} = createReader(convert(source));
     assert.equal(graph.get('single'),undefined);
     assert.deepEqual(graph.get('grid-loop').links,[gridLoop]);
     assert.deepEqual(graph.get('item-loop').links,[itemLoop]);
@@ -293,7 +293,7 @@ test('both converters preserve general self loops and classify singleton strings
   const subset = convertKuchinashiV1(source,{}, {only});
   const fromGeneric = convertBlueprint(source.filter(row => only.includes(row.id)));
   for (const document of [subset.document,fromGeneric]) {
-    const graph = createStructure(document);
+    const {structure: graph} = createReader(document);
     assert.equal(graph.get('single'),undefined);
     assert.deepEqual(graph.get('mixed').links,[gridLoop]);
     assert.ok(graph.get('G.0.0'));
@@ -377,7 +377,7 @@ test('explicit import preserves separate link runs and validates both views befo
   source[0].cells=[[1,1,1,1]];
   source[2].links=[{source:'G.0.0',target:'G.0.1'},{source:'G.0.2',target:'G.0.3'}];
   const {document}=convertKuchinashiV1(source);
-  const structure=createStructure(document);
+  const structure=createReader(document).structure;
   assert.deepEqual(structure.get('S').links,source[2].links);
   assert.equal(structure.serialMembersOf('S'),null);
   assert.equal(structure.parentOf('S'),'I');
@@ -434,7 +434,7 @@ if (process.env.PATCHMAP_KUCHINASHI_SOURCE) {
     assert.deepEqual([inventory.grids,inventory.panels,inventory.connections,inventory.links,inventory.parents],[40,9336,389,8947,26]);
     const connections=document.structure.filter(row=>row.kind==='connection');
     assert.deepEqual(connections.map(({id,links})=>({id,links})),source.filter(row=>row.type==='relations').map(({id,links})=>({id,links})));
-    const graph=createStructure(document);
+    const graph=createReader(document).structure;
     for (const {id,links} of connections) {
       assert.equal(links.length,23);
       assert.deepEqual(graph.serialMembersOf(id),[links[0].source,...links.map(link=>link.target)]);
@@ -482,15 +482,15 @@ test('fixture writer flattens connection metadata and omits empty attributes', (
   const color={dark:'#112233',light:'#aabbcc'};
   source[2].attrs = {x:5,metadata:{display:'string',label:'Circuit',parent:'I',color,x:10,alpha:.5,note:'retained'}};
   const {document} = convertKuchinashiV1(source);
-  const graph = createStructure(document);
+  const {structure: graph} = createReader(document);
   assert.equal(graph.get('S').label,'Circuit');
   assert.deepEqual(graph.get('S').attributes,{display:'string',note:'retained'});
   assert.equal(graph.parentOf('S'),'I');
   assert.equal(document.appearance.layoutView.scene.find(row=>row.ref==='S').color,source[2].style.color);
   source[2].attrs.parent = 'G.0.0';
-  assert.equal(createStructure(convertKuchinashiV1(source).document).parentOf('S'),'G.0.0');
+  assert.equal(createReader(convertKuchinashiV1(source).document).structure.parentOf('S'),'G.0.0');
   source[2].attrs = {metadata:{parent:'I',color}};
-  assert.deepEqual(createStructure(convertKuchinashiV1(source).document).get('S').attributes,{parent:'I',color});
+  assert.deepEqual(createReader(convertKuchinashiV1(source).document).structure.get('S').attributes,{parent:'I',color});
   source[2].attrs = {metadata:{label:'Circuit',alpha:.5}};
-  assert.equal(createStructure(convertKuchinashiV1(source).document).get('S').attributes,undefined);
+  assert.equal(createReader(convertKuchinashiV1(source).document).structure.get('S').attributes,undefined);
 });

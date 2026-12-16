@@ -1,11 +1,11 @@
-import type {Coordinate, Point, Structure, StructureQueries} from './headless.mjs';
-import type {ColorPalette, ElementDefinition, LineStyle, ObjectPatch, ObjectUpdate, StoredColor, PatchMapData} from './document.mjs';
+import type {Coordinate, ObjectAppearance, Point, Structure, StructureQueries} from './headless.mjs';
+import type {ColorPalette, ObjectPatch, ObjectUpdate, StoredColor, PatchMapData} from './document.mjs';
 
 export type * from './document.mjs';
 export {createEditor} from './editor.mjs';
 export type {AuthoredPatch, Edit, EditorObjects, EditorRecords, HistoryHandle, ObjectEdit, StateId, Editor, EditorAppearance, EditorChange, EditorOperation, EditorOptions, ExportOptions} from './editor.mjs';
 export type {
-  Bounds, CellCoordinate, Coordinate, Placement, Point, StoredPolyline, StoredStructure,
+  Bounds, CellCoordinate, Coordinate, ObjectAppearance, Placement, Point, StoredPolyline, StoredStructure,
   Structure, StructureDocument, StructureQueries,
 } from './headless.mjs';
 
@@ -41,6 +41,7 @@ export function createViewer(host: HTMLElement, options: ViewerOptions): Viewer;
 
 export interface Viewer {
   readonly objects: ViewerObjects;
+  readonly appearance: {get(id: string): ObjectAppearance | undefined};
   readonly structure: StructureQueries;
   readonly camera: ViewerCamera;
   readonly selection: ViewerSelection;
@@ -52,11 +53,6 @@ export interface Viewer {
   on<E extends keyof ViewerEvents>(type: E, listener: (event: ViewerEvents[E]) => void): () => void;
   dispose(): void;
 }
-
-export type ObjectAppearance =
-  | {kind: 'elements'; visible: boolean; elements: ElementDefinition<string>[]}
-  | {kind: 'line'; visible: boolean; style: LineStyle<string>}
-  | {kind: 'polyline'; visible: boolean; style: LineStyle<string>};
 
 export interface ViewerObject {
   structure: Structure;
@@ -251,4 +247,3 @@ export interface ViewerEvents {
   listenererror: Readonly<{event: Exclude<keyof ViewerEvents, 'listenererror'>; error: unknown}>;
 }
 export * from './fragment.mjs';
-export function createLayoutReader(data: PatchMapData): Pick<import('./editor.mjs').Editor, 'structure' | 'appearance'>;

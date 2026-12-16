@@ -2168,7 +2168,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       }),
     });
   }
-  const viewer = {...handle, objects: core.objects};
+  const viewer = {...handle, objects: core.objects, appearance: core.appearance};
   if (!diagnostics) return Object.freeze(viewer);
 
   const publicStats = {};

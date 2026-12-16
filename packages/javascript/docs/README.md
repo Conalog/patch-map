@@ -2,8 +2,8 @@
 
 `@conalog/patch-map` renders [v1 documents](storage-v1.md) with Three.js on WebGL2
 or WebGPU. Install prereleases with `npm install @conalog/patch-map@next`.
-Use `createViewer` to open a view or `createStructure` from
-`@conalog/patch-map/headless` for read-only structural queries in Node or the browser.
+Use `createViewer` to open a view or `createReader` from
+`@conalog/patch-map/headless` for read-only structure and layout queries in Node or the browser.
 
 Run `npm run pack:local` in `packages/javascript` to build the ESM entry points
 with TypeScript declarations and create an npm tarball in
@@ -110,9 +110,11 @@ const payload = JSON.stringify(editedMap);
 
 ### Read committed layout appearance
 
-Use `createLayoutReader(data)` for detached layout inspection without a
-canvas. It returns snapshot queries `structure` and `appearance.get(id)`.
-For an open editor use its live queries directly.
+Use `createReader(data)` from `@conalog/patch-map/headless` for detached layout
+inspection. The reader, viewer and editor all expose `structure.get(id)`,
+`appearance.get(id)` and `objects.get(id)` (both together). Use the open
+editor for committed layout values or the viewer for the current view,
+including runtime object updates.
 
 Use `captureEditorFragment(editor.records, ids)` to capture selected records
 and their structural and presentation dependencies. Optionally pass an ordered
@@ -655,12 +657,17 @@ viewer.objects.update('inverter-1', {elements: {update: [{id: 'body', alpha: 0.5
 
 ## Headless structure queries
 
-`createStructure(doc)` validates the v1 structure once and returns a read-only query object. Pass a full document or just its `structure`. It reads no appearance and loads no renderer.
+`createReader(doc)` validates the v1 structure once. Pass a full document or just `{structure}`.
+Structure queries never read appearance. The first appearance lookup (including
+`objects.get` for an existing ID) resolves and caches the layout without compiling
+a view or loading a renderer. Keep the input immutable and create a new reader
+for each revision. A missing ID returns `undefined`. A structure without a layout
+binding still returns an object with `appearance: undefined`.
 
 ```js
-import {createStructure} from '@conalog/patch-map/headless';
+import {createReader} from '@conalog/patch-map/headless';
 
-const structure = createStructure({structure: rows});
+const {structure} = createReader({structure: rows});
 const panel = structure.get(panelId);
 const orderedPanelIds = structure.serialMembersOf(stringId);
 ```
@@ -682,7 +689,7 @@ const links = viewer.structure.get(circuits[0]).links;
 
 - `objects.get(id)` reads detached copies of the latest accepted structure, effective appearance and element values. Optional element defaults can remain omitted in these records; for example, read visibility as `element.visible ?? true`. A hidden binding has `visible: false`. A structure with no representation in this view has `appearance: undefined`. Connections use `{kind: 'line', visible, style}` and polylines use `{kind: 'polyline', visible, style}` in layout appearance. Polyline points are available in `structure.points` and through `structure.get(id)`.
 - Standalone rectangles, images, text and polylines have structural IDs. An unknown ID or an empty grid cell returns `undefined` for the whole lookup. A repeated tree node identifies the original logical object.
-- `structure.get(id)` reads just the kind-tagged structure. Enumerate occupied cell IDs with `cellsOf(gridId)`, explicit hierarchy edges with `parentOf(id)` and `childrenOf(id)`, and incident connection IDs with `connectionsOf(id)`. `serialMembersOf(id)` returns endpoint order when all links form one directed path, `null` for other connections and `undefined` for any other ID. Empty list queries return `[]`. Headless `createStructure(doc)` supports the same six methods.
+- `structure.get(id)` reads just the kind-tagged structure. Enumerate occupied cell IDs with `cellsOf(gridId)`, explicit hierarchy edges with `parentOf(id)` and `childrenOf(id)`, and incident connection IDs with `connectionsOf(id)`. `serialMembersOf(id)` returns endpoint order when all links form one directed path, `null` for other connections and `undefined` for any other ID. Empty list queries return `[]`. Headless `createReader(doc).structure` supports the same six methods.
 
 ## Camera and viewport
 

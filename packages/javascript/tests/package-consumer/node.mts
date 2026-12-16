@@ -1,6 +1,6 @@
 import {convertBlueprint} from '@conalog/patch-map/convert';
 import type {BlueprintInput, ConvertedDocument} from '@conalog/patch-map/convert';
-import {createStructure} from '@conalog/patch-map/headless';
+import {createReader} from '@conalog/patch-map/headless';
 import type {StructureDocument} from '@conalog/patch-map/headless';
 
 const blueprint = {data: {children: [
@@ -18,7 +18,9 @@ const blueprint = {data: {children: [
 const incoming: unknown = JSON.parse(JSON.stringify(blueprint));
 const converted: ConvertedDocument = convertBlueprint(incoming);
 const document: StructureDocument = converted;
-const structure = createStructure(document);
+const {structure, appearance, objects} = createReader(document);
+if (appearance.get('roof')?.kind !== 'grid' || objects.get('roof.0.2')?.appearance?.kind !== 'elements')
+  throw Error('Installed layout queries missing');
 const cell = structure.get('roof.0.2');
 const wire = structure.get('wire');
 const guide = structure.get('guide');
@@ -64,7 +66,7 @@ const namedKinds: StructureDocument = {structure:[
   {id:'connection',kind:'connection',label:'Circuit',links:[{source:'object',target:'grid.0.0'}]},
   {id:'hierarchy',kind:'hierarchy',label:'Membership',source:'object',target:'connection'},
 ]};
-if(createStructure(namedKinds).get('hierarchy')?.label!=='Membership')throw Error('Installed structural label missing');
+if(createReader(namedKinds).structure.get('hierarchy')?.label!=='Membership')throw Error('Installed structural label missing');
 
 const imageTemplate: ConvertedDocument = {
   structure:[{id:'device',kind:'object',placement:{x:0,y:0},bounds:{width:40,height:40}}],
@@ -72,4 +74,4 @@ const imageTemplate: ConvertedDocument = {
     {ref:'device',definition:'equipment',overrides:{elements:[{id:'icon',asset:'/images/device.svg'}]}},
   ]}},
 };
-if(createStructure(imageTemplate).get('device')?.kind!=='object')throw Error('Shared image template type missing');
+if(createReader(imageTemplate).structure.get('device')?.kind!=='object')throw Error('Shared image template type missing');

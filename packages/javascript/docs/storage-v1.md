@@ -11,7 +11,7 @@
 
 도면에 독립적으로 배치하는 항목은 자체 구조 ID를 갖는다. 구역명 텍스트, 배경 이미지, 독립 사각형은 구조의 `object`에 위치와 크기를 두고 해당 표현을 연결한다. 경계선은 구조의 `polyline`에 `points`를 둔다. 패널의 몸체, 출력값 텍스트, 상태 아이콘처럼 객체에 속한 표현은 그 객체의 `elements`에 두고, 요소 위치와 크기를 객체 기준의 `frame`으로 지정한다.
 
-배치도의 `scene[].ref`는 구조 ID 또는 격자의 생성 셀 ID를 가리킨다. 배치도와 결선 트리는 같은 구조를 사용하며, 각각의 표현은 뷰별로 정한다. `createStructure(document)`는 [구조 조회 API](README.md#headless-structure-queries)로 구조만 읽는다.
+배치도의 `scene[].ref`는 구조 ID 또는 격자의 생성 셀 ID를 가리킨다. 배치도와 결선 트리는 같은 구조를 사용하며, 각각의 표현은 뷰별로 정한다. `createReader(document).structure`는 [구조 조회 API](README.md#headless-structure-queries)로 구조만 읽는다.
 
 ```json
 {

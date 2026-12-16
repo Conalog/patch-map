@@ -727,6 +727,8 @@ try {
           {objectId: specimen.panel, visible: false},
         ]));
         const hidden=pixel(), camera=v.diagnostics.snapshot().camera;
+        if (JSON.stringify(v.appearance.get(specimen.connection)) !== JSON.stringify(v.objects.get(specimen.connection).appearance))
+          throw Error('Viewer appearance mismatch');
         return {picks,hidden,camera,connectionValue:v.objects.get(specimen.connection).appearance.elements?.find(e=>e.kind==='text')?.text};
       },specimen);
       assert.deepEqual(published.picks,[specimen.panel]);

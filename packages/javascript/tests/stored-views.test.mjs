@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createDocumentCore} from '../src/core.mjs';
-import {createStructure} from '../src/structure.mjs';
+import {createReader} from '@conalog/patch-map/headless';
 import {preserveUndefinedOverrides} from '../src/snapshot-overrides.mjs';
 
 test('grid lock masks all placed cells and preserves their individual hit behavior on export and unlock', () => {
@@ -640,7 +640,7 @@ test('polyline geometry is structural and its scene reference supplies the line 
   const entry = {ref:'guide', definition:'wire', overrides:{width:4}};
   const scene = d.appearance.layoutView.scene;
   scene.push(entry);
-  const headless = createStructure(d);
+  const {structure: headless} = createReader(d);
   const layout = createDocumentCore(d);
   const tree = createDocumentCore(d, 'treeView');
   try {
@@ -663,11 +663,11 @@ test('polyline geometry is structural and its scene reference supplies the line 
   scene[scene.length - 1] = {id:'guide', kind:'polyline', points:guide.points};
   assert.throws(() => createDocumentCore(d), /SCENE_OBJECT_REF_REQUIRED/);
   d.structure.push({...guide, id:'roof.0.0'});
-  assert.throws(() => createStructure(d), /DUPLICATE_OR_INVALID_ID/);
+  assert.throws(() => createReader(d).structure, /DUPLICATE_OR_INVALID_ID/);
   d.structure.pop();
   for (const points of [undefined, [[0,0]], [[0,0],[10,Infinity]], [[0,0],[10]], [[0,0],, [10,10]]]) {
     guide.points = points;
-    assert.throws(() => createStructure(d), /INVALID_POLYLINE_POINTS/);
+    assert.throws(() => createReader(d).structure, /INVALID_POLYLINE_POINTS/);
   }
 });
 

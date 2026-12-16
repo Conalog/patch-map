@@ -109,11 +109,6 @@ export function structureQueries({objects, grids, relations, reverseRelations, p
   });
 }
 
-export function createStructure(document) {
-  if (!record(document)) throw new Error('STRUCTURE_OBJECT_REQUIRED');
-  return structureQueries(admitStoredStructure(document.structure));
-}
-
 function record(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
