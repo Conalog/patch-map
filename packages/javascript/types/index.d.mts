@@ -117,6 +117,10 @@ export interface RotationHandle {
 }
 
 export interface ViewerCamera {
+  /** Convert viewport-relative CSS coordinates using the last submitted frame. */
+  toWorld(position: Coordinate): Coordinate | undefined;
+  /** Convert world coordinates to viewport-relative CSS coordinates. */
+  toScreen(position: Coordinate): Coordinate | undefined;
   getState(): CameraPose | undefined;
   setState(pose: CameraPose, options?: AnimationOptions): boolean;
   configure(options: CameraOptions): void;

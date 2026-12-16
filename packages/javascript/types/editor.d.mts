@@ -159,6 +159,13 @@ export interface Editor extends Pick<
   };
   /** Temporary presentation overrides that never enter exported data or undo history. */
   readonly preview: {
+    /** Create a temporary presentation layer, restored on dispose using current authored values. */
+    create(): {
+      updateMany(updates: readonly {objectId: string; visible?: boolean; elements?: readonly ElementPatch[]}[]): void;
+      /** Reveal empty and authored-hidden grid cells with the requested opacity (default 0.3). */
+      setGridVacancies(gridId: string, options?: {opacity?: number}): void;
+      dispose(): void;
+    };
     get(id: string): ViewerObject | undefined;
     /** Make a grid's vacant slots available to preview updates and picking. Omit the ID to clear it. */
     setGridVacancies(gridId?: string): void;

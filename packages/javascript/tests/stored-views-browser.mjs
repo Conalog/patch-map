@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {mkdir, realpath, writeFile} from 'node:fs/promises';
 import {chromium} from 'playwright-core';
+import {verifyEditorPreviews} from './editor-preview-browser.mjs';
 import {verifyEditorTransforms} from './editor-transform-browser.mjs';
 
 const origin = process.env.PATCHMAP_TEST_URL ?? 'http://127.0.0.1:' + (process.env.PORT ?? 4319);
@@ -633,6 +634,7 @@ async function verifyEditorFailure() {
 try {
   await verifyEditorImageHistory(true);
   await verifyEditorImageHistory(false);
+  await verifyEditorPreviews(browser, origin, backend);
   await verifyEditorTransforms(browser, origin, backend, artifactDir);
   await verifyEditorRoundTrip();
   await verifyEditorSelectionTools();

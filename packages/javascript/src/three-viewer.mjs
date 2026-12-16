@@ -1,6 +1,7 @@
+import {createEditorPreview} from './editor-preview.mjs';
 import {createViewport} from './viewport.mjs';
 import {createViewerListenerBoundary, createViewerSignal} from './viewer-signal.mjs';
-import {intersectsLabelWindow, labelWindow} from './camera-geometry.mjs';
+import {intersectsLabelWindow, labelWindow, screenToWorld} from './camera-geometry.mjs';
 import {readElementMembership, readElementValues, readObjectBinding, readObjectGeometry, readPaintEntries} from './geometry-reader.mjs';
 import * as THREE from 'three';
 import {createDocumentCore} from './core.mjs';
@@ -178,6 +179,32 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     ...(metadata === undefined ? {} : {metadata}),
   }, viewName, measureText, options.palette, editor?.prepareLayoutIndex(editor.document, options.palette));
   let gridVacancyPreview;
+  const previewLayers = editor && createEditorPreview({
+    core: () => core,
+    alive() { if (stats.disposed) throw new Error('DISPOSED'); },
+    projectVacancies() {
+      const projected = previewDocument(editor.document);
+      pointer.cancel();
+      transformControls?.cancel();
+      replaceProjection(renderedDocument, projected);
+      renderedDocument = projected;
+    },
+    vacancyRows(id, {opacity}, ids) {
+      if (ids && ![...ids].some(objectId => nodes.get(objectId)?.gridId === id)) return [];
+      return (gridNodes.get(id) ?? []).flatMap(node => {
+        if (ids && !ids.has(node.id)) return [];
+        const binding = readObjectBinding(core, node.id);
+        return binding?.visible === false ? [{objectId: node.id, visible: true,
+          elements: binding.authored.map(element => ({id: element.id, alpha: (element.alpha ?? 1) * opacity}))}] : [];
+      });
+    },
+  });
+  function previewDocument(document) {
+    const ids = previewLayers.gridIds();
+    if (gridVacancyPreview !== undefined) ids.add(gridVacancyPreview);
+    for (const id of ids) document = projectGridVacancies(document, id);
+    return document;
+  }
   const stringPreviews = new Set();
   let renderedDocument = editor?.document;
   let viewDirty = true;
@@ -567,6 +594,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     rejectReady(error ?? new Error('DISPOSED'));
     viewport.dispose(error ? 'failed' : 'cancelled');
     stats.disposed = true;
+    previewLayers?.clear();
     published = undefined;
     zoomPolicy = zoomBand = zoomGestureChanges = undefined;
     transformControls?.dispose();
@@ -1891,7 +1919,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   }
 
   function prepareProjection(next) {
-    const projected = gridVacancyPreview === undefined ? next : projectGridVacancies(next, gridVacancyPreview);
+    const projected = previewDocument(next);
     const index = projected === next && options.palette === undefined ? new Map() : undefined;
     const replacement = createDocumentCore(projected, 'layoutView', measureText, options.palette, index);
     try {
@@ -1914,6 +1942,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     transformControls?.invalidate();
     if (labels.size) prepareFont();
     subscribeProjection();
+    previewLayers.rebase();
     selection.api.set(selected.filter(selection.api.canSelect));
     publishEditorObjects(changedIds);
     request();
@@ -1928,15 +1957,19 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       try {
         pointer.cancel();
         transformControls?.cancel();
-        const projected = prepared?.projected ?? (gridVacancyPreview === undefined ? next : projectGridVacancies(next, gridVacancyPreview));
+        const projected = prepared?.projected ?? previewDocument(next);
         projectedIds = undefined;
-        if (replace || renderedDocument !== previous || projected !== next) replaceProjection(renderedDocument, projected, prepared);
+        const replacing = replace || renderedDocument !== previous || projected !== next;
+        if (replacing) replaceProjection(renderedDocument, projected, prepared);
         else if (bindings) {
           core.applyEditorBindings(bindings);
           transformControls?.invalidate();
-          selection.api.set(selection.api.get().filter(selection.api.canSelect));
         } else core.applyEditorDocument(previous, next, changedRows, geometryOnly);
         renderedDocument = projected;
+        if (!replacing && bindings) {
+          previewLayers.rebase(new Set(bindings.keys()));
+          selection.api.set(selection.api.get().filter(selection.api.canSelect));
+        }
         return projectedIds;
       } catch (error) {
         dispose(error);
@@ -1992,7 +2025,24 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   const handle = {
     structure: editor ? Object.freeze(Object.fromEntries(Object.keys(core.structure).map(method =>
       [method, (...args) => core.structure[method](...args)]))) : core.structure,
-    camera: viewport.camera,
+    camera: Object.freeze({
+      ...viewport.camera,
+      toWorld(position) {
+        if (stats.disposed) throw new Error('DISPOSED');
+        if (!Array.isArray(position) || position.length !== 2 || !position.every(Number.isFinite)) throw new Error('INVALID_COORDINATE');
+        if (!published) return undefined;
+        const point = screenToWorld(published, ...position);
+        return [point.x, point.y];
+      },
+      toScreen(position) {
+        if (stats.disposed) throw new Error('DISPOSED');
+        if (!Array.isArray(position) || position.length !== 2 || !position.every(Number.isFinite)) throw new Error('INVALID_COORDINATE');
+        if (!published) return undefined;
+        const [x, y] = position;
+        return [published.x + published.zoom * (published.cos * x - published.sin * y),
+          published.y + published.zoom * (published.sin * x + published.cos * y)];
+      },
+    }),
     setZoomRules(rules) {
       if (stats.disposed) throw new Error('DISPOSED');
       const replacement = readZoomPolicy(rules);
@@ -2054,19 +2104,20 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
         setBoundsMode: transformControls.setBoundsMode,
       })}),
       preview: Object.freeze({
+        create: previewLayers.create,
         get: id => core.objects.get(id),
         setGridVacancies(id) {
           if (stats.disposed) throw new Error('DISPOSED');
           if (id === gridVacancyPreview) return;
           const document = editor.document;
-          const projected = id === undefined ? document : projectGridVacancies(document, id);
+          gridVacancyPreview = id;
+          const projected = previewDocument(document);
           if (projected !== renderedDocument) {
             pointer.cancel();
             transformControls?.cancel();
             replaceProjection(renderedDocument, projected);
             renderedDocument = projected;
           }
-          gridVacancyPreview = id;
         },
         transform(operations) { core.previewEditorGeometry(editor.geometryRows(operations)); },
         resetTransforms(ids) { core.previewEditorGeometry(editor.geometryRows(ids, true)); },
@@ -2113,10 +2164,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
           dirty.add(id);
           request();
         },
-        updateMany(updates) {
-          core.objects.updateMany(updates.map(({objectId, visible, elements}) =>
-            ({objectId, ...(visible === undefined ? {} : {visible}), ...(elements ? {elements: {update: elements}} : {})})));
-        },
+        updateMany: previewLayers.updateMany,
       }),
     });
   }

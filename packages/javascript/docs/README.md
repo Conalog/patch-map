@@ -84,6 +84,13 @@ const payload = JSON.stringify(editedMap);
   to `editor.interaction.getTargetAt(event)`. It returns a selected ID inside
   the selection frame, an eligible object ID, or `null` for empty space.
   The lookup leaves selection unchanged.
+- Use `const scope = editor.preview.create()` for a temporary tool. Call
+  `scope.updateMany(rows)` or `scope.setGridVacancies(gridId, {opacity: 0.3})`
+  to reveal empty and hidden cells. Later scopes take precedence for overlapping
+  fields. Edits and undo/redo preserve the preview. Call `scope.dispose()` on
+  tool exit to reveal the latest committed values and remaining scopes.
+  Activating a vacant cell with `set-cell` uses the grid style or a sibling
+  template for explicit children, falling back to a default tile.
 - Use `editor.preview.updateMany()` to temporarily change object visibility and
   element presentation, for example to reveal hidden cells during editing.
   Preview state is excluded from exports and does not create a history entry.
@@ -684,6 +691,8 @@ const saved = viewer.camera.getState(); // {center: [x, y], zoom, rotation}
 viewer.camera.focus('roof.0.2');        // Center with the current zoom.
 viewer.camera.fit(viewer.selection.get(), {padding: [24, 16]});
 viewer.camera.fit();                    // Fit the whole view.
+viewer.camera.toScreen([10, 20]);       // World to viewport CSS coordinates.
+viewer.camera.toWorld([32, 48]);        // Inverse, including camera rotation.
 viewer.camera.panBy([40, 0]);           // Canvas-local CSS pixels.
 viewer.camera.zoomBy(1.25, {anchor: [120, 80]});
 viewer.camera.rotateBy(90);             // Clockwise degrees around the view center.
