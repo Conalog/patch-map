@@ -84,7 +84,7 @@ test('notifies UI listeners after commits and history changes with no event for 
   assert.equal(editor.redo(), true);
   off();
   editor.undo();
-  assert.deepEqual(changes, [
+  assert.deepEqual(changes.map(({revision, canUndo, canRedo}) => ({revision, canUndo, canRedo})), [
     {revision: 1, canUndo: true, canRedo: false},
     {revision: 2, canUndo: false, canRedo: true},
     {revision: 3, canUndo: true, canRedo: false},
@@ -123,7 +123,7 @@ test('projects object and panel group transforms together and restores absent bo
   const editor = createEditorSession(input);
   const core = createDocumentCore(input);
   try {
-    editor.projectWith(core.applyEditorDocument);
+    editor.projectWith((before, after, _, rows) => core.applyEditorDocument(before, after, rows));
     const before = editor.export();
     const cellIds = core.structure.cellsOf('roof');
     assert.equal(editor.transaction([
@@ -153,46 +153,24 @@ test('projects object and panel group transforms together and restores absent bo
   }
 });
 
-test('validates authored replacement as one undo step and allows application-owned history', () => {
+test('validates all records before publication and restores containers and order', () => {
   const initial = inputDocument();
   const editor = createEditorSession(initial);
-  const publications = [];
-  editor.projectWith((previous, next, replace) => publications.push(replace));
-  const invalid = structuredClone(initial);
-  invalid.structure.push({...invalid.structure[0]});
-  assert.throws(() => editor.replace(invalid), /DUPLICATE_OR_INVALID_ID/);
+  assert.equal('replace' in editor, false);
+  const row = {kind: 'object', id: 'another', placement: {x: 100, y: 120}};
+  const insert = {type: 'insert', at: 'row', key: row.id, value: row, before: 'inv'};
+  assert.throws(() => editor.transaction([insert, insert]), /DUPLICATE_RECORD/);
   assert.equal(editor.undo(), false);
   assert.deepEqual(editor.export(), initial);
-
-  const replacement = structuredClone(initial);
-  replacement.structure.push({kind: 'object', id: 'another', placement: {x: 100, y: 120}});
-  replacement.metadata = {bearingAngle: 12};
-  assert.equal(editor.replace(replacement), true);
-  assert.equal(editor.replace(replacement), false);
+  assert.equal(editor.transaction([insert, {type: 'set', at: 'metadata', key: 'bearingAngle', value: 12}]), true);
+  const after = editor.export();
+  assert.equal(after.structure[after.structure.findIndex(item => item.id === 'inv') - 1].id, 'another');
+  assert.equal(after.metadata.bearingAngle, 12);
   assert.equal(editor.undo(), true);
   assert.deepEqual(editor.export(), initial);
   assert.equal(editor.redo(), true);
-  assert.deepEqual(editor.export(), replacement);
-  assert.deepEqual(publications, [true, true, true]);
-  assert.equal(editor.replace({...replacement, metadata: {bearingAngle: 24}}, {history: false}), true);
-  assert.equal(editor.undo(), false);
-  assert.equal(editor.redo(), false);
-  assert.equal(publications.at(-1), false);
-  assert.equal(editor.transaction([move(285, 70)], {history: false}), true);
-  assert.equal(editor.undo(), false);
-  assert.equal(createStructure(editor.export()).get('inv').placement.x, 285);
-
-  const states = [];
-  editor.onChange(state => states.push(state));
-  assert.equal(editor.transaction([move(300, 70)]), true);
-  assert.equal(editor.replace(editor.export(), {history: false}), false);
-  assert.equal(editor.undo(), false);
-  assert.equal(states.at(-1).canUndo, false);
-  assert.equal(editor.transaction([move(320, 70)]), true);
-  assert.equal(editor.undo(), true);
-  assert.equal(editor.transaction([], {history: false}), false);
-  assert.equal(editor.redo(), false);
-  assert.equal(states.at(-1).canRedo, false);
+  assert.deepEqual(editor.export(), after);
+  assert.throws(() => editor.transaction([], {history: false}), /INVALID_OPTIONS/);
 });
 
 test('reuses the live projection for geometry-only object replacements and their history', () => {
@@ -200,16 +178,16 @@ test('reuses the live projection for geometry-only object replacements and their
   const editor = createEditorSession(initial);
   const core = createDocumentCore(initial);
   const replacements = [];
-  editor.projectWith((before, after, replace) => {
+  editor.projectWith((before, after, replace, rows) => {
     replacements.push(replace);
-    if (!replace) core.applyEditorDocument(before, after);
+    if (!replace) core.applyEditorDocument(before, after, rows);
   });
   try {
     const next = editor.export();
     const row = next.structure.find(row => row.id === 'inv');
     row.placement = {x: 222, y: 91, angle: 38};
     row.bounds.width = 44;
-    assert.equal(editor.replace(next), true);
+    assert.equal(editor.transaction([{type:'set', at:'row', key:'inv', value:row}]), true);
     assert.deepEqual(core.structure.get('inv'), createStructure(next).get('inv'));
     assert.equal(editor.undo(), true);
     assert.deepEqual(core.structure.get('inv'), createStructure(initial).get('inv'));
@@ -217,10 +195,9 @@ test('reuses the live projection for geometry-only object replacements and their
     assert.deepEqual(core.structure.get('inv'), createStructure(next).get('inv'));
     assert.deepEqual(replacements, [false, false, false]);
 
-    const renamed = editor.export();
-    renamed.structure.find(row => row.id === 'inv').label = 'Renamed equipment';
-    assert.equal(editor.replace(renamed), true);
-    assert.equal(replacements.at(-1), true);
+    assert.equal(editor.objects.update('inv', {label:'Renamed equipment'}), true);
+    assert.equal(core.structure.get('inv').label, 'Renamed equipment');
+    assert.equal(replacements.at(-1), false);
   } finally {
     editor.dispose();
     core.dispose();
@@ -297,17 +274,29 @@ test('keeps authored documents detached from caller data and viewer updates', ()
   core.dispose();
 });
 
-test('host-owned history applies to transactions and replacements unless overridden', () => {
+test('host replay preflights the whole chain, rejects stale branches and never records replay', () => {
   assert.throws(() => createEditorSession(inputDocument(), null), /EDITOR_INVALID_HISTORY_OPTION/);
   const editor = createEditorSession(inputDocument(), false);
-  assert.equal(editor.transaction([move(90, 80)]), true);
+  const handles = [];
+  editor.onChange(event => { if (event.handle) handles.push(event.handle); });
+  const original = editor.stateId;
+  editor.transaction([move(90, 80)]);
+  editor.transaction([move(100, 80)]);
+  const end = editor.stateId;
   assert.equal(editor.undo(), false);
-  assert.equal(editor.replace(inputDocument()), true);
-  assert.equal(editor.undo(), false);
-  editor.transaction([move(90, 80)], {history: true});
-  assert.equal(editor.undo(), true);
+  assert.throws(() => editor.replay([{}, handles[1]], 'undo'), /STALE_HISTORY/);
+  assert.equal(editor.stateId, end);
+  assert.equal(editor.replay(handles, 'undo'), true);
+  assert.equal(editor.stateId, original);
+  assert.deepEqual(editor.export(), inputDocument());
+  assert.equal(editor.replay(handles, 'redo'), true);
+  assert.equal(editor.stateId, end);
+  assert.equal(handles.length, 2);
+  editor.replay(handles, 'undo');
   editor.transaction([move(70, 80)]);
-  assert.equal(editor.redo(), false);
+  editor.replay([handles[2]], 'undo');
+  assert.throws(() => editor.replay(handles.slice(0,2), 'redo'), /STALE_HISTORY/);
+  assert.throws(() => createEditorSession(inputDocument(), false).replay(handles, 'undo'), /STALE_HISTORY/);
 });
 
 test('committed layout resolves tokens, definitions, unplaced objects and detached values', () => {
@@ -355,7 +344,7 @@ test('grid masks preserve cell activation and authored locks for both binding fo
     group.visible = group.interactive = true;
     const seen = [];
     editor.onChange(() => seen.push(get('roof.0.0').visible));
-    editor.replace(input);
+    editor.objects.update('roof', {visible:true, interactive:true});
     assert.equal(get('roof.0.0').interactive, true);
     assert.equal(get('roof.0.2').interactive, false);
     assert.equal(get('roof.0.2').visible, false);
@@ -364,7 +353,7 @@ test('grid masks preserve cell activation and authored locks for both binding fo
     editor.transaction([move(23, 57)]);
     assert.deepEqual(seen, [true, false, true, true]);
     group.ref = 'invalid';
-    assert.throws(() => editor.replace(input));
+    assert.throws(() => editor.transaction([{type:'set', at:'layer', key:'roof', value:group}]));
     assert.equal(get('roof.0.0').visible, true);
     editor.dispose();
   }
@@ -382,4 +371,123 @@ test('string presentation follows draft conversion and history', () => {
   editor.undo();
   assert.equal(get('string').style.color, '#276fa1');
   editor.dispose();
+});
+
+test('external replay tracks state even for a group whose edits cancel one another', () => {
+  const editor = createEditorSession(inputDocument(), false);
+  const start = editor.stateId;
+  const handles = [];
+  let selection = ['inv'];
+  editor.bindSelection({get: () => selection, set: ids => { selection = ids; }});
+  editor.onChange(({handle}) => { if (handle) handles.push(handle); });
+  editor.transaction([move(100, 55)], {selectionAfter:['roof']});
+  editor.transaction([move(186, 40)]);
+  const end = editor.stateId;
+  assert.deepEqual(editor.export(), inputDocument());
+  assert.equal(editor.replay(handles, 'undo'), true);
+  assert.equal(editor.stateId, start);
+  assert.deepEqual(selection, ['inv']);
+  assert.equal(editor.replay(handles, 'redo'), true);
+  assert.equal(editor.stateId, end);
+  assert.deepEqual(selection, ['roof']);
+});
+
+test('local authored changes retain inheritance, validate required fields and skip full projection', () => {
+  const input = inputDocument();
+  const editor = createEditorSession(input);
+  const projected = [];
+  editor.projectWith((_, next, replaced) => { projected.push(replaced); });
+  const original = editor.objects.get('inv');
+  const ids = original.appearance.elements.map(e => e.id);
+  const text = {id:'name', text:'New label'};
+  editor.objects.update('inv', {elements:{update:[text]}});
+  text.text = 'caller mutation';
+  const updated = editor.objects.get('inv');
+  assert.equal(updated.appearance.elements.find(e => e.id === 'name').text, 'New label');
+  assert.deepEqual(updated.appearance.elements.map(e => e.id), ids);
+  assert.equal(editor.records.get('layer', 'inv').definition,
+    input.appearance.layoutView.scene.find(o => o.ref === 'inv').definition);
+  editor.undo();
+  assert.deepEqual(editor.objects.get('inv'), original);
+  editor.redo();
+  assert.deepEqual(projected, [false,false,false]);
+  const before = editor.export();
+  const state = editor.stateId;
+  assert.throws(() => editor.objects.updateMany([{objectId:'inv', label:'ignored'},
+    {objectId:'inv', elements:{update:[{id:'name', font:{size:-2}}]}}]));
+  assert.throws(() => editor.transaction([{type:'set', at:'metadata', key:'bad', value:{lost:undefined}}]));
+  assert.throws(() => editor.objects.update('inv', {bounds:null}));
+  assert.deepEqual(editor.export(), before);
+  assert.equal(editor.stateId, state);
+  const row = editor.records.get('row', 'inv');
+  row.label = 'outside';
+  assert.notEqual(editor.records.get('row', 'inv').label, row.label);
+});
+
+test('replays named resources, structure, layer order, tree and metadata as one change', () => {
+  const input = inputDocument();
+  const editor = createEditorSession(input);
+  const layers = editor.records.keys('layer');
+  const [first, second] = layers;
+  const options = editor.records.treeOptions();
+  const actions = [
+    {type:'set-tree', options:{...options, direction:'top-to-bottom'}},
+    {type:'move-before', at:'layer', key:second, before:first},
+    {type:'insert', at:'palette', key:'local', value:'#abcdef'},
+    {type:'insert', at:'asset', key:'temporary', value:{source:'/image.png'}},
+    {type:'set', at:'metadata', key:'user', value:{sub:1}},
+    {type:'insert', at:'definition', key:'tiny', value:{elements:[{kind:'rect',id:'bg',fill:{token:'local'}}]}},
+    {type:'insert', at:'layer', key:'new', before:first, value:{ref:'new',definition:'tiny'}},
+    {type:'insert', at:'row', key:'new', value:{id:'new',kind:'object',placement:{x:1,y:2},bounds:{width:5,height:5}}},
+    {type:'insert', at:'treeNode', key:'new', value:{ref:'new',visible:false}},
+  ];
+  assert.equal(editor.transaction(actions), true);
+  const after = editor.export();
+  assert.deepEqual(editor.records.keys('layer').slice(0,3), [second,'new',first]);
+  assert.equal(editor.appearance.get('new').elements[0].fill, '#abcdef');
+  assert.deepEqual(createEditorSession(after).export(), after);
+  assert.throws(() => editor.transaction([{type:'remove', at:'definition', key:'tiny'}]));
+  editor.undo();
+  assert.deepEqual(editor.export(), input);
+  editor.redo();
+  assert.deepEqual(editor.export(), after);
+  editor.transaction([{type:'set-tree',options:null}]);
+  assert.equal(editor.records.hasContainer('treeNode'), false);
+  editor.undo();
+  assert.deepEqual(editor.export(), after);
+});
+
+test('grid edits preserve independent IDs and reject dangling connection endpoints', () => {
+  const input = inputDocument();
+  input.structure.push({id:'roof.0.1',kind:'object',placement:null});
+  const editor = createEditorSession(input);
+  const slot = (cell,occupied) => ({type:'set-cell', gridId:'roof', cell, occupied});
+  assert.throws(() => editor.transaction([slot([0,1],true)]), /DUPLICATE_OR_INVALID_ID/);
+  assert.throws(() => editor.transaction([slot([0,1],true), slot([0,1],false)]), /DUPLICATE_OR_INVALID_ID/);
+  assert.throws(() => editor.transaction([slot([0,0],false)]));
+  assert.deepEqual(editor.export(), input);
+  assert.equal(editor.objects.get('roof.0.1').structure.kind, 'object');
+  const changes = [slot([0,2],false), members('roof.0.0','roof.1.2')];
+  assert.equal(editor.transaction(changes), true);
+  assert.equal(editor.objects.get('roof.0.2'), undefined);
+  assert.deepEqual(editor.objects.get('roof.1.2').structure, createStructure(input).get('roof.1.2'));
+  editor.undo();
+  assert.deepEqual(editor.export(), input);
+});
+
+test('batch cell changes are isolated across revisions and preserve the group mask', () => {
+  const input = inputDocument();
+  const editor = createEditorSession(input);
+  const ids = ['roof.0.0','roof.0.2','roof.1.2'];
+  editor.objects.updateMany(ids, {interactive:false});
+  const locked = editor.export();
+  editor.objects.updateMany(ids.map(objectId => ({objectId, interactive:true})));
+  editor.objects.update('roof', {interactive:false});
+  for (const id of ids) assert.equal(editor.appearance.get(id).interactive, false);
+  editor.undo();
+  for (const id of ids) assert.equal(editor.appearance.get(id).interactive, true);
+  editor.undo();
+  assert.deepEqual(editor.export(), locked);
+  editor.undo();
+  assert.deepEqual(editor.export(), input);
 });

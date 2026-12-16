@@ -114,12 +114,20 @@ export async function verifyLabelDetailAfterReplace(page) {
       const deadline = performance.now() + 5000;
       while (rasters.length < 2 && performance.now() < deadline) await new Promise(requestAnimationFrame);
       const beforePaste = rasters.slice();
-      await presented(() => editor.replace(copiedDoc, {history: false}));
+      await presented(() => editor.transaction(copiedDoc.structure.filter(row => !editor.records.get('row', row.id)).flatMap(row => [
+        {type: 'insert', at: 'row', key: row.id, value: row},
+        {type: 'insert', at: 'layer', key: row.id, value: {ref: row.id, elements: [text]}},
+      ])));
       const afterPaste = rasters.slice();
       await new Promise(resolve => setTimeout(resolve, 250));
       const settled = rasters.slice();
-      await presented(() => editor.replace(map([]), {history: false}));
-      await presented(() => editor.replace(copiedDoc, {history: false}));
+      await presented(() => editor.transaction(['original', 'copy'].flatMap(key => [
+        {type: 'remove', at: 'layer', key}, {type: 'remove', at: 'row', key},
+      ])));
+      await presented(() => editor.transaction(copiedDoc.structure.filter(row => !editor.records.get('row', row.id)).flatMap(row => [
+        {type: 'insert', at: 'row', key: row.id, value: row},
+        {type: 'insert', at: 'layer', key: row.id, value: {ref: row.id, elements: [text]}},
+      ])));
       return {beforePaste, afterPaste, settled, reinserted: rasters.slice(settled.length)};
     } finally {
       CanvasRenderingContext2D.prototype.fillText = fillText;
@@ -171,7 +179,8 @@ export async function verifyLabelCullingAfterPaste(page) {
           const submitted = new Promise(resolve => { nextFrame = resolve; });
           const move = () => editor.camera.setState({center: [1060, 1090], zoom: 2, rotation: 0});
           if (!pasteFirst) move();
-          editor.replace(map([original, copy]));
+          editor.transaction([{type: 'insert', at: 'row', key: 'copy', value: copy},
+            {type: 'insert', at: 'layer', key: 'copy', value: map([copy]).appearance.layoutView.scene[0]}]);
           if (pasteFirst) move();
           await submitted;
           results.push({before, after: [...drawn].sort()});

@@ -91,7 +91,7 @@ async function verifyEditor(host: HTMLElement) {
   const editor = createEditor(host, document, {backend: 'webgl2', transformControls: true});
   try {
     const initial = editor.export();
-    if (documentValue(initial) !== documentValue(document) || 'objects' in editor || 'snapshot' in editor) {
+    if (documentValue(initial) !== documentValue(document) || 'replace' in editor || !editor.objects || 'snapshot' in editor) {
       throw new Error('Unexpected initial state or public editor API');
     }
     await editor.ready;

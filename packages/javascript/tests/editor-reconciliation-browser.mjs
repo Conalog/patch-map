@@ -16,8 +16,6 @@ export async function verifyEditorReconciliation(page) {
     const offscreen = Array.from({length: 520}, (_, index) =>
       rectangle('filler-' + index, 1000 + index * 20, 1000, 10, 10));
     const label = {...rectangle('label', 20, 120, 120, 40), attributes: {display: 'text'}};
-    const autoLabel = {...label};
-    delete autoLabel.bounds;
     const colors = {a: '#ff0000', b: '#00ff00', c: '#0000ff', endpoint: '#666666'};
     const map = (rows, source, target = endpoint, text = label) => ({
       structure: [...rows, ...offscreen, target, text, {id: 'wire', kind: 'connection', links: [{source, target: target.id}]}],
@@ -70,25 +68,34 @@ export async function verifyEditorReconciliation(page) {
     try {
       await editor.ready;
       editor.selection.set(['b', 'c']);
-      const deleted = await presented(() => editor.replace(map([a, c], 'c')));
+      const deleted = await presented(() => editor.transaction([{type: 'remove', at: 'row', key: 'b'}, {type: 'remove', at: 'layer', key: 'b'},
+        {type: 'set', at: 'row', key: 'wire', value: map([a, c], 'c').structure.at(-1)}]));
       const undo = await presented(() => editor.undo());
       const redo = await presented(() => editor.redo());
-      const inserted = await presented(() => editor.replace(map([a, b, c], 'a')));
-      const reordered = await presented(() => editor.replace(map([a, c, b], 'a')));
-      const moved = await presented(() => editor.replace(
-        map([a, c, b], 'a', {...endpoint, placement: {x: 155, y: 175}})));
-      const target = {...endpoint, placement: {x: 155, y: 175}};
-      await presented(() => editor.replace(map([a, c], 'a', target, autoLabel)));
+      const inserted = await presented(() => editor.transaction([{type: 'insert', at: 'row', key: 'b', value: b, before: 'c'},
+        {type: 'insert', at: 'layer', key: 'b', value: {ref: 'b', elements: [{id: 'body', kind: 'rect', fill: colors.b}]}, before: offscreen[0].id},
+        {type: 'set', at: 'row', key: 'wire', value: map([a, b, c], 'a').structure.at(-1)}]));
+      const reordered = await presented(() => editor.transaction([{type: 'move-before', at: 'row', key: 'b', before: offscreen[0].id},
+        {type: 'move-before', at: 'layer', key: 'b', before: 'endpoint'}]));
+      const colored = await presented(() => editor.objects.update('b', {
+        elements: {update: [{id: 'body', fill: '#ff0000'}]},
+      }));
+      const restored = await presented(() => editor.undo());
+      const moved = await presented(() => editor.objects.update('endpoint', {placement: {x: 155, y: 175}}));
+      await presented(() => editor.transaction([{type: 'remove', at: 'row', key: 'b'}, {type: 'remove', at: 'layer', key: 'b'},
+        {type: 'update', id: 'label', patch: {bounds: null}}]));
       const surface = host.querySelector('canvas').getBoundingClientRect();
       const textHit = editor.interaction.getTargetAt({
         clientX: surface.left + 320 + 25 - center[0],
         clientY: surface.top + 220 + 130 - center[1],
       });
       const rapid = await presented(() => {
-        editor.replace(map([a, b, c], 'a', target, autoLabel));
-        editor.replace(map([a, c, b], 'a', target, autoLabel));
+        editor.transaction([{type: 'insert', at: 'row', key: 'b', value: b, before: 'c'},
+          {type: 'insert', at: 'layer', key: 'b', value: {ref: 'b', elements: [{id: 'body', kind: 'rect', fill: colors.b}]}, before: offscreen[0].id}]);
+        editor.transaction([{type: 'move-before', at: 'row', key: 'b', before: offscreen[0].id},
+          {type: 'move-before', at: 'layer', key: 'b', before: 'endpoint'}]);
       });
-      return {deleted, undo, redo, inserted, reordered, moved, rapid, textHit};
+      return {deleted, undo, redo, inserted, reordered, colored, restored, moved, rapid, textHit};
     } finally {
       stop();
       editor.dispose();
@@ -105,11 +112,15 @@ export async function verifyEditorReconciliation(page) {
   assert.deepEqual(result.redo, result.deleted);
   assert.deepEqual(result.undo.hits, ['b', 'c', 'wire']);
   assert.deepEqual(result.undo.colors.slice(0, 2), [green, blue]);
-  assert.deepEqual(result.undo.selected, ['c']);
+  assert.deepEqual(result.undo.selected, ['b', 'c']);
   assert.deepEqual(result.undo.changed, ['b', 'wire']);
-  assert.deepEqual(result.inserted, result.undo);
+  assert.deepEqual(result.inserted, {...result.undo, selected: ['c']});
   assert.deepEqual(result.reordered.hits, ['b', 'b', 'wire']);
   assert.deepEqual(result.reordered.colors.slice(0, 2), [green, green]);
+  assert.deepEqual(result.colored.colors.slice(0, 2), [red, red]);
+  assert.deepEqual(result.colored.hits, result.reordered.hits);
+  assert.deepEqual(result.colored.changed, ['b']);
+  assert.deepEqual(result.restored.colors, result.reordered.colors);
   assert.deepEqual(result.moved.hits, ['b', 'b', null]);
   assert.deepEqual(result.moved.selected, ['c']);
   assert.deepEqual(result.moved.changed, ['endpoint', 'wire']);
@@ -138,7 +149,12 @@ export async function verifyOutlineAfterPaletteChange(page) {
     const frame = action => new Promise(resolve => { submitted = resolve; action(); });
     try {
       await editor.ready;
-      await frame(() => editor.replace(blueprint('#0055ff')));
+      const prior = editor.stateId;
+      let failed = false;
+      try { editor.transaction([{type: 'remove', at: 'palette', key: 'outline'}]); }
+      catch { failed = true; }
+      if (!failed || prior !== editor.stateId || editor.undo()) throw new Error('invalid palette edit committed');
+      await frame(() => editor.transaction([{type: 'set', at: 'palette', key: 'outline', value: '#0055ff'}]));
       const canvas = document.createElement('canvas');
       canvas.width = canvas.height = 1;
       const context = canvas.getContext('2d', {willReadFrequently: true});

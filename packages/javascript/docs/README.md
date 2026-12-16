@@ -170,16 +170,86 @@ handles while keeping selection outlines. Use
 `editor.transformControls.setBoundsMode('elementOnly')` to suppress the
 shared outline when editing individual grid cells.
 
-Use `editor.replace(nextMap)` for a complete authored change such as adding or
-removing rows or changing definitions. The replacement is validated before
-commit and retains the canvas and camera. Existing selection IDs are retained
-when they are still selectable. Images used by both revisions keep their loaded
-textures when their asset identity and source match, including during undo and redo.
-When the host owns undo and redo, pass `{ history: false }` to `createEditor`.
-This disables SDK history for pointer gestures, `editor.replace()` and
-`editor.transaction()` by default. The default is `true` when omitted.
-Each method can override the setting for one call. Committing a change with
-history disabled clears both SDK stacks and still emits the change event.
+### Edit committed objects and records
+
+Viewer writes affect the running view. Editor writes change the draft returned by
+`editor.export()`. Use `editor.preview` for temporary styling. The application
+sends the export to storage. To open a different blueprint, create a new session.
+
+```js
+editor.objects.update('inv', {label: 'West', placement: {x: 120}});
+editor.objects.updateMany(['a', 'b'], {interactive: false});
+editor.objects.updateMany([
+  {objectId: 'a', elements: {update: [{id: 'body', fill: '#00000000'}]}},
+  {objectId: 'b', bounds: {width: 70}},
+]);
+```
+
+Each call returns the transaction result. `objects.get(id)` returns a detached
+committed structure and its resolved layout appearance or `undefined` for an
+unknown ID. For the stored fields including tokens and overrides, use
+`records.get(at, key)`. `records.keys(at)` enumerates stored keys in order.
+`records.treeOptions()` omits individual nodes. `records.hasContainer(at)`
+distinguishes a missing map or node array from an empty one.
+
+- Object and grid placements merge by axis. Angle uses the stored origin.
+  Placed objects accept partial bounds. Grid patches support gap and cellBounds.
+  Label and attributes replace their respective values where the row permits.
+- Objects and occupied cells accept the viewer's element operations. Lines
+  accept stored style fields. Apply visible to a layer and interactive to an
+  object, grid or cell. Group masks preserve individual cell flags.
+- Omission leaves a value unchanged. A supported authored null clears the local
+  field, allowing inheritance or a storage default. Use transparent rectangle
+  fill to suppress inherited paint. Element membership or order changes
+  materialize that owner's inline elements, detaching it from its definition.
+  The runtime animate option belongs to viewer writes.
+
+Use one transaction for a compound edit. The following inserts a row and its
+layer together, then selects the new object. Unavailable selection IDs are
+filtered against the resulting view.
+
+```js
+editor.transaction([
+  {type: 'insert', at: 'row', key: 'box', value: {
+    kind: 'object', id: 'box', placement: {x: 10, y: 20}, bounds: {width: 50, height: 30},
+  }},
+  {type: 'insert', at: 'layer', key: 'box', value: {
+    ref: 'box', elements: [{id: 'body', kind: 'rect', fill: '#125faa'}],
+  }},
+], {selectionAfter: ['box']});
+```
+
+- Use `row`, `layer`, `treeNode`, `definition`, `asset`, `palette` or `metadata`
+  as the collection. The key is the row ID, binding ref or top-level map key.
+  Use JSON data. Insert requires a free key. Set writes a complete record,
+  preserving its slot if present. Remove requires an existing key. Repair
+  dependent records in the same transaction. Invalid references reject the batch.
+- For row, layer and treeNode, supply an existing `before` key on insert or set
+  to specify the position. Use `move-before` with at and key to reorder without
+  changing the value. An unanchored move or insertion appends.
+- Use `{type: 'update', id, patch}` inside a transaction for object writes.
+  Use `{type: 'set-cell', gridId, cell: [row, column], occupied}` for occupancy.
+  Vacating clears the slot's layout binding. Supply any required new child
+  bindings explicitly. Use a grid row write for dimension changes.
+- Use `{type: 'set-tree', options}` for defaults, direction and roots, or null
+  to remove the tree. Use `{type: 'set-empty', at, present}` only for empty
+  optional collections.
+
+### Coordinate history with a host
+
+One editor owns one history policy. By default, call undo and redo on the editor.
+For a host timeline, pass `{history: false}` to createEditor and collect
+`change.handle` from onChange for each gesture and API commit. To undo a group
+call `editor.replay(handles, 'undo')`, then `editor.replay(handles, 'redo')` to
+restore it. Supply chronological handles in both directions. The editor verifies
+the entire session and state chain first. Replay restores selection, produces no
+new handle and rejects stale branches. Drop handles when discarding history.
+
+Compare the opaque `editor.stateId` by identity with the last saved state.
+The revision advances even on undo. Change events include stateId, origin,
+changed records, affectedIds and geometryOnly. Use the last flag for batches of
+transform commands that preserve structure and appearance. Use objectschange
+for live presentation. Perform writes outside event callbacks.
 
 The handle is available immediately after synchronous input validation.
 `editor.ready` resolves after the first successful frame. Startup failure or

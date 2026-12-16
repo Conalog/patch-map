@@ -217,7 +217,8 @@ async function verifyEditorRoundTrip() {
       editor.transaction([{type: 'set-string-members', id: 'string', memberIds: ['panel-1', 'panel-2']}]);
       return state;
     });
-    assert.deepEqual(initial.edits, [{revision: 1, canUndo: true, canRedo: false}]);
+    assert.equal(initial.edits.length, 1);
+    assert.deepEqual(initial.edits[0], {...initial.edits[0], revision: 1, canUndo: true, canRedo: false, origin: 'gesture'});
     assert.equal(initial.movedY, 117);
     assert.deepEqual(await sampleFrame(), shortened);
     assert.deepEqual(await page.evaluate(() => editing.editor.structure.connectionsOf('inverter')), []);
@@ -254,7 +255,7 @@ async function verifyEditorRoundTrip() {
   }
 }
 
-async function verifyEditorImageHistory() {
+async function verifyEditorImageHistory(history) {
   const page = await browser.newPage({viewport: {width: 260, height: 150}});
   const loads = new Map();
   try {
@@ -279,7 +280,7 @@ async function verifyEditorImageHistory() {
         body: `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="${color}"/></svg>`});
     });
     await page.goto(new URL('/tests/fixtures/browser.html', origin).href);
-    await page.evaluate(async backend => {
+    await page.evaluate(async ({backend,history}) => {
       const {createEditor} = await import('/src/index.mjs');
       const host = document.getElementById('map');
       host.style.height = '150px';
@@ -292,10 +293,10 @@ async function verifyEditorImageHistory() {
         ]}},
       };
       const editor = createEditor(host, initial,
-        {backend, pixelRatio: 1, camera: {initial: {center: [130, 75], zoom: 1, rotation: 0}}});
+        {backend, history, pixelRatio: 1, camera: {initial: {center: [130, 75], zoom: 1, rotation: 0}}});
       await editor.ready;
       window.imageHistory = {editor, initial, canvas: host.querySelector('canvas')};
-    }, backend);
+    }, {backend,history});
 
     async function sample() {
       const screenshot = await page.screenshot();
@@ -320,17 +321,15 @@ async function verifyEditorImageHistory() {
     await waitForPixels(initialPixels);
     await page.evaluate(() => {
       const {editor, initial} = imageHistory;
-      const changed = structuredClone(initial);
-      changed.structure[0].placement.x += 5;
-      editor.replace(changed);
-      imageHistory.changed = changed;
+      editor.onChange(change => { if (change.handle) imageHistory.handle = change.handle; });
+      editor.objects.update('named', {placement: {x: initial.structure[0].placement.x + 5}});
     });
     assert.deepEqual(await sample(), initialPixels);
-    for (const action of ['undo', 'redo', 'serviceUndo', 'serviceRedo']) {
+    for (const action of history ? ['undo', 'redo'] : ['serviceUndo', 'serviceRedo']) {
       await page.evaluate(action => {
-        const {editor, initial, changed} = imageHistory;
+        const {editor, handle} = imageHistory;
         if (action === 'serviceUndo' || action === 'serviceRedo') {
-          editor.replace(action === 'serviceUndo' ? initial : changed, {history: false});
+          editor.replay([handle], action === 'serviceUndo' ? 'undo' : 'redo');
         } else editor[action]();
       }, action);
       assert.deepEqual(await sample(), initialPixels, action + ' keeps both images visible');
@@ -340,10 +339,8 @@ async function verifyEditorImageHistory() {
     assert.equal(loads.get('/editor-history-direct.svg'), 1);
 
     await page.evaluate(() => {
-      const {editor, changed} = imageHistory;
-      const replaced = structuredClone(changed);
-      replaced.appearance.assets.logo.source = '/editor-history-new.svg';
-      editor.replace(replaced, {history: false});
+      const {editor} = imageHistory;
+      editor.transaction([{type: 'set', at: 'asset', key: 'logo', value: {source: '/editor-history-new.svg'}}]);
     });
     await waitForPixels([blue, red]);
     assert.equal(loads.get('/editor-history-new.svg'), 1);
@@ -448,12 +445,11 @@ async function verifyEditorSelectionTools() {
       const structure = editor.structure;
       const camera = editor.camera.getState();
       editor.selection.add(['1']);
-      const next = editor.export();
-      next.structure = next.structure.filter(row => row.id !== 'roof');
-      next.appearance.layoutView.scene = next.appearance.layoutView.scene.filter(row => row.ref !== 'roof');
-      next.structure.push({id: 'new', kind: 'object', placement: {x: 235, y: 94}, bounds: {width: 25, height: 20}});
-      next.appearance.layoutView.scene.push({ref: 'new', elements: [{id: 'body', kind: 'rect', fill: '#2468ac'}]});
-      editor.replace(next);
+      editor.transaction([
+        {type: 'remove', at: 'row', key: 'roof'}, {type: 'remove', at: 'layer', key: 'roof'},
+        {type: 'insert', at: 'row', key: 'new', value: {id: 'new', kind: 'object', placement: {x: 235, y: 94}, bounds: {width: 25, height: 20}}},
+        {type: 'insert', at: 'layer', key: 'new', value: {ref: 'new', elements: [{id: 'body', kind: 'rect', fill: '#2468ac'}]}},
+      ]);
       await new Promise(requestAnimationFrame);
       await new Promise(requestAnimationFrame);
       return {canvas: canvas === host.querySelector('canvas'), camera: editor.camera.getState(), initialCamera: camera,
@@ -465,13 +461,13 @@ async function verifyEditorSelectionTools() {
     assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), ['new']);
     assert.equal(await page.evaluate(() => toolsEditor.undo()), true);
     assert.equal(await page.evaluate(() => toolsEditor.structure.get('roof').placement.x), 240);
-    assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), []);
+    assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), ['roof.0.1', '1']);
     const saved = await page.evaluate(async () => {
       const editor = toolsEditor;
-      const document = editor.export();
-      document.structure.push({kind: 'connection', id: 'wire', attributes: {display: 'string'}, links: [{source: '1', target: '2'}]});
-      document.appearance.layoutView.scene.push({ref: 'wire', kind: 'line', color: '#000000', width: 2});
-      editor.replace(document);
+      editor.transaction([
+        {type: 'insert', at: 'row', key: 'wire', value: {kind: 'connection', id: 'wire', attributes: {display: 'string'}, links: [{source: '1', target: '2'}]}},
+        {type: 'insert', at: 'layer', key: 'wire', value: {ref: 'wire', kind: 'line', color: '#000000', width: 2}},
+      ]);
       editor.interaction.configure({drag: 'box', pickConnections: true});
       editor.preview.updateMany([{objectId: 'roof.0.1', visible: false}]);
       editor.preview.transform([{type: 'transform-object', id: '0', placement: {x: 28}},
@@ -512,9 +508,8 @@ async function verifyEditorSelectionTools() {
     await page.mouse.click(150, 58);
     assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), []);
     await page.evaluate(() => {
-      const next = toolsEditor.export();
-      next.structure.push({id: 'draft', kind: 'object', placement: null, attributes: {display: 'string'}});
-      toolsEditor.replace(next);
+      toolsEditor.transaction([{type: 'insert', at: 'row', key: 'draft',
+        value: {id: 'draft', kind: 'object', placement: null, attributes: {display: 'string'}}}]);
     });
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const draftClip = {x: 65, y: 50, width: 30, height: 16};
@@ -636,7 +631,8 @@ async function verifyEditorFailure() {
 }
 
 try {
-  await verifyEditorImageHistory();
+  await verifyEditorImageHistory(true);
+  await verifyEditorImageHistory(false);
   await verifyEditorTransforms(browser, origin, backend, artifactDir);
   await verifyEditorRoundTrip();
   await verifyEditorSelectionTools();

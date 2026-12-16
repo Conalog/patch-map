@@ -150,6 +150,16 @@ function bindAppearance({assets, definitions, scene}, indexLines) {
   return {assets, bindings, lines, sequence};
 }
 
+// Existing object bindings share the document's resources but have no dependencies
+// on unrelated layout rows. Validate and compile their new authored values in isolation.
+export function compileEditorBindings(appearance, rows, scene, index) {
+  const {assets, palette, definitions} = appearance;
+  const subset = {layoutView: {scene}, ...(assets && {assets}), ...(palette && {palette}),
+    ...(definitions && {definitions})};
+  const projection = compileStoredAppearance(subset, admitStoredStructure(rows), 'layoutView', undefined, index);
+  return bindAppearance(projection.appearance, true).bindings;
+}
+
 export function createDocumentCore(document, view = 'layoutView', measureText, palette, layoutIndex) {
   if (!record(document) || Object.keys(document).some(key => !['structure','appearance','metadata'].includes(key))) {
     throw new Error('INVALID_STORED_DOCUMENT_FIELDS');
@@ -527,7 +537,7 @@ function runtimeCore(admitted, projection, view, measureText) {
     return pending.size ? pending : undefined;
   }
 
-  function commitObjects(pendingElements, pendingGeometry, pendingVisibility, publishValues, heightActions, rewritten, pendingLineColors, pendingMembership, relationIds, pendingStyleOverrides) {
+  function commitObjects(pendingElements, pendingGeometry, pendingVisibility, publishValues, heightActions, rewritten, pendingLineColors, pendingMembership, relationIds, pendingStyleOverrides, metadataIds) {
     const membershipIds = commitMembership(pendingMembership);
     const keys = commitElements(pendingElements, heightActions, rewritten);
     for (const id of membershipIds ?? []) if (!keys.has(id)) keys.set(id, []);
@@ -570,13 +580,14 @@ function runtimeCore(admitted, projection, view, measureText) {
       }
     }
     const valueIds = lineColors && new Set([...keys.keys(), ...lineColors.keys()]);
-    const categories = Number(keys.size > 0 || valueIds !== undefined) + Number(!!geometryIds) + Number(!!visibilityIds);
+    const categories = Number(keys.size > 0 || valueIds !== undefined) + Number(!!geometryIds) + Number(!!visibilityIds) + Number(!!metadataIds?.size);
     if (!categories && !publishValues) return;
     let reason, ids;
-    if (categories > 1) {
+    if (categories > 1 || metadataIds?.size) {
       const changedIds = valueIds ?? new Set(keys.keys());
       for (const id of geometryIds ?? []) changedIds.add(id);
       for (const id of visibilityIds ?? []) changedIds.add(id);
+      for (const id of metadataIds ?? []) changedIds.add(id);
       ids = [...changedIds];
       reason = 'objects';
     } else if (geometryIds) {
@@ -623,20 +634,64 @@ function runtimeCore(admitted, projection, view, measureText) {
     commitObjects(new Map(), editorGeometry(rows), undefined, false, new Map(), new WeakSet());
   }
 
-  function applyEditorDocument(previous, next) {
+  function applyEditorBindings(updates) {
     alive();
-    const before = new Map(previous.structure.map(row => [row.id, row]));
+    const ids = [...updates.keys()];
+    const keys = new Map();
+    for (const [id, binding] of updates) {
+      bindings.set(id, binding);
+      visibilityOverrides.delete(id);
+      styleOverrideMasks.delete(id);
+      keys.set(id, []);
+    }
+    const changed = new Set(ids);
+    emit(ids, 'objects', keys, undefined, changed, undefined, undefined, changed);
+  }
+
+  function applyEditorDocument(previous, next, changedRows, geometryOnly) {
+    alive();
+    if (geometryOnly) {
+      commitObjects(new Map(), editorGeometry(changedRows.values()), undefined, false, new Map(), new WeakSet());
+      return;
+    }
     const moved = [];
     const relationIds = new Set();
-    for (const row of next.structure) {
-      const original = before.get(row.id);
-      before.delete(row.id);
-      if (row === original) continue;
-      if (row.kind === 'connection') relationIds.add(row.id);
-      else if (row.kind === 'object' || row.kind === 'grid') moved.push(row);
+    const metadataIds = new Set();
+    // The editor owns changed-row discovery. Its incremental path must not
+    // revisit unrelated rows, including for label-only writes and replay.
+    let rows = changedRows?.values();
+    if (!rows) {
+      const before = new Map(previous.structure.map(row => [row.id, row]));
+      rows = next.structure.filter(row => {
+        const original = before.get(row.id);
+        before.delete(row.id);
+        return row !== original;
+      });
+      for (const row of before.values()) if (row.kind === 'connection') relationIds.add(row.id);
     }
-    for (const row of before.values()) {
+    for (const row of rows) {
       if (row.kind === 'connection') relationIds.add(row.id);
+      else if (row.kind === 'object' || row.kind === 'grid') {
+        const current = row.kind === 'grid' ? grids.get(row.id) : object(row.id);
+        const updated = {...current};
+        for (const key of ['label', 'attributes']) {
+          if (Object.hasOwn(row, key)) updated[key] = structuredClone(row[key]);
+          else delete updated[key];
+        }
+        metadataIds.add(row.id);
+        if (row.kind === 'grid') {
+          grids.set(row.id, updated);
+          const {placement, cellBounds, gap} = current;
+          if (placement.x !== row.placement.x || placement.y !== row.placement.y ||
+              placement.angle !== (row.placement.angle ?? 0) ||
+              cellBounds.width !== row.cellBounds.width || cellBounds.height !== row.cellBounds.height ||
+              gap.x !== (row.gap?.x ?? 0) || gap.y !== (row.gap?.y ?? 0)) moved.push(row);
+        } else {
+          objects.set(row.id, updated);
+          if (separateObjects) admitted.objects.set(row.id, updated);
+          if (row.placement !== null) moved.push(row);
+        }
+      }
     }
     if (relationIds.size) {
       const graph = admitStoredStructure(next.structure);
@@ -647,7 +702,7 @@ function runtimeCore(admitted, projection, view, measureText) {
       }
     }
     commitObjects(new Map(), editorGeometry(moved), undefined, false, new Map(), new WeakSet(),
-      undefined, undefined, relationIds);
+      undefined, undefined, relationIds, undefined, metadataIds);
   }
 
   function validateObjectPatch(patch, row = false) {
@@ -762,6 +817,7 @@ function runtimeCore(admitted, projection, view, measureText) {
     get disposed() { return disposed; },
     get structure() { return queries; },
     applyEditorDocument,
+    applyEditorBindings,
     previewEditorGeometry,
     resolveColorToken(reference, path) { alive(); return resolveColorToken(colors, reference, path); },
     objects: Object.freeze({

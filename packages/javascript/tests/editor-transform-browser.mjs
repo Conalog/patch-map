@@ -114,9 +114,8 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
 
     const originalDocument = await page.evaluate(() => editor.export());
     await page.evaluate(() => {
-      const map = editor.export();
-      map.structure.find(({id}) => id === 'equipment').attributes.editorLocked = true;
-      editor.replace(map, {history: false});
+      const row = editor.records.get('row', 'equipment');
+      editor.objects.update('equipment', {attributes: {...row.attributes, editorLocked: true}});
     });
     await frame();
     const camera = await page.evaluate(() => editor.camera.getState());
@@ -129,7 +128,7 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
     assert.deepEqual(await placements(), originalPlacements, 'a locked member prevents the whole selection from moving');
     assert.deepEqual(await selected(), selectionIds, 'a locked member does not turn the frame into a marquee');
     assert.deepEqual(await page.evaluate(() => editor.camera.getState()), camera);
-    await page.evaluate(map => editor.replace(map, {history: false}), originalDocument);
+    await page.evaluate(map => editor.objects.update('equipment', {attributes: map.structure.find(({id}) => id === 'equipment').attributes}), originalDocument);
     await frame();
 
     await page.evaluate(() => editor.interaction.configure({
@@ -331,7 +330,8 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
     await page.evaluate(() => {
       window.snapMoveOrigin = true;
       editor.camera.setState({center: [180, 125], zoom: 1, rotation: 0}, {animate: false});
-      editor.transaction([{type: 'transform-object', id: 'rect', placement: {x: 50.6, y: 50.4}}], {history: false});
+      editor.transaction([{type: 'transform-object', id: 'rect', placement: {x: 50.6, y: 50.4}}]);
+      window.beforeCancelledMove = editor.stateId;
       editor.selection.set(['rect']);
     });
     await frame();
@@ -345,7 +345,7 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
     await page.evaluate(() => editor.interaction.cancelGesture());
     await page.mouse.up();
     assert.deepEqual(await livePlacement(), fractional.placement);
-    assert.equal(await page.evaluate(() => editor.undo()), false);
+    assert.equal(await page.evaluate(() => editor.stateId !== window.beforeCancelledMove), false);
     await page.mouse.move(70, 65);
     await page.mouse.down();
     await page.mouse.move(82, 73, {steps: 4});
@@ -372,11 +372,12 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
     assert.equal(await handle('rotate-top-left').isVisible(), false);
 
     const {measured, outlineBounds, fixed, missing} = await page.evaluate(async () => {
-      const map = editor.export();
-      map.structure.push({kind: 'object', id: 'auto-caption', attributes: {display: 'text'}, placement: {x: 100, y: 100}});
-      map.appearance.layoutView.scene.push({ref: 'auto-caption', elements: [{id: 'text', kind: 'text',
-        text: '123', align: 'left-top', font: {size: 32}, orientation: 'readable'}]});
-      editor.replace(map);
+      editor.transaction([
+        {type: 'insert', at: 'row', key: 'auto-caption', value: {kind: 'object', id: 'auto-caption',
+          attributes: {display: 'text'}, placement: {x: 100, y: 100}}},
+        {type: 'insert', at: 'layer', key: 'auto-caption', value: {ref: 'auto-caption', elements: [{id: 'text', kind: 'text',
+          text: '123', align: 'left-top', font: {size: 32}, orientation: 'readable'}]}},
+      ]);
       editor.camera.setState({center: [180, 125], zoom: 1, rotation: 0}, {animate: false});
       editor.selection.set(['auto-caption']);
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));

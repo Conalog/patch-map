@@ -28,8 +28,16 @@ createEditor(document);
 createViewer(host, {editor: createEditor(host, document)});
 // @ts-expect-error The viewer exposes runtime state through its query APIs.
 viewer.snapshot();
-// @ts-expect-error Object writes in the editor use authored transactions.
-createEditor(host, document).objects.update('p', {placement: {x: 12}});
+const editor = createEditor(host, document);
+editor.objects.update('p', {placement: {x: 12}});
+// @ts-expect-error Replacing the whole drawing is not an edit.
+editor.replace(document);
+// @ts-expect-error Animation policy is a runtime patch option.
+editor.objects.update('p', {animate: false});
+// @ts-expect-error History ownership is fixed at creation.
+editor.transaction([], {history: false});
+// @ts-expect-error Layer entries are keyed by ref.
+editor.transaction([{type: 'insert', at: 'layer', key: 'p', value: {kind: 'object', id: 'p', placement: null}}]);
 
 // @ts-expect-error The viewer uses a fixed height animation duration.
 createViewer(host, {...document, animationMs: 100});

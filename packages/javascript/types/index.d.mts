@@ -3,7 +3,7 @@ import type {ColorPalette, ElementDefinition, LineStyle, ObjectPatch, ObjectUpda
 
 export type * from './document.mjs';
 export {createEditor} from './editor.mjs';
-export type {Editor, EditorAppearance, EditorChange, EditorOperation, EditorOptions, ExportOptions} from './editor.mjs';
+export type {AuthoredPatch, Edit, EditorObjects, EditorRecords, HistoryHandle, ObjectEdit, StateId, Editor, EditorAppearance, EditorChange, EditorOperation, EditorOptions, ExportOptions} from './editor.mjs';
 export type {
   Bounds, CellCoordinate, Coordinate, Placement, Point, StoredPolyline, StoredStructure,
   Structure, StructureDocument, StructureQueries,

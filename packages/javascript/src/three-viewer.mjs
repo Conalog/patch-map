@@ -260,7 +260,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     keepAspectRatio: transformOptions.keepAspectRatio,
     preview: operations => core.previewEditorGeometry(editor.geometryRows(operations)),
     reset: ids => core.previewEditorGeometry(editor.geometryRows(ids, true)),
-    commit: operations => editor.transaction(operations),
+    commit: operations => editor.gesture(operations),
     request,
     edgePan,
     pan: (x, y) => viewport.dragPanBy([x, y]),
@@ -454,7 +454,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       },
       commit() {
         try {
-          editor.transaction(positions.map(({id, kind, placement: {x, y}}) =>
+          editor.gesture(positions.map(({id, kind, placement: {x, y}}) =>
             ({type: kind === 'grid' ? 'transform-grid' : 'transform-object', id, placement: {x, y}})));
         } catch (error) {
           core.previewEditorGeometry(origins);
@@ -1591,8 +1591,10 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     },
   };
 
+  let projectedIds;
   function publishEditorObjects(ids) {
     const event = Object.freeze({revision: ++editorObjectRevision, ids: Object.freeze([...ids])});
+    projectedIds = event.ids;
     editorObjects.emit(event);
   }
 
@@ -1888,8 +1890,23 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     published = undefined;
   }
 
-  function replaceProjection(previous, next) {
-    const replacement = createDocumentCore(next, 'layoutView', measureText, options.palette,
+  function prepareProjection(next) {
+    const projected = gridVacancyPreview === undefined ? next : projectGridVacancies(next, gridVacancyPreview);
+    const index = projected === next && options.palette === undefined ? new Map() : undefined;
+    const replacement = createDocumentCore(projected, 'layoutView', measureText, options.palette, index);
+    try {
+      if (typeof selectionOutlineColor === 'object') {
+        replacement.resolveColorToken(selectionOutlineColor, 'options.selectionOutlineColor');
+      }
+      return {replacement, projected, index};
+    } catch (error) {
+      replacement.dispose();
+      throw error;
+    }
+  }
+
+  function replaceProjection(previous, next, prepared) {
+    const replacement = prepared?.replacement ?? createDocumentCore(next, 'layoutView', measureText, options.palette,
       editor.prepareLayoutIndex(next, options.palette));
     const selected = selection.api.get();
     const changedIds = changedStructureIds(previous.structure, next.structure);
@@ -1906,18 +1923,27 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     buildScene();
     if (labels.size) prepareFont();
     subscribeProjection();
-    editor?.projectWith((previous, next, replace) => {
+    editor?.bindSelection({get: () => selection.api.get(), set: ids => selection.api.set(ids.filter(selection.api.canSelect))});
+    editor?.projectWith((previous, next, replace, changedRows, geometryOnly, bindings, prepared) => {
       try {
         pointer.cancel();
         transformControls?.cancel();
-        const projected = gridVacancyPreview === undefined ? next : projectGridVacancies(next, gridVacancyPreview);
-        if (replace || renderedDocument !== previous || projected !== next) replaceProjection(renderedDocument, projected);
-        else core.applyEditorDocument(previous, next);
+        const projected = prepared?.projected ?? (gridVacancyPreview === undefined ? next : projectGridVacancies(next, gridVacancyPreview));
+        projectedIds = undefined;
+        if (replace || renderedDocument !== previous || projected !== next) replaceProjection(renderedDocument, projected, prepared);
+        else if (bindings) {
+          core.applyEditorBindings(bindings);
+          transformControls?.invalidate();
+          selection.api.set(selection.api.get().filter(selection.api.canSelect));
+        } else core.applyEditorDocument(previous, next, changedRows, geometryOnly);
         renderedDocument = projected;
+        return projectedIds;
       } catch (error) {
         dispose(error);
+      } finally {
+        projectedIds = undefined;
       }
-    });
+    }, prepareProjection);
   } catch (error) {
     dispose(error);
     throw error;
@@ -2012,8 +2038,11 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   if (editor) {
     return Object.freeze({
       ...handle,
+      objects: editor.objects,
+      records: editor.records,
+      get stateId() { return editor.stateId; },
       transaction: editor.transaction,
-      replace: editor.replace,
+      replay: editor.replay,
       undo: editor.undo,
       redo: editor.redo,
       appearance: editor.appearance,
