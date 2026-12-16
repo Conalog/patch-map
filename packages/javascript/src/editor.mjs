@@ -1,3 +1,4 @@
+import {createFragments} from './editor-fragment.mjs';
 import {snapshotDocument} from './snapshot.mjs';
 import {cloneSnapshotJSON} from './snapshot-json.mjs';
 import {readLayoutIndex} from './layout-bindings.mjs';
@@ -368,6 +369,7 @@ export function createEditorSession(document, defaultHistory = true) {
     get document() { return current; },
     get stateId() { return stateId; },
     records: store.records,
+    fragments: createFragments(() => { assertOpen(); return current; }, id => store.get('row', id)),
     prepareLayoutIndex(projected, palette) {
       hasPalette = palette !== undefined;
       if (layoutIndex) return;

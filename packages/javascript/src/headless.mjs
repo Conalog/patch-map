@@ -1,3 +1,4 @@
+import {createFragments} from './editor-fragment.mjs';
 import {admitStoredStructure, structureQueries} from './structure.mjs';
 import {readLayoutIndex} from './layout-bindings.mjs';
 
@@ -9,13 +10,13 @@ export function createReader(document) {
   function getAppearance(id) {
     if (!index) {
       index = readLayoutIndex(document.appearance, graph);
-      document = undefined;
     }
     const value = index.get(id);
     return value && structuredClone(value);
   }
   return Object.freeze({
     structure,
+    fragments: createFragments(() => document),
     appearance: Object.freeze({get: getAppearance}),
     objects: Object.freeze({get(id) {
       const row = structure.get(id);

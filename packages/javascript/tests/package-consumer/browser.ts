@@ -90,6 +90,9 @@ async function verifyExportRoundTrip(host: HTMLElement) {
 async function verifyEditor(host: HTMLElement) {
   const editor = createEditor(host, document, {backend: 'webgl2', transformControls: true});
   try {
+    const fragment = editor.fragments.capture(['panel']);
+    const copy = editor.fragments.remap(fragment, {structureIds: {panel:'copy'}});
+    if (copy.structure[0]?.id !== 'copy') throw Error('Installed editor fragment API missing');
     const initial = editor.export();
     if (documentValue(initial) !== documentValue(document) || 'replace' in editor || !editor.objects || 'snapshot' in editor) {
       throw new Error('Unexpected initial state or public editor API');

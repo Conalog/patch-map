@@ -2090,6 +2090,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       ...handle,
       objects: editor.objects,
       records: editor.records,
+      fragments: editor.fragments,
       get stateId() { return editor.stateId; },
       transaction: editor.transaction,
       replay: editor.replay,

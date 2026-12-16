@@ -116,13 +116,29 @@ inspection. The reader, viewer and editor all expose `structure.get(id)`,
 editor for committed layout values or the viewer for the current view,
 including runtime object updates.
 
-Use `captureEditorFragment(editor.records, ids)` to capture selected records
-and their structural and presentation dependencies. Optionally pass an ordered
-iterable of the current authored rows as a third argument to reuse an index.
-`remapEditorFragment(fragment, {structureIds, definitions, assets, palette})`
-returns a new fragment. Supply unique host-allocated names as maps or dictionaries.
-Grid cell references follow grid IDs. Attributes, metadata, element IDs and URLs
-are opaque. The host owns domain references and insertion policy.
+### Copy selected records
+
+An editor and a headless reader both expose `fragments`. Capture from the source
+and remap against the destination. Neither operation edits the drawing.
+
+```js
+const fragment = editor.fragments.capture(selectedIds);
+const copy = destination.fragments.remap(fragment, {
+  structureIds: new Map([['roof', 'roof-copy']]),
+  createId: () => crypto.randomUUID(),
+});
+```
+
+Capture preserves storage order and includes endpoint grids, hierarchy endpoints
+and referenced definitions, assets and palette roots. A reader needs the full
+input to include appearance. Keep its source immutable for its lifetime.
+Remap returns a detached copy. Optional `structureIds`, `definitions`, `assets`
+and `palette` maps or dictionaries rename schema references. Generated cells
+follow their grid. For different dictionary values under the same destination
+key, `createId` supplies a fresh name. Without it the conflict throws. Duplicate
+output row IDs or dictionary names within the fragment also throw.
+The host owns IDs for inserted rows, domain attributes, labels, placement and
+insertion in one edit. Metadata, local element IDs and URLs remain opaque.
 
 Use `editor.appearance.get(id)` for inspector values after the latest accepted
 edit, including undo and redo. Saving is unnecessary. Each result is a detached

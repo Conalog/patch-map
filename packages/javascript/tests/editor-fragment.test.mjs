@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {captureEditorFragment, remapEditorFragment} from '../src/editor-fragment.mjs';
-import {createEditorRecords} from '../src/editor-records.mjs';
+import {createReader} from '@conalog/patch-map/headless';
+import {createEditorSession} from '../src/editor.mjs';
 import {validateStoredDocument} from '../src/snapshot.mjs';
 
 function fixture() {
@@ -37,8 +37,7 @@ function fixture() {
 test('capture includes endpoint grids, direct cells, tree defaults and only reachable dependencies', () => {
   const source = fixture(), before = structuredClone(source);
   validateStoredDocument(source);
-  const {records} = createEditorRecords(source, () => {});
-  const captured = captureEditorFragment(records, ['wire']);
+  const captured = createReader(source).fragments.capture(['wire']);
   validateStoredDocument(captured);
   assert.deepEqual(captured.structure.map(row => row.id), ['grid', 'wire']);
   assert.deepEqual(captured.appearance.layoutView.scene.map(entry => entry.ref), ['grid', 'grid.0.1', 'wire']);
@@ -52,18 +51,16 @@ test('capture includes endpoint grids, direct cells, tree defaults and only reac
   assert.deepEqual(source, before);
 });
 
-test('selected generated cell captures its grid and row cache avoids unrelated row reads', () => {
+test('selected generated cell captures its grid', () => {
   const source = fixture();
-  const {records} = createEditorRecords(source, () => {});
-  const read = {...records, get(at, key) { assert.notEqual(at, 'row'); return records.get(at, key); }};
-  const fragment = captureEditorFragment(read, ['grid.0.1'], source.structure);
+  const fragment = createReader(source).fragments.capture(['grid.0.1']);
   assert.deepEqual(fragment.structure.map(row => row.id), ['grid']);
   assert.deepEqual(fragment.appearance.layoutView.scene.map(entry => entry.ref), ['grid', 'grid.0.1']);
 });
 
 test('remap touches schema references while preserving opaque host data and local IDs', () => {
   const source = fixture(), before = structuredClone(source);
-  const copy = remapEditorFragment(source, {
+  const copy = createReader({structure: []}).fragments.remap(source, {
     structureIds: new Map([['grid', 'roof-copy'], ['wire', 'wire-copy']]),
     definitions: {panel: 'panel-copy', line: 'line-copy', tree: 'tree-copy'},
     assets: {photo: 'photo-copy', override: 'override-copy'}, palette: {brand: 'brand-copy', accent: 'accent-copy'},
@@ -92,10 +89,9 @@ test('hierarchy closure and explicit cell mappings preserve cell coordinate over
   source.appearance.layoutView.scene[0] = {ref: 'grid', definition: 'panel', cellOverrides: [
     {cell: [0, 1], overrides: {elements: [{id: 'body', fill: {token: 'accent'}}]}},
   ]};
-  const {records} = createEditorRecords(source, () => {});
-  const captured = captureEditorFragment(records, ['h']);
+  const captured = createReader(source).fragments.capture(['h']);
   assert.deepEqual(captured.structure.map(row => row.id), ['grid', 'unrelated', 'h']);
-  const copy = remapEditorFragment(captured, {structureIds: {grid: 'g2', 'grid.0.1': 'cell-custom', h: 'h2'}, palette: {accent: 'new'}});
+  const copy = createReader({structure: []}).fragments.remap(captured, {structureIds: {grid: 'g2', 'grid.0.1': 'cell-custom', h: 'h2'}, palette: {accent: 'new'}});
   assert.deepEqual(copy.structure.at(-1), {kind: 'hierarchy', id: 'h2', source: 'unrelated', target: 'g2'});
   assert.deepEqual(copy.appearance.layoutView.scene[0].cellOverrides[0].cell, [0, 1]);
   assert.equal(copy.appearance.layoutView.scene[0].cellOverrides[0].overrides.elements[0].fill.token, 'new');
@@ -107,10 +103,59 @@ test('capture never interprets service attributes as appearance dependencies', (
     attributes: {definition: 'private', asset: 'private', nested: {token: 'private.main'}}}],
     appearance: {layoutView: {scene: []}, definitions: {private: {elements: []}},
       assets: {private: {source: '/private'}}, palette: {private: {main: '#112233'}}}};
-  const {records} = createEditorRecords(source, () => {});
-  const fragment = captureEditorFragment(records, ['a']);
+  const fragment = createReader(source).fragments.capture(['a']);
   assert.equal(fragment.appearance.definitions, undefined);
   assert.equal(fragment.appearance.assets, undefined);
   assert.equal(fragment.appearance.palette, undefined);
   assert.deepEqual(fragment.structure[0].attributes, source.structure[0].attributes);
+});
+
+test('destination conflicts resolve before comparing dependent definitions without mutating either input', () => {
+  const source = fixture(), destination = fixture();
+  destination.appearance.assets.photo.source = '/different';
+  const before = structuredClone([source, destination]);
+  const {fragments} = createReader(destination);
+  assert.throws(() => fragments.remap(source), /FRAGMENT_KEY_COLLISION/);
+  const ids = ['photo', 'override', 'fresh', 'new-panel'];
+  const result = fragments.remap(source, {structureIds: {grid: 'copy'}, createId: () => ids.shift()});
+  assert.equal(result.appearance.definitions['new-panel'].elements[0].asset, 'fresh');
+  assert.equal(result.appearance.layoutView.scene[0].children[0].definition, 'new-panel');
+  assert.equal(result.structure[1].links[0].source, 'copy.0.0');
+  assert.deepEqual([source, destination], before);
+});
+
+test('explicit dictionary or row collisions cannot silently overwrite values', () => {
+  const {fragments} = createReader({structure: []});
+  assert.throws(() => fragments.remap(fixture(), {assets:{photo:'override'}}), /FRAGMENT_KEY_COLLISION/);
+  assert.throws(() => fragments.remap(fixture(), {structureIds:{wire:'grid'}}), /FRAGMENT_ID_COLLISION/);
+  assert.throws(() => fragments.remap(fixture(), {structureIds:{grid:'g', unrelated:'g.0.0'}}), /FRAGMENT_ID_COLLISION/);
+  assert.throws(() => fragments.remap(fixture(), {palette:{brand:'invalid.root'}}), /FRAGMENT_KEY_COLLISION/);
+});
+
+test('editor captures live authored state after edit, undo and redo and guards disposal', () => {
+  const source = fixture();
+  const editor = createEditorSession(source);
+  const {fragments} = editor;
+  const capture = () => fragments.capture(['wire']);
+  const original = capture();
+  assert.deepEqual(original, createReader(source).fragments.capture(['wire']));
+  editor.objects.update('grid', {label: 'updated'});
+  assert.equal(capture().structure[0].label, 'updated');
+  editor.undo();
+  assert.deepEqual(capture(), original);
+  editor.redo();
+  assert.equal(capture().structure[0].label, 'updated');
+  editor.dispose();
+  assert.throws(capture, /DISPOSED/);
+  assert.throws(() => fragments.remap(original), /DISPOSED/);
+});
+
+test('conflicting palette roots skip invalid generated names and preserve nested tokens', () => {
+  const destination = fixture();
+  destination.appearance.palette.brand.main = '#ffffff';
+  const ids = ['copy.1', ' ', 'fresh', 'panel2', 'line2', 'tree2'];
+  const result = createReader(destination).fragments.remap(fixture(), {createId: () => ids.shift()});
+  assert.equal(result.appearance.palette.fresh.main, '#112233');
+  assert.equal(result.appearance.layoutView.scene[2].overrides.color.token, 'fresh.main');
+  validateStoredDocument(result);
 });

@@ -92,6 +92,7 @@ export type ReaderAppearance =
   | Exclude<ObjectAppearance, {kind: 'elements'}>;
 
 export interface Reader {
+  readonly fragments: import('./fragment.mjs').Fragments;
   readonly structure: StructureQueries;
   readonly appearance: {get(id: string): ReaderAppearance | undefined};
   readonly objects: {
@@ -99,7 +100,7 @@ export interface Reader {
   };
 }
 
-/** Structure is admitted immediately. Keep input immutable until the first layout lookup. */
+/** Structure is admitted immediately. Keep the input immutable for the lifetime of the reader. */
 export function createReader(document: StructureDocument & {appearance?: StoredAppearance}): Reader;
 
 export type ResolvedPlacement = Placement & {angle: number};

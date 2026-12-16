@@ -169,6 +169,7 @@ export interface Editor extends Pick<
     updateMany(updates: readonly {objectId: string; visible?: boolean; elements?: readonly ElementPatch[]}[]): void;
   };
   readonly objects: EditorObjects;
+  readonly fragments: import('./fragment.mjs').Fragments;
   readonly records: {
     get<K extends keyof EditorRecords>(at: K, key: string): EditorRecords[K] | undefined;
     keys(at: keyof EditorRecords): Iterable<string>;

@@ -18,9 +18,12 @@ const blueprint = {data: {children: [
 const incoming: unknown = JSON.parse(JSON.stringify(blueprint));
 const converted: ConvertedDocument = convertBlueprint(incoming);
 const document: StructureDocument = converted;
-const {structure, appearance, objects} = createReader(document);
+const {structure, appearance, objects, fragments} = createReader(document);
 if (appearance.get('roof')?.kind !== 'grid' || objects.get('roof.0.2')?.appearance?.kind !== 'elements')
   throw Error('Installed layout queries missing');
+const captured = fragments.capture(['roof']);
+if (fragments.remap(captured, {structureIds: {roof: 'copy'}}).structure[0]?.id !== 'copy')
+  throw Error('Installed fragment methods missing');
 const cell = structure.get('roof.0.2');
 const wire = structure.get('wire');
 const guide = structure.get('guide');

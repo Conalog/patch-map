@@ -1,3 +1,5 @@
+import {sameStoredAppearance} from './layout-bindings.mjs';
+
 // Visit only reference-bearing fields of the storage schema. Attributes, metadata,
 // asset URLs, palette keys and local element IDs are deliberately opaque.
 function appearanceReferences(appearance, visit) {
@@ -45,9 +47,8 @@ function gridOwners(rows) {
 }
 
 /** Capture authored records and storage dependencies, without exporting an editor. */
-export function captureEditorFragment(records, ids, authoredRows) {
-  const rows = new Map(authoredRows ? [...authoredRows].map(row => [row.id, row]) :
-    Array.from(records.keys('row')).map(id => [id, records.get('row', id)]));
+function capture({structure, appearance: source = {}}, ids, getRow) {
+  const rows = getRow ? {get: getRow} : new Map(structure.map(row => [row.id, row]));
   const gridOwner = gridOwners(rows);
   const needed = new Set();
   const visit = id => {
@@ -67,21 +68,23 @@ export function captureEditorFragment(records, ids, authoredRows) {
   };
   for (const id of ids) visit(id);
   const included = id => needed.has(id) || needed.has(gridOwner(id));
-  const appearance = {layoutView: {scene: Array.from(records.keys('layer')).filter(included).map(id => records.get('layer', id))}};
-  const options = records.treeOptions();
-  if (options) {
+  const scene = source.layoutView?.scene ?? [];
+  const appearance = {layoutView: {scene: scene.filter(entry => included(entry.ref))}};
+  if (source.treeView) {
+    const {roots, nodes, ...options} = source.treeView;
     appearance.treeView = {...options,
-      ...(options.roots && {roots: options.roots.filter(included)}),
-      nodes: Array.from(records.keys('treeNode')).filter(included).map(id => records.get('treeNode', id)),
+      ...(roots && {roots: roots.filter(included)}),
+      nodes: (nodes ?? []).filter(node => included(node.ref)),
     };
   }
   // A queue keeps dependency lookup bounded to the reachable dictionaries.
   const queue = [];
-  const names = {definitions: 'definition', assets: 'asset', palette: 'palette'};
+
   const capture = (collection, key) => {
     const name = collection === 'palette' ? key.split('.')[0] : key;
     if (Object.hasOwn(appearance[collection] ?? {}, name)) return key;
-    const value = records.get(names[collection], name);
+    const dictionary = source[collection];
+    const value = dictionary && Object.hasOwn(dictionary, name) ? dictionary[name] : undefined;
     if (value !== undefined) {
       appearance[collection] ??= Object.create(null);
       appearance[collection][name] = structuredClone(value);
@@ -89,40 +92,77 @@ export function captureEditorFragment(records, ids, authoredRows) {
     }
     return key;
   };
-  // Clone before walking: even read-only adapters may return owned references.
-  const fragment = structuredClone({structure: [...rows.values()].filter(row => needed.has(row.id)), appearance});
+  // The reference walk writes to its inputs, so isolate the selected records first.
+  const fragment = structuredClone({structure: structure.filter(row => needed.has(row.id)), appearance});
   appearanceReferences(fragment.appearance, capture);
   for (let index = 0; index < queue.length; index++) {
     appearanceReferences({definitions: {entry: queue[index]}}, capture);
   }
-  for (const collection of Object.keys(names)) {
+  for (const collection of collections) {
     if (appearance[collection]) fragment.appearance[collection] = appearance[collection];
   }
   return fragment;
 }
 
-/** Remap explicit storage references; this function never rewrites service data. */
-export function remapEditorFragment(fragment, mappings = {}) {
+const collections = ['assets', 'palette', 'definitions'];
+
+function lookup(mapping, key) {
+  return (mapping instanceof Map ? mapping.get(key) :
+    mapping && Object.hasOwn(mapping, key) ? mapping[key] : undefined) ?? key;
+}
+
+function renameDictionary(name, entries, target, mapping, createId) {
+  const valid = key => typeof key === 'string' && key.length > 0 &&
+    (name !== 'palette' || (key.trim() && !key.includes('.')));
+  const names = new Map();
+  const reserved = new Set();
+  for (const key of Object.keys(entries)) {
+    const next = lookup(mapping, key);
+    if (!valid(next) || reserved.has(next)) throw new Error('FRAGMENT_KEY_COLLISION');
+    reserved.add(next);
+    names.set(key, next);
+  }
+  for (const [key, next] of names) {
+    if (!Object.hasOwn(target, next) || sameStoredAppearance(target[next], entries[key])) continue;
+    if (!createId) throw new Error('FRAGMENT_KEY_COLLISION');
+    let fresh;
+    for (let attempt = 0; attempt < 1000; attempt++) {
+      const candidate = createId();
+      if (!valid(candidate) || reserved.has(candidate) ||
+        Object.hasOwn(target, candidate) || Object.hasOwn(entries, candidate)) continue;
+      fresh = candidate;
+      break;
+    }
+    if (!fresh) throw new Error('FRAGMENT_ID_EXHAUSTED');
+    names.set(key, fresh);
+    reserved.add(fresh);
+  }
+  return names;
+}
+
+function remap(fragment, mappings, target) {
   const copy = structuredClone(fragment);
-  const lookup = (name, key) => {
-    const mapping = mappings[name];
-    return (mapping instanceof Map ? mapping.get(key) :
-      mapping && Object.hasOwn(mapping, key) ? mapping[key] : undefined) ?? key;
-  };
   const grids = new Map(copy.structure.filter(row => row.kind === 'grid').map(row => [row.id, row]));
   const gridOwner = gridOwners(grids);
   const id = key => {
-    const mapped = lookup('structureIds', key);
+    const mapped = lookup(mappings.structureIds, key);
     if (mapped !== key) return mapped;
     const owner = gridOwner(key);
-    return owner ? lookup('structureIds', owner) + key.slice(owner.length) : key;
+    return owner ? lookup(mappings.structureIds, owner) + key.slice(owner.length) : key;
   };
+  const assigned = new Set();
   for (const row of copy.structure) {
     row.id = id(row.id);
+    if (typeof row.id !== 'string' || !row.id || assigned.has(row.id)) throw new Error('FRAGMENT_ID_COLLISION');
+    assigned.add(row.id);
     if (row.kind === 'connection') for (const link of row.links) {
       link.source = id(link.source); link.target = id(link.target);
     }
     if (row.kind === 'hierarchy') { row.source = id(row.source); row.target = id(row.target); }
+  }
+  if (grids.size) {
+    const occupied = gridOwners(new Map(Array.from(grids.values(), grid => [grid.id, grid])));
+    for (const row of copy.structure) if (occupied(row.id)) throw new Error('FRAGMENT_ID_COLLISION');
   }
   for (const entry of copy.appearance.layoutView?.scene ?? []) {
     entry.ref = id(entry.ref);
@@ -131,15 +171,30 @@ export function remapEditorFragment(fragment, mappings = {}) {
   const tree = copy.appearance.treeView;
   if (tree?.roots) tree.roots = tree.roots.map(id);
   for (const node of tree?.nodes ?? []) node.ref = id(node.ref);
-  appearanceReferences(copy.appearance, (collection, key) => {
-    if (collection !== 'palette') return lookup(collection, key);
-    const dot = key.indexOf('.');
+  // Resolve resources before comparing definitions, then rewrite the scene once.
+  const names = {};
+  const rewrite = (collection, key) => {
+    const dot = collection === 'palette' ? key.indexOf('.') : -1;
     const root = dot < 0 ? key : key.slice(0, dot);
-    return lookup(collection, root) + (dot < 0 ? '' : key.slice(dot));
-  });
-  for (const collection of ['definitions', 'assets', 'palette']) {
-    if (copy.appearance[collection]) copy.appearance[collection] = Object.fromEntries(
-      Object.entries(copy.appearance[collection]).map(([key, value]) => [lookup(collection, key), value]));
+    const name = names[collection]?.get(root) ?? lookup(mappings[collection], root);
+    return name + (dot < 0 ? '' : key.slice(dot));
+  };
+  for (const name of collections) {
+    const entries = copy.appearance[name];
+    if (!entries) continue;
+    if (name === 'definitions') appearanceReferences({definitions: entries}, rewrite);
+    const keys = renameDictionary(name, entries, target?.[name] ?? {}, mappings[name], mappings.createId);
+    names[name] = keys;
+    copy.appearance[name] = Object.fromEntries(Array.from(keys, ([key, next]) => [next, entries[key]]));
   }
+  const {layoutView, treeView} = copy.appearance;
+  appearanceReferences({layoutView, treeView}, rewrite);
   return copy;
+}
+
+export function createFragments(read, getRow) {
+  return Object.freeze({
+    capture(ids) { return capture(read(), ids, getRow); },
+    remap(fragment, mappings = {}) { return remap(fragment, mappings, read().appearance); },
+  });
 }

@@ -66,7 +66,7 @@ test('live structural queries use current placements and return detached records
 test('root and headless package entries expose their v1 factories', async () => {
   const root = await import('@conalog/patch-map');
   const headless = await import('@conalog/patch-map/headless');
-  assert.deepEqual(Object.keys(root), ['captureEditorFragment', 'createEditor', 'createViewer', 'remapEditorFragment']);
+  assert.deepEqual(Object.keys(root), ['createEditor', 'createViewer']);
   assert.deepEqual(Object.keys(headless), ['createReader']);
   await assert.rejects(import('@conalog/patch-map/core'), {code: 'ERR_PACKAGE_PATH_NOT_EXPORTED'});
   const host = {appendChild: () => assert.fail('a rejected document mounted a canvas')};
