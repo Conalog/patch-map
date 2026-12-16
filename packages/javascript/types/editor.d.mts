@@ -73,6 +73,7 @@ export type Edit =
   | Keyed
   | {type: 'update'; id: string; patch: AuthoredPatch}
   | {type: 'move-before'; at: Ordered; key: string; before?: string}
+  | {type: 'set-cells'; gridId: string; cells: readonly CellCoordinate[]; occupied: boolean}
   | {type: 'set-cell'; gridId: string; cell: CellCoordinate; occupied: boolean}
   | {type: 'set-tree'; options: Omit<TreeView, 'nodes'> | null}
   | {type: 'set-empty'; at: Exclude<keyof EditorRecords, 'row' | 'layer'>; present: boolean};
@@ -83,6 +84,8 @@ export type StateId = {readonly [brand]: 'state'};
 type Delta = {[K in keyof EditorRecords]: {at: K; key: string}}[keyof EditorRecords];
 interface CommitDetails {
   readonly geometryOnly: boolean;
+  /** An ordered collection changed membership or order. */
+  readonly orderChanged: boolean;
   readonly stateId: StateId;
   origin: 'gesture' | 'api' | 'undo' | 'redo';
   affectedIds: readonly string[];

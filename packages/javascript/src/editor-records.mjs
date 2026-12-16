@@ -197,6 +197,7 @@ export function createEditorRecords(document, assertOpen) {
         if (!keys.has(backward.key)) keys.set(backward.key, backward);
       }
       const rows = new Map();
+      let orderChanged = false;
       let linksOnly = true;
       const records = [];
       let rebuild = false;
@@ -217,6 +218,7 @@ export function createEditorRecords(document, assertOpen) {
           const updated = entry?.value;
           if (entry && at === 'row' && entry.index === undefined) rebuild = true;
           if (sameStoredAppearance(value, updated) && before === entry?.next) continue;
+          if (Object.hasOwn(fields, at) && (!entry || !value || before !== entry.next)) orderChanged = true;
           records.push({at, key});
           if (at === 'row') {
             rows.set(key, updated);
@@ -285,7 +287,7 @@ export function createEditorRecords(document, assertOpen) {
         if (rows.size) admitStoredStructure([...rows.values()]);
         for (const [id, row] of rows) next.structure[table('row').entries.get(id).index] = row;
       }
-      return {next, records, rows, rebuild: rebuild && !onlyLinks, journal, prepared};
+      return {next, records, rows, rebuild: rebuild && !onlyLinks, journal, prepared, orderChanged};
     }
     return {get, cell, set, edit, gridWrites: new WeakMap(), keys: at => table(at).keys(), tree: () => tree, rollback, finish,
       replay: ({at, key, value, before}) => change(at, key, value, before)};

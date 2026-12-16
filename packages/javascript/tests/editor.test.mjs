@@ -491,3 +491,17 @@ test('batch cell changes are isolated across revisions and preserve the group ma
   editor.undo();
   assert.deepEqual(editor.export(), input);
 });
+
+test('change order flag separates property and geometry edits from layer moves and replay', () => {
+  const editor = createEditorSession(inputDocument());
+  const flags = [];
+  editor.onChange(({orderChanged}) => flags.push(orderChanged));
+  editor.objects.update('inv', {label:'new label'});
+  editor.transaction([move(44, 42)]);
+  const [first, second] = editor.records.keys('layer');
+  editor.transaction([{type:'move-before', at:'layer', key:second, before:first}]);
+  editor.undo();
+  editor.redo();
+  assert.deepEqual(flags, [false, false, true, true, true]);
+  editor.dispose();
+});

@@ -8,6 +8,12 @@ import {applyAuthoredPatch} from './editor-patch.mjs';
 
 const historyLimit = 50;
 
+function gridCellTemplate(entry) {
+  return entry?.children?.find(child => child.visible !== false) ?? entry?.children?.[0] ?? {
+    elements: [{id: 'background', kind: 'rect', fill: '#ffffff', border: {color: '#808080', width: 1}}],
+  };
+}
+
 export function projectGridVacancies(document, id) {
   const grid = document.structure.find(row => row.id === id && row.kind === 'grid');
   if (!grid || (!grid.emptyCells?.length && !grid.filledCells)) return document;
@@ -34,9 +40,7 @@ export function projectGridVacancies(document, id) {
   const index = scene.findIndex(entry => entry.ref === id);
   const entry = scene[index];
   if (!entry || entry.children) {
-    const template = entry?.children.find(child => child.visible !== false) ?? entry?.children[0] ?? {
-      elements: [{id: 'background', kind: 'rect', fill: '#ffffff', border: {color: '#808080', width: 1}}],
-    };
+    const template = gridCellTemplate(entry);
     const children = [...(entry?.children ?? []), ...vacancies.map(([row, column]) =>
       ({...template, ref: `${id}.${row}.${column}`, visible: false}))];
     if (entry) scene[index] = {...entry, children};
@@ -125,43 +129,59 @@ function editString(draft, row, edit) {
     } else draft.set('layer', id, undefined);
   }
   if (next) return;
+  removeTreeReferences(draft, new Set([id]));
+}
+
+function removeTreeReferences(draft, removed) {
   for (const key of [...draft.keys('row')]) {
     const edge = draft.get('row', key);
-    if (edge.kind === 'hierarchy' && (edge.source === id || edge.target === id)) draft.set('row', key, undefined);
+    if (edge.kind === 'hierarchy' && (removed.has(edge.source) || removed.has(edge.target))) draft.set('row', key, undefined);
   }
-  draft.set('treeNode', id, undefined);
+  for (const id of removed.keys()) draft.set('treeNode', id, undefined);
   const tree = draft.tree();
-  if (tree?.roots?.includes(id)) {
-    draft.edit({type: 'set-tree', options: {...tree, roots: tree.roots.filter(key => key !== id)}});
+  if (tree?.roots?.some(id => removed.has(id))) {
+    draft.edit({type: 'set-tree', options: {...tree, roots: tree.roots.filter(key => !removed.has(key))}});
   }
 }
 
-function editCell(draft, {gridId, cell, occupied}) {
+function editCells(draft, {gridId, occupied}, cells) {
   const grid = draft.get('row', gridId);
-  if (grid?.kind !== 'grid' || !Array.isArray(cell) || cell.length !== 2 || typeof occupied !== 'boolean' ||
-      !cell.every(Number.isInteger) || cell[0] < 0 || cell[1] < 0 ||
-      cell[0] >= grid.rows || cell[1] >= grid.columns) throw new Error('EDITOR_INVALID_CELL');
-  const id = gridId + '.' + cell.join('.');
-  if (occupied && draft.get('row', id)) throw new Error('DUPLICATE_OR_INVALID_ID');
-  if (Boolean(draft.cell(id)) === occupied) return;
+  if (grid?.kind !== 'grid' || !Array.isArray(cells) || typeof occupied !== 'boolean') throw new Error('EDITOR_INVALID_CELL');
+  const changed = new Map();
+  for (const cell of cells) {
+    if (!Array.isArray(cell) || cell.length !== 2 || !cell.every(Number.isInteger) ||
+        cell[0] < 0 || cell[1] < 0 || cell[0] >= grid.rows || cell[1] >= grid.columns) throw new Error('EDITOR_INVALID_CELL');
+    const id = gridId + '.' + cell.join('.');
+    if (occupied && draft.get('row', id)) throw new Error('DUPLICATE_OR_INVALID_ID');
+    if (Boolean(draft.cell(id)) !== occupied) changed.set(id, cell);
+  }
+  if (!changed.size) return;
   const field = grid.filledCells ? 'filledCells' : 'emptyCells';
   const coords = grid[field] ?? [];
-  const other = ([r, c]) => r !== cell[0] || c !== cell[1];
+  const keep = cell => !changed.has(gridId + '.' + cell.join('.'));
   draft.set('row', gridId, {...grid, [field]: occupied === Boolean(grid.filledCells) ?
-    [...coords, cell] : coords.filter(other)});
-  if (occupied) return;
-  draft.set('layer', id, undefined);
+    [...coords, ...changed.values()] : coords.filter(keep)});
   const group = draft.get('layer', gridId);
-  if (group?.children) draft.set('layer', gridId, {...group, children: group.children.filter(entry => entry.ref !== id)});
-  if (group?.cellOverrides) {
-    draft.set('layer', gridId, {...group, cellOverrides: group.cellOverrides.filter(entry => other(entry.cell))});
+  if (occupied) {
+    if (!group || group.children) {
+      const children = [...(group?.children ?? [])];
+      const template = gridCellTemplate(group);
+      for (const ref of changed.keys()) if (!draft.get('layer', ref)) children.push({...template, ref, visible: true});
+      draft.set('layer', gridId, {...group, ref: gridId, children});
+    }
+    return;
   }
+  for (const ref of changed.keys()) draft.set('layer', ref, undefined);
+  if (group?.children) draft.set('layer', gridId, {...group, children: group.children.filter(entry => !changed.has(entry.ref))});
+  if (group?.cellOverrides) draft.set('layer', gridId, {...group, cellOverrides: group.cellOverrides.filter(entry => keep(entry.cell))});
+  removeTreeReferences(draft, changed);
 }
 
 function apply(draft, edit) {
   if (!edit || typeof edit !== 'object') throw new Error('EDITOR_INVALID_OPERATION');
   if (edit.type === 'update') return applyAuthoredPatch(draft, edit.id, edit.patch, true);
-  if (edit.type === 'set-cell') return editCell(draft, edit);
+  if (edit.type === 'set-cell') return editCells(draft, edit, [edit.cell]);
+  if (edit.type === 'set-cells') return editCells(draft, edit, edit.cells);
   if (!['move', 'transform-object', 'transform-grid', 'set-string-members'].includes(edit.type)) {
     return draft.edit(edit);
   }
@@ -274,7 +294,8 @@ export function createEditorSession(document, defaultHistory = true) {
         const affected = new Set(rows.keys());
         if (derived?.[Symbol.iterator]) for (const id of derived) affected.add(id);
         for (const record of records) if (record.at === 'layer' || record.at === 'treeNode') affected.add(record.key);
-        changes.emit(Object.freeze({revision, stateId, origin, geometryOnly: Boolean(geometry), canUndo: past.length > 0,
+        changes.emit(Object.freeze({revision, stateId, origin, geometryOnly: Boolean(geometry),
+        orderChanged: Boolean(result.orderChanged), canUndo: past.length > 0,
         canRedo: future.length > 0, records: Object.freeze(records.map(Object.freeze)),
         affectedIds: Object.freeze([...affected]), ...(handle && {handle})}));
       }

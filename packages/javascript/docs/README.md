@@ -241,6 +241,9 @@ editor.transaction([
   changing the value. An unanchored move or insertion appends.
 - Use `{type: 'update', id, patch}` inside a transaction for object writes.
   Use `{type: 'set-cell', gridId, cell: [row, column], occupied}` for occupancy.
+  For a batch use `{type: 'set-cells', gridId, cells: [[0, 1], [0, 2]], occupied}`.
+  Removing occupied cells also clears their layer, hierarchy and tree references.
+  Resolve connected string endpoints in the same transaction before removal.
   Vacating clears the slot's layout binding. Supply any required new child
   bindings explicitly. Use a grid row write for dimension changes.
 - Use `{type: 'set-tree', options}` for defaults, direction and roots, or null
@@ -259,7 +262,7 @@ new handle and rejects stale branches. Drop handles when discarding history.
 
 Compare the opaque `editor.stateId` by identity with the last saved state.
 The revision advances even on undo. Change events include stateId, origin,
-changed records, affectedIds and geometryOnly. Use the last flag for batches of
+changed records, affectedIds, orderChanged (row, layer or tree node order or membership) and geometryOnly. Use the last flag for batches of
 transform commands that preserve structure and appearance. Use objectschange
 for live presentation. Perform writes outside event callbacks.
 
