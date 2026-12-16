@@ -196,31 +196,27 @@ function patchCell(draft, grid, cell, id, patch) {
   }
 }
 
-export function applyAuthoredPatch(draft, id, input, detached = false) {
-  const patch = detached ? input : cloneSnapshotJSON(input, {strict:true});
-  allowed(patch, ['label','attributes','placement','bounds','cellBounds','gap','visible','interactive','style','elements']);
-  const row = draft.get('row', id);
-  const cell = row ? undefined : draft.cell(id);
-  check(row || cell, 'EDITOR_UNKNOWN_OBJECT');
-  const kind = row?.kind ?? 'cell';
-  const permitted = {
-    object:['label','attributes','placement','bounds','visible','interactive','elements'],
-    grid:['label','attributes','placement','cellBounds','gap','visible','interactive'],
-    cell:['visible','interactive','elements'],
-    connection:['label','attributes','visible','style'],
-    polyline:['label','visible','style'], hierarchy:['label'],
-  };
+const permitted = {
+  object:['label','attributes','placement','bounds','visible','interactive','elements'],
+  grid:['label','attributes','placement','cellBounds','gap','visible','interactive'],
+  cell:['visible','interactive','elements'],
+  connection:['label','attributes','visible','style'],
+  polyline:['label','visible','style'], hierarchy:['label'],
+};
+
+function validateKind(kind, patch) {
   check(permitted[kind], 'EDITOR_UNSUPPORTED_OBJECT_KIND');
   allowed(patch, permitted[kind]);
-  let nextRow = row && {...row};
-  if (Object.hasOwn(patch, 'label')) {
-    check(patch.label === null || typeof patch.label === 'string', 'EDITOR_INVALID_LABEL');
-    assignLocal(nextRow, 'label', patch.label);
-  }
-  if (Object.hasOwn(patch, 'attributes')) {
-    check(patch.attributes === null || record(patch.attributes), 'EDITOR_INVALID_ATTRIBUTES');
-    assignLocal(nextRow, 'attributes', patch.attributes);
-  }
+}
+
+// Only detached coordinate patches reach this path.
+export function applyGeometryPatch(row, patch) {
+  validateKind(row.kind, patch);
+  return patchGeometry(row, patch);
+}
+
+function patchGeometry(row, patch) {
+  const nextRow = {...row};
   if (Object.hasOwn(patch, 'placement')) {
     check(row.placement !== null, 'EDITOR_PLACED_OBJECT_REQUIRED');
     nextRow.placement = coordinates(row.placement, patch.placement, ['x','y','angle']);
@@ -235,6 +231,26 @@ export function applyAuthoredPatch(draft, id, input, detached = false) {
   if (Object.hasOwn(patch, 'gap')) {
     if (patch.gap === null) delete nextRow.gap;
     else nextRow.gap = coordinates(row.gap, patch.gap, ['x','y'], {reset:true});
+  }
+  return nextRow;
+}
+
+export function applyAuthoredPatch(draft, id, input, detached = false) {
+  const patch = detached ? input : cloneSnapshotJSON(input, {strict:true});
+  allowed(patch, ['label','attributes','placement','bounds','cellBounds','gap','visible','interactive','style','elements']);
+  const row = draft.get('row', id);
+  const cell = row ? undefined : draft.cell(id);
+  check(row || cell, 'EDITOR_UNKNOWN_OBJECT');
+  const kind = row?.kind ?? 'cell';
+  validateKind(kind, patch);
+  const nextRow = row && patchGeometry(row, patch);
+  if (Object.hasOwn(patch, 'label')) {
+    check(patch.label === null || typeof patch.label === 'string', 'EDITOR_INVALID_LABEL');
+    assignLocal(nextRow, 'label', patch.label);
+  }
+  if (Object.hasOwn(patch, 'attributes')) {
+    check(patch.attributes === null || record(patch.attributes), 'EDITOR_INVALID_ATTRIBUTES');
+    assignLocal(nextRow, 'attributes', patch.attributes);
   }
   const appearance = ['visible','interactive','elements','style'].some(key => Object.hasOwn(patch, key));
   if (appearance) {

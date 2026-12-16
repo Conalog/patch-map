@@ -505,3 +505,58 @@ test('change order flag separates property and geometry edits from layer moves a
   assert.deepEqual(flags, [false, false, true, true, true]);
   editor.dispose();
 });
+
+test('object geometry batches stage duplicate targets and replay one external handle', () => {
+  const data = inputDocument();
+  const editor = createEditorSession(data, false);
+  const changes = [];
+  editor.onChange(change => changes.push(change));
+  const placement = {x: 12};
+  editor.objects.updateMany([
+    {objectId: 'inv', placement}, {objectId: 'inv', placement: {angle: 30}, bounds: {width: 32}},
+    {objectId: 'roof', gap: {x: 0}, cellBounds: {height: 21}},
+  ]);
+  placement.x = 99;
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].geometryOnly, true);
+  const saved = editor.export();
+  assert.deepEqual(saved.structure[1].placement, {x: 12, y: 40, angle: 30});
+  assert.deepEqual(saved.structure[1].bounds, {width: 32, height: 70});
+  assert.deepEqual(saved.structure[0].gap, {x: 0, y: 6});
+  assert.deepEqual(saved.structure[0].cellBounds, {width: 40, height: 21});
+  editor.replay([changes[0].handle], 'undo');
+  assert.deepEqual(editor.export(), data);
+  editor.replay([changes[0].handle], 'redo');
+  assert.deepEqual(editor.export(), saved);
+  editor.objects.updateMany(['inv', 'roof'], {placement: {x: 70}});
+  assert.equal(changes.at(-1).geometryOnly, true);
+  assert.equal(editor.objects.update('inv', {placement: {x: 70}}), false);
+  assert.throws(() => editor.objects.update('inv', {bounds: {width: null}}), /ELEMENT_BOUNDS_REQUIRED/);
+  assert.deepEqual(editor.export().structure[1].bounds, {width: 32, height: 70});
+  editor.objects.update('roof', {gap: {x: null}});
+  assert.equal(changes.at(-1).geometryOnly, false);
+  assert.deepEqual(editor.export().structure[0].gap, {y: 6});
+  editor.dispose();
+});
+
+test('geometry and mixed errors identify the original operation without publishing partial edits', () => {
+  const data = inputDocument();
+  const editor = createEditorSession(data);
+  const initial = editor.stateId;
+  const changes = [];
+  editor.onChange(change => changes.push(change));
+  const bad = {...move(10, 12), id: 'missing'};
+  for (const first of [move(1, 2), {type: 'update', id: 'inv', patch: {label: 'x'}}]) {
+    assert.throws(() => editor.transaction([first, bad]), {operationIndex: 1, target: 'missing'});
+  }
+  for (const invalid of [{bounds: {height: -1}}, {gap: {x: 1}}, {placement: {z: 1}}]) {
+    assert.throws(() => editor.objects.updateMany([{objectId: 'roof', placement: {y: 22}},
+      {objectId: 'inv', ...invalid}]), {operationIndex: 1, target: 'inv'});
+  }
+  assert.throws(() => editor.objects.update('inv', {placement: {x: Infinity}}), /INVALID_SNAPSHOT_JSON/);
+  assert.equal(editor.stateId, initial);
+  assert.deepEqual(editor.export(), data);
+  assert.deepEqual(changes, []);
+  assert.equal(editor.undo(), false);
+  editor.dispose();
+});

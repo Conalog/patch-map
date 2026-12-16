@@ -288,7 +288,11 @@ new handle and rejects stale branches. Drop handles when discarding history.
 Compare the opaque `editor.stateId` by identity with the last saved state.
 The revision advances even on undo. Change events include stateId, origin,
 changed records, affectedIds, orderChanged (row, layer or tree node order or membership) and geometryOnly. Use the last flag for batches of
-transform commands that preserve structure and appearance. Use objectschange
+transform commands and numeric object patches limited to placement, bounds,
+cellBounds or gap. Field resets and mixed edits use the full draft. A command
+failure during dispatch identifies its zero-based `operationIndex` and target
+ID or key in `target`. Input snapshot errors and final validation across records
+need not belong to one command. Use objectschange
 for live presentation. Perform writes outside event callbacks.
 
 The handle is available immediately after synchronous input validation.

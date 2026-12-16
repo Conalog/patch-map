@@ -5,7 +5,7 @@ import {readLayoutIndex} from './layout-bindings.mjs';
 import {admitStoredStructure, finite, storedObjectBounds} from './structure.mjs';
 import {createViewerListenerBoundary, createViewerSignal} from './viewer-signal.mjs';
 import {createEditorRecords} from './editor-records.mjs';
-import {applyAuthoredPatch} from './editor-patch.mjs';
+import {applyAuthoredPatch, applyGeometryPatch} from './editor-patch.mjs';
 
 const historyLimit = 50;
 
@@ -178,19 +178,41 @@ function editCells(draft, {gridId, occupied}, cells) {
   removeTreeReferences(draft, changed);
 }
 
+function isTransform(edit) {
+  return edit?.type === 'move' || edit?.type === 'transform-object' || edit?.type === 'transform-grid';
+}
+
+// Resets and empty patches need the full draft to preserve optional field
+// presence and re-resolve inherited/content-sized bounds.
+function isGeometryEdit(edit) {
+  if (isTransform(edit)) return true;
+  if (edit?.type !== 'update' || !edit.patch || typeof edit.patch !== 'object') return false;
+  const fields = Object.keys(edit.patch);
+  return fields.length > 0 && fields.every(key => {
+    if (!['placement','bounds','gap','cellBounds'].includes(key)) return false;
+    const value = edit.patch[key];
+    if (!value || typeof value !== 'object') return false;
+    const axes = Object.keys(value);
+    return axes.length > 0 && axes.every(axis => Number.isFinite(value[axis]));
+  });
+}
+
+function transformRow(row, edit) {
+  if (!row) throw new Error('EDITOR_UNKNOWN_TARGET:' + edit.id);
+  if (edit.type === 'move') return moveObject(row, edit);
+  return edit.type === 'transform-object' ? transformObject(row, edit) : transformGrid(row, edit);
+}
+
 function apply(draft, edit) {
   if (!edit || typeof edit !== 'object') throw new Error('EDITOR_INVALID_OPERATION');
   if (edit.type === 'update') return applyAuthoredPatch(draft, edit.id, edit.patch, true);
   if (edit.type === 'set-cell') return editCells(draft, edit, [edit.cell]);
   if (edit.type === 'set-cells') return editCells(draft, edit, edit.cells);
-  if (!['move', 'transform-object', 'transform-grid', 'set-string-members'].includes(edit.type)) {
-    return draft.edit(edit);
-  }
+  if (isTransform(edit)) return draft.set('row', edit.id, transformRow(draft.get('row', edit.id), edit));
+  if (edit.type !== 'set-string-members') return draft.edit(edit);
   const row = draft.get('row', edit.id);
   if (!row) throw new Error('EDITOR_UNKNOWN_TARGET:' + edit.id);
-  if (edit.type === 'set-string-members') return editString(draft, row, edit);
-  const transform = edit.type === 'move' ? moveObject : edit.type === 'transform-object' ? transformObject : transformGrid;
-  draft.set('row', row.id, transform(row, edit));
+  return editString(draft, row, edit);
 }
 
 function sameGeometry(a, b) {
@@ -311,29 +333,32 @@ export function createEditorSession(document, defaultHistory = true) {
     if (selectionAfter !== undefined && (!Array.isArray(selectionAfter) ||
         !selectionAfter.every(id => typeof id === 'string' && id.length))) throw new Error('EDITOR_INVALID_SELECTION');
     return commit(origin, draft => {
-      if (operations.every(edit => edit?.type === 'move' || edit?.type === 'transform-object' ||
-          edit?.type === 'transform-grid')) {
-        const rows = new Map();
-        for (const edit of operations) {
-          const row = rows.get(edit.id) ?? store.get('row', edit.id);
-          if (!row) throw new Error('EDITOR_UNKNOWN_TARGET:' + edit.id);
-          const transform = edit.type === 'move' ? moveObject : edit.type === 'transform-object' ? transformObject : transformGrid;
-          const updated = transform(row, edit);
-          const original = store.get('row', row.id);
-          if (sameGeometry(original, updated)) rows.delete(row.id);
-          else rows.set(row.id, updated);
-        }
-        return {rows};
-      }
-      const edits = cloneSnapshotJSON(operations, {strict: true});
-      for (const [index, edit] of edits.entries()) {
-        try { apply(draft, edit); }
-        catch (error) {
+      const transforms = operations.every(isTransform);
+      const edits = transforms ? operations : cloneSnapshotJSON(operations, {strict: true});
+      const rows = transforms || edits.every(isGeometryEdit) ? new Map() : undefined;
+      for (let index = 0; index < edits.length; index++) {
+        const edit = edits[index];
+        try {
+          if (!rows) {
+            apply(draft, edit);
+            continue;
+          }
+          const original = store.get('row', edit.id);
+          const row = rows.get(edit.id) ?? original;
+          if (edit.type === 'update' && !row) {
+            // A grid cell exists without a row, but cannot move independently.
+            throw new Error(draft.cell(edit.id) ? 'EDITOR_INVALID_PATCH_FIELD' : 'EDITOR_UNKNOWN_OBJECT');
+          }
+          const updated = edit.type === 'update' ? applyGeometryPatch(row, edit.patch) : transformRow(row, edit);
+          if (sameGeometry(original, updated)) rows.delete(edit.id);
+          else rows.set(edit.id, updated);
+        } catch (error) {
           error.operationIndex = index;
           error.target = edit?.key ?? edit?.id ?? edit?.gridId;
           throw error;
         }
       }
+      if (rows) return {rows};
     }, undefined, selectionAfter);
   }
 
