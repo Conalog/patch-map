@@ -246,3 +246,5 @@ export interface ViewerEvents {
   error: Error;
   listenererror: Readonly<{event: Exclude<keyof ViewerEvents, 'listenererror'>; error: unknown}>;
 }
+export * from './fragment.mjs';
+export function createLayoutReader(data: PatchMapData): Pick<import('./editor.mjs').Editor, 'structure' | 'appearance'>;

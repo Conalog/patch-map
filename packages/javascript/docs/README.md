@@ -103,6 +103,18 @@ const payload = JSON.stringify(editedMap);
 
 ### Read committed layout appearance
 
+Use `createLayoutReader(data)` for detached layout inspection without a
+canvas. It returns snapshot queries `structure` and `appearance.get(id)`.
+For an open editor use its live queries directly.
+
+Use `captureEditorFragment(editor.records, ids)` to capture selected records
+and their structural and presentation dependencies. Optionally pass an ordered
+iterable of the current authored rows as a third argument to reuse an index.
+`remapEditorFragment(fragment, {structureIds, definitions, assets, palette})`
+returns a new fragment. Supply unique host-allocated names as maps or dictionaries.
+Grid cell references follow grid IDs. Attributes, metadata, element IDs and URLs
+are opaque. The host owns domain references and insertion policy.
+
 Use `editor.appearance.get(id)` for inspector values after the latest accepted
 edit, including undo and redo. Saving is unnecessary. Each result is a detached
 copy with shared definitions, overrides and the blueprint palette resolved.
