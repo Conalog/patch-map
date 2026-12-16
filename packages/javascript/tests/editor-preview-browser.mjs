@@ -66,6 +66,36 @@ export async function verifyEditorPreviews(browser, origin, backend) {
       const center = editor.camera.toWorld([rect.width / 2, rect.height / 2]);
       assert(center.every((value, index) => Math.abs(value - editor.camera.getState().center[index]) < 1e-9), 'Camera viewport coordinates');
       editor.dispose();
+      const grids = createEditor(document.getElementById('map'), {
+        structure: [
+          {kind: 'grid', id: 'sparse', rows: 1, columns: 2, emptyCells: [[0, 1]],
+            placement: {x: 0, y: 0}, cellBounds: {width: 20, height: 20}},
+          {kind: 'grid', id: 'dense', rows: 1, columns: 1,
+            placement: {x: 60, y: 0}, cellBounds: {width: 20, height: 20}},
+        ],
+        appearance: {layoutView: {scene: [
+          {ref: 'dense', elements: [{id: 'body', kind: 'rect', fill: '#ffffff'}],
+            cellOverrides: [{cell: [0, 0], visible: false}]},
+        ]}},
+      }, {backend});
+      await grids.ready;
+      const dense = grids.preview.create();
+      dense.setGridVacancies('dense');
+      assert(grids.preview.get('dense.0.0').appearance.visible, 'Dense hidden cell preview');
+      dense.dispose();
+      assert(!grids.preview.get('dense.0.0').appearance.visible, 'Dense hidden cell restore without geometry projection');
+      const sparse = grids.preview.create();
+      sparse.setGridVacancies('sparse');
+      assert(grids.preview.get('sparse.0.1').appearance.visible, 'A grid without a layer must show vacancies');
+      grids.selection.set(['sparse.0.1']);
+      grids.transaction([{type: 'set-cell', gridId: 'sparse', cell: [0, 1], occupied: true}]);
+      assert(grids.selection.get()[0] === 'sparse.0.1', 'Restored cell remains selected');
+      grids.undo();
+      assert(grids.preview.get('sparse.0.1').appearance.visible, 'Undo occupancy preserves vacancy preview');
+      grids.redo();
+      sparse.dispose();
+      assert(grids.structure.cellsOf('sparse').includes('sparse.0.1'), 'Occupied cell remains after scope disposal');
+      grids.dispose();
       return true;
     }, backend);
     assert.equal(result, true);

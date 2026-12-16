@@ -99,6 +99,7 @@ export function createEditorPreview({core, alive, projectVacancies, vacancyRows}
       else for (const id of changed) touched.delete(id);
       replay(changed);
     },
+    refresh: replay,
     updateMany: rows => update(base, rows),
     gridIds: grids,
     create() {
@@ -114,8 +115,9 @@ export function createEditorPreview({core, alive, projectVacancies, vacancyRows}
           if (core().structure.get(id)?.kind !== 'grid') throw new Error('EDITOR_GRID_REQUIRED');
           const opacity = options.opacity ?? .3;
           if (!Number.isFinite(opacity) || opacity < 0 || opacity > 1) throw new Error('INVALID_OPACITY');
+          if (layer.grids.get(id)?.opacity === opacity) return;
           layer.grids.set(id, {opacity});
-          projectVacancies();
+          projectVacancies(new Set([id]));
         },
         dispose() {
           if (disposed || closed) return;
@@ -123,8 +125,8 @@ export function createEditorPreview({core, alive, projectVacancies, vacancyRows}
           disposed = true;
           const hadGrids = layer.grids.size > 0;
           layers.splice(layers.indexOf(layer), 1);
-          if (hadGrids) projectVacancies();
-          else replay(new Set(layer.rows.keys()));
+          replay(new Set(layer.rows.keys()));
+          if (hadGrids) projectVacancies(new Set(layer.grids.keys()));
           layer.rows.clear();
           layer.grids.clear();
         },

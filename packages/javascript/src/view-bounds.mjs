@@ -27,6 +27,7 @@ export function createViewBounds({sequence, objects, graph, bindings, isVisible,
   }
 
   return {
+    invalidate() { entries = undefined; },
     measure(options = {}, angle = 0) {
       if (!record(options)) throw new Error('INVALID_VIEW_BOUNDS_OPTIONS');
       if (options.filter !== undefined && typeof options.filter !== 'function') throw new Error('INVALID_CAMERA_FILTER');

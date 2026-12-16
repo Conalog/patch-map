@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createEditorSession, projectGridVacancies} from '../src/editor.mjs';
+import {createEditorSession} from '../src/editor.mjs';
+import {projectGridVacancies} from './project-vacancies.mjs';
 import {createDocumentCore} from '../src/core.mjs';
 
 function document(entry) {

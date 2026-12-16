@@ -1,11 +1,12 @@
 import {liveStyleFields, patchElement, sameElement} from './element-patch.mjs';
+import {applyEditorDelta, prepareEditorDelta} from './editor-delta.mjs';
 import {runtimeReaders} from './geometry-reader.mjs';
 import {isImageReference} from './image-source.mjs';
 import {createViewBounds} from './view-bounds.mjs';
 import {isImageTint, resolveColorToken} from './color-palette.mjs';
 import {compileStoredAppearance, normalizeStoredElement, validateElementContext} from './stored-appearance.mjs';
 import {isRectangleRadius} from './rectangle-style.mjs';
-import {admitStoredStructure, contains, finite, gridCellPlacement, readBounds, structureQueries} from './structure.mjs';
+import {admitStoredStructure, prepareStoredChanges, contains, finite, gridCellPlacement, readBounds, structureQueries} from './structure.mjs';
 import {frameAnchors, containsElement, gridBackgroundBorderOutset, layout} from './element-geometry.mjs';
 import {layoutTextFrame, usesAutoTextFrame} from './text-layout.mjs';
 import {isTextWeight} from './default-font.mjs';
@@ -143,8 +144,9 @@ function bindAppearance({assets, definitions, scene}, indexLines) {
       sequence.push({type: 'object', id: node.objectId});
     } else {
       const id = node.relationId ?? node.id;
-      if (indexLines) lines.set(id, {style: node, authoredColor: node.color});
-      sequence.push({type: node.relationId === undefined ? 'decoration' : 'relation', id, style: node});
+      const entry = {type: node.relationId === undefined ? 'decoration' : 'relation', id, style: node};
+      if (indexLines) lines.set(id, {style: node, authoredColor: node.color, entry});
+      sequence.push(entry);
     }
   }
   return {assets, bindings, lines, sequence};
@@ -153,11 +155,19 @@ function bindAppearance({assets, definitions, scene}, indexLines) {
 // Existing object bindings share the document's resources but have no dependencies
 // on unrelated layout rows. Validate and compile their new authored values in isolation.
 export function compileEditorBindings(appearance, rows, scene, index) {
+  return compileEditorDelta(appearance, rows, scene, index).bindings;
+}
+
+export function compileEditorDelta(appearance, rows, scene, index, graph, paletteOverrides) {
   const {assets, palette, definitions} = appearance;
   const subset = {layoutView: {scene}, ...(assets && {assets}), ...(palette && {palette}),
     ...(definitions && {definitions})};
-  const projection = compileStoredAppearance(subset, admitStoredStructure(rows), 'layoutView', undefined, index);
-  return bindAppearance(projection.appearance, true).bindings;
+  const admitted = admitStoredStructure(rows);
+  for (const {ref} of scene) {
+    if (graph?.relations.has(ref)) admitted.relations.set(ref, graph.relations.get(ref));
+  }
+  const projection = compileStoredAppearance(subset, admitted, 'layoutView', paletteOverrides, index);
+  return {admitted, index, colors: projection.colors, ...bindAppearance(projection.appearance, true)};
 }
 
 export function createDocumentCore(document, view = 'layoutView', measureText, palette, layoutIndex) {
@@ -657,7 +667,7 @@ function runtimeCore(admitted, projection, view, measureText) {
       keys.set(id, []);
     }
     const changed = new Set(ids);
-    emit(ids, 'objects', keys, undefined, changed, undefined, undefined, changed);
+    emit(ids, 'objects', keys, changed, changed, undefined, undefined, changed);
   }
 
   function applyEditorDocument(previous, next, changedRows, geometryOnly) {
@@ -671,18 +681,10 @@ function runtimeCore(admitted, projection, view, measureText) {
     const metadataIds = new Set();
     // The editor owns changed-row discovery. Its incremental path must not
     // revisit unrelated rows, including for label-only writes and replay.
-    let rows = changedRows?.values();
-    if (!rows) {
-      const before = new Map(previous.structure.map(row => [row.id, row]));
-      rows = next.structure.filter(row => {
-        const original = before.get(row.id);
-        before.delete(row.id);
-        return row !== original;
-      });
-      for (const row of before.values()) if (row.kind === 'connection') relationIds.add(row.id);
-    }
+    const rows = changedRows.values();
     for (const row of rows) {
       if (row.kind === 'connection') relationIds.add(row.id);
+      else if (row.kind === 'hierarchy') metadataIds.add(row.id);
       else if (row.kind === 'object' || row.kind === 'grid') {
         const current = row.kind === 'grid' ? grids.get(row.id) : object(row.id);
         const updated = {...current};
@@ -705,14 +707,7 @@ function runtimeCore(admitted, projection, view, measureText) {
         }
       }
     }
-    if (relationIds.size) {
-      const graph = admitStoredStructure(next.structure);
-      for (const key of ['relations', 'reverseRelations', 'hierarchies', 'parents', 'children']) {
-        const index = admitted[key];
-        index.clear();
-        for (const [id, value] of graph[key]) index.set(id, value);
-      }
-    }
+    if (relationIds.size) prepareStoredChanges(admitted, changedRows)();
     commitObjects(new Map(), editorGeometry(moved), undefined, false, new Map(), new WeakSet(),
       undefined, undefined, relationIds, undefined, metadataIds);
   }
@@ -829,6 +824,28 @@ function runtimeCore(admitted, projection, view, measureText) {
     get disposed() { return disposed; },
     get structure() { return queries; },
     applyEditorDocument,
+    prepareDelta(input) {
+      alive();
+      return prepareEditorDelta(compileEditorDelta, admitted, input);
+    },
+    applyLayoutDelta(delta) {
+      alive();
+      if (delta.paletteChanged) {
+        colors.clear();
+        for (const [key, value] of delta.colors) colors.set(key, value);
+      }
+      for (const key of delta.changedAssets ?? []) {
+        if (Object.hasOwn(delta.assets, key)) Object.defineProperty(assets, key,
+          {value: delta.assets[key], configurable: true, enumerable: true, writable: true});
+        else delete assets[key];
+      }
+      const result = applyEditorDelta(delta, admitted, sequence, bindings, lines, id => {
+        visibilityOverrides.delete(id);
+        styleOverrideMasks.delete(id);
+      });
+      if (result.orderChanged || delta.lines.size) bounds.invalidate();
+      return result;
+    },
     applyEditorBindings,
     applyEditorInteractivity,
     previewEditorGeometry,
@@ -909,6 +926,8 @@ function runtimeCore(admitted, projection, view, measureText) {
       admitted.parents.clear();
       admitted.children.clear();
       admitted.hierarchies.clear();
+      admitted.parentEdges.clear();
+      admitted.relationOrder.clear();
       admitted.polylines.clear();
       aliases?.clear();
       duplicates?.clear();

@@ -1,5 +1,5 @@
 import {createFragments} from './editor-fragment.mjs';
-import {snapshotDocument} from './snapshot.mjs';
+import {snapshotDocument, copyStoredDocument, validateStoredDocument} from './snapshot.mjs';
 import {cloneSnapshotJSON} from './snapshot-json.mjs';
 import {readLayoutIndex} from './layout-bindings.mjs';
 import {admitStoredStructure, finite, storedObjectBounds} from './structure.mjs';
@@ -15,16 +15,18 @@ function gridCellTemplate(entry) {
   };
 }
 
-export function projectGridVacancies(document, id) {
-  const grid = document.structure.find(row => row.id === id && row.kind === 'grid');
-  if (!grid || (!grid.emptyCells?.length && !grid.filledCells)) return document;
+// Resolve only the target grid and its authored layer. Vacancy projection never
+// traverses unrelated rows and does not own or mutate the stored document.
+export function projectGridVacancyRecords(records, id) {
+  const grid = records.get('row', id);
+  const entry = records.get('layer', id);
+  if (grid?.kind !== 'grid' || (!grid.emptyCells?.length && !grid.filledCells)) return {row: grid, layer: entry};
   const {rows, columns, emptyCells, filledCells, ...frame} = grid;
   const occupied = filledCells && new Set(filledCells.map(([row, column]) => row * columns + column));
-  const reserved = new Set(document.structure.map(row => row.id));
   const vacancies = [], excluded = [];
   const add = (row, column) => {
     const cell = [row, column];
-    if (reserved.has(`${id}.${row}.${column}`)) excluded.push(cell);
+    if (records.get('row', `${id}.${row}.${column}`)) excluded.push(cell);
     else vacancies.push(cell);
   };
   if (occupied) {
@@ -36,23 +38,18 @@ export function projectGridVacancies(document, id) {
   } else {
     for (const [row, column] of emptyCells) add(row, column);
   }
-  if (!vacancies.length) return document;
-  const scene = [...document.appearance.layoutView.scene];
-  const index = scene.findIndex(entry => entry.ref === id);
-  const entry = scene[index];
+  if (!vacancies.length) return {row: grid, layer: entry};
+  let layer;
   if (!entry || entry.children) {
     const template = gridCellTemplate(entry);
     const children = [...(entry?.children ?? []), ...vacancies.map(([row, column]) =>
       ({...template, ref: `${id}.${row}.${column}`, visible: false}))];
-    if (entry) scene[index] = {...entry, children};
-    else scene.push({ref: id, children});
+    layer = entry ? {...entry, children} : {ref: id, children};
   } else {
-    scene[index] = {...entry, cellOverrides: [...(entry.cellOverrides ?? []),
+    layer = {...entry, cellOverrides: [...(entry.cellOverrides ?? []),
       ...vacancies.map(cell => ({cell, visible: false}))]};
   }
-  const structure = document.structure.map(row => row === grid
-    ? {...frame, rows, columns, ...(excluded.length && {emptyCells: excluded})} : row);
-  return {...document, structure, appearance: {...document.appearance, layoutView: {scene}}};
+  return {row: {...frame, rows, columns, ...(excluded.length && {emptyCells: excluded})}, layer};
 }
 
 function moveObject(row, {x, y}) {
@@ -134,9 +131,8 @@ function editString(draft, row, edit) {
 }
 
 function removeTreeReferences(draft, removed) {
-  for (const key of [...draft.keys('row')]) {
-    const edge = draft.get('row', key);
-    if (edge.kind === 'hierarchy' && (removed.has(edge.source) || removed.has(edge.target))) draft.set('row', key, undefined);
+  for (const id of removed.keys()) {
+    for (const key of draft.hierarchyEdges(id)) draft.set('row', key, undefined);
   }
   for (const id of removed.keys()) draft.set('treeNode', id, undefined);
   const tree = draft.tree();
@@ -224,10 +220,15 @@ function sameGeometry(a, b) {
 
 const identity = () => Object.freeze({});
 
-export function createEditorSession(document, defaultHistory = true) {
+export function createEditorSession(document, defaultHistory = true, mountLayout) {
   if (typeof defaultHistory !== 'boolean') throw new Error('EDITOR_INVALID_HISTORY_OPTION');
-  let current = snapshotDocument(document);
+  let current = copyStoredDocument(document);
+  validateStoredDocument(current, mountLayout && 'layoutView');
   let layoutIndex;
+  if (mountLayout) {
+    layoutIndex = new Map();
+    mountLayout(current, layoutIndex);
+  }
   let stateId = identity();
   const store = createEditorRecords(current, assertOpen);
   const past = [];
@@ -236,7 +237,7 @@ export function createEditorSession(document, defaultHistory = true) {
   const publicListeners = createViewerListenerBoundary();
   let handles = new WeakMap();
   const lineage = new WeakMap();
-  let project, prepareProjection, selection, hasPalette = false;
+  let project, prepareProjection, prepareDelta, selection, runtimePalette;
   let closed = false;
   let busy = false;
   let revision = 0;
@@ -246,7 +247,7 @@ export function createEditorSession(document, defaultHistory = true) {
   }
   function close() {
     closed = true;
-    project = prepareProjection = selection = layoutIndex = undefined;
+    project = prepareProjection = prepareDelta = selection = layoutIndex = undefined;
     past.length = future.length = 0;
     changes.clear();
     handles = new WeakMap();
@@ -274,7 +275,7 @@ export function createEditorSession(document, defaultHistory = true) {
       let result;
       try {
         const geometry = prepare(draft);
-        result = geometry ? store.geometry(current, geometry.rows, geometry.previous) : draft.finish(current, hasPalette ? null : layoutIndex, prepareProjection);
+        result = geometry ? store.geometry(current, geometry.rows, geometry.previous) : draft.finish(current, layoutIndex, prepareProjection, prepareDelta, runtimePalette);
       } catch (error) {
         draft.rollback();
         throw error;
@@ -394,9 +395,9 @@ export function createEditorSession(document, defaultHistory = true) {
     get document() { return current; },
     get stateId() { return stateId; },
     records: store.records,
-    fragments: createFragments(() => { assertOpen(); return current; }, id => store.get('row', id)),
+    fragments: createFragments(() => { assertOpen(); return current; }, id => store.get('row', id), store.subset),
     prepareLayoutIndex(projected, palette) {
-      hasPalette = palette !== undefined;
+      runtimePalette = palette;
       if (layoutIndex) return;
       if (projected !== current || palette !== undefined) {
         committedLayout();
@@ -420,7 +421,11 @@ export function createEditorSession(document, defaultHistory = true) {
           updates.map(id => ({type:'update', id, patch})));
       },
     }),
-    projectWith(listener, prepare) { project = listener; prepareProjection = prepare; },
+    projectWith(listener, prepare, incremental) {
+      project = listener;
+      prepareProjection = prepare;
+      prepareDelta = incremental;
+    },
     bindSelection(api) { selection = api; },
     close,
     dispose() {

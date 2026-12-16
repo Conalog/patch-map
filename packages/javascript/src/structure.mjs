@@ -209,14 +209,150 @@ function admitConnectionLinks(links, objects) {
   return {links: copies, serialMembers};
 }
 
+function validateStoredRow(row) {
+  if (!record(row) || !Object.hasOwn(storedFields, row.kind)) throw new Error('UNSUPPORTED_STRUCTURE_KIND');
+  if (typeof row.id !== 'string' || !row.id) throw new Error('DUPLICATE_OR_INVALID_ID');
+  if (Object.keys(row).some(key => !storedFields[row.kind].has(key))) throw new Error('UNSUPPORTED_STRUCTURE_FIELD');
+  if (row.label !== undefined && typeof row.label !== 'string') throw new Error('INVALID_STRUCTURE_LABEL');
+}
+
+// Prepare against the accepted indexes without changing them. The editor commits
+// this result only after appearance validation also succeeds.
+export function prepareStoredChanges(admitted, changedRows, getIndex = id => admitted.relationOrder.get(id), context = {}) {
+  const {objects, grids, relations, reverseRelations, hierarchies, parents, children, parentEdges, relationOrder} = admitted;
+  const finalKind = id => changedRows.has(id) ? changedRows.get(id)?.kind : undefined;
+  const finalObjects = context.objects ?? {has(id) {
+    return changedRows.has(id) ? finalKind(id) === 'object' : objects.has(id);
+  }};
+  const exists = context.exists ?? (id => changedRows.has(id)
+    ? ['object', 'grid', 'connection'].includes(finalKind(id))
+    : objects.has(id) || grids.has(id) || relations.has(id));
+  const connections = new Map();
+  const edges = new Map();
+  const draftParents = new Map();
+  for (const [id, row] of changedRows) {
+    if (row && row.id !== id) throw new Error('DUPLICATE_OR_INVALID_ID');
+    if (row) validateStoredRow(row);
+    if (row?.kind === 'connection') {
+      const next = {id, ...admitConnectionLinks(row.links, finalObjects),
+        ...(row.label === undefined ? {} : {label: row.label})};
+      if (Object.hasOwn(row, 'attributes')) next.attributes = storedAttributes(row.attributes);
+      connections.set(id, next);
+    } else if (relations.has(id)) connections.set(id, undefined);
+    if (hierarchies.has(id)) {
+      edges.set(id, undefined);
+      draftParents.set(hierarchies.get(id).target, undefined);
+    }
+    if (row?.kind === 'hierarchy') {
+      if (!exists(row.source) || !exists(row.target)) throw new Error('UNKNOWN_HIERARCHY_ENDPOINT');
+      edges.set(id, {id, source: row.source, target: row.target,
+        ...(row.label === undefined ? {} : {label: row.label})});
+    }
+  }
+  // References from unchanged rows also have to survive a removal or conversion.
+  // Reverse indexes restrict this check to the incident graph.
+  for (const id of changedRows.keys()) {
+    if (!finalObjects.has(id)) {
+      for (const owner of reverseRelations.get(id) ?? []) {
+        if (!connections.has(owner)) throw new Error('UNKNOWN_ENDPOINT');
+      }
+    }
+    if (!exists(id)) {
+      const incoming = parentEdges.get(id);
+      if (incoming !== undefined && !edges.has(incoming)) throw new Error('UNKNOWN_HIERARCHY_ENDPOINT');
+      for (const child of children.get(id) ?? []) {
+        if (!edges.has(parentEdges.get(child))) throw new Error('UNKNOWN_HIERARCHY_ENDPOINT');
+      }
+    }
+  }
+  for (const edge of edges.values()) {
+    if (!edge) continue;
+    const parent = draftParents.has(edge.target) ? draftParents.get(edge.target) : parents.get(edge.target);
+    if (parent !== undefined) throw new Error('MULTIPLE_HIERARCHY_PARENTS');
+    draftParents.set(edge.target, edge.source);
+  }
+  const complete = new Set();
+  for (const edge of edges.values()) {
+    if (!edge) continue;
+    const path = new Set();
+    let id = edge.target;
+    while (id !== undefined && !complete.has(id)) {
+      if (path.has(id)) throw new Error('CYCLIC_HIERARCHY');
+      path.add(id);
+      id = draftParents.has(id) ? draftParents.get(id) : parents.get(id);
+    }
+    for (const member of path) complete.add(member);
+  }
+  return () => {
+    // The record owner publishes packed positions after successful admission.
+    const ranks = new Map([...connections.keys(), ...edges.keys()].map(id =>
+      [id, getIndex(id) ?? relationOrder.get(id) ?? Infinity]));
+    const rank = id => ranks.get(id) ?? getIndex(id) ?? relationOrder.get(id) ?? Infinity;
+    const endpoints = new Set();
+    for (const [id, next] of connections) {
+      const before = relations.get(id);
+      const previousEndpoints = new Set((before?.links ?? []).flatMap(({source, target}) => [source, target]));
+      const nextEndpoints = new Set((next?.links ?? []).flatMap(({source, target}) => [source, target]));
+      for (const endpoint of previousEndpoints) {
+        if (nextEndpoints.has(endpoint)) continue;
+        const owners = reverseRelations.get(endpoint);
+        owners.delete(id);
+        if (!owners.size) reverseRelations.delete(endpoint);
+      }
+      for (const endpoint of nextEndpoints) {
+        endpoints.add(endpoint);
+        if (previousEndpoints.has(endpoint)) continue;
+        let owners = reverseRelations.get(endpoint);
+        if (!owners) reverseRelations.set(endpoint, owners = new Set());
+        owners.add(id);
+      }
+      if (next) {
+        relations.set(id, next);
+      } else {
+        relations.delete(id);
+      }
+    }
+    for (const endpoint of endpoints) {
+      reverseRelations.set(endpoint, new Set([...reverseRelations.get(endpoint)].sort((a, b) => rank(a) - rank(b))));
+    }
+    const sources = new Set();
+    for (const id of edges.keys()) {
+      const previous = hierarchies.get(id);
+      if (!previous) continue;
+      parents.delete(previous.target);
+      parentEdges.delete(previous.target);
+      sources.add(previous.source);
+      hierarchies.delete(id);
+    }
+    for (const source of sources) {
+      const siblings = children.get(source).filter(target => parentEdges.has(target));
+      if (siblings.length) children.set(source, siblings);
+      else children.delete(source);
+    }
+    for (const [id, edge] of edges) {
+      if (!edge) continue;
+      hierarchies.set(id, edge);
+      parents.set(edge.target, edge.source);
+      parentEdges.set(edge.target, id);
+      let siblings = children.get(edge.source);
+      if (!siblings) children.set(edge.source, siblings = []);
+      siblings.push(edge.target);
+      sources.add(edge.source);
+    }
+    for (const source of sources) children.get(source)?.sort((a, b) => rank(parentEdges.get(a)) - rank(parentEdges.get(b)));
+    for (const [id, index] of ranks) {
+      if (relations.has(id) || hierarchies.has(id)) relationOrder.set(id, index);
+      else relationOrder.delete(id);
+    }
+  };
+}
+
 export function admitStoredStructure(rows) {
   if (!Array.isArray(rows)) throw new Error('STRUCTURE_ARRAY_REQUIRED');
   const ids = new Set();
   for (const row of rows) {
-    if (!record(row) || !Object.hasOwn(storedFields, row.kind)) throw new Error('UNSUPPORTED_STRUCTURE_KIND');
-    if (typeof row.id !== 'string' || !row.id || ids.has(row.id)) throw new Error('DUPLICATE_OR_INVALID_ID');
-    if (Object.keys(row).some(key => !storedFields[row.kind].has(key))) throw new Error('UNSUPPORTED_STRUCTURE_FIELD');
-    if (row.label !== undefined && typeof row.label !== 'string') throw new Error('INVALID_STRUCTURE_LABEL');
+    validateStoredRow(row);
+    if (ids.has(row.id)) throw new Error('DUPLICATE_OR_INVALID_ID');
     ids.add(row.id);
   }
 
@@ -228,6 +364,8 @@ export function admitStoredStructure(rows) {
   const hierarchies = new Map();
   const parents = new Map();
   const children = new Map();
+  const parentEdges = new Map();
+  const relationOrder = new Map();
 
   for (const input of rows) {
     if (input.kind === 'polyline') {
@@ -281,6 +419,7 @@ export function admitStoredStructure(rows) {
     const connection = {id: input.id, ...admitConnectionLinks(input.links, objects),
       ...(input.label === undefined ? {} : {label:input.label})};
     if (Object.hasOwn(input,'attributes')) connection.attributes = storedAttributes(input.attributes);
+    relationOrder.set(input.id, relationOrder.size);
     relations.set(input.id, connection);
     for (const {source, target} of connection.links) {
       for (const id of [source, target]) {
@@ -296,6 +435,8 @@ export function admitStoredStructure(rows) {
     if (!exists(source) || !exists(target)) throw new Error('UNKNOWN_HIERARCHY_ENDPOINT');
     if (source === target) throw new Error('CYCLIC_HIERARCHY');
     if (parents.has(target)) throw new Error('MULTIPLE_HIERARCHY_PARENTS');
+    relationOrder.set(id, relationOrder.size);
+    parentEdges.set(target, id);
     parents.set(target, source);
     if (!children.has(source)) children.set(source, []);
     children.get(source).push(target);
@@ -312,5 +453,5 @@ export function admitStoredStructure(rows) {
     }
     for (const member of path) complete.add(member);
   }
-  return {objects, grids, relations, reverseRelations, polylines, hierarchies, parents, children};
+  return {objects, grids, relations, reverseRelations, polylines, hierarchies, parents, children, parentEdges, relationOrder};
 }

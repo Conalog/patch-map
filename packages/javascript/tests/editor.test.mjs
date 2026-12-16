@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {createEditorSession, projectGridVacancies} from '../src/editor.mjs';
+import {createEditorSession} from '../src/editor.mjs';
+import {projectGridVacancies} from './project-vacancies.mjs';
 import {createReader} from '@conalog/patch-map/headless';
 import {createDocumentCore} from '../src/core.mjs';
 

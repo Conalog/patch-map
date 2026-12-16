@@ -2,9 +2,11 @@ import {sameStoredAppearance} from './layout-bindings.mjs';
 
 // Visit only reference-bearing fields of the storage schema. Attributes, metadata,
 // asset URLs, palette keys and local element IDs are deliberately opaque.
-function appearanceReferences(appearance, visit) {
+export function appearanceReferences(appearance, visit) {
   const reference = (owner, field, collection) => {
-    if (typeof owner?.[field] === 'string') owner[field] = visit(collection, owner[field]);
+    if (typeof owner?.[field] !== 'string') return;
+    const next = visit(collection, owner[field]);
+    if (next !== undefined && next !== owner[field]) owner[field] = next;
   };
   const color = value => reference(value, 'token', 'palette');
   const element = value => {
@@ -47,7 +49,7 @@ function gridOwners(rows) {
 }
 
 /** Capture authored records and storage dependencies, without exporting an editor. */
-function capture({structure, appearance: source = {}}, ids, getRow) {
+function capture({structure, appearance: source = {}}, ids, getRow, subset) {
   const rows = getRow ? {get: getRow} : new Map(structure.map(row => [row.id, row]));
   const gridOwner = gridOwners(rows);
   const needed = new Set();
@@ -69,12 +71,12 @@ function capture({structure, appearance: source = {}}, ids, getRow) {
   for (const id of ids) visit(id);
   const included = id => needed.has(id) || needed.has(gridOwner(id));
   const scene = source.layoutView?.scene ?? [];
-  const appearance = {layoutView: {scene: scene.filter(entry => included(entry.ref))}};
+  const appearance = {layoutView: {scene: subset ? subset('layer', needed, included) : scene.filter(entry => included(entry.ref))}};
   if (source.treeView) {
     const {roots, nodes, ...options} = source.treeView;
     appearance.treeView = {...options,
       ...(roots && {roots: roots.filter(included)}),
-      nodes: (nodes ?? []).filter(node => included(node.ref)),
+      nodes: subset ? subset('treeNode', needed, included) : (nodes ?? []).filter(node => included(node.ref)),
     };
   }
   // A queue keeps dependency lookup bounded to the reachable dictionaries.
@@ -93,7 +95,7 @@ function capture({structure, appearance: source = {}}, ids, getRow) {
     return key;
   };
   // The reference walk writes to its inputs, so isolate the selected records first.
-  const fragment = structuredClone({structure: structure.filter(row => needed.has(row.id)), appearance});
+  const fragment = structuredClone({structure: subset ? subset('row', needed, included) : structure.filter(row => needed.has(row.id)), appearance});
   appearanceReferences(fragment.appearance, capture);
   for (let index = 0; index < queue.length; index++) {
     appearanceReferences({definitions: {entry: queue[index]}}, capture);
@@ -192,9 +194,9 @@ function remap(fragment, mappings, target) {
   return copy;
 }
 
-export function createFragments(read, getRow) {
+export function createFragments(read, getRow, subset) {
   return Object.freeze({
-    capture(ids) { return capture(read(), ids, getRow); },
+    capture(ids) { return capture(read(), ids, getRow, subset); },
     remap(fragment, mappings = {}) { return remap(fragment, mappings, read().appearance); },
   });
 }

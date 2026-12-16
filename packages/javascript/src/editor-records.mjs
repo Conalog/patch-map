@@ -1,3 +1,4 @@
+import {appearanceReferences} from './editor-fragment.mjs';
 import {compileEditorBindings} from './core.mjs';
 import {sameStoredAppearance} from './stored-appearance.mjs';
 import {validateStoredDocument} from './snapshot.mjs';
@@ -106,6 +107,75 @@ export function createEditorRecords(document, assertOpen) {
     return result;
   }
   const get = (at, key) => table(at).entries.get(key)?.value;
+  // Index the references needed by deletion and fragment capture while the
+  // records are admitted. Replaying a journal uses the same write path.
+  const dependencies = new Map();
+  function indexLayer(layer, add) {
+    appearanceReferences({layoutView: {scene: [layer]}}, (collection, key) => {
+      const name = collection + '/' + (collection === 'palette' ? key.split('.')[0] : key);
+      const users = dependencies.get(name);
+      if (add) {
+        if (users) users.add(layer.ref);
+        else dependencies.set(name, new Set([layer.ref]));
+      } else if (users?.delete(layer.ref) && !users.size) dependencies.delete(name);
+    });
+  }
+  for (const layer of appearance.layoutView.scene) indexLayer(layer, true);
+
+  function resourceOwners(changes) {
+    const owners = new Set();
+    const include = (at, key) => {
+      for (const ref of dependencies.get(at + '/' + key) ?? []) owners.add(ref);
+    };
+    for (const {at, key} of changes) {
+      if (at === 'definition') include('definitions', key);
+      if (at !== 'palette' && at !== 'asset') continue;
+      const type = dictionaries[at];
+      include(type, key);
+      for (const [id, entry] of table('definition').entries) {
+        appearanceReferences({definitions: {entry: entry.value}}, (collection, name) => {
+          if (type === collection && key === (type === 'palette' ? name.split('.')[0] : name)) include('definitions', id);
+        });
+      }
+    }
+    return owners;
+  }
+  const hierarchy = new Map();
+  const cellRefs = new Map();
+  function references(at, key, value, add) {
+    if (!value) return;
+    const update = (map, id) => {
+      if (add) {
+        if (!map.has(id)) map.set(id, new Set());
+        map.get(id).add(key);
+      } else {
+        const set = map.get(id);
+        if (set?.delete(key) && !set.size) map.delete(id);
+      }
+    };
+    if (at === 'row' && value.kind === 'hierarchy') {
+      update(hierarchy, value.source);
+      update(hierarchy, value.target);
+    } else if ((at === 'treeNode' || at === 'layer') && key.includes('.')) {
+      const match = /^(.*)\.\d+\.\d+$/s.exec(key);
+      if (match) update(cellRefs.get(at), match[1]);
+    }
+  }
+  for (const at of ['row', 'layer', 'treeNode']) {
+    if (at !== 'row') cellRefs.set(at, new Map());
+    for (const [key, entry] of table(at).entries) references(at, key, entry.value, true);
+  }
+  function subset(at, ids, included) {
+    const entries = table(at).entries;
+    const selected = new Set();
+    for (const id of ids) {
+      if (entries.has(id)) selected.add(entries.get(id));
+      for (const key of cellRefs.get(at)?.get(id) ?? []) {
+        if (included(key)) selected.add(entries.get(key));
+      }
+    }
+    return [...selected].sort((a, b) => a.index - b.index).map(entry => entry.value);
+  }
   const occupancy = new WeakMap();
   const cell = id => cellOf(get, id, occupancy);
   const read = fn => (...args) => {
@@ -142,7 +212,15 @@ export function createEditorRecords(document, assertOpen) {
     function apply({at, key, value, before}) {
       if (at === 'treeOptions') tree = value;
       else if (at === 'containers') table(key).present = value;
-      else table(at).write(key, value, before);
+      else {
+        const tableOwner = table(at);
+        const previous = tableOwner.entries.get(key)?.value;
+        const reindex = at === 'row' ? previous?.kind === 'hierarchy' || value?.kind === 'hierarchy'
+          : Boolean(previous) !== Boolean(value) && (at === 'layer' || at === 'treeNode');
+        if (reindex) references(at, key, previous, false);
+        tableOwner.write(key, value, before);
+        if (reindex) references(at, key, value, true);
+      }
     }
     function change(at, key, value, before) {
       const entry = at === 'treeOptions' || at === 'containers' ? undefined : table(at).entries.get(key);
@@ -204,7 +282,17 @@ export function createEditorRecords(document, assertOpen) {
         if (backward.index !== undefined) table(backward.at).entries.get(backward.key).index = backward.index;
       }
     }
-    function finish(current, layoutIndex, prepare) {
+    function publishLayers(records, touched) {
+      for (const {at, key} of records) {
+        if (at !== 'layer') continue;
+        const before = touched.get(at).get(key).value;
+        const after = get(at, key);
+        if (before === after) continue;
+        if (before) indexLayer(before, false);
+        if (after) indexLayer(after, true);
+      }
+    }
+    function finish(current, layoutIndex, prepare, prepareDelta, palette) {
       const touched = new Map();
       for (const {backward} of journal) {
         if (!touched.has(backward.at)) touched.set(backward.at, new Map());
@@ -212,7 +300,7 @@ export function createEditorRecords(document, assertOpen) {
         if (!keys.has(backward.key)) keys.set(backward.key, backward);
       }
       const rows = new Map();
-      let orderChanged = false;
+      const reordered = new Set();
       let linksOnly = true;
       const records = [];
       let rebuild = false;
@@ -228,12 +316,14 @@ export function createEditorRecords(document, assertOpen) {
           }
           continue;
         }
-        for (const {key, value, before} of changes.values()) {
+        for (const {key, value, before, index} of changes.values()) {
           const entry = table(at).entries.get(key);
           const updated = entry?.value;
+          // A remove + insert at the same position still owns its old slot.
+          if (entry && index !== undefined && entry.index === undefined) entry.index = index;
           if (entry && at === 'row' && entry.index === undefined) rebuild = true;
           if (sameStoredAppearance(value, updated) && before === entry?.next) continue;
-          if (Object.hasOwn(fields, at) && (!entry || !value || before !== entry.next)) orderChanged = true;
+          if (Object.hasOwn(fields, at) && (!entry || !value || before !== entry.next)) reordered.add(at);
           records.push({at, key});
           if (at === 'row') {
             rows.set(key, updated);
@@ -250,9 +340,9 @@ export function createEditorRecords(document, assertOpen) {
         }
       }
       if (!records.length) return;
-      // Order, membership, grid masks and shared resources require the full
-      // admission path. Ordinary local styling only touches the owners below.
-      if (layoutIndex !== null && touched.size === 1 && touched.has('layer') &&
+      const orderChanged = reordered.size > 0;
+      // Pure flag writes can reuse every compiled element.
+      if (palette === undefined && touched.size === 1 && touched.has('layer') &&
           journal.every(({forward, backward}) => forward.before === backward.before &&
             forward.value && backward.value && get('row', forward.key)?.kind === 'object' &&
             get('row', forward.key).placement && table('layer').entries.get(forward.key)?.index !== undefined)) {
@@ -270,19 +360,62 @@ export function createEditorRecords(document, assertOpen) {
           }
           return {next, records, rows, rebuild: false, journal, interactivity};
         }
-        const index = new Map();
-        const bindings = compileEditorBindings(visual, records.map(({key}) => get('row', key)),
-          records.map(({key}) => get('layer', key)), index);
-        if (!layoutIndex || records.every(({key}) => index.get(key)?.interactive === layoutIndex.get(key)?.interactive)) {
-          for (const {key} of records) {
-            const entry = table('layer').entries.get(key);
-            visual.layoutView.scene[entry.index] = entry.value;
-            layoutIndex?.set(key, index.get(key));
+        if (!prepareDelta) {
+          const index = new Map();
+          const bindings = compileEditorBindings(visual, records.map(({key}) => get('row', key)),
+            records.map(({key}) => get('layer', key)), index);
+          if (!layoutIndex || records.every(({key}) => index.get(key)?.interactive === layoutIndex.get(key)?.interactive)) {
+            for (const {key} of records) {
+              const entry = table('layer').entries.get(key);
+              visual.layoutView.scene[entry.index] = entry.value;
+              layoutIndex?.set(key, index.get(key));
+            }
+            publishLayers(records, touched);
+            return {next, records, rows, rebuild: false, journal, bindings};
           }
-          return {next, records, rows, rebuild: false, journal, bindings};
         }
       }
       const changed = at => touched.has(at) || touched.get('containers')?.has(at);
+      if (changed('asset') || changed('definition') || changed('palette')) visual = next.appearance = {...visual};
+      for (const [at, name] of Object.entries(dictionaries)) {
+        if (!changed(at)) continue;
+        const host = at === 'metadata' ? next : visual;
+        if (table(at).present) host[name] = Object.fromEntries(Array.from(table(at).keys(), key => [key, get(at, key)]));
+        else delete host[name];
+      }
+      if (rebuild && prepareDelta && layoutIndex) {
+        const plan = prepareDelta({
+          appearance: visual, records, rows, get, cell, palette, resourceOwners, index: layoutIndex, reordered: reordered.has('layer'),
+          previousLayer: id => touched.get('layer')?.has(id) ? touched.get('layer').get(id).value : get('layer', id),
+          position: id => table('row').entries.get(id)?.index,
+        });
+        if (plan) {
+          for (const at of ['row', 'layer']) {
+            if (!touched.has(at)) continue;
+            const owner = table(at);
+            const packed = at === 'row' ? next.structure : visual.layoutView.scene;
+            if (reordered.has(at)) {
+              let index = 0;
+              for (const id of owner.keys()) {
+                const entry = owner.entries.get(id);
+                packed[index] = entry.value;
+                entry.index = index++;
+              }
+              packed.length = index;
+            } else {
+              for (const key of touched.get(at).keys()) {
+                const entry = owner.entries.get(key);
+                if (entry) packed[entry.index] = entry.value;
+              }
+            }
+          }
+          publishLayers(records, touched);
+          plan.publish();
+          plan.delta.scene = visual.layoutView.scene;
+          return {next, records, rows, rebuild: false, journal, orderChanged,
+            delta: plan.delta};
+        }
+      }
       if (rebuild) {
         visual = next.appearance = {...visual};
         const values = at => Array.from(table(at).keys(), id => get(at, id));
@@ -294,13 +427,7 @@ export function createEditorRecords(document, assertOpen) {
           else visual.treeView = {...tree, ...(table('treeNode').present && {nodes: values('treeNode')})};
         }
       }
-      for (const [at, name] of Object.entries(dictionaries)) {
-        if (!changed(at)) continue;
-        const host = at === 'metadata' ? next : visual;
-        if (table(at).present) host[name] = Object.fromEntries(Array.from(table(at).keys(), key => [key, get(at, key)]));
-        else delete host[name];
-      }
-      const onlyLinks = linksOnly && rows.size > 0 && records.every(record => record.at === 'row');
+      const onlyLinks = !prepareDelta && linksOnly && rows.size > 0 && records.every(record => record.at === 'row');
       let prepared;
       if (rebuild) {
         if (sameStoredAppearance(current, next)) return;
@@ -318,9 +445,10 @@ export function createEditorRecords(document, assertOpen) {
         if (rows.size) admitStoredStructure([...rows.values()]);
         for (const [id, row] of rows) next.structure[table('row').entries.get(id).index] = row;
       }
+      publishLayers(records, touched);
       return {next, records, rows, rebuild: rebuild && !onlyLinks, journal, prepared, orderChanged};
     }
-    return {get, cell, set, edit, gridWrites: new WeakMap(), keys: at => table(at).keys(), tree: () => tree, rollback, finish,
+    return {get, cell, set, edit, gridWrites: new WeakMap(), hierarchyEdges: id => hierarchy.get(id) ?? [], tree: () => tree, rollback, finish,
       replay: ({at, key, value, before}) => change(at, key, value, before)};
   }
   // A validated geometry batch never changes keys, order or reference validity.
@@ -339,7 +467,10 @@ export function createEditorRecords(document, assertOpen) {
   }
   function clear() {
     tables.clear();
+    dependencies.clear();
+    hierarchy.clear();
+    cellRefs.clear();
     tree = undefined;
   }
-  return {records, get, resolved, begin, geometry, clear};
+  return {records, get, resolved, begin, geometry, clear, subset};
 }

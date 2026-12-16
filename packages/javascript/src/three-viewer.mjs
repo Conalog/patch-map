@@ -1,15 +1,17 @@
+import {readLayoutIndex} from './layout-bindings.mjs';
+import {resolveColorToken} from './color-palette.mjs';
 import {createEditorPreview} from './editor-preview.mjs';
 import {createViewport} from './viewport.mjs';
 import {createViewerListenerBoundary, createViewerSignal} from './viewer-signal.mjs';
 import {intersectsLabelWindow, labelWindow, screenToWorld} from './camera-geometry.mjs';
 import {readElementMembership, readElementValues, readObjectBinding, readObjectGeometry, readPaintEntries} from './geometry-reader.mjs';
 import * as THREE from 'three';
-import {createDocumentCore} from './core.mjs';
+import {createDocumentCore, compileEditorDelta} from './core.mjs';
 import {validateStoredDocument} from './snapshot.mjs';
-import {createEditorSession, projectGridVacancies} from './editor.mjs';
+import {createEditorSession, projectGridVacancyRecords} from './editor.mjs';
 import {boundsInFrame, frameCorners} from './editor-transform.mjs';
 import {createEditorTransformControls} from './editor-transform-controls.mjs';
-import {transformPoint} from './structure.mjs';
+import {admitStoredStructure, transformPoint} from './structure.mjs';
 import {autoFrameAxis, frameAnchors, gridBackgroundBorderOutset, layout, needsReadableHalfTurn, projectElement} from './element-geometry.mjs';
 import {createOrderedBatches, meshBounds} from './rect-batch.mjs';
 import {createLabelResources} from './label-resources.mjs';
@@ -125,10 +127,16 @@ export function createViewer(container, options) {
 }
 
 export function createEditor(container, mapData, options) {
-  return mountViewer(container, options, undefined, createEditorSession(mapData, options?.history));
+  return mountViewer(container, options, undefined, undefined, {mapData});
 }
 
-export function mountViewer(container, options = {}, diagnostics, editor) {
+export function mountViewer(container, options = {}, diagnostics, editor, input) {
+  let initialCore;
+  if (input) {
+    editor = createEditorSession(input.mapData, options?.history, options?.palette === undefined
+      ? (document, index) => { initialCore = createDocumentCore(document, 'layoutView', measureText, undefined, index); }
+      : undefined);
+  }
   const {
     structure, appearance, metadata,
   } = editor?.document ?? options;
@@ -175,20 +183,19 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   let zoomPolicy = options.zoomRules === undefined ? undefined : readZoomPolicy(options.zoomRules);
   let zoomBand;
   let zoomGestureChanges;
-  let core = createDocumentCore({
+  let core = initialCore ?? createDocumentCore({
     structure, appearance,
     ...(metadata === undefined ? {} : {metadata}),
   }, viewName, measureText, options.palette, editor?.prepareLayoutIndex(editor.document, options.palette));
+  initialCore = undefined;
   let gridVacancyPreview;
   const previewLayers = editor && createEditorPreview({
     core: () => core,
     alive() { if (stats.disposed) throw new Error('DISPOSED'); },
-    projectVacancies() {
-      const projected = previewDocument(editor.document);
+    projectVacancies(ids) {
       pointer.cancel();
       transformControls?.cancel();
-      replaceProjection(renderedDocument, projected);
-      renderedDocument = projected;
+      syncGridVacancies(ids, true);
     },
     vacancyRows(id, {opacity}, ids) {
       if (ids && ![...ids].some(objectId => nodes.get(objectId)?.gridId === id)) return [];
@@ -200,14 +207,45 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       });
     },
   });
-  function previewDocument(document) {
-    const ids = previewLayers.gridIds();
-    if (gridVacancyPreview !== undefined) ids.add(gridVacancyPreview);
-    for (const id of ids) document = projectGridVacancies(document, id);
-    return document;
+  const projectedGrids = new Map();
+  function syncGridVacancies(changed, explicit = false) {
+    const active = previewLayers.gridIds();
+    if (gridVacancyPreview !== undefined) active.add(gridVacancyPreview);
+    const ids = changed ? [...changed].filter(id => id !== undefined &&
+      (explicit || active.has(id) || projectedGrids.has(id)))
+      : [...new Set([...active, ...projectedGrids.keys()])];
+    if (!ids.length) return new Set();
+    const changedIds = new Set();
+    const refreshed = new Set();
+    for (const id of ids) {
+      const authored = {row: editor.records.get('row', id), layer: editor.records.get('layer', id)};
+      const projected = active.has(id) ? projectGridVacancyRecords(editor.records, id) : authored;
+      const vacancies = !sameStoredAppearance(authored, projected);
+      if (!vacancies && !projectedGrids.has(id)) {
+        for (const node of gridNodes.get(id) ?? []) refreshed.add(node.id);
+        continue;
+      }
+      if (vacancies) projectedGrids.set(id, projected);
+      else projectedGrids.delete(id);
+      const delta = compileEditorDelta(editor.document.appearance,
+        projected.row ? [projected.row] : [], projected.layer ? [projected.layer] : [], new Map(), undefined, options.palette);
+      delta.owners = new Set([id]);
+      // A grid with no authored layer appears at the end while its vacancies
+      // are projected. Keep every other active synthetic grid in that order.
+      const scene = editor.document.appearance.layoutView.scene;
+      const synthetic = [...projectedGrids.values()].filter(({layer}) => layer &&
+        !editor.records.get('layer', layer.ref)).map(({layer}) => layer);
+      delta.scene = synthetic.length ? [...scene, ...synthetic] : scene;
+      for (const objectId of applyLayoutDelta(delta)) changedIds.add(objectId);
+    }
+    if (changedIds.size) previewLayers.rebase(changedIds);
+    if (refreshed.size) previewLayers.refresh(refreshed);
+    selection.api.set(selection.api.get().filter(selection.api.canSelect));
+    if (changedIds.size || refreshed.size) request();
+    return changedIds;
   }
   const stringPreviews = new Set();
-  let renderedDocument = editor?.document;
+  let collecting;
   let viewDirty = true;
   let viewport, outlineColor;
   try {
@@ -866,7 +904,10 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       const node = nodes.get(id);
       node.paintIndex = index;
       if (node.type !== 'object') {
-        if (node.pickFootprints) selectableConnections.push(node);
+        if (node.pickFootprints) {
+          node.pickIndex = selectableConnections.length;
+          selectableConnections.push(node);
+        }
         continue;
       }
       pickOrder.push(node);
@@ -1746,7 +1787,10 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
       if (dirty.size || elementDirty.size || targetDirty.size) request();
     });
     if (editorObjects) {
-      unsubscribeObjects = core.onObjectsChange(({ids}) => publishEditorObjects(ids));
+      unsubscribeObjects = core.onObjectsChange(({ids}) => {
+        if (collecting) for (const id of ids) collecting.add(id);
+        else publishEditorObjects(ids);
+      });
     }
   }
 
@@ -1825,6 +1869,139 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     return node.elements?.[0]?.mesh ?? node.selectionOutline ?? node.stroke ?? node.mesh;
   }
 
+  function insertScene(sequence, firstNew) {
+    let start = firstNew;
+    let inserted = false;
+    for (let index = firstNew; index < sequence.length; index++) {
+      const node = nodes.get(sequence[index].id);
+      if (!node) continue;
+      const before = firstMesh(node);
+      for (let i = start; i < index; i++) buildNode(sequence[i], before);
+      inserted ||= start < index;
+      start = index + 1;
+    }
+    for (let i = start; i < sequence.length; i++) buildNode(sequence[i]);
+    if (inserted) order = batches.updateOrder();
+  }
+
+  function reorderScene(sequence) {
+    const sources = [];
+    for (const entry of sequence) {
+      if (!nodes.has(entry.id)) buildNode(entry);
+      const node = nodes.get(entry.id);
+      if (node.type === 'object') {
+        for (const element of node.elements) sources.push(element.mesh);
+        sources.push(node.selectionOutline);
+      } else sources.push(firstMesh(node));
+    }
+    order = batches.updateOrder(sources);
+  }
+
+  function refreshOutlineColor(retained) {
+    if (typeof selectionOutlineColor === 'object') {
+      const nextColor = outlineColor.clone().setStyle(core.resolveColorToken(selectionOutlineColor, 'options.selectionOutlineColor'));
+      if (!outlineColor.equals(nextColor)) {
+        outlineColor.copy(nextColor);
+        for (const node of retained) {
+          const outline = node.selectionOutline;
+          if (outline) {
+            outline.material.userData.rectangle.color.copy(outlineColor);
+            batches.invalidate(outline);
+          } else if (node.pickFootprints && selection.has(node.id)) dirty.add(node.id);
+        }
+      }
+    }
+  }
+
+  function applyLayoutDelta(delta) {
+    applyPendingSelectionOutlines();
+    const {ids, orderChanged} = core.applyLayoutDelta(delta);
+    const sequence = readPaintEntries(core);
+    const updates = new Map();
+    let reindex = orderChanged;
+    if (delta.paletteChanged) refreshOutlineColor(nodes.values());
+    if (delta.changedAssets?.length) {
+      assets = core.assets();
+      for (const key of delta.changedAssets) {
+        const image = images.get(key);
+        if (!image) continue;
+        for (const id of [...image.owners.keys()]) {
+          const node = nodes.get(id);
+          if (node) removeNode(node);
+          reindex = true;
+        }
+        releaseImage(image);
+        unusedImages.delete(image);
+      }
+    }
+    for (const id of ids) {
+      const node = nodes.get(id);
+      if (!node) continue;
+      const binding = delta.bindings.get(id);
+      if (!binding || node.type !== 'object') {
+        if (!orderChanged && delta.lines.has(id)) {
+          const entry = delta.lines.get(id).entry;
+          const before = firstMesh(node);
+          const index = node.paintIndex;
+          const pickIndex = node.pickIndex;
+          nodes.delete(id);
+          buildNode(entry, before);
+          const replacement = nodes.get(id);
+          removeNode(node);
+          nodes.set(id, replacement);
+          replacement.paintIndex = index;
+          if (pickIndex !== undefined) {
+            replacement.pickIndex = pickIndex;
+            selectableConnections[pickIndex] = replacement;
+          }
+          dirty.add(id);
+        } else {
+          removeNode(node);
+          reindex = true;
+        }
+        stringPreviews.delete(id);
+        continue;
+      }
+      const object = readObjectGeometry(core, id);
+      node.hitByAppearance = usesAppearanceForHit(object);
+      node.interactive = isObjectInteractive(core, id, object, binding, node.hitByAppearance);
+      updates.set(id, binding);
+    }
+    if (reindex) {
+      let firstNew = sequence.length;
+      let last = -1;
+      let reordered = false;
+      for (let i = 0; i < sequence.length; i++) {
+        const node = nodes.get(sequence[i].id);
+        if (!node) firstNew = Math.min(firstNew, i);
+        else if (node.paintIndex < last) { reordered = true; break; }
+        else last = node.paintIndex;
+      }
+      if (reordered) reorderScene(sequence);
+      else insertScene(sequence, firstNew);
+      indexScene(sequence);
+      retainedCameraView = published ?? retainedCameraView;
+      published = undefined;
+    }
+    for (const image of unusedImages) releaseImage(image);
+    unusedImages.clear();
+    if (labels.size) prepareFont();
+    if (updates.size) core.applyEditorBindings(updates);
+    for (const id of ids) {
+      for (const ref of core.structure.connectionsOf(id)) {
+        const line = nodes.get(ref);
+        if (line) {
+          line.lineGeometryDirty = true;
+          dirty.add(ref);
+          ids.add(ref);
+        }
+      }
+    }
+    transformControls?.invalidate();
+    request();
+    return ids;
+  }
+
   function reconcileScene(replacement, changedIds) {
     const previousView = published ?? retainedCameraView;
     const sequence = readPaintEntries(replacement);
@@ -1883,44 +2060,12 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     Object.freeze(core);
     assets = nextAssets;
 
-    if (typeof selectionOutlineColor === 'object') {
-      const nextColor = outlineColor.clone().setStyle(core.resolveColorToken(selectionOutlineColor, 'options.selectionOutlineColor'));
-      if (!outlineColor.equals(nextColor)) {
-        outlineColor.copy(nextColor);
-        for (const node of retained) {
-          const outline = node.selectionOutline;
-          if (outline) {
-            outline.material.userData.rectangle.color.copy(outlineColor);
-            batches.invalidate(outline);
-          } else if (node.pickFootprints && selection.has(node.id)) dirty.add(node.id);
-        }
-      }
-    }
+    refreshOutlineColor(retained);
 
     if (reordered) {
-      const sources = [];
-      for (const entry of sequence) {
-        if (!nodes.has(entry.id)) buildNode(entry);
-        const node = nodes.get(entry.id);
-        if (node.type === 'object') {
-          for (const element of node.elements) sources.push(element.mesh);
-          sources.push(node.selectionOutline);
-        } else sources.push(firstMesh(node));
-      }
-      order = batches.updateOrder(sources);
+      reorderScene(sequence);
     } else if (membershipChanged) {
-      let start = firstNew;
-      let inserted = false;
-      for (let index = firstNew; index < sequence.length; index++) {
-        const node = nodes.get(sequence[index].id);
-        if (!node) continue;
-        const before = firstMesh(node);
-        for (let i = start; i < index; i++) buildNode(sequence[i], before);
-        inserted ||= start < index;
-        start = index + 1;
-      }
-      for (let i = start; i < sequence.length; i++) buildNode(sequence[i]);
-      if (inserted) order = batches.updateOrder();
+      insertScene(sequence, firstNew);
     }
     for (const image of unusedImages) releaseImage(image);
     unusedImages.clear();
@@ -1932,17 +2077,14 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   }
 
   function prepareProjection(next) {
-    const projected = previewDocument(next);
-    const index = projected === next && options.palette === undefined ? new Map() : undefined;
-    // createDocumentCore below admits the exact stored layout only when there
-    // is no preview or palette override. Preserve validation of other views.
-    if (!index || Object.hasOwn(next.appearance, 'treeView')) validateStoredDocument(next);
-    const replacement = createDocumentCore(projected, 'layoutView', measureText, options.palette, index);
+    const index = options.palette === undefined ? new Map() : undefined;
+    validateStoredDocument(next, index && 'layoutView');
+    const replacement = createDocumentCore(next, 'layoutView', measureText, options.palette, index);
     try {
       if (typeof selectionOutlineColor === 'object') {
         replacement.resolveColorToken(selectionOutlineColor, 'options.selectionOutlineColor');
       }
-      return {replacement, projected, index};
+      return {replacement, index: index ?? readLayoutIndex(next.appearance, admitStoredStructure(next.structure))};
     } catch (error) {
       replacement.dispose();
       throw error;
@@ -1969,31 +2111,42 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     if (labels.size) prepareFont();
     subscribeProjection();
     editor?.bindSelection({get: () => selection.api.get(), set: ids => selection.api.set(ids.filter(selection.api.canSelect))});
-    editor?.projectWith((previous, next, replace, changedRows, geometryOnly, {bindings, interactivity, prepared}) => {
+    editor?.projectWith((previous, next, replace, changedRows, geometryOnly, {delta, interactivity, prepared}) => {
       try {
         pointer.cancel();
         transformControls?.cancel();
-        const projected = prepared?.projected ?? previewDocument(next);
         projectedIds = undefined;
-        const replacing = replace || renderedDocument !== previous || projected !== next;
-        if (replacing) replaceProjection(renderedDocument, projected, prepared);
-        else if (interactivity) core.applyEditorInteractivity(interactivity);
-        else if (bindings) {
-          core.applyEditorBindings(bindings);
-          transformControls?.invalidate();
+        if (replace) {
+          replaceProjection(previous, next, prepared);
+          syncGridVacancies();
+        } else if (interactivity) core.applyEditorInteractivity(interactivity);
+        else if (delta) {
+          collecting = new Set();
+          if (delta.owners.size || delta.shared) {
+            const changed = applyLayoutDelta(delta);
+            for (const id of changed) collecting.add(id);
+            previewLayers.rebase(changed);
+            syncGridVacancies(delta.owners);
+            selection.api.set(selection.api.get().filter(selection.api.canSelect));
+          }
+          const ids = collecting;
+          collecting = undefined;
+          if (ids.size) publishEditorObjects(ids);
         } else core.applyEditorDocument(previous, next, changedRows, geometryOnly);
-        renderedDocument = projected;
-        if (!replacing && bindings) {
-          previewLayers.rebase(new Set(bindings.keys()));
-          selection.api.set(selection.api.get().filter(selection.api.canSelect));
-        }
         return projectedIds;
       } catch (error) {
         dispose(error);
       } finally {
+        collecting = undefined;
         projectedIds = undefined;
       }
-    }, prepareProjection);
+    }, prepareProjection, input => {
+      const plan = core.prepareDelta(input);
+      if (plan?.delta.paletteChanged && typeof selectionOutlineColor === 'object') {
+        resolveColorToken(plan.delta.colors, selectionOutlineColor, 'options.selectionOutlineColor');
+      }
+      return plan;
+    });
   } catch (error) {
     dispose(error);
     throw error;
@@ -2127,15 +2280,11 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
         setGridVacancies(id) {
           if (stats.disposed) throw new Error('DISPOSED');
           if (id === gridVacancyPreview) return;
-          const document = editor.document;
+          const previous = gridVacancyPreview;
           gridVacancyPreview = id;
-          const projected = previewDocument(document);
-          if (projected !== renderedDocument) {
-            pointer.cancel();
-            transformControls?.cancel();
-            replaceProjection(renderedDocument, projected);
-            renderedDocument = projected;
-          }
+          pointer.cancel();
+          transformControls?.cancel();
+          syncGridVacancies(new Set([previous, id]), true);
         },
         transform(operations) { core.previewEditorGeometry(editor.geometryRows(operations)); },
         resetTransforms(ids) { core.previewEditorGeometry(editor.geometryRows(ids, true)); },
