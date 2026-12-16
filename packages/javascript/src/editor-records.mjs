@@ -275,8 +275,10 @@ export function createEditorRecords(document, assertOpen) {
       let prepared;
       if (rebuild) {
         if (sameStoredAppearance(current, next)) return;
-        validateStoredDocument(next);
-        if (!onlyLinks) prepared = prepare?.(next);
+        // A prepared projection can also validate the authored layout. A session
+        // without a renderer and link-only updates still need standalone admission.
+        if (!onlyLinks && prepare) prepared = prepare(next);
+        else validateStoredDocument(next);
         for (const at of ['row','layer','treeNode']) {
           if (!touched.has(at)) continue;
           let index = 0;

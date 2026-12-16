@@ -5,6 +5,7 @@ import {intersectsLabelWindow, labelWindow, screenToWorld} from './camera-geomet
 import {readElementMembership, readElementValues, readObjectBinding, readObjectGeometry, readPaintEntries} from './geometry-reader.mjs';
 import * as THREE from 'three';
 import {createDocumentCore} from './core.mjs';
+import {validateStoredDocument} from './snapshot.mjs';
 import {createEditorSession, projectGridVacancies} from './editor.mjs';
 import {boundsInFrame, frameCorners} from './editor-transform.mjs';
 import {createEditorTransformControls} from './editor-transform-controls.mjs';
@@ -1921,6 +1922,9 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
   function prepareProjection(next) {
     const projected = previewDocument(next);
     const index = projected === next && options.palette === undefined ? new Map() : undefined;
+    // createDocumentCore below admits the exact stored layout only when there
+    // is no preview or palette override. Preserve validation of other views.
+    if (!index || Object.hasOwn(next.appearance, 'treeView')) validateStoredDocument(next);
     const replacement = createDocumentCore(projected, 'layoutView', measureText, options.palette, index);
     try {
       if (typeof selectionOutlineColor === 'object') {

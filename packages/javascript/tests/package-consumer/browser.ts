@@ -99,6 +99,17 @@ async function verifyEditor(host: HTMLElement) {
     }
     await editor.ready;
     if (!editor.transformControls) throw new Error('Installed editor did not mount transform controls');
+    let rejected = false;
+    try {
+      editor.transaction([
+        {type:'insert', at:'row', key:'bad', value:{...document.structure[0], id:'bad'}},
+        {type:'insert', at:'layer', key:'bad', value:{ref:'bad', definition:'unknown'}},
+      ]);
+    } catch { rejected = true; }
+    if (!rejected || editor.records.get('row','bad') || editor.undo() ||
+        documentValue(editor.export()) !== documentValue(initial)) {
+      throw Error('Invalid structural edit leaked into editor state or history');
+    }
     const move: EditorOperation = {type: 'move', id: 'panel', x: 31, y: 15};
     if (!editor.transaction([move]) || !editor.undo() || !editor.redo()) {
       throw new Error('Unexpected history behavior from installed editor');
