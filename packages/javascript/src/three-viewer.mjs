@@ -1629,6 +1629,18 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
 
   function subscribeProjection() {
     unsubscribe = core.subscribe(change => {
+      if (change.reason === 'interactivity') {
+        for (const id of change.ids) {
+          const node = nodes.get(id);
+          node.interactive = isObjectInteractive(core, id, readObjectGeometry(core, id),
+            readObjectBinding(core, id), node.hitByAppearance);
+          batches.setSelectionOutlineVisible(node.selectionOutline, isNodeSelected(node));
+        }
+        transformControls?.invalidate();
+        selection.api.set(selection.api.get().filter(selection.api.canSelect));
+        request();
+        return;
+      }
       // A repeated animated height write can supersede an immediate write even
       // when the accepted target is already the same and no value changed.
       if (change.heightActions && immediateHeights.size) {
@@ -1957,7 +1969,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
     if (labels.size) prepareFont();
     subscribeProjection();
     editor?.bindSelection({get: () => selection.api.get(), set: ids => selection.api.set(ids.filter(selection.api.canSelect))});
-    editor?.projectWith((previous, next, replace, changedRows, geometryOnly, bindings, prepared) => {
+    editor?.projectWith((previous, next, replace, changedRows, geometryOnly, {bindings, interactivity, prepared}) => {
       try {
         pointer.cancel();
         transformControls?.cancel();
@@ -1965,6 +1977,7 @@ export function mountViewer(container, options = {}, diagnostics, editor) {
         projectedIds = undefined;
         const replacing = replace || renderedDocument !== previous || projected !== next;
         if (replacing) replaceProjection(renderedDocument, projected, prepared);
+        else if (interactivity) core.applyEditorInteractivity(interactivity);
         else if (bindings) {
           core.applyEditorBindings(bindings);
           transformControls?.invalidate();

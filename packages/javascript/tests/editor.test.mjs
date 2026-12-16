@@ -560,3 +560,50 @@ test('geometry and mixed errors identify the original operation without publishi
   assert.equal(editor.undo(), false);
   editor.dispose();
 });
+
+test('lock-only edits preserve admitted appearance, inheritance, rollback and replay', () => {
+  const data = inputDocument();
+  data.appearance.definitions.node.interactive = false;
+  const layer = data.appearance.layoutView.scene.find(entry => entry.ref === 'inv');
+  layer.overrides.interactive = true;
+  const editor = createEditorSession(data);
+  const events = [];
+  editor.onChange(change => events.push(change));
+  const original = editor.appearance.get('inv');
+  assert.equal(original.interactive, true);
+  editor.projectWith((_, next, rebuild) => assert.equal(rebuild, false));
+  editor.objects.update('inv', {interactive: false});
+  assert.deepEqual(editor.appearance.get('inv'), {...original, interactive: false});
+  assert.equal(editor.objects.update('inv', {interactive: false}), false);
+  const locked = editor.export();
+  assert.throws(() => editor.transaction([{type:'set', at:'layer', key:'inv',
+    value:{...layer, interactive:'false'}}]), /INVALID_VIEW_INTERACTIVITY/);
+  assert.deepEqual(editor.export(), locked);
+  assert.equal(events.length, 1);
+  editor.undo();
+  assert.deepEqual(editor.export(), data);
+  assert.deepEqual(editor.appearance.get('inv'), original);
+  editor.redo();
+  assert.deepEqual(editor.export(), locked);
+  editor.objects.update('inv', {interactive: null});
+  assert.deepEqual(editor.appearance.get('inv'), original);
+  assert.deepEqual(editor.export(), data);
+  editor.dispose();
+});
+
+test('removing a local flag restores a shared definition, mixed edits fully refresh', () => {
+  const data = inputDocument();
+  data.appearance.definitions.node.interactive = false;
+  const editor = createEditorSession(data);
+  assert.equal(editor.appearance.get('inv').interactive, false);
+  editor.objects.update('inv', {interactive: true});
+  assert.equal(editor.appearance.get('inv').interactive, true);
+  editor.undo();
+  assert.equal(editor.appearance.get('inv').interactive, false);
+  editor.objects.update('inv', {interactive: true, visible: false});
+  assert.equal(editor.appearance.get('inv').visible, false);
+  assert.equal(editor.appearance.get('inv').interactive, true);
+  editor.undo();
+  assert.deepEqual(editor.export(), data);
+  editor.dispose();
+});

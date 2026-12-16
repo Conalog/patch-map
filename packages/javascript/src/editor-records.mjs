@@ -6,6 +6,21 @@ import {admitStoredStructure, gridCellPlacement} from './structure.mjs';
 const fields = {row: 'id', layer: 'ref', treeNode: 'ref'};
 const dictionaries = {metadata: 'metadata', asset: 'assets', definition: 'definitions', palette: 'palette'};
 
+// Only reuse already admitted layers when every other field is unchanged.
+// Reference equality covers nested fields retained by patches and history.
+function onlyInteractivity({forward, backward}) {
+  const next = forward.value;
+  const previous = backward.value;
+  if (Object.hasOwn(next, 'interactive') && typeof next.interactive !== 'boolean') return false;
+  for (const key of Object.keys(next)) {
+    if (key !== 'interactive' && next[key] !== previous[key]) return false;
+  }
+  for (const key of Object.keys(previous)) {
+    if (key !== 'interactive' && !Object.hasOwn(next, key)) return false;
+  }
+  return true;
+}
+
 function optionsOf(tree) {
   if (!tree) return;
   const {nodes, ...options} = tree;
@@ -241,6 +256,20 @@ export function createEditorRecords(document, assertOpen) {
           journal.every(({forward, backward}) => forward.before === backward.before &&
             forward.value && backward.value && get('row', forward.key)?.kind === 'object' &&
             get('row', forward.key).placement && table('layer').entries.get(forward.key)?.index !== undefined)) {
+        if (layoutIndex && journal.every(onlyInteractivity)) {
+          const interactivity = new Map();
+          for (const {key} of records) {
+            const entry = table('layer').entries.get(key);
+            const layer = entry.value;
+            // Removing a local lock restores the admitted definition policy.
+            const interactive = layer.interactive ?? layer.overrides?.interactive ??
+              (layer.definition === undefined ? true : visual.definitions[layer.definition].interactive ?? true);
+            interactivity.set(key, interactive);
+            visual.layoutView.scene[entry.index] = layer;
+            layoutIndex.get(key).interactive = interactive;
+          }
+          return {next, records, rows, rebuild: false, journal, interactivity};
+        }
         const index = new Map();
         const bindings = compileEditorBindings(visual, records.map(({key}) => get('row', key)),
           records.map(({key}) => get('layer', key)), index);

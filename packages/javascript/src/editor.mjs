@@ -285,12 +285,12 @@ export function createEditorSession(document, defaultHistory = true) {
         // An external group can end at the same content with a distinct lineage.
         result = {next: current, rows: new Map(), records: [], rebuild: false};
       }
-      const {next, rows, journal, geometry, rebuild, bindings} = result;
+      const {next, rows, journal, geometry, rebuild} = result;
       const before = stateId;
       current = next;
       stateId = target ?? identity();
       if (rebuild) layoutIndex = result.prepared?.index;
-      const derived = project?.(previous, next, rebuild, rows, Boolean(geometry), bindings, result.prepared);
+      const derived = project?.(previous, next, rebuild, rows, Boolean(geometry), result);
       if (restoreSelection && selection && (selected.length !== restoreSelection.length ||
           selected.some((id, index) => id !== restoreSelection[index]))) selection.set(restoreSelection);
       let handle;

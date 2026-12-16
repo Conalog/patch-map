@@ -640,6 +640,12 @@ function runtimeCore(admitted, projection, view, measureText) {
     commitObjects(new Map(), editorGeometry(rows), undefined, false, new Map(), new WeakSet());
   }
 
+  function applyEditorInteractivity(updates) {
+    alive();
+    for (const [id, interactive] of updates) bindings.get(id).interactive = interactive;
+    emit([...updates.keys()], 'interactivity');
+  }
+
   function applyEditorBindings(updates) {
     alive();
     const ids = [...updates.keys()];
@@ -824,6 +830,7 @@ function runtimeCore(admitted, projection, view, measureText) {
     get structure() { return queries; },
     applyEditorDocument,
     applyEditorBindings,
+    applyEditorInteractivity,
     previewEditorGeometry,
     resolveColorToken(reference, path) { alive(); return resolveColorToken(colors, reference, path); },
     appearance: Object.freeze({get: getAppearance}),
