@@ -79,7 +79,6 @@ export type Edit =
   | {type: 'set-empty'; at: Exclude<keyof EditorRecords, 'row' | 'layer'>; present: boolean};
 
 declare const brand: unique symbol;
-export type HistoryHandle = {readonly [brand]: 'edit'};
 export type StateId = {readonly [brand]: 'state'};
 type Delta = {[K in keyof EditorRecords]: {at: K; key: string}}[keyof EditorRecords];
 interface CommitDetails {
@@ -90,7 +89,27 @@ interface CommitDetails {
   origin: 'gesture' | 'api' | 'undo' | 'redo';
   affectedIds: readonly string[];
   records: readonly (Delta | {at: 'treeOptions' | 'containers'})[];
-  handle?: HistoryHandle;
+}
+/** Synchronous private host-state mutation; no SDK reentry or observable publication. */
+export interface HistoryCommand {
+  execute(): void;
+  undo(): void;
+}
+export interface TransactionOptions {
+  selectionAfter?: readonly string[];
+  /** Groups consecutive compatible transactions; omit to create a separate step. */
+  historyId?: string;
+}
+export interface CommandTransaction extends TransactionOptions {
+  commands: readonly [HistoryCommand, ...HistoryCommand[]];
+  /** When present, commands run only if these edits change the document. */
+  edits?: readonly Edit[];
+}
+export interface HistoryChange {
+  readonly origin: 'gesture' | 'api' | 'undo' | 'redo';
+  readonly merged: boolean;
+  readonly canUndo: boolean;
+  readonly canRedo: boolean;
 }
 export interface EditorChange extends CommitDetails {
   readonly revision: number;
@@ -99,8 +118,8 @@ export interface EditorChange extends CommitDetails {
 }
 
 export type EditorOptions = Omit<ViewerOptions, keyof PatchMapData | 'view'> & {
-  /** Set false to receive external replay handles instead of using SDK history. Defaults to true. */
-  history?: boolean;
+  /** Opt in to recording native pointer selection. A string groups consecutive selections. */
+  pointerSelectionHistory?: (gesture: 'point' | 'box' | 'paint') => boolean | string;
   /** Allow an authored decoration to be selected while editing without changing its stored interactivity. */
   canSelectDecoration?: (object: Structure) => boolean;
   /** Admit placed noninteractive objects through the selection API, while leaving pointer picking and transforms disabled. */
@@ -177,13 +196,15 @@ export interface Editor extends Pick<
     hasContainer(at: keyof EditorRecords): boolean;
   };
   readonly stateId: StateId;
-  transaction(operations: readonly Edit[], options?: {selectionAfter?: readonly string[]}): boolean;
-  replay(handles: readonly HistoryHandle[], direction: 'undo' | 'redo'): boolean;
+  transaction(operations: readonly Edit[], options?: TransactionOptions): boolean;
+  transaction(transaction: CommandTransaction): boolean;
   undo(): boolean;
   redo(): boolean;
   /** Return detached map data containing the last committed edit. */
   export(options?: ExportOptions): PatchMapData;
   onChange(listener: (change: EditorChange) => void): () => void;
+  /** Publish committed host state here. Also fires for command-only and selection-only history. */
+  onHistoryChange(listener: (change: HistoryChange) => void): () => void;
 }
 
 export function createEditor(host: HTMLElement, mapData: PatchMapData, options?: EditorOptions): Editor;

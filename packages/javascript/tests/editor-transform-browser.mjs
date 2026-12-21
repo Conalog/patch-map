@@ -419,7 +419,7 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
       map.appearance.palette = {brand: {base: '#112233'}};
       map.appearance.layoutView.scene[0].elements[0].fill = {token: 'brand.base'};
       window.editor = createEditor(document.getElementById('map'), map, {
-        backend, history: false, transformControls: true, palette: {brand: {base: '#445566'}},
+        backend, transformControls: true, pointerSelectionHistory: () => true, palette: {brand: {base: '#445566'}},
         camera: {initial: {center: [180, 125], zoom: 1, rotation: 0}},
       });
       await editor.ready;
@@ -437,7 +437,59 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
     await frame();
     const moved = await page.evaluate(() => editor.export().structure.find(row => row.id === 'rect'));
     assert.equal(moved.placement.x, 70);
-    assert.equal(await page.evaluate(() => editor.undo()), false);
+    assert.equal(await page.evaluate(() => editor.undo()), true);
+    await frame();
+    const rollback = await page.evaluate(() => {
+      const before = JSON.stringify(editor.export());
+      const state = editor.stateId;
+      const events = [];
+      for (const subscribe of [editor.onChange, editor.onHistoryChange]) subscribe(event => events.push(event));
+      editor.on('selectionchange', event => events.push(event));
+      let local = 0;
+      try {
+        editor.transaction({
+          edits: [{type:'remove', at:'layer', key:'rect'}, {type:'remove', at:'row', key:'rect'}],
+          commands: [
+            {execute() { local = 1; }, undo() { local = 0; }},
+            {execute() { local = 2; throw new Error('injected'); }, undo() { local = 1; }},
+          ],
+          selectionAfter: [],
+        });
+      } catch (error) {
+        return [error.cause?.message, local, events.length, before === JSON.stringify(editor.export()),
+          state === editor.stateId, editor.selection.get(), editor.appearance.get('rect').elements[0].fill];
+      }
+    });
+    assert.deepEqual(rollback, ['injected', 0, 0, true, true, ['rect'], '#112233']);
+    assert.equal(await page.evaluate(() => editor.redo()), true);
+    assert.equal((await documentRect()).placement.x, 70);
+    await frame();
+    await page.mouse.click(165, 75);
+    assert.deepEqual(await selected(), ['equipment']);
+    await page.evaluate(() => editor.undo());
+    assert.deepEqual(await selected(), ['rect']);
+    await frame();
+    await page.mouse.move(165, 75);
+    await page.mouse.down();
+    await page.mouse.move(180, 90, {steps: 3});
+    await page.evaluate(() => editor.interaction.cancelGesture());
+    await page.mouse.up();
+    assert.deepEqual(await selected(), ['rect']);
+    assert.equal(await page.evaluate(() => editor.redo()), true, 'cancel preserves the prior branch');
+    assert.deepEqual(await selected(), ['equipment']);
+    await frame();
+    await page.mouse.move(90, 78);
+    await page.mouse.down();
+    await page.mouse.move(100, 88, {steps: 3});
+    await page.mouse.up();
+    assert.deepEqual(await selected(), ['rect']);
+    assert.equal((await documentRect()).placement.x, 80);
+    await page.evaluate(() => editor.undo());
+    assert.deepEqual(await selected(), ['equipment']);
+    assert.equal((await documentRect()).placement.x, 70);
+    await page.evaluate(() => editor.redo());
+    assert.deepEqual(await selected(), ['rect']);
+    assert.equal((await documentRect()).placement.x, 80);
     await page.evaluate(() => editor.dispose());
     assert.deepEqual(errors, []);
   } finally {

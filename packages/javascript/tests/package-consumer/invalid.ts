@@ -34,8 +34,26 @@ editor.objects.update('p', {placement: {x: 12}});
 editor.replace(document);
 // @ts-expect-error Animation policy is a runtime patch option.
 editor.objects.update('p', {animate: false});
-// @ts-expect-error History ownership is fixed at creation.
+// @ts-expect-error History cannot be disabled per transaction.
 editor.transaction([], {history: false});
+// @ts-expect-error SDK history cannot be disabled at creation.
+createEditor(host, document, {history: false});
+// @ts-expect-error External replay handles are no longer public.
+editor.replay([], 'undo');
+// @ts-expect-error Commands must be nonempty.
+editor.transaction({commands: []});
+// @ts-expect-error A command needs both directions.
+editor.transaction({commands: [{execute() {}}]});
+// @ts-expect-error The object form requires commands.
+editor.transaction({edits: []});
+// @ts-expect-error Commands cannot be passed as array options.
+editor.transaction([], {commands: [{execute() {}, undo() {}}]});
+// @ts-expect-error Group IDs are strings.
+editor.transaction([], {historyId: 12});
+// @ts-expect-error Pointer selection history returns a boolean or string.
+createEditor(host, document, {pointerSelectionHistory: () => 12});
+// @ts-expect-error Change events no longer expose replay handles.
+editor.onChange(change => change.handle);
 // @ts-expect-error Layer entries are keyed by ref.
 editor.transaction([{type: 'insert', at: 'layer', key: 'p', value: {kind: 'object', id: 'p', placement: null}}]);
 

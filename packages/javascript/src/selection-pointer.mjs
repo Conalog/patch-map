@@ -248,7 +248,11 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
       g.drag = mode;
       previousClick = null;
       if (g.drag === 'move') {
-        if (!g.moveFromSelectionFrame && !g.wasSelected) selection.commit([g.target], 'replace', 'point');
+        if (!g.moveFromSelectionFrame && !g.wasSelected) {
+          // Drag selection belongs to the move, including its cancellation.
+          g.move.captureSelection?.();
+          selection.commit([g.target], 'replace', 'point', undefined, true);
+        }
       } else if (g.drag !== 'pan') {
         if (g.drag === 'box' || g.policy.showPaintPath) {
           g.preview = createSelectionPreview(canvas, rect, g.drag, g.policy.paintRadius);

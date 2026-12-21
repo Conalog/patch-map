@@ -275,29 +275,25 @@ test('keeps authored documents detached from caller data and viewer updates', ()
   core.dispose();
 });
 
-test('host replay preflights the whole chain, rejects stale branches and never records replay', () => {
-  assert.throws(() => createEditorSession(inputDocument(), null), /EDITOR_INVALID_HISTORY_OPTION/);
-  const editor = createEditorSession(inputDocument(), false);
-  const handles = [];
-  editor.onChange(event => { if (event.handle) handles.push(event.handle); });
+test('grouped history restores state and discards redo after a new branch', () => {
+  const editor = createEditorSession(inputDocument());
   const original = editor.stateId;
-  editor.transaction([move(90, 80)]);
-  editor.transaction([move(100, 80)]);
+  editor.transaction([move(90, 80)], {historyId: 'move'});
+  editor.transaction([move(100, 80)], {historyId: 'move'});
   const end = editor.stateId;
-  assert.equal(editor.undo(), false);
-  assert.throws(() => editor.replay([{}, handles[1]], 'undo'), /STALE_HISTORY/);
-  assert.equal(editor.stateId, end);
-  assert.equal(editor.replay(handles, 'undo'), true);
+  assert.equal(editor.undo(), true);
   assert.equal(editor.stateId, original);
   assert.deepEqual(editor.export(), inputDocument());
-  assert.equal(editor.replay(handles, 'redo'), true);
+  assert.equal(editor.undo(), false);
+  assert.equal(editor.redo(), true);
   assert.equal(editor.stateId, end);
-  assert.equal(handles.length, 2);
-  editor.replay(handles, 'undo');
+  editor.undo();
   editor.transaction([move(70, 80)]);
-  editor.replay([handles[2]], 'undo');
-  assert.throws(() => editor.replay(handles.slice(0,2), 'redo'), /STALE_HISTORY/);
-  assert.throws(() => createEditorSession(inputDocument(), false).replay(handles, 'undo'), /STALE_HISTORY/);
+  editor.undo();
+  assert.equal(editor.redo(), true);
+  assert.equal(editor.export().structure.find(row => row.id === 'inv').placement.x, 70);
+  assert.equal(editor.redo(), false);
+  editor.dispose();
 });
 
 test('committed layout resolves tokens, definitions, unplaced objects and detached values', () => {
@@ -374,21 +370,19 @@ test('string presentation follows draft conversion and history', () => {
   editor.dispose();
 });
 
-test('external replay tracks state even for a group whose edits cancel one another', () => {
-  const editor = createEditorSession(inputDocument(), false);
+test('grouped history tracks state even when edits cancel one another', () => {
+  const editor = createEditorSession(inputDocument());
   const start = editor.stateId;
-  const handles = [];
   let selection = ['inv'];
   editor.bindSelection({get: () => selection, set: ids => { selection = ids; }});
-  editor.onChange(({handle}) => { if (handle) handles.push(handle); });
-  editor.transaction([move(100, 55)], {selectionAfter:['roof']});
-  editor.transaction([move(186, 40)]);
+  editor.transaction([move(100, 55)], {selectionAfter:['roof'], historyId: 'cancel'});
+  editor.transaction([move(186, 40)], {historyId: 'cancel'});
   const end = editor.stateId;
   assert.deepEqual(editor.export(), inputDocument());
-  assert.equal(editor.replay(handles, 'undo'), true);
+  assert.equal(editor.undo(), true);
   assert.equal(editor.stateId, start);
   assert.deepEqual(selection, ['inv']);
-  assert.equal(editor.replay(handles, 'redo'), true);
+  assert.equal(editor.redo(), true);
   assert.equal(editor.stateId, end);
   assert.deepEqual(selection, ['roof']);
 });
@@ -507,9 +501,9 @@ test('change order flag separates property and geometry edits from layer moves a
   editor.dispose();
 });
 
-test('object geometry batches stage duplicate targets and replay one external handle', () => {
+test('object geometry batches stage duplicate targets and undo as one step', () => {
   const data = inputDocument();
-  const editor = createEditorSession(data, false);
+  const editor = createEditorSession(data);
   const changes = [];
   editor.onChange(change => changes.push(change));
   const placement = {x: 12};
@@ -525,9 +519,9 @@ test('object geometry batches stage duplicate targets and replay one external ha
   assert.deepEqual(saved.structure[1].bounds, {width: 32, height: 70});
   assert.deepEqual(saved.structure[0].gap, {x: 0, y: 6});
   assert.deepEqual(saved.structure[0].cellBounds, {width: 40, height: 21});
-  editor.replay([changes[0].handle], 'undo');
+  editor.undo();
   assert.deepEqual(editor.export(), data);
-  editor.replay([changes[0].handle], 'redo');
+  editor.redo();
   assert.deepEqual(editor.export(), saved);
   editor.objects.updateMany(['inv', 'roof'], {placement: {x: 70}});
   assert.equal(changes.at(-1).geometryOnly, true);

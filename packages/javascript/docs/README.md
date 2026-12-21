@@ -67,9 +67,10 @@ const payload = JSON.stringify(editedMap);
 - A transaction applies its operations in order and creates one undo entry.
   Invalid operations throw before the document or history changes. An unchanged
   transaction returns `false` and preserves redo. The editor retains up to 50
-  undo entries. Undo and redo return whether they changed the document.
+  completed undo groups. Undo and redo return whether they changed committed history.
   `editor.onChange(listener)` reports the accepted revision and `canUndo` and
-  `canRedo` after a transaction, undo, or redo. It returns an unsubscribe function.
+  `canRedo` after a document-changing transaction, undo, or redo. It returns an
+  unsubscribe function.
 - Use `editor.structure` to query string membership, `editor.selection` to
   inspect or update the selection, and `editor.on('selectionchange', listener)`
   to update host controls. The editor also exposes the canvas camera,
@@ -277,25 +278,69 @@ editor.transaction([
 
 ### Coordinate history with a host
 
-One editor owns one history policy. By default, call undo and redo on the editor.
-For a host timeline, pass `{history: false}` to createEditor and collect
-`change.handle` from onChange for each gesture and API commit. To undo a group
-call `editor.replay(handles, 'undo')`, then `editor.replay(handles, 'redo')` to
-restore it. Supply chronological handles in both directions. The editor verifies
-the entire session and state chain first. Replay restores selection, produces no
-new handle and rejects stale branches. Drop handles when discarding history.
+The editor owns the ordered undo timeline, including gestures. Call
+`editor.undo()` and `editor.redo()` for both drawing and host state. Do not
+re-record change events. A host edit joins that timeline through synchronous
+commands with `execute()` and `undo()` methods:
+
+```js
+let privateMode = 'view';
+const stopHistory = editor.onHistoryChange(({origin, merged, canUndo, canRedo}) => {
+  publishControls({mode: privateMode, origin, merged, canUndo, canRedo});
+});
+editor.transaction({commands: [{
+  execute() { privateMode = 'edit'; },
+  undo() { privateMode = 'view'; },
+}]});
+// Call stopHistory() when the controls unmount.
+```
+
+The object form requires a nonempty `commands` array. Omit `edits` for a
+standalone host change. Include `edits` for a dependent change: if the array is
+empty or produces no document change, the entire call returns `false` without
+commands, selection changes, events or redo loss. Explicit `edits: undefined`
+is invalid. Prepare separate independent changes as separate transactions.
+Both forms accept `selectionAfter` and `historyId`; the array form takes them
+in its second argument. Combine edit arrays and command arrays explicitly and
+choose the final selection and history ID once.
+
+Commands must change private synchronous local state with known previous and
+next values. They must return void and must not use promises, network, DOM,
+public stores or SDK writes. Publish the committed host state from
+`onHistoryChange`, including command-only and selection-only steps. That event
+reports `{origin, merged, canUndo, canRedo}`. Command-only steps leave the drawing
+revision and `stateId` unchanged and do not project the drawing or emit
+`onChange`. Arbitrary observer side effects cannot be rolled back.
+If a command fails, the editor compensates from the failing command backwards.
+A compensation failure or escaped promise requires reloading the session;
+further edits and export throw `EDITOR_RELOAD_REQUIRED`.
+
+Use the same `historyId` string for consecutive steps in one host intent.
+Undo, redo, direct API selection changes and a different history ID end the group.
+Rotate the ID when capturing a save, including while a previous save is pending.
+The SDK finishes pointer gestures itself. Use one transaction for prepared
+compound actions such as paste. Pure compatible geometry steps can be compacted
+within a group; command and selection effects keep their order.
+
+Programmatic `editor.selection.set()` remains outside history. To record an
+explicit selection, use `editor.transaction([], {selectionAfter: ids})`.
+Unchanged membership returns `false`. Native point, box and paint selection
+also remain outside history by default. Opt in with
+`pointerSelectionHistory: gesture => true` in editor options, or return a
+`historyId` string to group consecutive selections; return `false` to skip.
 
 Compare the opaque `editor.stateId` by identity with the last saved state.
-The revision advances even on undo. Change events include stateId, origin,
+The drawing revision advances even when undo restores an earlier document.
+Change events include stateId, origin,
 changed records, affectedIds, orderChanged (row, layer or tree node order or membership) and geometryOnly. Use the last flag for batches of
 transform commands and numeric object patches limited to placement, bounds,
-cellBounds or gap. Field resets and mixed edits use the full draft. A command
+cellBounds or gap. Field resets and mixed edits use the full draft. An edit
 failure during dispatch identifies its zero-based `operationIndex` and target
 ID or key in `target`. Input snapshot errors and final validation across records
-need not belong to one command. Use objectschange
+need not belong to one edit. Use objectschange
 for live presentation. Perform writes outside event callbacks.
 
-The handle is available immediately after synchronous input validation.
+The editor is available immediately after synchronous input validation.
 `editor.ready` resolves after the first successful frame. Startup failure or
 early disposal rejects `ready`. Renderer failure after the first frame emits
 `error`, ends editing, and releases the canvas and subscriptions. The last

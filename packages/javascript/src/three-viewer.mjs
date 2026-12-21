@@ -133,7 +133,11 @@ export function createEditor(container, mapData, options) {
 export function mountViewer(container, options = {}, diagnostics, editor, input) {
   let initialCore;
   if (input) {
-    editor = createEditorSession(input.mapData, options?.history, options?.palette === undefined
+    if (options && Object.hasOwn(options, 'history')) throw new Error('EDITOR_INVALID_HISTORY_OPTION');
+    if (options?.pointerSelectionHistory !== undefined && typeof options.pointerSelectionHistory !== 'function') {
+      throw new TypeError('EDITOR_INVALID_POINTER_HISTORY');
+    }
+    editor = createEditorSession(input.mapData, options?.palette === undefined
       ? (document, index) => { initialCore = createDocumentCore(document, 'layoutView', measureText, undefined, index); }
       : undefined);
   }
@@ -449,6 +453,8 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
       aliases.get(id)?.some(alias => alias.interactive) || gridNodes.get(id)?.some(cell => cell.interactive);
   }
   const selection = createSelectionModel({
+    pointerHistory: editor && options.pointerSelectionHistory,
+    recordPointer: editor?.pointerSelection,
     isSelectableId(id) {
       if (isInteractiveSelection(id)) return true;
       if (!canSelectNonInteractive) return false;
@@ -496,9 +502,12 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
     if (origin !== undefined && (!Number.isFinite(origin?.x) || !Number.isFinite(origin?.y))) {
       throw new Error('EDITOR_INVALID_MOVE_ORIGIN');
     }
-    let positions = origins;
+    let positions = origins, before;
     return {
       targets: ids,
+      captureSelection() {
+        if (options.pointerSelectionHistory?.('point')) before = selection.api.get();
+      },
       preview(dx, dy, modifiers) {
         const delta = options.resolveMoveDelta?.({x: dx, y: dy, modifiers});
         if (delta !== undefined) {
@@ -516,14 +525,19 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
         core.previewEditorGeometry(positions);
       },
       cancel() {
-        if (!stats.disposed) core.previewEditorGeometry(origins);
+        if (!stats.disposed) {
+          core.previewEditorGeometry(origins);
+          if (before) selection.api.set(before.filter(selection.api.canSelect));
+        }
       },
       commit() {
         try {
-          editor.gesture(positions.map(({id, kind, placement: {x, y}}) =>
-            ({type: kind === 'grid' ? 'transform-grid' : 'transform-object', id, placement: {x, y}})));
+          const moved = editor.gesture(positions.map(({id, kind, placement: {x, y}}) =>
+            ({type: kind === 'grid' ? 'transform-grid' : 'transform-object', id, placement: {x, y}})), before);
+          if (!moved && before) selection.api.set(before);
         } catch (error) {
           core.previewEditorGeometry(origins);
+          if (before) selection.api.set(before);
           throw error;
         }
       },
@@ -2251,6 +2265,7 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
     },
     ready,
     dispose() {
+      editor?.assertIdle();
       dispose();
       editor?.dispose();
     },
@@ -2258,12 +2273,19 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
   if (editor) {
     return Object.freeze({
       ...handle,
+      selection: Object.freeze(Object.fromEntries(Object.entries(selection.api).map(([key, fn]) =>
+        [key, key === 'get' || key === 'canSelect' ? fn : (...args) => {
+          editor.guardWrite();
+          const changed = fn(...args);
+          if (changed) editor.sealHistory();
+          return changed;
+        }]))),
       objects: editor.objects,
       records: editor.records,
       fragments: editor.fragments,
       get stateId() { return editor.stateId; },
       transaction: editor.transaction,
-      replay: editor.replay,
+      onHistoryChange: editor.onHistoryChange,
       undo: editor.undo,
       redo: editor.redo,
       appearance: editor.appearance,

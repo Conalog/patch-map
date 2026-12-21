@@ -6,8 +6,7 @@ import {admitStoredStructure, finite, storedObjectBounds} from './structure.mjs'
 import {createViewerListenerBoundary, createViewerSignal} from './viewer-signal.mjs';
 import {createEditorRecords} from './editor-records.mjs';
 import {applyAuthoredPatch, applyGeometryPatch} from './editor-patch.mjs';
-
-const historyLimit = 50;
+import {createHistory, replayRecords, runCommands, sameSelection, validateCommands} from './editor-history.mjs';
 
 function gridCellTemplate(entry) {
   return entry?.children?.find(child => child.visible !== false) ?? entry?.children?.[0] ?? {
@@ -220,8 +219,7 @@ function sameGeometry(a, b) {
 
 const identity = () => Object.freeze({});
 
-export function createEditorSession(document, defaultHistory = true, mountLayout) {
-  if (typeof defaultHistory !== 'boolean') throw new Error('EDITOR_INVALID_HISTORY_OPTION');
+export function createEditorSession(document, mountLayout) {
   let current = copyStoredDocument(document);
   validateStoredDocument(current, mountLayout && 'layoutView');
   let layoutIndex;
@@ -231,26 +229,31 @@ export function createEditorSession(document, defaultHistory = true, mountLayout
   }
   let stateId = identity();
   const store = createEditorRecords(current, assertOpen);
-  const past = [];
-  const future = [];
+  const history = createHistory();
+  const historyChanges = createViewerSignal();
   const changes = createViewerSignal();
   const publicListeners = createViewerListenerBoundary();
-  let handles = new WeakMap();
-  const lineage = new WeakMap();
+  let provisional = false;
+  let invalid = false;
   let project, prepareProjection, prepareDelta, selection, runtimePalette;
   let closed = false;
   let busy = false;
   let revision = 0;
 
+  function assertReadable() {
+    if (provisional) throw new Error('EDITOR_COMMAND_ACCESS');
+    if (invalid) throw new Error('EDITOR_RELOAD_REQUIRED');
+  }
   function assertOpen() {
+    assertReadable();
     if (closed) throw new Error('DISPOSED');
   }
   function close() {
     closed = true;
     project = prepareProjection = prepareDelta = selection = layoutIndex = undefined;
-    past.length = future.length = 0;
+    history.clear();
     changes.clear();
-    handles = new WeakMap();
+    historyChanges.clear();
   }
   function committedLayout() {
     if (!layoutIndex) {
@@ -264,75 +267,105 @@ export function createEditorSession(document, defaultHistory = true, mountLayout
     return value && structuredClone(value);
   }
 
-  function commit(origin, prepare, target, restoreSelection) {
-    assertOpen();
+  function guardWrite() {
     if (busy) throw new Error('EDITOR_REENTRANT_WRITE');
+    assertOpen();
+  }
+
+  function publishHistory(origin, merged) {
+    if (historyChanges.observed) historyChanges.emit(Object.freeze({origin, merged, ...history.flags()}));
+  }
+
+  function commit(origin, prepare, {entry, selectionBefore, selectionAfter, historyId, commands} = {}) {
+    guardWrite();
     busy = true;
+    const undo = origin === 'undo';
     try {
-      const draft = store.begin();
       const previous = current;
       const selected = selection?.get();
       let result;
-      try {
-        const geometry = prepare(draft);
-        result = geometry ? store.geometry(current, geometry.rows, geometry.previous) : draft.finish(current, layoutIndex, prepareProjection, prepareDelta, runtimePalette);
-      } catch (error) {
-        draft.rollback();
-        throw error;
-      }
-      if (!result) {
-        draft.rollback();
-        if (!target) return false;
-        // An external group can end at the same content with a distinct lineage.
-        result = {next: current, rows: new Map(), records: [], rebuild: false};
-      }
-      const {next, rows, journal, geometry, rebuild} = result;
-      const before = stateId;
-      current = next;
-      stateId = target ?? identity();
-      if (rebuild) layoutIndex = result.prepared?.index;
-      const derived = project?.(previous, next, rebuild, rows, Boolean(geometry), result);
-      if (restoreSelection && selection && (selected.length !== restoreSelection.length ||
-          selected.some((id, index) => id !== restoreSelection[index]))) selection.set(restoreSelection);
-      let handle;
-      if (!target) {
-        const step = {before, after: stateId, journal, geometry, selected, final: geometry && !restoreSelection ? selected : selection?.get()};
-        if (defaultHistory) {
-          past.push(step);
-          if (past.length > historyLimit) past.shift();
-          future.length = 0;
-        } else {
-          handle = identity();
-          handles.set(handle, step);
-          lineage.set(before, stateId);
+      const execute = commands?.length ? () => {
+        provisional = true;
+        try {
+          runCommands(commands, origin, () => { invalid = true; });
+        } catch (error) {
+          if (invalid) throw new Error('EDITOR_RELOAD_REQUIRED', {cause: error});
+          throw error;
+        } finally {
+          provisional = false;
         }
-      } else if (defaultHistory) {
-        if (origin === 'undo') future.push(past.pop());
-        else past.push(future.pop());
+      } : undefined;
+      if (prepare) {
+        const draft = store.begin();
+        try {
+          const geometry = prepare(draft);
+          result = geometry ? store.geometry(current, geometry.rows, geometry.previous, execute)
+            : draft.finish(current, layoutIndex, prepareProjection, prepareDelta, runtimePalette, execute);
+        } catch (error) {
+          draft.rollback();
+          throw error;
+        }
+        if (!result) {
+          draft.rollback();
+          if (!entry) return false;
+          // The endpoints of a group may have identical drawing content.
+          execute?.();
+          result = {next: current, rows: new Map(), records: [], rebuild: false};
+        }
+      } else execute?.();
+
+      const before = stateId;
+      let derived;
+      if (result) {
+        const {next, rebuild, rows, geometry} = result;
+        current = next;
+        stateId = entry ? (undo ? entry.before : entry.after) : identity();
+        if (rebuild) layoutIndex = result.prepared?.index;
+        revision++;
+        derived = project?.(previous, next, rebuild, rows, Boolean(geometry), result);
+        if (closed) return true;
       }
-      revision++;
-      if (changes.observed) {
+      if (selectionAfter && selection && !sameSelection(selection.get(), selectionAfter)) selection.set(selectionAfter);
+      const final = !selectionAfter && result?.geometry ? selected : selection?.get();
+      if (!entry && !result && !commands && sameSelection(selected, final)) return false;
+      let merged = false;
+      if (entry) history.advance(undo);
+      else merged = history.record(historyId, before, stateId, selectionBefore ?? selected, final, result, commands);
+      if (result && changes.observed) {
+        const {rows, geometry} = result;
         const records = result.records ?? Array.from(rows.keys(), key => ({at:'row', key}));
         const affected = new Set(rows.keys());
         if (derived?.[Symbol.iterator]) for (const id of derived) affected.add(id);
         for (const record of records) if (record.at === 'layer' || record.at === 'treeNode') affected.add(record.key);
         changes.emit(Object.freeze({revision, stateId, origin, geometryOnly: Boolean(geometry),
-        orderChanged: Boolean(result.orderChanged), canUndo: past.length > 0,
-        canRedo: future.length > 0, records: Object.freeze(records.map(Object.freeze)),
-        affectedIds: Object.freeze([...affected]), ...(handle && {handle})}));
+          orderChanged: Boolean(result.orderChanged), ...history.flags(),
+          records: Object.freeze(records.map(Object.freeze)), affectedIds: Object.freeze([...affected])}));
       }
+      publishHistory(origin, merged);
       return true;
     } finally {
       busy = false;
     }
   }
 
-  function transaction(operations, options = {}, origin = 'api') {
-    if (!Array.isArray(operations)) throw new TypeError('EDITOR_OPERATIONS_REQUIRED');
-    if (!options || typeof options !== 'object' || Array.isArray(options) || Object.keys(options).some(key => key !== 'selectionAfter')) throw new Error('EDITOR_INVALID_OPTIONS');
-    const {selectionAfter} = options;
+  function transaction(input, options, origin = 'api', selectionBefore) {
+    const compound = !Array.isArray(input);
+    if (compound && (!input || typeof input !== 'object')) throw new TypeError('EDITOR_OPERATIONS_REQUIRED');
+    if (compound && options !== undefined) throw new Error('EDITOR_INVALID_OPTIONS');
+    const config = compound ? input : options === undefined ? {} : options;
+    const keys = compound ? ['commands','edits','selectionAfter','historyId'] : ['selectionAfter','historyId'];
+    if (!config || typeof config !== 'object' || Array.isArray(config) ||
+        Object.keys(config).some(key => !keys.includes(key))) throw new Error('EDITOR_INVALID_OPTIONS');
+    const {selectionAfter, historyId} = config;
+    if (historyId !== undefined && (typeof historyId !== 'string' || !historyId)) throw new Error('EDITOR_INVALID_HISTORY_ID');
     if (selectionAfter !== undefined && (!Array.isArray(selectionAfter) ||
         !selectionAfter.every(id => typeof id === 'string' && id.length))) throw new Error('EDITOR_INVALID_SELECTION');
+    const commands = compound ? validateCommands(input.commands) : undefined;
+    const settings = {selectionBefore, selectionAfter: selectionAfter?.slice(), historyId, commands};
+    if (compound && !Object.hasOwn(input, 'edits')) return commit(origin, undefined, settings);
+    const operations = compound ? input.edits : input;
+    if (!Array.isArray(operations)) throw new TypeError('EDITOR_OPERATIONS_REQUIRED');
+    if (!compound && !operations.length) return commit(origin, undefined, settings);
     return commit(origin, draft => {
       const transforms = operations.every(isTransform);
       const edits = transforms ? operations : cloneSnapshotJSON(operations, {strict: true});
@@ -360,37 +393,19 @@ export function createEditorSession(document, defaultHistory = true, mountLayout
         }
       }
       if (rows) return {rows};
-    }, undefined, selectionAfter);
+    }, settings);
   }
 
-  function replay(steps, direction) {
-    assertOpen();
-    if (direction !== 'undo' && direction !== 'redo') throw new Error('EDITOR_INVALID_DIRECTION');
-    if (!steps.length) return false;
-    const undo = direction === 'undo';
-    if (undo) steps.reverse();
-    let target = stateId;
-    for (const step of steps) {
-      if (!step || target !== (undo ? step.after : step.before) ||
-          (!defaultHistory && lineage.get(step.before) !== step.after)) throw new Error('EDITOR_STALE_HISTORY');
-      target = undo ? step.before : step.after;
-    }
-    return commit(direction, draft => {
-      if (steps.length === 1 && steps[0].geometry) {
-        const {rows, previous} = steps[0].geometry;
-        return undo ? {rows: previous, previous: rows} : {rows, previous};
-      }
-      for (const {journal, geometry} of steps) {
-        if (geometry) {
-          for (const [id, row] of undo ? geometry.previous : geometry.rows) draft.set('row', id, row);
-          continue;
-        }
-        if (undo) {
-          for (let i = journal.length - 1; i >= 0; i--) draft.replay(journal[i].backward);
-        } else for (const item of journal) draft.replay(item.forward);
-      }
-    }, target, undo ? steps.at(-1).selected : steps.at(-1).final);
+  function replay(undo) {
+    guardWrite();
+    const entry = history.peek(undo);
+    if (!entry) return false;
+    const prepare = entry.steps.length ? draft => replayRecords(draft, entry.steps, undo) : undefined;
+    return commit(undo ? 'undo' : 'redo', prepare, {
+      entry, selectionAfter: undo ? entry.selected : entry.final, commands: entry.commands,
+    });
   }
+
   return {
     get document() { return current; },
     get stateId() { return stateId; },
@@ -427,6 +442,7 @@ export function createEditorSession(document, defaultHistory = true, mountLayout
       prepareDelta = incremental;
     },
     bindSelection(api) { selection = api; },
+    assertIdle() { if (busy) throw new Error('EDITOR_REENTRANT_WRITE'); },
     close,
     dispose() {
       close();
@@ -448,14 +464,28 @@ export function createEditorSession(document, defaultHistory = true, mountLayout
       return [...changed.values()];
     },
     transaction: (ops, options) => transaction(ops, options),
-    gesture: ops => transaction(ops, {}, 'gesture'),
-    replay(tokens, direction) {
-      if (defaultHistory || !Array.isArray(tokens)) throw new Error('EDITOR_EXTERNAL_HISTORY_REQUIRED');
-      return replay(tokens.map(token => handles.get(token)), direction);
+    gesture: (ops, before) => transaction(ops, {}, 'gesture', before),
+    sealHistory: history.seal,
+    guardWrite,
+    pointerSelection(selected, final, key, notify) {
+      guardWrite();
+      busy = true;
+      try {
+        const merged = history.record(key === true ? undefined : key, stateId, stateId, selected, final);
+        try { notify(); } finally { publishHistory('gesture', merged); }
+      } finally {
+        busy = false;
+      }
     },
-    undo: () => replay(past.slice(-1), 'undo'),
-    redo: () => replay(future.slice(-1), 'redo'),
+    undo: () => replay(true),
+    redo: () => replay(false),
+    onHistoryChange(listener) {
+      assertOpen();
+      if (typeof listener !== 'function') throw new TypeError('INVALID_EDITOR_LISTENER');
+      return historyChanges.subscribe(publicListeners.wrap('historychange', listener));
+    },
     export({compactAppearance = false} = {}) {
+      assertReadable();
       if (!current) throw new Error('DISPOSED');
       if (compactAppearance === true) return snapshotDocument(current, {compactAppearance});
       return cloneSnapshotJSON(current, {forExport: true});

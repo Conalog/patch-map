@@ -12,7 +12,7 @@ const grid = {kind: 'grid', id: 'g', placement: {x: 0, y: 0}, rows: 1, columns: 
 const set = (at, key, value) => ({type: 'set', at, key, value});
 const remove = (at, key) => ({type: 'remove', at, key});
 
-function setup(t, columns = 3, external = false) {
+function setup(t, columns = 3) {
   const doc = {
     structure: [object('a'), object('b'), {...grid, columns}, line('a', 'g.0.0')],
     appearance: {
@@ -21,7 +21,7 @@ function setup(t, columns = 3, external = false) {
       layoutView: {scene: [layer('a'), layer('b'), layer('g'), {ref: 'wire', kind: 'line', color: '#aaa'}]},
     },
   };
-  const editor = createEditorSession(doc, !external);
+  const editor = createEditorSession(doc);
   const core = createDocumentCore(editor.document, 'layoutView', undefined, undefined, editor.prepareLayoutIndex(editor.document));
   t.after(() => { editor.dispose(); core.dispose(); });
   editor.projectWith((previous, next, replace, changed, geometry, result) => {
@@ -93,15 +93,13 @@ test('one cell update keeps unrelated bindings in a 24000-cell grid', t => {
   assert.equal(readObjectBinding(core, 'g.0.23999'), retained);
 });
 
-test('external history replays geometry and layer flags in a single projection', t => {
-  const {editor, verify} = setup(t, 3, true);
-  const handles = [];
-  editor.onChange(({handle}) => { if (handle) handles.push(handle); });
-  editor.objects.update('a', {placement: {x: 88}});
-  editor.objects.update('a', {interactive: false});
-  editor.replay(handles, 'undo');
+test('grouped geometry and layer flags survive undo and redo', t => {
+  const {editor, verify} = setup(t);
+  editor.transaction([{type: 'update', id: 'a', patch: {placement: {x: 88}}}], {historyId: 'host'});
+  editor.transaction([{type: 'update', id: 'a', patch: {interactive: false}}], {historyId: 'host'});
+  editor.undo();
   verify();
-  editor.replay(handles, 'redo');
+  editor.redo();
   verify();
 });
 

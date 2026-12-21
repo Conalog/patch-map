@@ -292,7 +292,7 @@ export function createEditorRecords(document, assertOpen) {
         if (after) indexLayer(after, true);
       }
     }
-    function finish(current, layoutIndex, prepare, prepareDelta, palette) {
+    function finish(current, layoutIndex, prepare, prepareDelta, palette, beforePublish) {
       const touched = new Map();
       for (const {backward} of journal) {
         if (!touched.has(backward.at)) touched.set(backward.at, new Map());
@@ -347,6 +347,7 @@ export function createEditorRecords(document, assertOpen) {
             forward.value && backward.value && get('row', forward.key)?.kind === 'object' &&
             get('row', forward.key).placement && table('layer').entries.get(forward.key)?.index !== undefined)) {
         if (layoutIndex && journal.every(onlyInteractivity)) {
+          beforePublish?.();
           const interactivity = new Map();
           for (const {key} of records) {
             const entry = table('layer').entries.get(key);
@@ -365,6 +366,7 @@ export function createEditorRecords(document, assertOpen) {
           const bindings = compileEditorBindings(visual, records.map(({key}) => get('row', key)),
             records.map(({key}) => get('layer', key)), index);
           if (!layoutIndex || records.every(({key}) => index.get(key)?.interactive === layoutIndex.get(key)?.interactive)) {
+            beforePublish?.();
             for (const {key} of records) {
               const entry = table('layer').entries.get(key);
               visual.layoutView.scene[entry.index] = entry.value;
@@ -390,6 +392,7 @@ export function createEditorRecords(document, assertOpen) {
           position: id => table('row').entries.get(id)?.index,
         });
         if (plan) {
+          beforePublish?.();
           for (const at of ['row', 'layer']) {
             if (!touched.has(at)) continue;
             const owner = table(at);
@@ -435,6 +438,7 @@ export function createEditorRecords(document, assertOpen) {
         // without a renderer and link-only updates still need standalone admission.
         if (!onlyLinks && prepare) prepared = prepare(next);
         else validateStoredDocument(next);
+        beforePublish?.();
         for (const at of ['row','layer','treeNode']) {
           if (!touched.has(at)) continue;
           let index = 0;
@@ -443,6 +447,7 @@ export function createEditorRecords(document, assertOpen) {
       } else {
         // Validate only the affected rows. These writes preserve membership, bindings and references.
         if (rows.size) admitStoredStructure([...rows.values()]);
+        beforePublish?.();
         for (const [id, row] of rows) next.structure[table('row').entries.get(id).index] = row;
       }
       publishLayers(records, touched);
@@ -453,8 +458,9 @@ export function createEditorRecords(document, assertOpen) {
   }
   // A validated geometry batch never changes keys, order or reference validity.
   // Keep only the two row maps for replay, without record/order bookkeeping.
-  function geometry(current, rows, restore) {
+  function geometry(current, rows, restore, beforePublish) {
     if (!rows.size) return;
+    beforePublish?.();
     const entries = tables.get('row').entries;
     const previous = restore ?? new Map();
     for (const [id, row] of rows) {

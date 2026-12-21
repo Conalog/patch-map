@@ -1,5 +1,5 @@
 import {createEditor, createViewer} from '@conalog/patch-map';
-import type {EditorOperation, ElementDefinition, PatchMapData, ViewerEvents} from '@conalog/patch-map';
+import type {EditorOperation, HistoryCommand, CommandTransaction, HistoryChange, ElementDefinition, PatchMapData, ViewerEvents} from '@conalog/patch-map';
 import {convertBlueprint} from '@conalog/patch-map/convert';
 
 const iconNames = ['device', 'loading', 'object', 'warning', 'wifi', 'cloud_alert', 'inverter_frame'];
@@ -32,6 +32,30 @@ const document = {
 function documentValue(value: unknown) {
   return JSON.stringify(value, (_, field: unknown) => field && typeof field === 'object' && !Array.isArray(field)
     ? Object.fromEntries(Object.keys(field).sort().map(key => [key, (field as Record<string, unknown>)[key]])) : field);
+}
+
+async function verifyHistoryContract(host: HTMLElement) {
+  const editor = createEditor(host, document, {
+    backend: 'webgl2', pointerSelectionHistory: gesture => gesture === 'box' ? 'box-selection' : false,
+  });
+  await editor.ready;
+  let privateValue = 0;
+  const command: HistoryCommand = {execute() { privateValue = 1; }, undo() { privateValue = 0; }};
+  const events: HistoryChange[] = [];
+  const stop = editor.onHistoryChange(change => events.push(change));
+  const initial = editor.stateId;
+  const transaction: CommandTransaction = {commands: [command], historyId: 'host'};
+  if (!editor.transaction(transaction) || privateValue !== 1 || editor.stateId !== initial) {
+    throw new Error('Command-only history changed the drawing or skipped the command');
+  }
+  if (!editor.undo() || Number(privateValue) !== 0 || !editor.redo() || Number(privateValue) !== 1) {
+    throw new Error('Command-only undo/redo did not restore private state');
+  }
+  if (events.map(event => event.origin).join() !== 'api,undo,redo' || events.some(event => event.merged)) {
+    throw new Error('Unexpected committed history notifications');
+  }
+  stop();
+  editor.dispose();
 }
 
 async function verifyExportRoundTrip(host: HTMLElement) {
@@ -250,6 +274,7 @@ async function run() {
     viewer.dispose();
   }
   if (host.querySelector('canvas')) throw new Error('Disposal left the canvas attached');
+  await verifyHistoryContract(host);
   await verifyExportRoundTrip(host);
   await verifyEditor(host);
   await verifyIframeExport(host);

@@ -256,7 +256,7 @@ async function verifyEditorRoundTrip() {
   }
 }
 
-async function verifyEditorImageHistory(history) {
+async function verifyEditorImageHistory(withCommands) {
   const page = await browser.newPage({viewport: {width: 260, height: 150}});
   const loads = new Map();
   try {
@@ -281,7 +281,7 @@ async function verifyEditorImageHistory(history) {
         body: `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="${color}"/></svg>`});
     });
     await page.goto(new URL('/tests/fixtures/browser.html', origin).href);
-    await page.evaluate(async ({backend,history}) => {
+    await page.evaluate(async ({backend}) => {
       const {createEditor} = await import('/src/index.mjs');
       const host = document.getElementById('map');
       host.style.height = '150px';
@@ -294,10 +294,10 @@ async function verifyEditorImageHistory(history) {
         ]}},
       };
       const editor = createEditor(host, initial,
-        {backend, history, pixelRatio: 1, camera: {initial: {center: [130, 75], zoom: 1, rotation: 0}}});
+        {backend, pixelRatio: 1, camera: {initial: {center: [130, 75], zoom: 1, rotation: 0}}});
       await editor.ready;
       window.imageHistory = {editor, initial, canvas: host.querySelector('canvas')};
-    }, {backend,history});
+    }, {backend});
 
     async function sample() {
       const screenshot = await page.screenshot();
@@ -320,20 +320,21 @@ async function verifyEditorImageHistory(history) {
       assert.deepEqual(await sample(), expected);
     }
     await waitForPixels(initialPixels);
-    await page.evaluate(() => {
+    await page.evaluate(withCommands => {
       const {editor, initial} = imageHistory;
-      editor.onChange(change => { if (change.handle) imageHistory.handle = change.handle; });
-      editor.objects.update('named', {placement: {x: initial.structure[0].placement.x + 5}});
-    });
+      const edits = [{type: 'update', id: 'named', patch: {placement: {x: initial.structure[0].placement.x + 5}}}];
+      if (withCommands) {
+        imageHistory.privateValue = 0;
+        editor.transaction({edits, commands: [{
+          execute() { imageHistory.privateValue = 1; }, undo() { imageHistory.privateValue = 0; },
+        }]});
+      } else editor.transaction(edits);
+    }, withCommands);
     assert.deepEqual(await sample(), initialPixels);
-    for (const action of history ? ['undo', 'redo'] : ['serviceUndo', 'serviceRedo']) {
-      await page.evaluate(action => {
-        const {editor, handle} = imageHistory;
-        if (action === 'serviceUndo' || action === 'serviceRedo') {
-          editor.replay([handle], action === 'serviceUndo' ? 'undo' : 'redo');
-        } else editor[action]();
-      }, action);
+    for (const action of ['undo', 'redo']) {
+      await page.evaluate(action => imageHistory.editor[action](), action);
       assert.deepEqual(await sample(), initialPixels, action + ' keeps both images visible');
+      if (withCommands) assert.equal(await page.evaluate(() => imageHistory.privateValue), action === 'undo' ? 0 : 1);
     }
     assert.deepEqual(await page.evaluate(() => imageHistory.canvas === document.querySelector('#map canvas')), true);
     assert.equal(loads.get('/editor-history-named.svg'), 1);

@@ -14,7 +14,7 @@ export function deliverNotifications(...channels) {
 
 // Selection owns logical IDs only. Geometry and submitted-frame filtering belong
 // to the pointer caller; hidden but bound IDs remain valid for API selection.
-export function createSelectionModel({isSelectableId, invalidate}) {
+export function createSelectionModel({isSelectableId, invalidate, pointerHistory, recordPointer}) {
   if (typeof isSelectableId !== 'function' || typeof invalidate !== 'function') {
     throw new Error('INVALID_SELECTION_OPTIONS');
   }
@@ -108,7 +108,7 @@ export function createSelectionModel({isSelectableId, invalidate}) {
     return target;
   }
 
-  function change(ids, operation, gesture, source, afterCommit) {
+  function change(ids, operation, gesture, source, afterCommit, transient) {
     alive();
     if (source === 'pointer' && !gestures.has(gesture)) throw new Error('INVALID_SELECTION_GESTURE');
     const {unique, added, removed} = difference(ids, operation, selected);
@@ -117,6 +117,9 @@ export function createSelectionModel({isSelectableId, invalidate}) {
       afterCommit?.();
       return false;
     }
+    const key = !transient && source === 'pointer' && pointerHistory?.(gesture);
+    if (key && key !== true && typeof key !== 'string') throw new TypeError('EDITOR_INVALID_POINTER_HISTORY');
+    const before = key ? [...selected] : undefined;
     if (operation === 'replace') selected = unique;
     else apply(selected, added, removed);
     const snapshot = Object.freeze([...selected]);
@@ -125,8 +128,9 @@ export function createSelectionModel({isSelectableId, invalidate}) {
       selected: snapshot, added: Object.freeze(added), removed: Object.freeze(removed), source, gesture,
     });
     notifications.push({event, recipients: subscriptions});
-    if (afterCommit) deliverNotifications(dispatch, afterCommit);
-    else dispatch();
+    const notify = before ? () => recordPointer(before, snapshot, key, dispatch) : dispatch;
+    if (afterCommit) deliverNotifications(notify, afterCommit);
+    else notify();
     return true;
   }
 
@@ -150,7 +154,9 @@ export function createSelectionModel({isSelectableId, invalidate}) {
       if (!added.length && !removed.length) return [...baseline];
       return [...(operation === 'replace' ? unique : apply(new Set(baseline), added, removed))];
     },
-    commit(ids, operation, gesture, afterCommit) { return change(ids, operation, gesture, 'pointer', afterCommit); },
+    commit(ids, operation, gesture, afterCommit, transient) {
+      return change(ids, operation, gesture, 'pointer', afterCommit, transient);
+    },
     dispose() {
       if (disposed) return;
       disposed = true;
