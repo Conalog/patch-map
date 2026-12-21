@@ -92,8 +92,8 @@ interface CommitDetails {
 }
 /** Synchronous private host-state mutation; no SDK reentry or observable publication. */
 export interface HistoryCommand {
-  execute(): void;
-  undo(): void;
+  execute(): undefined;
+  undo(): undefined;
 }
 export interface TransactionOptions {
   selectionAfter?: readonly string[];

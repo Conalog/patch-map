@@ -44,6 +44,13 @@ editor.replay([], 'undo');
 editor.transaction({commands: []});
 // @ts-expect-error A command needs both directions.
 editor.transaction({commands: [{execute() {}}]});
+let mode = 'view';
+// @ts-expect-error Assignment expressions return a value.
+editor.transaction({commands: [{execute: () => mode = 'edit', undo() {}}]});
+// @ts-expect-error Undo must also return undefined.
+editor.transaction({commands: [{execute() {}, undo: () => mode = 'view'}]});
+// @ts-expect-error Asynchronous commands cannot be compensated synchronously.
+editor.transaction({commands: [{async execute() {}, undo() {}}]});
 // @ts-expect-error The object form requires commands.
 editor.transaction({edits: []});
 // @ts-expect-error Commands cannot be passed as array options.

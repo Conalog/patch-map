@@ -305,7 +305,9 @@ in its second argument. Combine edit arrays and command arrays explicitly and
 choose the final selection and history ID once.
 
 Commands must change private synchronous local state with known previous and
-next values. They must return void and must not use promises, network, DOM,
+next values. They must return `undefined`. Use block bodies without a return value. In TypeScript,
+contextually type standalone commands with `const command: HistoryCommand = …`
+to avoid inferred `void`. Commands must not use promises, network, DOM,
 public stores or SDK writes. Publish the committed host state from
 `onHistoryChange`, including command-only and selection-only steps. That event
 reports `{origin, merged, canUndo, canRedo}`. Command-only steps leave the drawing
