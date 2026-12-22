@@ -419,6 +419,7 @@ export function createEditorSession(document, mountLayout) {
     get document() { return current; },
     get stateId() { return stateId; },
     records: store.records,
+    gridLayers: id => store.subset('layer', [id], () => true),
     fragments: createFragments(() => { assertOpen(); return current; }, id => store.get('row', id), store.subset),
     prepareLayoutIndex(projected, palette) {
       runtimePalette = palette;

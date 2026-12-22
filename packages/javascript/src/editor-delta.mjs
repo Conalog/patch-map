@@ -61,6 +61,9 @@ export function prepareEditorDelta(compile, graph, {
       }
     }
     if (layer) layers.push(layer);
+    // A newly authored direct cell layer has no previous graph binding, but
+    // still needs its owning grid when validating its appearance.
+    if (cell(key)) return;
     if (graph.objects.get(key)?.group !== undefined) return;
     if (row && row.kind !== 'connection' && row.kind !== 'hierarchy') source.push(row);
     beforeIds.add(key);

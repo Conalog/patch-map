@@ -96,6 +96,75 @@ export async function verifyEditorPreviews(browser, origin, backend) {
       sparse.dispose();
       assert(grids.structure.cellsOf('sparse').includes('sparse.0.1'), 'Occupied cell remains after scope disposal');
       grids.dispose();
+      const direct = createEditor(document.getElementById('map'), {
+        structure: [
+          {kind: 'grid', id: 'g', rows: 1, columns: 2, emptyCells: [[0, 1]],
+            placement: {x: 0, y: 0}, cellBounds: {width: 20, height: 20}},
+          {kind: 'object', id: 'cover', placement: {x: 0, y: 0}, bounds: {width: 20, height: 20}},
+        ],
+        appearance: {layoutView: {scene: [
+          {ref: 'g.0.0', elements: [{id: 'body', kind: 'rect', fill: '#ff0000'}]},
+          {ref: 'cover', elements: [{id: 'body', kind: 'rect', fill: '#0000ff'}]},
+        ]}},
+      }, {backend, camera: {initial: {center: [20, 10], zoom: 2, rotation: 0}}});
+      await direct.ready;
+      const frame = async () => { await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame); };
+      const target = () => {
+        const [x, y] = direct.camera.toScreen([10, 10]);
+        const rect = document.querySelector('#map canvas').getBoundingClientRect();
+        return direct.interaction.getTargetAt({clientX: rect.left + x, clientY: rect.top + y});
+      };
+      const original = JSON.stringify(direct.export());
+      direct.selection.set(['g.0.0']);
+      direct.preview.setGridVacancies('g');
+      assert(direct.preview.get('g.0.0').appearance.elements[0].fill === '#ff0000', 'Direct cell appearance survives projection');
+      assert(direct.preview.get('g.0.1'), 'Direct grid vacancy is projected');
+      assert(direct.selection.get()[0] === 'g.0.0', 'Direct cell remains selected');
+      assert(JSON.stringify(direct.export()) === original, 'Direct preview preserves authored document');
+      direct.selection.clear();
+      await frame();
+      assert(target() === 'cover', 'Direct cell retains authored painter order');
+      direct.selection.set(['g.0.0']);
+      direct.preview.setGridVacancies();
+      assert(direct.preview.get('g.0.0'), 'Direct cell survives ending preview');
+      assert(!direct.preview.get('g.0.1'), 'Direct vacancy disappears after ending preview');
+      assert(direct.selection.get()[0] === 'g.0.0', 'Ending preview preserves direct selection');
+      const scoped = direct.preview.create();
+      scoped.setGridVacancies('g');
+      direct.objects.update('g.0.0', {elements: {update: [{id: 'body', fill: '#00ff00'}]}});
+      assert(direct.preview.get('g.0.0').appearance.elements[0].fill === '#00ff00', 'Real direct cell edit survives preview');
+      direct.undo();
+      assert(direct.preview.get('g.0.0').appearance.elements[0].fill === '#ff0000', 'Undo restores direct cell appearance');
+      direct.redo();
+      direct.objects.update('g', {placement: {x: 1}});
+      assert(direct.preview.get('g.0.0').structure.placement.x === 1, 'Direct cell follows real grid geometry');
+      direct.transaction([
+        {type: 'insert', at: 'layer', key: 'g.0.1', value: {
+          ref: 'g.0.1', elements: [{id: 'body', kind: 'rect', fill: '#ffff00'}],
+        }},
+        {type: 'set-cell', gridId: 'g', cell: [0, 1], occupied: true},
+      ]);
+      assert(direct.preview.get('g.0.1').appearance.elements[0].fill === '#ffff00', 'Inserted direct cell uses committed appearance during preview');
+      direct.undo();
+      assert(direct.preview.get('g.0.1').appearance.elements[0].fill !== '#ffff00', 'Undo restores vacancy projection');
+      direct.redo();
+      scoped.dispose();
+      assert(direct.preview.get('g.0.0').appearance.elements[0].fill === '#00ff00', 'Scope disposal retains latest authored direct appearance');
+      assert(direct.selection.get()[0] === 'g.0.0', 'Scope disposal retains direct cell selection');
+      assert(direct.preview.get('g.0.1').appearance.elements[0].fill === '#ffff00', 'Scope disposal retains newly authored direct cell');
+      const authoredGrid = direct.records.get('row', 'g');
+      direct.transaction([
+        {type: 'set', at: 'row', key: 'g', value: {...authoredGrid, columns: 3}},
+        {type: 'insert', at: 'layer', key: 'g.0.2', value: {
+          ref: 'g.0.2', elements: [{id: 'body', kind: 'rect', fill: '#ff00ff'}],
+        }},
+      ]);
+      assert(direct.preview.get('g.0.2').appearance.elements[0].fill === '#ff00ff', 'Resize accepts a new direct scene ref atomically');
+      direct.undo();
+      assert(!direct.structure.get('g.0.2'), 'Undo resize removes the new direct cell');
+      direct.redo();
+      assert(direct.preview.get('g.0.2').appearance.elements[0].fill === '#ff00ff', 'Redo resize restores the new direct cell');
+      direct.dispose();
       return true;
     }, backend);
     assert.equal(result, true);

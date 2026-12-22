@@ -231,8 +231,12 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
       }
       if (vacancies) projectedGrids.set(id, projected);
       else projectedGrids.delete(id);
+      // Independent cell layers belong to the same grid projection. Retain
+      // their authored order and appearance when replacing its temporary cells.
+      const layers = editor.gridLayers(id).map(layer => layer.ref === id ? projected.layer : layer);
+      if (projected.layer && !authored.layer) layers.push(projected.layer);
       const delta = compileEditorDelta(editor.document.appearance,
-        projected.row ? [projected.row] : [], projected.layer ? [projected.layer] : [], new Map(), undefined, options.palette);
+        projected.row ? [projected.row] : [], layers, new Map(), undefined, options.palette);
       delta.owners = new Set([id]);
       // A grid with no authored layer appears at the end while its vacancies
       // are projected. Keep every other active synthetic grid in that order.

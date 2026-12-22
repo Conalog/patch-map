@@ -12,6 +12,27 @@ const grid = {kind: 'grid', id: 'g', placement: {x: 0, y: 0}, rows: 1, columns: 
 const set = (at, key, value) => ({type: 'set', at, key, value});
 const remove = (at, key) => ({type: 'remove', at, key});
 
+test('a new direct cell layer validates with its grid before publishing', t => {
+  const editor = createEditorSession({structure: [{...grid, columns: 1}],
+    appearance: {layoutView: {scene: []}}});
+  let core = createDocumentCore(editor.document, 'layoutView', undefined, undefined,
+    editor.prepareLayoutIndex(editor.document));
+  t.after(() => { editor.dispose(); core.dispose(); });
+  editor.projectWith((previous, next, replace, changed, geometry, result) => {
+    if (replace) { core.dispose(); core = result.prepared; }
+    else if (result.delta) core.applyLayoutDelta(result.delta);
+    else core.applyEditorDocument(previous, next, changed, geometry);
+  }, next => createDocumentCore(next), input => core.prepareDelta(input));
+  editor.transaction([set('layer', 'g.0.0', {ref: 'g.0.0', elements: [
+    {id: 'body', kind: 'rect', fill: '#ff0000'},
+  ]})]);
+  assert.equal(core.objects.get('g.0.0').appearance.elements[0].fill, '#ff0000');
+  editor.undo();
+  assert.equal(core.objects.get('g.0.0').appearance, undefined);
+  editor.redo();
+  assert.equal(core.objects.get('g.0.0').appearance.elements[0].fill, '#ff0000');
+});
+
 function setup(t, columns = 3) {
   const doc = {
     structure: [object('a'), object('b'), {...grid, columns}, line('a', 'g.0.0')],
