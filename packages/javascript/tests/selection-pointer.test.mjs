@@ -384,3 +384,60 @@ for (const drag of ['box', 'paint']) test(drag + ' survives full-turn camera nor
   assert.deepEqual(fixture.phases, ['start', 'update', 'end']);
   fixture.dispose();
 });
+
+test('click pairs follow original hits independently of mapping, filters and selection overrides', () => {
+  let hit = 'one';
+  const clicks = [];
+  const f = mountedPointer({interaction: {resolveSelectionTarget: () => 'A', resolvePointSelection: () => ['A']},
+    picker: {point: () => hit}, onClick: e => clicks.push(e.clickCount)});
+  function click(timeStamp, clientX = 5, extra = {}) {
+    f.fire('pointerdown', clientX, 5, extra);
+    f.fire('pointerup', clientX, 5, {...extra, timeStamp});
+  }
+  click(1);
+  hit = 'two';
+  click(2); click(502, 9); click(503); click(1004); click(1005, 10);
+  click(1006, 10, {shiftKey: true}); click(1007, 10, {shiftKey: true});
+  assert.deepEqual(clicks.splice(0), [1,1,2,1,1,1,1,2]);
+  f.pointer.setInteraction({isSelectable: () => false});
+  click(1010); click(1011, 5, {pointerType: 'touch'}); click(1012, 5, {pointerType: 'touch'});
+  hit = null;
+  click(1013); click(1014);
+  assert.deepEqual(clicks, [1,1,2,1,1]);
+  f.dispose();
+});
+
+test('only changed click contexts invalidate presses and pending reports, preserving selection pairs', () => {
+  const clicks = [];
+  const f = mountedPointer({interaction: {clickContext: 'a', deselectOnTargetDoubleClick: true},
+    picker: {point: () => 'A'}, onClick: e => clicks.push(e.clickCount)});
+  const click = () => { f.fire('pointerdown'); f.fire('pointerup', 5, 5, {timeStamp: 10}); };
+  f.model.api.set(['A']);
+  click();
+  f.pointer.setInteraction({clickContext: 'b'});
+  click();
+  assert.deepEqual(f.model.api.get(), []);
+  assert.deepEqual(clicks.splice(0), [1,1]);
+  assert.throws(() => f.pointer.setInteraction({clickContext: 1}), /INVALID_SELECTION_INTERACTION/);
+  f.pointer.setInteraction({wheelZoom: false, clickContext: 'b'});
+  click();
+  assert.deepEqual(clicks.splice(0), [2]);
+  f.fire('pointerdown');
+  f.pointer.setInteraction({clickContext: 'a'});
+  f.pointer.setInteraction({clickContext: 'b'});
+  f.fire('pointerup');
+  assert.deepEqual(clicks, []);
+  f.model.api.clear();
+  const stop = f.model.subscribe(() => f.pointer.setInteraction({clickContext: 'new'}));
+  click();
+  stop();
+  assert.deepEqual(f.model.api.get(), ['A']);
+  assert.deepEqual(clicks, []);
+  click();
+  f.pointer.cancel();
+  click();
+  f.fire('pointerdown'); f.fire('pointermove', 20); f.fire('pointerup', 20);
+  click();
+  assert.deepEqual(clicks, [1,1,1]);
+  f.dispose();
+});

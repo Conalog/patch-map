@@ -7,7 +7,7 @@ import {cameraAngle} from './selection-region.mjs';
 const operations = ['replace', 'add', 'remove', 'toggle'];
 const dragModes = ['pan', 'box', 'paint'];
 const clearOnBlankModes = ['single', 'double', 'never'];
-const defaults = Object.freeze({drag: 'pan', operation: 'replace', partialIntersection: true,
+const defaults = Object.freeze({clickContext: '', drag: 'pan', operation: 'replace', partialIntersection: true,
   paintRadius: 0, showPaintPath: true, clearOnBlankClick: 'single', deselectOnTargetDoubleClick: false,
   pinOnContextMenu: false, hoverDuringPress: false, wheelZoom: true, moveObjects: true, pickConnections: false,
   resolvePointSelection: null, resolveGesture: null, isSelectable: null, resolveSelectionTarget: null,
@@ -17,7 +17,7 @@ export function selectionInteraction(patch = {}, previous = defaults) {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch) ||
       Object.keys(patch).some(key => !Object.hasOwn(defaults, key))) throw new Error('INVALID_SELECTION_INTERACTION');
   const next = {...previous, ...patch};
-  if (!dragModes.includes(next.drag) || !operations.includes(next.operation) ||
+  if (typeof next.clickContext !== 'string' || !dragModes.includes(next.drag) || !operations.includes(next.operation) ||
       !clearOnBlankModes.includes(next.clearOnBlankClick) ||
       !Number.isFinite(next.paintRadius) || next.paintRadius < 0 ||
       ['partialIntersection', 'showPaintPath', 'deselectOnTargetDoubleClick', 'pinOnContextMenu', 'hoverDuringPress', 'wheelZoom', 'moveObjects', 'pickConnections'].some(k => typeof next[k] !== 'boolean') ||
@@ -109,6 +109,18 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
   edgePan, onClick, canStart}) {
   const observation = createPointerObservation();
   let canvas, active, previousClick, disposed = false;
+  // Selection pairs use mapped IDs and resolver policy. Event pairs use the original hit.
+  let previousHit = null, clickGeneration = 0;
+  function countHit(hit, p, event, keys) {
+    const first = previousHit;
+    const elapsed = first && event.timeStamp - first.time;
+    const twice = first && first.hit === hit && first.pointerType === event.pointerType &&
+      elapsed >= 0 && elapsed <= 500 && withinSlop(first.p, p) &&
+      first.keys.shift === keys.shift && first.keys.alt === keys.alt &&
+      first.keys.ctrl === keys.ctrl && first.keys.meta === keys.meta;
+    previousHit = twice || hit === null ? null : {hit, p, time: event.timeStamp, pointerType: event.pointerType, keys};
+    return twice ? 2 : 1;
+  }
 
   function alive() { if (disposed) throw new Error('DISPOSED'); }
   function observed(event, screen, rect, state, objectId) {
@@ -137,7 +149,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
   }
   function cancel() {
     const g = active;
-    previousClick = null;
+    previousClick = previousHit = null;
     if (!g) return false;
     detach(g);
     if (g.drag === 'move') g.move.cancel();
@@ -152,7 +164,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     if (!inside(start, rect)) return;
     const policy = interaction;
     const worldStart = event.button === 0 ? world(start, rect, state) : null;
-    const g = {pointerId: event.pointerId, pointerType: event.pointerType, button: event.button,
+    const g = {clickGeneration, pointerId: event.pointerId, pointerType: event.pointerType, button: event.button,
       policy, modifiers: modifiers(event), pressed: null, start, last: start, view: state, rect,
       drag: null, dragMode: event.button === 1 ? 'pan' : policy.drag, operation: policy.operation,
       clearOnBlankClick: policy.clearOnBlankClick};
@@ -246,7 +258,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
       if (withinSlop(g.start, next)) return;
       if (mode === null) { g.clickInvalidated = true; return; }
       g.drag = mode;
-      previousClick = null;
+      previousClick = previousHit = null;
       if (g.drag === 'move') {
         if (!g.moveFromSelectionFrame && !g.wasSelected) {
           // Drag selection belongs to the move, including its cancellation.
@@ -367,6 +379,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     if (sample) observation.move(sample);
   }
   function resolveClick(g, event) {
+    if (g.clickGeneration !== clickGeneration) return;
     const state = view(), p = screenAt(event, g.rect);
     if (!inside(p, g.rect) || !sameView(g.view, state)) return;
     const at = world(p, g.rect, state);
@@ -374,7 +387,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     const hit = picker.point(at, pickConnections, state, filterHitCandidate, 'selection');
     if (active !== g || hit !== g.pressed) return;
     const id = eligible(hit, g.policy);
-    if (active !== g || id !== g.target) return;
+    if (active !== g || id !== g.target || g.clickGeneration !== clickGeneration) return;
     const first = previousClick;
     const twice = !!first && first.id === id && first.pointerType === event.pointerType &&
       event.timeStamp - first.time <= 500 && withinSlop(first.p, p);
@@ -389,7 +402,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
     } else {
       const resolved = g.policy.resolvePointSelection?.({objectId: id, selected: selection.api.get(),
         operation, modifiers: g.modifiers});
-      if (active !== g) return;
+      if (active !== g || g.clickGeneration !== clickGeneration) return;
       if (resolved !== undefined) {
         ids = resolved;
         operation = 'replace';
@@ -409,7 +422,11 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
           observation.point(observed(event, p, g.rect, state, tooltip));
         }
       },
-      () => { if (!disposed) onClick({objectId: hit}); });
+      () => {
+        if (!disposed && g.clickGeneration === clickGeneration) {
+          onClick({objectId: hit, clickCount: countHit(hit, p, event, g.modifiers)});
+        }
+      });
     return {ids, operation, report};
   }
   function pointerup(event) {
@@ -430,7 +447,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
       if (active !== g) return;
       detach(g);
       if (!g.drag) {
-        if (!click) previousClick = null;
+        if (!click) previousClick = previousHit = null;
         else if (click.ids === undefined) click.report();
         else selection.commit(click.ids, click.operation, 'point', click.report);
       } else {
@@ -495,7 +512,15 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
       return frame?.id ?? eligible(picker.point(at, interaction.pickConnections, state,
         interaction.filterHitCandidate, 'selection'), interaction);
     },
-    setInteraction(patch) { alive(); interaction = selectionInteraction(patch, interaction); },
+    setInteraction(patch) {
+      alive();
+      const next = selectionInteraction(patch, interaction);
+      if (next.clickContext !== interaction.clickContext) {
+        clickGeneration++;
+        previousHit = null;
+      }
+      interaction = next;
+    },
     cancel() { alive(); return cancel(); },
     cancelMoveIf(matches) {
       return !!active?.move?.targets?.some(matches) && cancel();
@@ -514,7 +539,7 @@ export function createSelectionPointer({interaction, view, picker, selection, pa
         for (const [name, fn] of Object.entries(listeners)) canvas.removeEventListener(name, fn);
         canvas.ownerDocument.defaultView.removeEventListener('blur', blur);
       }
-      canvas = null; previousClick = null; interaction = null;
+      canvas = null; previousClick = previousHit = null; interaction = null;
     },
   };
 }

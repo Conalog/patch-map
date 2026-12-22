@@ -168,6 +168,8 @@ interface GestureDecision {
 }
 
 export interface InteractionOptions {
+  /** Change this key to break click pairs and suppress pending point clicks from the old context. */
+  clickContext?: string;
   drag?: DragMode;
   operation?: SelectionOperation;
   partialIntersection?: boolean;
@@ -220,7 +222,7 @@ interface PointerSample {
 
 export interface ViewerEvents {
   /** A confirmed click reports the pointer hit, even if the selection filter rejects it. No hit reports null. */
-  click: Readonly<{objectId: string | null}>;
+  click: Readonly<{objectId: string | null; clickCount: 1 | 2}>;
   selectionchange: Readonly<{
     selected: readonly string[];
     added: readonly string[];

@@ -129,15 +129,15 @@ export async function verifySelectionGestures(page) {
         {ref: 'hidden', definition: 'panel', visible: false},
         {ref: 'distant', definition: 'panel'}, {ref: 'moving', definition: 'panel'},
       ]}}};
-    const changes = [], pointers = [], legacy = [], gestures = [], hover = [], tooltips = [], resolverCalls = [];
+    const counts = [], changes = [], pointers = [], legacy = [], gestures = [], hover = [], tooltips = [], resolverCalls = [];
     let viewer;
-    const state = {host, changes, pointers, legacy, gestures, hover, tooltips, resolverCalls, extraDisposers: [],
+    const state = {host, counts, changes, pointers, legacy, gestures, hover, tooltips, resolverCalls, extraDisposers: [],
       advance(ms = 16) {
         time += ms;
         for (const [id, callback] of [...callbacks]) if (callbacks.delete(id)) callback(time);
       },
       resetEvents() {
-        for (const events of [changes, pointers, legacy, gestures, hover, tooltips, resolverCalls]) events.length = 0;
+        for (const events of [counts, changes, pointers, legacy, gestures, hover, tooltips, resolverCalls]) events.length = 0;
       },
       pixels() {
         const canvas = document.createElement('canvas');
@@ -168,7 +168,7 @@ export async function verifySelectionGestures(page) {
     try {
       viewer = state.viewer = createDiagnosticViewer(host, {...documentV1, backend: window.patchmapBackend, camera: {animate: false},
         capture: true, pixelRatio: 1, initialCamera: {pan: {x: 0, y: 0}, zoom: 1}});
-      viewer.on('click', event => legacy.push(event.objectId));
+      viewer.on('click', event => { legacy.push(event.objectId); counts.push(event.clickCount); });
       state.disposeChange = viewer.on('selectionchange', event => changes.push(structuredClone(event)));
       state.disposePointer = viewer.on('selectionchange', event => { if (event.source === 'pointer') pointers.push(structuredClone(event)); });
       state.disposeGesture = viewer.on('gesture', event => gestures.push(structuredClone(event)));
@@ -184,7 +184,7 @@ export async function verifySelectionGestures(page) {
 
   const read = () => page.evaluate(() => ({selected: selectionTest.viewer.selection.get(),
     snapshot: selectionTest.viewer.diagnostics.snapshot().selectedIds, changes: selectionTest.changes,
-    pointers: selectionTest.pointers, legacy: selectionTest.legacy,
+    pointers: selectionTest.pointers, legacy: selectionTest.legacy, counts: selectionTest.counts,
     gestures: selectionTest.gestures, hover: selectionTest.hover, tooltips: selectionTest.tooltips,
     resolverCalls: selectionTest.resolverCalls,
     camera: selectionTest.viewer.diagnostics.snapshot().camera}));
@@ -268,6 +268,12 @@ export async function verifySelectionGestures(page) {
     await page.waitForTimeout(550);
     await page.mouse.dblclick(25, 45); state = await selected([]);
     assert.equal(state.changes.length, 1, 'target double-click policy deselects once');
+    await reset();
+    await page.mouse.dblclick(25, 45);
+    await page.mouse.click(25, 45);
+    await page.evaluate(() => selectionTest.viewer.interaction.configure({clickContext: 'next'}));
+    await page.mouse.dblclick(25, 45);
+    assert.deepEqual((await selected(['roof.0.0'])).counts, [1, 2, 1, 1, 2]);
     result.repeatedClicks = true;
 
     await reset();

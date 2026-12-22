@@ -471,7 +471,7 @@ Read current selection with `selection.get()` and the last submitted pose with
 
 | Use | Event | When it fires |
 |---|---|---|
-| Open or refresh details for a clicked object | `click` | A click is confirmed, including a repeat click. `objectId` is the pointer hit's ID, or `null` if there is no hit. |
+| Open or refresh details for a clicked object | `click` | A click is confirmed, including a repeat click. `objectId` is the pointer hit's ID, or `null` if there is no hit. `clickCount` is 1 or 2. |
 | Refresh a selection list | `selectionchange` | The logical selection changes. The selection outline updates on a subsequent frame. |
 | Preview or finish box and paint selection | `gesture` | On start, update, end or cancel. End reports candidates even when selection stays the same. |
 | Track the pointer over objects | `hover` | On entering a new target (`phase: 'hover'`), moving within it, or leaving it. |
@@ -1017,6 +1017,18 @@ the effective operation is `add`. The default `'single'` clears selection.
   press. Wheel and context menu events use their current settings. The service
   handles keyboard events, shortcut scope and toolbar state. For example, a
   host Escape handler can call `viewer.interaction.cancelGesture()`.
+- Viewer and editor emit each confirmed primary click immediately. Two releases on the
+  same non-null hit within 500 ms and four CSS pixels per axis, with the same pointer
+  type and press modifiers, produce `clickCount` values 1 then 2. A third starts at 1.
+  Blank hits report 1 and break the pair. Drag, cancellation and window blur also
+  break it. Selection mapping, rejection and custom selection results do not define
+  event pairs. Existing double-click selection policies use their own mapped targets.
+- Set `interaction.clickContext` (string, initially empty) or call
+  `viewer.interaction.configure({clickContext: key})` when the active tool or editing
+  target changes. Changing the key breaks event pairs and suppresses an outstanding
+  point click, even if the key changes back. A change during selection notification
+  keeps the committed selection but suppresses its pending click. Reapplying the same
+  key preserves the pair. Use `interaction.cancelGesture()` to stop active drags.
 - A point click requires a press and release on the same topmost owner. Moving
   more than four CSS pixels on either axis starts a drag. Box selection includes
   intersecting footprints by default. Set `partialIntersection: false` for full
