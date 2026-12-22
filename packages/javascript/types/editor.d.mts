@@ -96,6 +96,8 @@ export interface HistoryCommand {
   undo(): undefined;
 }
 export interface TransactionOptions {
+  /** Selection restored by Undo. Does not change the live selection before commit. */
+  selectionBefore?: readonly string[];
   selectionAfter?: readonly string[];
   /** Groups consecutive compatible transactions; omit to create a separate step. */
   historyId?: string;

@@ -44,7 +44,7 @@ async function verifyHistoryContract(host: HTMLElement) {
   const events: HistoryChange[] = [];
   const stop = editor.onHistoryChange(change => events.push(change));
   const initial = editor.stateId;
-  const transaction: CommandTransaction = {commands: [command], historyId: 'host'};
+  const transaction: CommandTransaction = {commands: [command], selectionBefore: [], historyId: 'host'};
   if (!editor.transaction(transaction) || privateValue !== 1 || editor.stateId !== initial) {
     throw new Error('Command-only history changed the drawing or skipped the command');
   }

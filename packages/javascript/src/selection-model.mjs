@@ -76,14 +76,21 @@ export function createSelectionModel({isSelectableId, invalidate, pointerHistory
     if (failures) throw new AggregateError(failures, 'SELECTION_SUBSCRIPTION_ERRORS');
   }
 
-  function difference(ids, operation, baseline) {
+  function difference(ids, operation, baseline, restoring = false) {
     if (!operations.has(operation)) throw new Error('INVALID_SELECTION_OPERATION');
     if (!Array.isArray(ids)) throw new Error('SELECTION_IDS_ARRAY_REQUIRED');
     const unique = new Set();
     for (const id of ids) {
       if (!validId(id)) throw new Error('INVALID_SELECTION_ID');
       if (unique.has(id)) continue;
-      if (!isSelectableId(id)) throw new Error(`INVALID_SELECTION_ID:${id}`);
+      if (restoring) {
+        // Reconcile committed IDs once. A host policy failure denies only this ID.
+        try {
+          if (!isSelectableId(id)) continue;
+        } catch {
+          continue;
+        }
+      } else if (!isSelectableId(id)) throw new Error(`INVALID_SELECTION_ID:${id}`);
       unique.add(id);
     }
     const added = [];
@@ -108,10 +115,10 @@ export function createSelectionModel({isSelectableId, invalidate, pointerHistory
     return target;
   }
 
-  function change(ids, operation, gesture, source, afterCommit, transient) {
+  function change(ids, operation, gesture, source, afterCommit, transient, restoring) {
     alive();
     if (source === 'pointer' && !gestures.has(gesture)) throw new Error('INVALID_SELECTION_GESTURE');
-    const {unique, added, removed} = difference(ids, operation, selected);
+    const {unique, added, removed} = difference(ids, operation, selected, restoring);
     // Reordering the same membership is not a selection change.
     if (!added.length && !removed.length) {
       afterCommit?.();
@@ -146,6 +153,7 @@ export function createSelectionModel({isSelectableId, invalidate, pointerHistory
 
   return {
     api, subscribe,
+    restore(ids) { return change(ids, 'replace', null, 'api', undefined, false, true); },
     has(id) { alive(); return selected.has(id); },
     primary() { alive(); return primary; },
     project(ids, operation, baseline) {

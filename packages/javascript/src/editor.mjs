@@ -238,6 +238,7 @@ export function createEditorSession(document, mountLayout) {
   let project, prepareProjection, prepareDelta, selection, runtimePalette;
   let closed = false;
   let busy = false;
+  let replaySelection;
   let revision = 0;
 
   function assertReadable() {
@@ -341,9 +342,11 @@ export function createEditorSession(document, mountLayout) {
           orderChanged: Boolean(result.orderChanged), ...history.flags(),
           records: Object.freeze(records.map(Object.freeze)), affectedIds: Object.freeze([...affected])}));
       }
+      if (entry) replaySelection = selectionAfter;
       publishHistory(origin, merged);
       return true;
     } finally {
+      replaySelection = undefined;
       busy = false;
     }
   }
@@ -353,15 +356,21 @@ export function createEditorSession(document, mountLayout) {
     if (compound && (!input || typeof input !== 'object')) throw new TypeError('EDITOR_OPERATIONS_REQUIRED');
     if (compound && options !== undefined) throw new Error('EDITOR_INVALID_OPTIONS');
     const config = compound ? input : options === undefined ? {} : options;
-    const keys = compound ? ['commands','edits','selectionAfter','historyId'] : ['selectionAfter','historyId'];
+    const keys = compound ? ['commands','edits','selectionBefore','selectionAfter','historyId'] : ['selectionBefore','selectionAfter','historyId'];
     if (!config || typeof config !== 'object' || Array.isArray(config) ||
         Object.keys(config).some(key => !keys.includes(key))) throw new Error('EDITOR_INVALID_OPTIONS');
     const {selectionAfter, historyId} = config;
     if (historyId !== undefined && (typeof historyId !== 'string' || !historyId)) throw new Error('EDITOR_INVALID_HISTORY_ID');
-    if (selectionAfter !== undefined && (!Array.isArray(selectionAfter) ||
-        !selectionAfter.every(id => typeof id === 'string' && id.length))) throw new Error('EDITOR_INVALID_SELECTION');
+    selectionBefore ??= config.selectionBefore;
+    for (const ids of [selectionBefore, selectionAfter]) {
+      if (ids === undefined) continue;
+      if (!Array.isArray(ids)) throw new Error('EDITOR_INVALID_SELECTION');
+      for (const id of ids) {
+        if (typeof id !== 'string' || !id.length) throw new Error('EDITOR_INVALID_SELECTION');
+      }
+    }
     const commands = compound ? validateCommands(input.commands) : undefined;
-    const settings = {selectionBefore, selectionAfter: selectionAfter?.slice(), historyId, commands};
+    const settings = {selectionBefore: selectionBefore?.slice(), selectionAfter: selectionAfter?.slice(), historyId, commands};
     if (compound && !Object.hasOwn(input, 'edits')) return commit(origin, undefined, settings);
     const operations = compound ? input.edits : input;
     if (!Array.isArray(operations)) throw new TypeError('EDITOR_OPERATIONS_REQUIRED');
@@ -441,6 +450,7 @@ export function createEditorSession(document, mountLayout) {
       prepareProjection = prepare;
       prepareDelta = incremental;
     },
+    get replaySelection() { return replaySelection; },
     bindSelection(api) { selection = api; },
     assertIdle() { if (busy) throw new Error('EDITOR_REENTRANT_WRITE'); },
     close,

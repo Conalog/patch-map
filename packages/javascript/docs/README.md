@@ -300,9 +300,15 @@ standalone host change. Include `edits` for a dependent change: if the array is
 empty or produces no document change, the entire call returns `false` without
 commands, selection changes, events or redo loss. Explicit `edits: undefined`
 is invalid. Prepare separate independent changes as separate transactions.
-Both forms accept `selectionAfter` and `historyId`; the array form takes them
+Both forms accept `selectionBefore`, `selectionAfter` and `historyId`. The array form takes them
 in its second argument. Combine edit arrays and command arrays explicitly and
 choose the final selection and history ID once.
+`selectionBefore` overrides the Undo selection for a new step without touching
+live selection or emitting an event. A merged group keeps its first starting
+selection. Use `selectionAfter` separately for the successful edit and Redo.
+When restoring selection, unavailable IDs and IDs rejected by a throwing
+selection policy are skipped. Preview cells recreated synchronously during
+Undo/Redo history notification participate in the restored selection.
 
 Commands must change private synchronous local state with known previous and
 next values. They must return `undefined`. Use block bodies without a return value. In TypeScript,

@@ -254,3 +254,14 @@ test('listeners validate, deduplicate and aggregate independent errors', () => {
     error instanceof AggregateError && error.errors[0] === first && error.errors[1] === second);
   assert.deepEqual(selection.get(), ['A', 'B']);
 });
+
+test('restore skips denied and throwing candidates without weakening explicit selection', () => {
+  const {model, selection} = fixture({isSelectableId(id) {
+    if (id === 'bad') throw new Error('policy');
+    return id !== 'denied';
+  }});
+  assert.equal(model.restore(['A', 'bad', 'denied', 'B']), true);
+  assert.deepEqual(selection.get(), ['A', 'B']);
+  assert.throws(() => selection.set(['bad']), /policy/);
+  assert.deepEqual(selection.get(), ['A', 'B']);
+});

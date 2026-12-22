@@ -244,7 +244,8 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
     }
     if (changedIds.size) previewLayers.rebase(changedIds);
     if (refreshed.size) previewLayers.refresh(refreshed);
-    selection.api.set(selection.api.get().filter(selection.api.canSelect));
+    // A host can recreate preview-only cells during the replay notification.
+    selection.restore(editor.replaySelection ?? selection.api.get());
     if (changedIds.size || refreshed.size) request();
     return changedIds;
   }
@@ -527,7 +528,7 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
       cancel() {
         if (!stats.disposed) {
           core.previewEditorGeometry(origins);
-          if (before) selection.api.set(before.filter(selection.api.canSelect));
+          if (before) selection.restore(before);
         }
       },
       commit() {
@@ -1692,7 +1693,7 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
           batches.setSelectionOutlineVisible(node.selectionOutline, isNodeSelected(node));
         }
         transformControls?.invalidate();
-        selection.api.set(selection.api.get().filter(selection.api.canSelect));
+        selection.restore(selection.api.get());
         request();
         return;
       }
@@ -2115,7 +2116,7 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
     if (labels.size) prepareFont();
     subscribeProjection();
     previewLayers.rebase();
-    selection.api.set(selected.filter(selection.api.canSelect));
+    selection.restore(selected);
     publishEditorObjects(changedIds);
     request();
   }
@@ -2124,7 +2125,7 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
     buildScene();
     if (labels.size) prepareFont();
     subscribeProjection();
-    editor?.bindSelection({get: () => selection.api.get(), set: ids => selection.api.set(ids.filter(selection.api.canSelect))});
+    editor?.bindSelection({get: () => selection.api.get(), set: selection.restore});
     editor?.projectWith((previous, next, replace, changedRows, geometryOnly, {delta, interactivity, prepared}) => {
       try {
         pointer.cancel();
@@ -2141,7 +2142,7 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
             for (const id of changed) collecting.add(id);
             previewLayers.rebase(changed);
             syncGridVacancies(delta.owners);
-            selection.api.set(selection.api.get().filter(selection.api.canSelect));
+            selection.restore(selection.api.get());
           }
           const ids = collecting;
           collecting = undefined;

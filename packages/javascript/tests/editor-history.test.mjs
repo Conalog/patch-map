@@ -189,3 +189,21 @@ test('eviction counts complete groups and success after undo clears the previous
   editor.transaction([], {selectionAfter: []});
   assert.equal(editor.redo(), false);
 });
+
+test('selectionBefore is an owned undo snapshot, not a live write or a group boundary', () => {
+  const {editor, events, selection} = session();
+  const ids = ['free'];
+  assert.throws(() => editor.transaction([move(20)], {selectionBefore: ['']}), /INVALID_SELECTION/);
+  assert.throws(() => editor.transaction([{type: 'bad'}], {selectionBefore: ids}));
+  assert.equal(events.length, 0);
+  assert.deepEqual(selection(), ['inv']);
+  editor.transaction([move(20)], {selectionBefore: ids, historyId: 'text'});
+  ids.length = 0;
+  assert.deepEqual(selection(), ['inv']);
+  editor.transaction([], {selectionAfter: [], historyId: 'text'});
+  assert.equal(editor.undo(), true);
+  assert.deepEqual(selection(), ['free']);
+  assert.equal(editor.undo(), false);
+  assert.equal(editor.redo(), true);
+  assert.deepEqual(selection(), []);
+});
