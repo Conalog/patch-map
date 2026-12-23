@@ -1,4 +1,4 @@
-import type {Coordinate, ObjectAppearance, Point, Structure, StructureQueries} from './headless.mjs';
+import type {Bounds, Coordinate, ObjectAppearance, Point, Structure, StructureQueries} from './headless.mjs';
 import type {ColorPalette, ObjectPatch, ObjectUpdate, StoredColor, PatchMapData} from './document.mjs';
 
 export type * from './document.mjs';
@@ -34,6 +34,8 @@ export interface ViewerOptions extends PatchMapData {
   backend?: Backend;
   pixelRatio?: number;
   ariaLabel?: string;
+  /** Admit placed noninteractive objects through the selection API, while leaving pointer picking and transforms disabled. */
+  canSelectNonInteractive?: (object: Structure) => boolean;
   selectionOutlineColor?: StoredColor;
 }
 
@@ -132,6 +134,8 @@ export type SelectionOperation = 'replace' | 'add' | 'remove' | 'toggle';
 export type DragMode = 'pan' | 'box' | 'paint';
 
 export interface ViewerSelection {
+  /** World-axis envelope of the displayed layout selection outline, when available. */
+  getBounds(id: string): (Point & Bounds) | undefined;
   canSelect(id: string): boolean;
   get(): string[];
   set(ids: readonly string[]): boolean;
@@ -183,7 +187,7 @@ export interface InteractionOptions {
   wheelZoom?: boolean;
   /** Whether a primary pan gesture over an editor object may move it. Defaults to true. */
   moveObjects?: boolean;
-  /** In an editor, include visible connections as pointer targets. */
+  /** In layout views, include visible connections as pointer targets. */
   pickConnections?: boolean;
   /** Maps a canvas hit to a logical selection ID. Return null to ignore the hit. */
   resolveSelectionTarget?: ((id: string) => string | null) | null;
@@ -200,6 +204,8 @@ export interface InteractionOptions {
 }
 
 export interface ViewerInteraction {
+  /** Resolve a selection frame or eligible canvas object at viewport-relative CSS coordinates. */
+  getTargetAt(position: {clientX: number; clientY: number}): string | null;
   configure(options: InteractionOptions): void;
   cancelGesture(): boolean;
 }

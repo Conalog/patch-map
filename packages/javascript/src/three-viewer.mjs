@@ -145,7 +145,7 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
     structure, appearance, metadata,
   } = editor?.document ?? options;
   const transformOptions = editor ? options.transformControls : undefined;
-  const canSelectNonInteractive = editor ? options.canSelectNonInteractive : undefined;
+  const {canSelectNonInteractive} = options;
   const {
     ariaLabel, selectionOutlineColor = transformOptions ? '#1099ff' : '#ef6c00',
     pixelRatio = Math.min(devicePixelRatio, 2), backend = 'auto',
@@ -345,7 +345,7 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
   }) : undefined;
   let editorMoveEnabled = interaction.moveObjects;
 
-  function visibleObjectFrame(node) {
+  function visibleObjectFrame(node, outline) {
     if (!node?.visible) return null;
     let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
     for (const {definition, mesh, text, autoFrame, autoLabel, zoomStyle} of node.elements) {
@@ -369,6 +369,10 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
       bottom = Math.max(bottom, y + halfHeight);
     }
     if (left === Infinity) return null;
+    if (outline) {
+      placeMesh(outline, {x: left, y: top, width: right - left, height: bottom - top});
+      batches.invalidate(outline);
+    }
     return {...transformPoint(node.placement, left, top), width: right - left, height: bottom - top,
       angle: node.placement.angle ?? 0};
   }
@@ -380,8 +384,18 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
     return node.elements.some(element => element.zoomStyle?.visible === false) ? node.placement : null;
   }
 
+  function bodyFrame(node) {
+    return node?.visible ? node.placement : null;
+  }
+
   function transformFrame(row, node, cells) {
-    if (row?.kind === 'connection' && row.attributes?.display === 'string') {
+    if (row?.kind === 'connection') {
+      if (node?.mesh?.visible && node.group.visible) {
+        const {position, scale, rotation} = node.mesh;
+        const c = Math.abs(Math.cos(rotation.z)), s = Math.abs(Math.sin(rotation.z));
+        const width = c * scale.x - s * scale.y, height = s * scale.x - c * scale.y;
+        return {x: position.x - width / 2, y: position.y - height / 2, angle: 0, width, height};
+      }
       const vertices = node?.stroke?.userData.strokeQuads;
       if (!node?.group.visible || !vertices?.length) return null;
       let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
@@ -395,10 +409,12 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
       return {x: left, y: top, angle: 0, width: right - left, height: bottom - top};
     }
     if (!row?.placement || !['object', 'grid', 'cell'].includes(row.kind)) return null;
+    // Plain canvas outlines use the entire placed body, even for inset visual elements.
+    const frameFor = transformControls ? objectTransformFrame : bodyFrame;
     return cells ? boundsInFrame(cells.flatMap(cell => {
-      const frame = objectTransformFrame(cell);
+      const frame = frameFor(cell);
       return frame ? frameCorners(frame) : [];
-    }), row.placement) : node?.hitByAppearance ? node.hitFrame : objectTransformFrame(node);
+    }), row.placement) : node?.hitByAppearance ? node.hitFrame : frameFor(node);
   }
 
   function transformTarget(id) {
@@ -420,6 +436,8 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
   }
 
   function getTransformBounds(id) {
+    if (stats.disposed) throw new Error('DISPOSED');
+    if (!published || viewName !== 'layoutView') return undefined;
     const frame = transformFrame(core.structure.get(id), nodes.get(id), gridNodes.get(id));
     if (!frame) return undefined;
     const {x, y, width, height} = frame.angle ? boundsInFrame(frameCorners(frame), {x: 0, y: 0}) : frame;
@@ -427,13 +445,13 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
   }
 
   function isNodeSelected(node) {
-    return !transformControls && node.interactive && (selection.has(node.selectionId) ||
+    return !transformControls && (node.interactive || !!canSelectNonInteractive) && (selection.has(node.selectionId) ||
       (node.gridId !== undefined && selection.has(node.gridId)));
   }
   function setSelectionOutline(id) {
     const node = nodes.get(id);
     if (node?.pickFootprints) dirty.add(id);
-    if (node?.interactive && node.selectionId === id) {
+    if (node?.selectionOutline && node.selectionId === id) {
       batches.setSelectionOutlineVisible(node.selectionOutline, isNodeSelected(node));
     }
     const others = aliases.get(id);
@@ -442,7 +460,7 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
     }
     const cells = gridNodes.get(id);
     if (cells) for (const cell of cells) {
-      if (cell.interactive) batches.setSelectionOutlineVisible(cell.selectionOutline, isNodeSelected(cell));
+      batches.setSelectionOutlineVisible(cell.selectionOutline, isNodeSelected(cell));
     }
   }
   function applyPendingSelectionOutlines() {
@@ -551,12 +569,12 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
   const pointerPicker = {
     point(point, pickConnections, view, filter, purpose) {
       const hit = picker.point(point, filter, purpose);
-      return hit ?? (editor && pickConnections
+      return hit ?? (pickConnections
         ? pickConnectionPoint(selectableConnections, point, view.zoom, filter, purpose) : null);
     },
     box(a, b, partial, filter, view, pickConnections) {
       const ids = picker.box(a, b, partial, filter, view);
-      if (editor && pickConnections) ids.push(...pickConnectionBox(selectableConnections, a, b, partial, filter, view));
+      if (pickConnections) ids.push(...pickConnectionBox(selectableConnections, a, b, partial, filter, view));
       return ids;
     },
     stroke: picker.stroke,
@@ -858,7 +876,8 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
 
   function usesAppearanceForHit(object) {
     const display = object.attributes?.display;
-    return Boolean(transformControls && (display === 'rect' || display === 'image' || display === 'text'));
+    return Boolean((transformControls && (display === 'rect' || display === 'image' || display === 'text')) ||
+      (viewName === 'layoutView' && (!object.width || !object.height)));
   }
 
   function isObjectInteractive(runtime, id, object, binding, standalone) {
@@ -896,7 +915,7 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
       const points = entry.style.points;
       node = {...entry, style: structuredClone(entry.style), group, lineGeometryDirty: true, lineColor: undefined};
       if (zoomBand) node.zoomStyle = resolveZoomStyle(zoomBand, 'line', node.id);
-      if (editor && relation) node.pickFootprints = [];
+      if (relation) node.pickFootprints = [];
       const editableString = editor && relation?.attributes?.display === 'string';
       if (links ? editableString || links.length > 1 : points.length > 2) {
         const material = new THREE.MeshBasicMaterial({...layer, opacity: entry.style.alpha ?? 1});
@@ -1304,14 +1323,19 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
       for (const element of node.elements) refreshElement(node, element);
     }
     if (node.hitByAppearance) refreshHitFrame(node);
-    placeMesh(node.selectionOutline, {x: 0, y: 0, width: object.width ?? 0, height: object.height ?? 0});
+    else placeMesh(node.selectionOutline, {x: 0, y: 0, width: object.width ?? 0, height: object.height ?? 0});
     orientMesh(node.selectionOutline, object, {});
     node.selectionOutline.visible = isNodeSelected(node);
     batches.invalidate(node.selectionOutline);
   }
 
   function refreshHitFrame(node) {
-    const frame = visibleObjectFrame(node);
+    const outline = !transformControls && node.selectionOutline;
+    const frame = visibleObjectFrame(node, outline);
+    if (!frame && outline) {
+      outline.scale.set(0, 0, 1);
+      batches.invalidate(outline);
+    }
     node.hitFrame = frame ? {...frame, placement: frame} : null;
     picker.invalidate(node);
   }
@@ -2211,6 +2235,18 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
     error: errors.subscribe,
     listenererror: publicListeners.subscribe,
   };
+  // Only editor writes cross the command boundary. Queries share the same published scene.
+  const selectionApi = {...selection.api, getBounds: getTransformBounds};
+  if (editor) {
+    for (const key of ['set', 'add', 'remove', 'toggle', 'clear']) {
+      selectionApi[key] = (...args) => {
+        editor.guardWrite();
+        const changed = selection.api[key](...args);
+        if (changed) editor.sealHistory();
+        return changed;
+      };
+    }
+  }
   const handle = {
     structure: editor ? Object.freeze(Object.fromEntries(Object.keys(core.structure).map(method =>
       [method, (...args) => core.structure[method](...args)]))) : core.structure,
@@ -2239,9 +2275,9 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
       zoomPolicy = replacement;
       request();
     },
-    selection: selection.api,
+    selection: Object.freeze(selectionApi),
     interaction: Object.freeze({
-      ...(editor && {getTargetAt: pointer.getTargetAt}),
+      getTargetAt: pointer.getTargetAt,
       configure(patch) {
         pointer.setInteraction(patch);
         if (transformControls && patch?.moveObjects !== undefined) {
@@ -2278,13 +2314,6 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
   if (editor) {
     return Object.freeze({
       ...handle,
-      selection: Object.freeze(Object.fromEntries(Object.entries(selection.api).map(([key, fn]) =>
-        [key, key === 'get' || key === 'canSelect' ? fn : (...args) => {
-          editor.guardWrite();
-          const changed = fn(...args);
-          if (changed) editor.sealHistory();
-          return changed;
-        }]))),
       objects: editor.objects,
       records: editor.records,
       fragments: editor.fragments,

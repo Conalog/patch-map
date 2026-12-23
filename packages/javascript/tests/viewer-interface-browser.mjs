@@ -77,6 +77,53 @@ export async function verifyViewerListenerFailures(page) {
 // independently check the saved pose and the frame that pointer selection reads.
 export async function verifyViewerInterface(page) {
   await verifyViewerListenerFailures(page);
+  await page.evaluate(async () => {
+    const {createViewer} = await import('/src/index.mjs');
+    const host = document.body.appendChild(document.createElement('div'));
+    host.style.cssText = 'position:fixed;left:0;top:0;width:300px;height:180px;z-index:10000';
+    const viewer = createViewer(host, {backend: window.patchmapBackend,
+      camera: {initial: {center:[150,90], zoom:1, rotation:0}},
+      structure: [
+        {kind:'object',id:'a',placement:{x:20,y:60},bounds:{width:40,height:40}},
+        {kind:'object',id:'b',placement:{x:220,y:60},bounds:{width:40,height:40}},
+        {kind:'connection',id:'wire',attributes:{display:'string'},links:[{source:'a',target:'b'}]},
+      ],
+      canSelectNonInteractive: row => row.id === 'b',
+      appearance:{layoutView:{scene:[
+        {ref:'a',elements:[{id:'body',kind:'rect',frame:{inset:10},fill:'#ff0000'}]},
+        {ref:'b',interactive:false,elements:[{id:'body',kind:'rect',fill:'#ff0000'}]},
+        {ref:'wire',kind:'line',width:6,color:'#00ff00'},
+      ]}},
+    });
+    await viewer.ready;
+    window.wireTest = {viewer,host};
+  });
+  try {
+    const target = x => page.evaluate(clientX => wireTest.viewer.interaction.getTargetAt({clientX, clientY:80}), x);
+    assert.equal(await target(140), null);
+    await page.evaluate(() => wireTest.viewer.interaction.configure({pickConnections:true}));
+    assert.equal(await target(140), 'wire');
+    assert.deepEqual(await page.evaluate(() => wireTest.viewer.selection.getBounds('a')),
+      {x:20,y:60,width:40,height:40});
+    assert.deepEqual(await page.evaluate(() => wireTest.viewer.selection.getBounds('wire')),
+      {x:40,y:77,width:200,height:6});
+    assert.equal(await target(40), 'a');
+    assert.equal(await target(255), null);
+    await page.mouse.click(140,80);
+    assert.deepEqual(await page.evaluate(() => wireTest.viewer.selection.get()), ['wire']);
+    await page.evaluate(() => {
+      wireTest.viewer.selection.set(['b']);
+      wireTest.viewer.interaction.configure({drag:'box',partialIntersection:true});
+    });
+    assert.deepEqual(await page.evaluate(() => wireTest.viewer.selection.get()), ['b']);
+    await page.mouse.move(120,60); await page.mouse.down();
+    await page.mouse.move(155,100,{steps:4}); await page.mouse.up();
+    assert.deepEqual(await page.evaluate(() => wireTest.viewer.selection.get()), ['wire']);
+    await page.evaluate(() => wireTest.viewer.interaction.configure({pickConnections:false}));
+    assert.equal(await target(140), null);
+  } finally {
+    await page.evaluate(() => {wireTest.viewer.dispose(); wireTest.host.remove(); delete window.wireTest;});
+  }
   const mounted = await page.evaluate(async () => {
     const {createViewer} = await import('/src/index.mjs');
     const doc = await fetch('/tests/fixtures/storage-v1.json').then(r => r.json());
@@ -122,7 +169,7 @@ export async function verifyViewerInterface(page) {
   try {
     assert.deepEqual(mounted, {before: undefined, earlyError: 'DISPOSED',
       keys: ['appearance','camera','dispose','highlight','interaction','objects','on','ready','selection','setZoomRules','structure'],
-      selectionKeys: ['add','canSelect','clear','get','remove','set','toggle'], interactionKeys: ['cancelGesture','configure'],
+      selectionKeys: ['add','canSelect','clear','get','getBounds','remove','set','toggle'], interactionKeys: ['cancelGesture','configure','getTargetAt'],
       layoutSelectable: [true, false, false], treeSelectable: [true, false, false],
       initial: {center: [105, 65], zoom: 2, rotation: 0}, canvasName: 'Panel layout', accepted: 0,
       sameCoordinates: true, fill: '#e6bd67', changes: [{revision: 1, ids: []}],

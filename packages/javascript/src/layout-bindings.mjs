@@ -284,13 +284,15 @@ export function resolveBindings(input, graph, paletteOverrides, layoutIndex, lay
       if (object.width === undefined || object.height === undefined)
         for (const element of registered[style.definition].elements) validateElementContext(element, object);
       layoutScene?.push({objectId: ref, ...style, visible, interactive,
+        ...(object.group !== undefined && {active: style.visible}),
         ...(object.width === undefined || object.height === undefined ? {contentSized:true} : {})});
     }
   }
   const cellStyleFields = ['definition','elements','overrides','visible','interactive'];
+  const gridAppearance = layoutIndex ? undefined : new Map();
   function gridNode(entry, grid, path) {
     reserve(entry.ref);
-    layoutIndex?.set(entry.ref, {kind: 'grid', visible: entry.visible ?? true, interactive: entry.interactive ?? true});
+    (layoutIndex ?? gridAppearance).set(entry.ref, {kind: 'grid', visible: entry.visible ?? true, interactive: entry.interactive ?? true});
     if (Object.hasOwn(entry, 'children')) {
       allowed(entry, ['ref','children','visible','interactive'], 'MIXED_GRID_APPEARANCE');
       checkViewFlags(entry);
@@ -352,7 +354,7 @@ export function resolveBindings(input, graph, paletteOverrides, layoutIndex, lay
     }
   }
 
-  return {appearance, assets, colors, registered, missingAssets, binding, requireAssets, used, cellStyleFields};
+  return {gridAppearance, appearance, assets, colors, registered, missingAssets, binding, requireAssets, used, cellStyleFields};
 }
 
 export function readLayoutIndex(input, graph) {

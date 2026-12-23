@@ -78,7 +78,8 @@ export interface StructureDocument {
 }
 
 export type ObjectAppearance =
-  | {kind: 'elements'; visible: boolean; elements: ElementDefinition<string>[]}
+  | {kind: 'elements'; visible: boolean; interactive?: boolean; active?: boolean; elements: ElementDefinition<string>[]}
+  | {kind: 'grid'; visible: boolean; interactive: boolean}
   | {kind: 'line'; visible: boolean; style: LineStyle<string>}
   | {kind: 'polyline'; visible: boolean; style: LineStyle<string>};
 
@@ -88,7 +89,6 @@ export type ReaderAppearance =
       /** Cell visibility before the group visibility mask. Only present for cells. */
       active?: boolean;
     })
-  | {kind: 'grid'; visible: boolean; interactive: boolean}
   | Exclude<ObjectAppearance, {kind: 'elements'}>;
 
 export interface Reader {

@@ -2,6 +2,7 @@ import {createReader} from '@conalog/patch-map/headless';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import {createDocumentCore} from '../src/core.mjs';
 import {createEditorSession} from '../src/editor.mjs';
 
 test('detached layout queries match committed queries and isolate both sides', () => {
@@ -38,4 +39,23 @@ test('structure does not touch appearance and combined queries reuse the layout 
   assert.equal(reads, 1);
   const bare = createReader({structure: input.structure});
   assert.deepEqual(bare.objects.get(id), {structure: row, appearance: undefined});
+});
+
+test('viewer and editor agree on locked, hidden grids and independent cell activity', () => {
+  const input = JSON.parse(readFileSync(new URL('./fixtures/storage-v1.json', import.meta.url), 'utf8'));
+  const grid = input.appearance.layoutView.scene.find(entry => entry.ref === 'roof');
+  grid.visible = grid.interactive = false;
+  const viewer = createDocumentCore(input);
+  const editor = createEditorSession(input);
+  try {
+    for (const id of ['roof', 'roof.0.0', 'roof.0.1', 'inv', 'string']) {
+      assert.deepEqual(viewer.appearance.get(id), editor.appearance.get(id), id);
+    }
+    assert.equal(viewer.appearance.get('roof.0.0').active, true);
+    assert.equal(viewer.appearance.get('roof.0.0').visible, false);
+    assert.equal(viewer.appearance.get('roof.0.0').interactive, false);
+  } finally {
+    viewer.dispose();
+    editor.dispose();
+  }
 });

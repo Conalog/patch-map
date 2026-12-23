@@ -9,7 +9,7 @@ import type {
   PatchMapData,
 } from './document.mjs';
 import type {Bounds, Placement, Point, Structure, StoredStructure, CellCoordinate} from './headless.mjs';
-import type {Viewer, ViewerInteraction, ViewerObject, ViewerOptions} from './index.mjs';
+import type {Viewer, ViewerObject, ViewerOptions} from './index.mjs';
 
 export type EditorOperation =
   | {type: 'move'; id: string; x: number; y: number}
@@ -124,8 +124,6 @@ export type EditorOptions = Omit<ViewerOptions, keyof PatchMapData | 'view'> & {
   pointerSelectionHistory?: (gesture: 'point' | 'box' | 'paint') => boolean | string;
   /** Allow an authored decoration to be selected while editing without changing its stored interactivity. */
   canSelectDecoration?: (object: Structure) => boolean;
-  /** Admit placed noninteractive objects through the selection API, while leaving pointer picking and transforms disabled. */
-  canSelectNonInteractive?: (object: Structure) => boolean;
   /** Resolve the starting position of a single move target. Group moves use their original positions. */
   resolveMoveOrigin?: (position: Point) => Point;
   /** Resolve a move's world-space displacement using the current pointer modifiers. */
@@ -158,10 +156,6 @@ export interface Editor extends Pick<
   /** Detached, resolved layout values at the latest commit, excluding runtime overrides. */
   readonly appearance: {
     get(id: string): EditorAppearance | undefined;
-  };
-  readonly interaction: ViewerInteraction & {
-    /** Resolve a selection frame or eligible canvas object at viewport-relative CSS coordinates. */
-    getTargetAt(position: {clientX: number; clientY: number}): string | null;
   };
   /** Available when the editor is created with transformControls enabled. */
   readonly transformControls?: {

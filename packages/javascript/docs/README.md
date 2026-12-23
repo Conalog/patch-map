@@ -80,9 +80,14 @@ const payload = JSON.stringify(editedMap);
   `editor.selection.set()` and other selection API calls, for example when a
   layer list is clicked. These objects keep their stored pointer and transform
   behavior.
-  An editor can enable `interaction.pickConnections` to pick visible connections.
+  Both layout viewers and editors accept `canSelectNonInteractive` and can
+  select a placed connection by ID. Set `interaction.pickConnections` to
+  true for pointer and box picking of visible connections behind objects.
+  It defaults to false and can be toggled with `interaction.configure()`.
+  Both expose `selection.getBounds(id)` for the displayed layout selection
+  envelope in world coordinates (undefined for trees or missing frames).
   To resolve a context menu target, pass the event's `clientX` and `clientY`
-  to `editor.interaction.getTargetAt(event)`. It returns a selected ID inside
+  to `interaction.getTargetAt(event)` on either handle. It returns a selected ID inside
   the selection frame, an eligible object ID, or `null` for empty space.
   The lookup leaves selection unchanged.
 - Use `const scope = editor.preview.create()` for a temporary tool. Call
@@ -115,7 +120,9 @@ Use `createReader(data)` from `@conalog/patch-map/headless` for detached layout
 inspection. The reader, viewer and editor all expose `structure.get(id)`,
 `appearance.get(id)` and `objects.get(id)` (both together). Use the open
 editor for committed layout values or the viewer for the current view,
-including runtime object updates.
+including runtime object updates. In layout viewers the grid binding exposes
+its own visibility and interactivity. Placed elements include `interactive`
+and cells include `active` before masking by grid visibility.
 
 ### Copy selected records
 

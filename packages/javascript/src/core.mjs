@@ -182,7 +182,7 @@ export function createDocumentCore(document, view = 'layoutView', measureText, p
 
 function runtimeCore(admitted, projection, view, measureText) {
   const {grids, relations, reverseRelations} = admitted;
-  const {objects, aliases, duplicates, colors} = projection;
+  const {objects, aliases, duplicates, colors, gridAppearance} = projection;
   const separateObjects = objects !== admitted.objects;
   const selectedRef = id => aliases?.get(id) ?? id;
   // Tree edges are anonymous projected geometry rather than independently
@@ -226,6 +226,12 @@ function runtimeCore(admitted, projection, view, measureText) {
     let appearance;
     if (binding) {
       appearance = {kind: 'elements', visible: isVisible(id, binding), elements: structuredClone(binding.elements)};
+      if (view === 'layoutView') {
+        appearance.interactive = binding.interactive !== false;
+        if (binding.active !== undefined) appearance.active = visibilityOverrides.get(id) ?? binding.active;
+      }
+    } else if (gridAppearance?.has(id)) {
+      appearance = {...gridAppearance.get(id)};
     } else if (line) {
       const style = {};
       for (const key of ['width', 'color', 'cap', 'join', 'alpha']) {
@@ -932,6 +938,7 @@ function runtimeCore(admitted, projection, view, measureText) {
       aliases?.clear();
       duplicates?.clear();
       grids.clear();
+      gridAppearance?.clear();
       relations.clear();
       bindings.clear();
       lines.clear();

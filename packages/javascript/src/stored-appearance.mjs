@@ -6,7 +6,7 @@ export {storedAppearanceKey, validateElementContext, overrideDefinition, sameSto
 export function compileStoredAppearance(input, graph, selectedView, paletteOverrides, layoutIndex) {
   check(['treeView','layoutView'].includes(selectedView) && record(input?.[selectedView]), 'UNKNOWN_VIEW');
   const layoutScene = [];
-  const {appearance, assets, colors, registered, missingAssets, binding, requireAssets, used, cellStyleFields} =
+  const {gridAppearance, appearance, assets, colors, registered, missingAssets, binding, requireAssets, used, cellStyleFields} =
     resolveBindings(input, graph, paletteOverrides, layoutIndex, layoutScene);
   const exists = ref => graph.objects.has(ref) || graph.grids.has(ref) || graph.relations.has(ref);
   const structural = ref => exists(ref) || graph.polylines.has(ref) || graph.hierarchies.has(ref);
@@ -57,7 +57,7 @@ export function compileStoredAppearance(input, graph, selectedView, paletteOverr
     else if (incomplete) visitTreeRefs(graph, tree, nodeStyle);
   }
   if (!projection) {
-    projection = {objects:graph.objects, scene:layoutScene};
+    projection = {objects:graph.objects, scene:layoutScene, gridAppearance};
   }
   return {...projection, colors, appearance:{assets,definitions:registered,scene:projection.scene}};
 }
