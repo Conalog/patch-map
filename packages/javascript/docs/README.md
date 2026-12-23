@@ -86,9 +86,14 @@ const payload = JSON.stringify(editedMap);
   It defaults to false and can be toggled with `interaction.configure()`.
   Both expose `selection.getBounds(id)` for the displayed layout selection
   envelope in world coordinates (undefined for trees or missing frames).
+  Both use the visible elements of standalone rect, image and text objects
+  (also objects without a fixed size), the placed body of other objects and
+  the union of visible cell bodies for grids. A cell hit can be mapped to its
+  grid with `resolveSelectionTarget`.
   To resolve a context menu target, pass the event's `clientX` and `clientY`
-  to `interaction.getTargetAt(event)` on either handle. It returns a selected ID inside
-  the selection frame, an eligible object ID, or `null` for empty space.
+  to `interaction.getTargetAt(event)` on either handle. It returns an eligible
+  object ID or `null` for empty space. With Editor transform controls,
+  `moveObjects` and `boundsMode: 'all'`, the selection frame takes priority.
   The lookup leaves selection unchanged.
 - Use `const scope = editor.preview.create()` for a temporary tool. Call
   `scope.updateMany(rows)` or `scope.setGridVacancies(gridId, {opacity: 0.3})`

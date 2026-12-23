@@ -377,15 +377,9 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
       angle: node.placement.angle ?? 0};
   }
 
-  function objectTransformFrame(node) {
-    const frame = visibleObjectFrame(node);
-    if (frame || !node?.visible || !node.placement.width || !node.placement.height) return frame;
-    // A placed object's structural hit remains usable when its decoration is hidden.
-    return node.elements.some(element => element.zoomStyle?.visible === false) ? node.placement : null;
-  }
-
-  function bodyFrame(node) {
-    return node?.visible ? node.placement : null;
+  function objectFrame(node) {
+    if (!node?.visible) return null;
+    return node.hitByAppearance ? node.hitFrame : node.placement;
   }
 
   function transformFrame(row, node, cells) {
@@ -409,12 +403,10 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
       return {x: left, y: top, angle: 0, width: right - left, height: bottom - top};
     }
     if (!row?.placement || !['object', 'grid', 'cell'].includes(row.kind)) return null;
-    // Plain canvas outlines use the entire placed body, even for inset visual elements.
-    const frameFor = transformControls ? objectTransformFrame : bodyFrame;
     return cells ? boundsInFrame(cells.flatMap(cell => {
-      const frame = frameFor(cell);
+      const frame = objectFrame(cell);
       return frame ? frameCorners(frame) : [];
-    }), row.placement) : node?.hitByAppearance ? node.hitFrame : frameFor(node);
+    }), row.placement) : objectFrame(node);
   }
 
   function transformTarget(id) {
@@ -876,14 +868,14 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
 
   function usesAppearanceForHit(object) {
     const display = object.attributes?.display;
-    return Boolean((transformControls && (display === 'rect' || display === 'image' || display === 'text')) ||
-      (viewName === 'layoutView' && (!object.width || !object.height)));
+    return viewName === 'layoutView' && (display === 'rect' || display === 'image' ||
+      display === 'text' || !object.width || !object.height);
   }
 
   function isObjectInteractive(runtime, id, object, binding, standalone) {
     return binding.interactive !== false || Boolean(editor && (options.canSelectDecoration
       ? options.canSelectDecoration(runtime.structure.get(id)) === true
-      : standalone && !object.attributes.editorLocked));
+      : standalone && (transformOptions || !object.width || !object.height) && !object.attributes.editorLocked));
   }
 
   function buildNode(entry, before) {
@@ -899,7 +891,7 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
       const values = binding.values;
       node = {...entry, group, interactive, selectionId, hitByAppearance: standalone,
         highlighted: highlight.hasSubmitted(selectionId),
-        gridId: editor ? object.group : undefined,
+        gridId: object.group,
         elementIndex: binding.elementIndex, visible: false, placement: null, updateBounds: undefined,
         display: {...values}, target: values, tweens: new Map(), dirtyElements: new Set()};
       node.elements = binding.authored.map((authored, index) =>
@@ -916,8 +908,8 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
       node = {...entry, style: structuredClone(entry.style), group, lineGeometryDirty: true, lineColor: undefined};
       if (zoomBand) node.zoomStyle = resolveZoomStyle(zoomBand, 'line', node.id);
       if (relation) node.pickFootprints = [];
-      const editableString = editor && relation?.attributes?.display === 'string';
-      if (links ? editableString || links.length > 1 : points.length > 2) {
+      const string = relation?.attributes?.display === 'string';
+      if (links ? string || links.length > 1 : points.length > 2) {
         const material = new THREE.MeshBasicMaterial({...layer, opacity: entry.style.alpha ?? 1});
         const stroke = meshFor(material, group, 'stroke', false, before);
         stroke.userData.strokeQuads = [];
@@ -1496,7 +1488,7 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
             if (element.mesh.visible) batches.invalidate(element.mesh);
             if (node.hitByAppearance && element.autoFrame) {
               refreshHitFrame(node);
-              if (selection.has(node.selectionId) || boxSelection?.has(node.selectionId)) transformControls.invalidate();
+              if (selection.has(node.selectionId) || boxSelection?.has(node.selectionId)) transformControls?.invalidate();
             }
           }
         }

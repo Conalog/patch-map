@@ -77,6 +77,47 @@ export async function verifyViewerListenerFailures(page) {
 // independently check the saved pose and the frame that pointer selection reads.
 export async function verifyViewerInterface(page) {
   await verifyViewerListenerFailures(page);
+  const parity = await page.evaluate(async () => {
+    const {createViewer, createEditor} = await import('/src/index.mjs');
+    const host = document.body.appendChild(document.createElement('div'));
+    host.style.cssText = 'position:fixed;left:0;top:0;width:300px;height:180px;z-index:10000';
+    const blueprint = {
+      structure: [
+        {kind:'object',id:'a',attributes:{display:'rect'},placement:{x:20,y:60},bounds:{width:40,height:40}},
+        {kind:'object',id:'locked',attributes:{display:'rect'},placement:{x:240,y:60},bounds:{width:40,height:40}},
+        {kind:'grid',id:'g',placement:{x:100,y:60},rows:1,columns:2,cellBounds:{width:40,height:40},gap:{x:40,y:0}},
+        {kind:'connection',id:'line',attributes:{display:'string'},links:[{source:'g.0.0',target:'g.0.1'}]},
+      ],
+      appearance:{layoutView:{scene:[
+        {ref:'a',elements:[{id:'body',kind:'rect',frame:{inset:10},fill:'#ff0000'}]},
+        {ref:'locked',interactive:false,elements:[{id:'body',kind:'rect',fill:'#ff0000'}]},
+        {ref:'g',elements:[{id:'cell',kind:'rect',fill:'#0000ff'}]},
+        {ref:'line',kind:'line',width:4,color:'#00ff00'},
+      ]}},
+    };
+    const options = {backend:window.patchmapBackend,camera:{initial:{center:[150,90],zoom:1,rotation:0}},
+      interaction:{pickConnections:true,resolveSelectionTarget:id=>id.startsWith('g.')?'g':id}};
+    const results = [];
+    for (const edit of ['viewer','editor','controls']) {
+      const view = edit !== 'viewer' ? createEditor(host,blueprint,{...options,transformControls:edit === 'controls'})
+        : createViewer(host,{...options,...blueprint});
+      try {
+        await view.ready;
+        if (edit !== 'controls' && view.selection.canSelect('locked')) throw new Error('locked rect selectable');
+        const hits = [25,40,120,160].map(clientX => view.interaction.getTargetAt({clientX,clientY:80}));
+        view.selection.set(['g']);
+        results.push({hits,ids:view.selection.get(),bounds:['a','g','line'].map(id=>view.selection.getBounds(id))});
+      } finally { view.dispose(); }
+    }
+    host.remove();
+    return results;
+  });
+  assert.deepEqual(parity[0], parity[1]);
+  assert.deepEqual(parity[0], parity[2]);
+  assert.deepEqual(parity[0].hits, [null,'a','g','line']);
+  assert.deepEqual(parity[0].ids, ['g']);
+  assert.deepEqual(parity[0].bounds.slice(0,2), [{x:30,y:70,width:20,height:20},{x:100,y:60,width:120,height:40}]);
+
   await page.evaluate(async () => {
     const {createViewer} = await import('/src/index.mjs');
     const host = document.body.appendChild(document.createElement('div'));
