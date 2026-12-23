@@ -145,6 +145,8 @@ export type EditorOptions = Omit<ViewerOptions, keyof PatchMapData | 'view'> & {
 export interface ExportOptions {
   /** Re-encode appearance when the resulting map data is smaller. */
   compactAppearance?: boolean;
+  /** Omit assets not referenced by the exported views or definitions. */
+  pruneUnusedAssets?: boolean;
 }
 
 export type EditorAppearance = import('./headless.mjs').ReaderAppearance;

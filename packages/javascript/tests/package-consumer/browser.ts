@@ -87,7 +87,7 @@ async function verifyExportRoundTrip(host: HTMLElement) {
       throw new Error('Missing committed editor appearance');
     }
     const plain = editor.export();
-    stored = JSON.parse(JSON.stringify(editor.export({compactAppearance: true}))) as PatchMapData;
+    stored = JSON.parse(JSON.stringify(editor.export({compactAppearance: true, pruneUnusedAssets: true}))) as PatchMapData;
     if (JSON.stringify(stored).length >= JSON.stringify(plain).length ||
         documentValue(stored.structure) !== documentValue(plain.structure)) {
       throw new Error('Editor export did not produce a smaller equivalent document');

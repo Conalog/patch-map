@@ -379,12 +379,19 @@ editor from the export starts a new undo history.
 
 ```js
 const compact = editor.export({compactAppearance: true});
+const forStorage = editor.export({pruneUnusedAssets: true});
 ```
 
 The optional compaction compares inline, shared, and shared-with-overrides
 appearance encodings across the layout and tree. It preserves the effective
 appearance and picks a new encoding only when it reduces the JSON size. The
 ordinary export preserves the committed encoding.
+
+`pruneUnusedAssets` removes unreferenced entries from `appearance.assets` in
+the exported copy only. Both views, overrides and all retained definitions
+count, including hidden images. Runtime updates do not count. Leave this option
+off if your application relies on runtime-only asset keys. When both options
+are enabled, pruning runs after compaction.
 
 ## Open a stored document
 

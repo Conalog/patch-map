@@ -1,4 +1,4 @@
-import {createFragments} from './editor-fragment.mjs';
+import {appearanceReferences, createFragments} from './editor-fragment.mjs';
 import {snapshotDocument, copyStoredDocument, validateStoredDocument} from './snapshot.mjs';
 import {cloneSnapshotJSON} from './snapshot-json.mjs';
 import {readLayoutIndex} from './layout-bindings.mjs';
@@ -495,11 +495,23 @@ export function createEditorSession(document, mountLayout) {
       if (typeof listener !== 'function') throw new TypeError('INVALID_EDITOR_LISTENER');
       return historyChanges.subscribe(publicListeners.wrap('historychange', listener));
     },
-    export({compactAppearance = false} = {}) {
+    export({compactAppearance = false, pruneUnusedAssets = false} = {}) {
       assertReadable();
       if (!current) throw new Error('DISPOSED');
-      if (compactAppearance === true) return snapshotDocument(current, {compactAppearance});
-      return cloneSnapshotJSON(current, {forExport: true});
+      const snapshot = compactAppearance === true
+        ? snapshotDocument(current, {compactAppearance})
+        : cloneSnapshotJSON(current, {forExport: true});
+      const {assets} = snapshot.appearance;
+      if (pruneUnusedAssets === true && assets) {
+        const unused = new Set(Object.keys(assets));
+        if (unused.size) {
+          appearanceReferences(snapshot.appearance, (collection, key) => {
+            if (collection === 'assets') unused.delete(key);
+          });
+          for (const key of unused) delete assets[key];
+        }
+      }
+      return snapshot;
     },
     onChange(listener) {
       assertOpen();

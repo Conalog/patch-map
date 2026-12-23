@@ -602,3 +602,42 @@ test('removing a local flag restores a shared definition, mixed edits fully refr
   assert.deepEqual(editor.export(), data);
   editor.dispose();
 });
+
+test('storage export prunes only after the last shared image reference without editing history', t => {
+  const ids = ['a', 'b'];
+  const photo = {source: '/photo.png'};
+  const editor = createEditorSession({
+    structure: ids.map(id => ({id, kind: 'object', placement: {x: 0, y: 0}, bounds: {width: 20, height: 20}})),
+    appearance: {
+      assets: {photo, unused: {source: '/unused.png'}},
+      layoutView: {scene: ids.map(ref => ({ref, elements: [{kind: 'image', id: 'photo', asset: 'photo'}]}))},
+    },
+  });
+  t.after(() => editor.dispose());
+  const save = () => editor.export({pruneUnusedAssets: true}).appearance.assets;
+  const remove = key => editor.transaction(['layer', 'row'].map(at => ({type: 'remove', at, key})));
+  remove('a');
+  assert.deepEqual(save(), {photo});
+  remove('b');
+  assert.deepEqual(save(), {});
+  assert.deepEqual(editor.export({compactAppearance: true, pruneUnusedAssets: true}).appearance.assets, {});
+  assert.deepEqual(Object.keys(editor.export().appearance.assets), ['photo', 'unused']);
+  editor.undo();
+  assert.deepEqual(save(), {photo});
+  editor.redo();
+  assert.deepEqual(save(), {});
+});
+
+test('storage export retains definitions, tree overrides and grid cell images', t => {
+  const doc = inputDocument();
+  const {definitions, layoutView, treeView} = doc.appearance;
+  doc.appearance.assets = Object.fromEntries(['base', 'tree', 'cell', 'unused'].map(key => [key, {source: '/' + key}]));
+  definitions.node.elements.push({id: 'icon', kind: 'image', asset: 'base', visible: false});
+  treeView.nodes[0].overrides.elements.push({id: 'icon', asset: 'tree'});
+  definitions.panel.elements.push({id: 'icon', kind: 'image', asset: 'base'});
+  layoutView.scene[0].cellOverrides[0].overrides.elements.push({id: 'icon', asset: 'cell'});
+  const editor = createEditorSession(doc);
+  t.after(() => editor.dispose());
+  const saved = editor.export({pruneUnusedAssets: true});
+  assert.deepEqual(Object.keys(saved.appearance.assets).sort(), ['base', 'cell', 'tree']);
+});
