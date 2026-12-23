@@ -1579,3 +1579,15 @@ test('shared image templates omit every asset and use readable collision-safe na
   }
   createDocumentCore(document).dispose();
 });
+
+test('Pixi layer names become structural labels without overwriting metadata names', () => {
+  const {structure} = convertBlueprint([
+    {type:'rect', id:'r', size:20, attrs:{name:'QA 0', metadata:{name:'equipment'}}},
+    {type:'grid', id:'g', cells:[[1]], item:{size:10}, attrs:{name:'Roof'}},
+    {type:'text', id:'t', text:'body', label:'Renamed', attrs:{name:'Original'}},
+    {type:'relations', id:'s', attrs:{name:'String'}, links:[{source:'r', target:'g.0.0'}]},
+  ]);
+  assert.deepEqual(structure.map(row => row.label), ['QA 0','Roof','Renamed','String']);
+  assert.equal(structure[0].attributes.name, 'equipment');
+  for (const row of structure.slice(1)) assert.equal(row.attributes?.name, undefined);
+});

@@ -1,5 +1,7 @@
+import {splitBlueprintAttributes} from './blueprint-label.mjs';
+
 export function blueprintConnectionFields(input) {
-  const {metadata, ...attrs} = input ?? {};
+  const {metadata, attrs} = splitBlueprintAttributes(input);
   const fields = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? metadata : {};
   const attributes = {...fields, ...attrs};
   for (const key of ['x','y','angle','rotation','scaleX','scaleY','zIndex','alpha','label']) delete attributes[key];

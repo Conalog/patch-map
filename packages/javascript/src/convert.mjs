@@ -1,6 +1,6 @@
 import {shareVariantDefinitions, liftDefinitionAssets} from './conversion-definitions.mjs';
 import {conversionAssetHint, registerConversionAssets} from './conversion-assets.mjs';
-import {blueprintLabel} from './blueprint-label.mjs';
+import {blueprintLabel, splitBlueprintAttributes} from './blueprint-label.mjs';
 import {blueprintConnectionFields, blueprintLinks, isLegacySingletonString} from './blueprint-connection.mjs';
 import {blueprintImageTint, blueprintRectangleFill, blueprintRectangleOpacity} from './blueprint-color.mjs';
 import {blueprintComponentLayout} from './blueprint-component.mjs';
@@ -460,7 +460,7 @@ export function convertBlueprint(data) {
       const display = item.attrs?.display ?? item.attrs?.metadata?.display;
       const hint = display === 'panelGroup' ? 'panel' : display || (grid ? 'cell' : item.type === 'item' ? 'object' : item.type);
       const definition = storeDefinition(elements, String(hint));
-      const { metadata, ...attrs } = item.attrs ?? {};
+      const {metadata, attrs} = splitBlueprintAttributes(item.attrs);
       for (const key of ['x', 'y', 'angle', 'rotation', 'scaleX', 'scaleY', 'zIndex', 'alpha'])
         delete attrs[key];
       const metadataAttrs = plain(metadata) ? { ...metadata } : {};

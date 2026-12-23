@@ -539,7 +539,7 @@ Stored placement contains `x`, `y` and an optional nonzero `angle`. Legacy `attr
 `attrs.scaleY` are omitted during import. Set dimensions through object `bounds` or grid `cellBounds`.
 Metadata fields are written directly to the converted object or grid
 `attributes`. An existing attribute takes precedence for a duplicate key.
-The importer chooses the structural label from `label`, `attrs.label` or
+The importer chooses the structural label from `label`, `attrs.label`, a string `attrs.name` or
 `attrs.metadata.label`, in that order, and removes the duplicate attribute.
 For `display: 'panelGroup'`, imported metadata omits `size` and `spec.model`.
 For `display: 'inverter'`, the importer omits the model and cached string list.
@@ -747,7 +747,7 @@ const orderedPanelIds = structure.serialMembersOf(stringId);
 
 Each result is detached. The standalone structure keeps the data it was created from. Use `viewer.structure` to query the state of an open view after `viewer.objects.update()`.
 
-Every stored structure kind accepts an optional string `label`. Empty and duplicate names are valid. Read the label through `structure.get(id)?.label` or `objects.get(id)?.structure.label`. Write display text separately on a text element. The blueprint importer promotes legacy names to this root field, preferring `label`, then `attrs.label`, then `attrs.metadata.label`, and removes the duplicate attribute field. Grid names belong to the grid record.
+Every stored structure kind accepts an optional string `label`. Empty and duplicate names are valid. Read the label through `structure.get(id)?.label` or `objects.get(id)?.structure.label`. Write display text separately on a text element. The blueprint importer promotes legacy names to this root field, preferring `label`, then `attrs.label`, then a string `attrs.name`, then `attrs.metadata.label`, and removes the duplicate attribute field. Grid names belong to the grid record.
 
 ## Reading objects and connections
 
