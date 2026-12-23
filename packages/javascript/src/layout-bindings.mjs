@@ -290,10 +290,12 @@ export function resolveBindings(input, graph, paletteOverrides, layoutIndex, lay
     }
   }
   const cellStyleFields = ['definition','elements','overrides','visible','interactive'];
-  const gridAppearance = layoutIndex ? undefined : new Map();
+  const gridAppearance = layoutScene ? new Map() : undefined;
   function gridNode(entry, grid, path) {
     reserve(entry.ref);
-    (layoutIndex ?? gridAppearance).set(entry.ref, {kind: 'grid', visible: entry.visible ?? true, interactive: entry.interactive ?? true});
+    const flags = {kind: 'grid', visible: entry.visible ?? true, interactive: entry.interactive ?? true};
+    layoutIndex?.set(entry.ref, flags);
+    gridAppearance?.set(entry.ref, flags);
     if (Object.hasOwn(entry, 'children')) {
       allowed(entry, ['ref','children','visible','interactive'], 'MIXED_GRID_APPEARANCE');
       checkViewFlags(entry);

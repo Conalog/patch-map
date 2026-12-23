@@ -167,7 +167,8 @@ export function compileEditorDelta(appearance, rows, scene, index, graph, palett
     if (graph?.relations.has(ref)) admitted.relations.set(ref, graph.relations.get(ref));
   }
   const projection = compileStoredAppearance(subset, admitted, 'layoutView', paletteOverrides, index);
-  return {admitted, index, colors: projection.colors, ...bindAppearance(projection.appearance, true)};
+  return {admitted, index, colors: projection.colors, gridAppearance: projection.gridAppearance,
+    ...bindAppearance(projection.appearance, true)};
 }
 
 export function createDocumentCore(document, view = 'layoutView', measureText, palette, layoutIndex) {
@@ -857,6 +858,11 @@ function runtimeCore(admitted, projection, view, measureText) {
       const result = applyEditorDelta(delta, admitted, sequence, bindings, lines, id => {
         visibilityOverrides.delete(id);
         styleOverrideMasks.delete(id);
+        if (delta.owners.has(id)) {
+          const flags = delta.gridAppearance.get(id);
+          if (flags) gridAppearance.set(id, flags);
+          else gridAppearance.delete(id);
+        }
       });
       if (result.orderChanged || delta.lines.size) bounds.invalidate();
       return result;
