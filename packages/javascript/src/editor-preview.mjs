@@ -43,7 +43,7 @@ export function createEditorPreview({core, alive, projectVacancies, vacancyRows}
     });
     if (!existing.length) return;
     try {
-      core().objects.updateMany(admit(existing));
+      core().previewEditorObjects(admit(existing));
       if (!reset) remember(existing);
     } catch (error) {
       // Edits can remove assets or invalidate a previously valid frame. Isolate
@@ -75,7 +75,7 @@ export function createEditorPreview({core, alive, projectVacancies, vacancyRows}
     alive();
     // Validate the entire input through the same atomic core boundary before
     // storing it. Reapplication below restores creation-order precedence.
-    core().objects.updateMany(admit(rows));
+    core().previewEditorObjects(admit(rows));
     remember(rows);
     for (const row of structuredClone(rows)) {
       let saved = layer.rows.get(row.objectId);

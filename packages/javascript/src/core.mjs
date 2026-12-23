@@ -523,10 +523,18 @@ function runtimeCore(admitted, projection, view, measureText) {
 
   function commitVisibility(pending) {
     let changed;
-    for (const [id, visible] of pending ?? []) {
-      if (isVisible(id, bindings.get(id)) === visible) continue;
-      if ((bindings.get(id).visible !== false) === visible) visibilityOverrides.delete(id);
-      else visibilityOverrides.set(id, visible);
+    for (const [id, visible] of pending?.values ?? []) {
+      const binding = bindings.get(id);
+      // Viewer writes change cell activity under the mask. Preview layers can
+      // temporarily reveal masked cells without changing the underlying activity.
+      if (binding.maskedByGrid && !pending.preview) {
+        if (binding.active === visible) continue;
+        binding.active = visible;
+      } else {
+        if (isVisible(id, binding) === visible) continue;
+        if ((binding.visible !== false) === visible) visibilityOverrides.delete(id);
+        else visibilityOverrides.set(id, visible);
+      }
       (changed ??= new Set()).add(id);
     }
     return changed;
@@ -726,7 +734,7 @@ function runtimeCore(admitted, projection, view, measureText) {
     }
   }
 
-  function updateObjects(updates, patch, shared) {
+  function updateObjects(updates, patch, shared, preview = false) {
     alive();
     if (!Array.isArray(updates)) throw new Error('UPDATES_ARRAY_REQUIRED');
     let sharedGeometry, sharedElements;
@@ -797,7 +805,8 @@ function runtimeCore(admitted, projection, view, measureText) {
         publishValues = true;
       }
       if (Object.hasOwn(change, 'visible')) {
-        prepareVisibility(pendingVisibility ??= new Map(), id, change.visible);
+        pendingVisibility ??= {values: new Map(), preview};
+        prepareVisibility(pendingVisibility.values, id, change.visible);
       }
       if (Object.hasOwn(change, 'style')) {
         const color = prepareLineColor(owner, change.style);
@@ -855,6 +864,7 @@ function runtimeCore(admitted, projection, view, measureText) {
     applyEditorBindings,
     applyEditorInteractivity,
     previewEditorGeometry,
+    previewEditorObjects(rows) { updateObjects(rows, undefined, false, true); },
     resolveColorToken(reference, path) { alive(); return resolveColorToken(colors, reference, path); },
     appearance: Object.freeze({get: getAppearance}),
     objects: Object.freeze({

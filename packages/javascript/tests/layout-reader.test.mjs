@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {createDocumentCore} from '../src/core.mjs';
 import {createEditorSession} from '../src/editor.mjs';
+import {createEditorPreview} from '../src/editor-preview.mjs';
 
 test('detached layout queries match committed queries and isolate both sides', () => {
   const input = JSON.parse(readFileSync(new URL('./fixtures/storage-v1.json', import.meta.url), 'utf8'));
@@ -54,8 +55,40 @@ test('viewer and editor agree on locked, hidden grids and independent cell activ
     assert.equal(viewer.appearance.get('roof.0.0').active, true);
     assert.equal(viewer.appearance.get('roof.0.0').visible, false);
     assert.equal(viewer.appearance.get('roof.0.0').interactive, false);
+    const cell = 'roof.0.0';
+    for (const visible of [false, true]) {
+      viewer.objects.update(cell, {visible});
+      editor.objects.update(cell, {visible});
+      assert.deepEqual(viewer.objects.get(cell), editor.objects.get(cell));
+      assert.equal(viewer.appearance.get(cell).active, visible);
+      assert.equal(viewer.visible(cell), false);
+      assert.equal(viewer.paintPlan().bindings.get(cell).visible, false);
+    }
+    assert.equal(viewer.revision, 2);
+    viewer.objects.update(cell, {visible: true});
+    assert.equal(viewer.revision, 2);
   } finally {
     viewer.dispose();
     editor.dispose();
+  }
+});
+
+test('a vacancy preview can reveal a masked cell and restore its original activity', () => {
+  const input = JSON.parse(readFileSync(new URL('./fixtures/storage-v1.json', import.meta.url), 'utf8'));
+  input.appearance.layoutView.scene.find(entry => entry.ref === 'roof').visible = false;
+  const core = createDocumentCore(input);
+  const cell = 'roof.0.0';
+  const before = core.appearance.get(cell);
+  const preview = createEditorPreview({core: () => core, alive() {},
+    projectVacancies() { preview.refresh(new Set([cell])); },
+    vacancyRows: () => [{objectId: cell, visible: true}]});
+  const scope = preview.create();
+  try {
+    scope.setGridVacancies('roof');
+    assert.equal(core.visible(cell), true);
+    scope.dispose();
+    assert.deepEqual(core.appearance.get(cell), before);
+  } finally {
+    core.dispose();
   }
 });

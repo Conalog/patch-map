@@ -285,6 +285,7 @@ export function resolveBindings(input, graph, paletteOverrides, layoutIndex, lay
         for (const element of registered[style.definition].elements) validateElementContext(element, object);
       layoutScene?.push({objectId: ref, ...style, visible, interactive,
         ...(object.group !== undefined && {active: style.visible}),
+        ...(!groupVisible && {maskedByGrid: true}),
         ...(object.width === undefined || object.height === undefined ? {contentSized:true} : {})});
     }
   }
