@@ -165,4 +165,4 @@ JavaScript에서 사각형의 `border.align`은 안쪽(`inside`) 또는 경계 �
 
 선택의 기본 도형은 구조 bounds다. 요소의 `extendHitArea`는 기본값이 `false`다. `true`로 지정하면 화면에 표시되는 요소의 사각형 프레임을 그 소유 객체의 선택 영역에 포함한다. 영역 안의 투명한 픽셀도 판정에 포함한다. 실제 포인터는 마지막으로 제출한 프레임의 카메라와 표시 상태를 읽는다. 배치도의 결선 선과 폴리라인은 직접 클릭 선택에서 제외한다.
 
-실행 중에는 [객체 갱신 API](README.md#updating-objects)에 객체 ID와 요소 ID를 전달한다. 저장 문서는 초기 표현을 정의하고, 실행 중 변경과 영구 저장은 호스트가 별도로 관리한다. Pixi blueprint를 읽을 때는 [변환 API](README.md#import-an-existing-blueprint)를 사용한다.
+실행 중에는 [객체 갱신 API](README.md#updating-objects)에 객체 ID와 요소 ID를 전달한다. 저장 문서는 초기 표현을 정의하고, 실행 중 변경과 영구 저장은 호스트가 별도로 관리한다.

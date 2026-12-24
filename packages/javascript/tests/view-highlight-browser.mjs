@@ -420,10 +420,10 @@ async function main() {
       try {
         const synthetic = await verifyViewHighlight(page);
         synthetic.lateImage = await verifyLateHighlightImage(page);
-        const convertedFixture = process.env.PATCHMAP_TEST_FULL_V1
+        const storedFixture = process.env.PATCHMAP_TEST_FULL_V1
           ? await verifyFixtureHighlight(page, process.env.PATCHMAP_TEST_FULL_V1) : {skipped: 'PATCHMAP_TEST_FULL_V1 not supplied'};
         assert.deepEqual(errors, []);
-        const result = {backend, synthetic, convertedFixture, pageErrors: errors};
+        const result = {backend, synthetic, storedFixture, pageErrors: errors};
         results.push(result);
         console.log(JSON.stringify(result));
       } finally {await page.close();}

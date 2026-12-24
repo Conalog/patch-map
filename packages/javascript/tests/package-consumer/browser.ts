@@ -1,15 +1,7 @@
 import {createEditor, createViewer} from '@conalog/patch-map';
 import type {EditorOperation, HistoryCommand, CommandTransaction, HistoryChange, ElementDefinition, PatchMapData, ViewerEvents} from '@conalog/patch-map';
-import {convertBlueprint} from '@conalog/patch-map/convert';
-
-const iconNames = ['device', 'loading', 'object', 'warning', 'wifi', 'cloud_alert', 'inverter_frame'];
-
-function imageUrl(name: string) {
-  const [entry] = convertBlueprint([{id: name, type: 'image', source: name}]).appearance.layoutView.scene;
-  const element = entry && 'elements' in entry ? entry.elements?.[0] : undefined;
-  if (element?.kind !== 'image') throw new Error(`Missing file-service image ${name}`);
-  return element.asset;
-}
+const iconNames = ['circle', 'square', 'triangle'];
+const imageUrl = (name: string) => 'https://images.example/' + name + '.svg';
 
 const document = {
   structure: [
@@ -22,7 +14,7 @@ const document = {
       {kind: 'rect', id: 'body', fill: {token:'primary.base'}},
       ...iconNames.map(name =>
         ({kind: 'image' as const, id: name, asset: imageUrl(name)})),
-      {kind: 'image', id: 'dynamic', asset: imageUrl('device'), tint: {token:'primary.base'}},
+      {kind: 'image', id: 'dynamic', asset: imageUrl('circle'), tint: {token:'primary.base'}},
       {kind: 'text', id: 'label', text: '', alpha: 1, align: 'left-top', font: {weight: 400},
         frame: {width: '75%', height: 'auto', inset: {x: 1, y: 2}}, wrap: 'word'},
     ]}, {ref: 'guide', kind: 'line', color: '#112233'}]},
@@ -65,12 +57,12 @@ async function verifyExportRoundTrip(host: HTMLElement) {
     {id: 'card', kind: 'rect', fill: {token: 'accent'}, radius: 4, border: {width: 2, color: '#3355aa'}},
     {id: 'caption', kind: 'text', text: 'Board ' + index, font: {size: 18 + (index % 2) * 4},
       frame: {width: '100%', height: 22, inset: {top: 3, left: 4}}},
-    {id: 'icon', kind: 'image', asset: index % 2 ? 'device' : 'wifi', frame: {width: 20, height: 24, y: 24}},
+    {id: 'icon', kind: 'image', asset: index % 2 ? 'circle' : 'square', frame: {width: 20, height: 24, y: 24}},
   ];
   const source: PatchMapData = {
     structure: [...tiles, {kind: 'connection', id: 'wire', links: [{source: tiles[0].id, target: tiles[1].id}]}],
     appearance: {
-      palette: {accent: '#dbdfff'}, assets: {device: {source: imageUrl('device')}, wifi: {source: imageUrl('wifi')}},
+      palette: {accent: '#dbdfff'}, assets: {circle: {source: imageUrl('circle')}, square: {source: imageUrl('square')}},
       layoutView: {scene: [...tiles.map(({id}, index) => ({ref: id, elements: elements(index)})),
         {ref: 'wire', kind: 'line', width: 2, color: '#223366'}]},
       treeView: {roots: tiles.map(({id}) => id), defaultNode: {size: {width: 60, height: 52}, elements: elements(0)}},
@@ -193,7 +185,7 @@ async function run() {
       {id:'body',fill:'#228833'},
       {id:'label',text:'ON',alpha:.5,align:'right-bottom',font:{weight:700},fill:{token:'primary.base'},
         frame:{inset:{x:null, y:3, bottom:2}}},
-      {id:'dynamic',asset:imageUrl('wifi'),tint:{token:'primary.base'}},
+      {id:'dynamic',asset:imageUrl('square'),tint:{token:'primary.base'}},
     ]}});
     viewer.objects.updateMany(['tile'], {elements:{update: [{id:'label',alpha:0}]}});
     viewer.objects.updateMany([

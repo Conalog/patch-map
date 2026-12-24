@@ -15,8 +15,7 @@ await viewer.ready;
 // Call viewer.dispose() when the container unmounts.
 ```
 
-Use `@conalog/patch-map/convert` to import a Pixi blueprint and
-`@conalog/patch-map/headless` to query diagram structure without a renderer.
+Use `@conalog/patch-map/headless` to query diagram structure without a renderer.
 Use `createEditor(host, mapData)` to open a layout canvas where users can drag
 objects, edit connection links, and undo changes. Call
 `editor.export()` to get the committed map data for storage.

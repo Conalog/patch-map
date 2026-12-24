@@ -348,7 +348,7 @@ test('grid masks preserve cell activation and authored locks for both binding fo
   }
 });
 
-test('string presentation follows draft conversion and history', () => {
+test('connection presentation follows draft conversion and history', () => {
   const editor = createEditorSession(inputDocument());
   const get = editor.appearance.get;
   editor.transaction([{...members()}]);

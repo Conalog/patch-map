@@ -13,7 +13,7 @@ test('current inventory follows typed package exports and includes viewer and he
   const inventory = inventoryPublicApi(root);
   const ids = new Set(inventory.map(entry => entry.id));
   for (const id of ['api.root.createViewer', 'api.root.Viewer.objects', 'api.root.ViewerCamera.fit',
-    'api.headless.createReader', 'api.headless.StructureQueries.serialMembersOf', 'api.convert.convertBlueprint']) {
+    'api.headless.createReader', 'api.headless.StructureQueries.serialMembersOf']) {
     assert.ok(ids.has(id), id);
   }
   assert.equal(ids.size, inventory.length);

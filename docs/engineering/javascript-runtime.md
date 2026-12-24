@@ -42,8 +42,6 @@
 | 포인터, 선택, 강조 | `src/selection-*.mjs`, `src/pointer-observation.mjs`, `src/view-highlight.mjs` | `tests/selection-browser.mjs`, `tests/view-highlight-browser.mjs` |
 | 프레임, 배칭, 이미지·글리프, 백엔드 수명 | `src/three-viewer.mjs`, `src/rect-batch.mjs`, `src/label-resources.mjs`, `src/glyph-atlas.mjs`, `src/image-atlas.mjs`, `src/three-backend.mjs` | `npm run test:browser`, `tests/label-density-browser.mjs`, `tests/frame-reentry.mjs`, `tests/ordered-images.mjs` |
 | 선과 결선의 모서리 | `src/line-stroke.mjs`, `src/rect-batch.mjs` | `tests/line-stroke.test.mjs`, `npm run test:browser` |
-| blueprint 변환 | `src/convert.mjs`, `src/conversion-precision.mjs`, `src/conversion-definitions.mjs`, `src/conversion-assets.mjs` | `tests/convert.test.mjs`, `npm run test:package` |
 | 패키지 진입점과 타입 | `package.json`, `types/`, `tools/pack-local.mjs` | `npm run test:package` |
-| 기준 도면 fixture | `tools/convert-fixture.mjs`, `tools/fixture-conversion.mjs` | `tests/convert-fixture.test.mjs`, `tests/fixture-conversion.test.mjs`, [실제 도면 브라우저 검사](../../packages/javascript/docs/README.md#real-map-checks) |
 
 성능 측정은 [검증 정책](verification.md#performance)을 따른다.

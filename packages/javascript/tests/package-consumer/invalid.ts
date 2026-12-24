@@ -1,8 +1,5 @@
 import type {ImageElement, RectangleElement, TextElement, Viewer, PatchMapData} from '@conalog/patch-map';
 import {createEditor, createViewer} from '@conalog/patch-map';
-import {convertBlueprint} from '@conalog/patch-map/convert';
-// @ts-expect-error The icon catalog is internal to the converter.
-import {resolveBlueprintImage} from '@conalog/patch-map/convert';
 
 declare const viewer: Viewer;
 declare const host: HTMLElement;
@@ -67,8 +64,6 @@ editor.transaction([{type: 'insert', at: 'layer', key: 'p', value: {kind: 'objec
 // @ts-expect-error The viewer uses a fixed height animation duration.
 createViewer(host, {...document, animationMs: 100});
 
-// @ts-expect-error The converter takes only the legacy blueprint.
-convertBlueprint([], {palette: {black: '#112233'}});
 
 // @ts-expect-error The v1 transparency field is alpha.
 const oldText: TextElement = {id: 'label', kind: 'text', opacity: .5};

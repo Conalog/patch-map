@@ -227,13 +227,11 @@ test('shared package assets produce both release candidates once', async () => {
 
 test('Flutter release planning ignores JavaScript-only asset catalog and preparation changes in a squash', async () => {
   const sha = 'a'.repeat(40);
-  const original = catalog
-    .replace('targets: { flutter:', 'targets: { javascript: null, flutter:')
-    .replace("  ...['cloud-alert', 'inverter-frame'].map((name) => ({ name: `icons/${name}.svg`, targets: {} })),\n", '');
+  const original = catalog.replace('targets: { flutter:', 'targets: { javascript: null, flutter:');
   assert.notEqual(original, catalog);
   const state = await fixture([commit('feat: rebuild the JavaScript viewer', [
     `${npmPath}/package.json`, catalogPath, preparePath,
-    'shared/assets/icons/cloud-alert.svg', 'shared/assets/icons/inverter-frame.svg', 'conformance/README.md',
+    'conformance/README.md',
   ], sha)], { dartReleased: true, jsReleased: true, catalogHistory: { [sha]: catalog, [`${sha}-parent`]: original } });
   const manifestPath = `${npmPath}/package.json`;
   state.files[manifestPath] = JSON.stringify({ ...JSON.parse(state.files[manifestPath]), private: true });

@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import {convertBlueprint} from '../src/convert.mjs';
 
 async function verifyHeightActions(page) {
   const result = await page.evaluate(async () => {
@@ -447,11 +446,14 @@ export async function verifyDirectElements(page) {
   }
 }
 
-export async function verifyConvertedDefaults(page) {
-  const doc=convertBlueprint([{id:'converted',type:'item',size:{width:40,height:60},components:[
-    {type:'background',source:{type:'rect',fill:'#ff0000'}},
-    {type:'bar',source:{type:'rect',fill:'#00ff00'}},
-  ]}]);
+export async function verifyStoredDefaults(page) {
+  const doc = {
+    structure:[{kind:'object',id:'meter',placement:{x:0,y:0},bounds:{width:40,height:60}}],
+    appearance:{layoutView:{scene:[{ref:'meter',elements:[
+      {id:'base',kind:'rect',fill:'#ff0000'},
+      {id:'bar',kind:'rect',fill:'#00ff00',frame:{anchor:'bottom',heightFraction:1}},
+    ]}]}},
+  };
   const result=await page.evaluate(async doc=>{
     const {createDiagnosticViewer}=await import('/src/diagnostics.mjs');
     const host=document.body.appendChild(document.createElement('div'));
@@ -468,10 +470,10 @@ export async function verifyConvertedDefaults(page) {
       };
       const submit=async value=>{
         const frame=viewer.diagnostics.stats.frames;
-        viewer.objects.update('converted',{animate:false,elements:{update: [{id:'bar',frame:{heightFraction:value}}]}});
+        viewer.objects.update('meter',{animate:false,elements:{update: [{id:'bar',frame:{heightFraction:value}}]}});
         const deadline=performance.now()+5000;
         while(viewer.diagnostics.stats.frames===frame){
-          if(performance.now()>deadline)throw Error('Converted defaults did not submit');
+          if(performance.now()>deadline)throw Error('Stored defaults did not submit');
           await new Promise(requestAnimationFrame);
         }
       };
@@ -484,13 +486,20 @@ export async function verifyConvertedDefaults(page) {
   return result;
 }
 
-export async function verifyConvertedStructureObjects(page) {
+export async function verifyStoredStructureObjects(page) {
   const source='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="#0000ff"/></svg>');
-  const doc=convertBlueprint([
-    {id:'box',type:'rect',attrs:{x:10.12345,y:10},size:{width:40,height:40},fill:'#ff0000'},
-    {id:'image',type:'image',attrs:{x:80,y:10},size:20,source},
-    {id:'title',type:'text',attrs:{x:10,y:70},text:'AA',style:{fontSize:16,fill:'#000000'}},
-  ]);
+  const doc = {
+    structure:[
+      {kind:'object',id:'box',placement:{x:10.12,y:10},bounds:{width:40,height:40}},
+      {kind:'object',id:'image',placement:{x:80,y:10},bounds:{width:20,height:20}},
+      {kind:'object',id:'title',placement:{x:10,y:70}},
+    ],
+    appearance:{layoutView:{scene:[
+      {ref:'box',elements:[{id:'rect',kind:'rect',fill:'#ff0000'}]},
+      {ref:'image',elements:[{id:'image',kind:'image',asset:source}]},
+      {ref:'title',elements:[{id:'text',kind:'text',text:'AA',font:{size:16},fill:'#000000'}]},
+    ]}},
+  };
   const elementIds={box:'rect',image:'image',title:'text'};
   return page.evaluate(async ({doc,elementIds})=>{
     const {createDiagnosticViewer}=await import('/src/diagnostics.mjs');
@@ -517,20 +526,24 @@ export async function verifyConvertedStructureObjects(page) {
       await wait(()=>pixel(65,20)[0]===255&&pixel(65,20)[1]===0&&pixel(103,20)[2]===255);
       for(const id of ['box','image','title'])assert(viewer.objects.get(id).structure?.kind==='object',id+' structure identity');
       assert(viewer.objects.get('title').appearance.elements[0].text==='Changed','title update');
-      assert(viewer.structure.get('box').placement.x===10.12,'converted decimal precision');
+      assert(viewer.structure.get('box').placement.x===10.12,'stored decimal precision');
       return {before,after:viewer.structure.get('title'),boxPixel:pixel(65,20),imagePixel:pixel(103,20)};
     }finally{viewer.dispose();host.remove();}
   },{doc,elementIds});
 }
 
-export async function verifyConvertedVariants(page) {
+export async function verifyStoredVariants(page) {
   const svg=color=>'data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="${color}"/></svg>`);
-  const source=id=>svg(id==='edge'?'#ff0000':'#00ff00');
-  const doc=convertBlueprint(['edge','combiner','combiner'].map((display,i)=>({id:String(i),type:'item',attrs:{display,x:10+i*60,y:10},size:40,components:[
-    {type:'background',source:{type:'rect',fill:i===0?'#ff0000':'#00ff00'}},
-    {type:'icon',source:source(display),size:20},
-  ]})));
-  assert.equal(Object.keys(doc.appearance.definitions).length,1);
+  const colors = ['#ff0000','#00ff00','#00ff00'];
+  const doc = {
+    structure:colors.map((_,i)=>({kind:'object',id:String(i),placement:{x:10+i*60,y:10},bounds:{width:40,height:40}})),
+    appearance:{
+      definitions:{card:{elements:[{id:'background',kind:'rect'},{id:'icon',kind:'image',frame:{width:20,height:20}}]}},
+      layoutView:{scene:colors.map((fill,i)=>({ref:String(i),definition:'card',overrides:{elements:[
+        {id:'background',fill},{id:'icon',asset:svg(fill)},
+      ]}}))},
+    },
+  };
   const replacement=svg('#0000ff');
   const result=await page.evaluate(async({doc,replacement})=>{
     const {createDiagnosticViewer}=await import('/src/diagnostics.mjs');
@@ -539,7 +552,7 @@ export async function verifyConvertedVariants(page) {
     const viewer=createDiagnosticViewer(host,{...doc,backend:window.patchmapBackend,capture:true,pixelRatio:1,initialCamera:{pan:{x:0,y:0},zoom:1}});
     const canvas=document.createElement('canvas');canvas.width=200;canvas.height=80;const ctx=canvas.getContext('2d');
     const sample=()=>{ctx.drawImage(viewer.diagnostics.frameCanvas,0,0);return [30,90,150].map(x=>Array.from(ctx.getImageData(x,30,1,1).data).slice(0,3));};
-    const wait=async check=>{const deadline=performance.now()+5000;do{await new Promise(requestAnimationFrame);if(check())return;}while(performance.now()<deadline);throw Error('Converted variant pixels did not publish');};
+    const wait=async check=>{const deadline=performance.now()+5000;do{await new Promise(requestAnimationFrame);if(check())return;}while(performance.now()<deadline);throw Error('Stored variant pixels did not publish');};
     try{
       await viewer.ready;await wait(()=>sample()[0][0]===255&&sample()[1][1]===255&&sample()[2][1]===255);
       const initial=sample();

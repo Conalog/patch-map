@@ -15,9 +15,7 @@ The tarball declares its exact Three.js dependency.
 
 The root entry exports types such as `PatchMapData`, `ViewerOptions` and
 `Viewer`. Import `StructureDocument` and `StructureQueries` from `/headless`
-or `ConvertedDocument` from `/convert`. Both subpaths can
-be used in a Node project without DOM types. The converter validates legacy data
-at runtime. Use `BlueprintInput` when authoring legacy fixtures in TypeScript.
+for use in a Node project without DOM types.
 `/diagnostics` remains an untyped entry for local instrumentation.
 
 The default canvas background for viewers and editors is `#FAFAFA`.
@@ -155,7 +153,7 @@ insertion in one edit. Metadata, local element IDs and URLs remain opaque.
 
 Use `editor.appearance.get(id)` for inspector values after the latest accepted
 edit, including undo and redo. Saving is unnecessary. Each result is a detached
-copy with shared definitions, overrides and the blueprint palette resolved.
+copy with shared definitions, overrides and the document palette resolved.
 Temporary previews, host palette overrides and zoom rules do not affect it.
 
 ```js
@@ -224,7 +222,7 @@ shared outline when editing individual grid cells.
 
 Viewer writes affect the running view. Editor writes change the draft returned by
 `editor.export()`. Use `editor.preview` for temporary styling. The application
-sends the export to storage. To open a different blueprint, create a new session.
+sends the export to storage. To open a different drawing, create a new session.
 
 ```js
 editor.objects.update('inv', {label: 'West', placement: {x: 120}});
@@ -522,129 +520,6 @@ The `listenererror` path handles observer failures and preserves the accepted
 change and other listeners. The viewer logs the failure to the console if
 there is no `listenererror` subscriber or a handler for it fails.
 
-## Import an existing blueprint
-
-Import `convertBlueprint` from `@conalog/patch-map/convert` in Node or the browser.
-Pass a legacy record array, `{children}`, or a service envelope with that data under
-`data`. Run it once when opening or replacing a blueprint. Existing v1 documents
-go directly into `createViewer`.
-
-```js
-import {convertBlueprint} from '@conalog/patch-map/convert';
-import {createViewer} from '@conalog/patch-map';
-
-const document = convertBlueprint(blueprint);
-const viewer = createViewer(host, {
-  ...document,
-  view: 'layoutView',
-  palette: {primary: {base: '#1875bb'}},
-});
-await viewer.ready;
-```
-
-`document` is the serializable v1 layout. Identical ordered element definitions
-are shared. A definition used once is emitted as scene `elements` without a definition wrapper; grid templates
-used by multiple cells remain shared. Element IDs are preserved when inlining,
-and structural IDs are preserved. Elements store their initial values directly. Later changes use
-object and element IDs through the viewer’s object APIs. The importer supports groups,
-layers, grids, items, standalone images/text/rectangles and connections. Owner
-transforms accept `attrs.angle` in degrees and `attrs.rotation` in radians.
-Each grid cell's element alpha includes the authored group, grid, cell template
-and component alpha factors.
-The converter also accepts coordinate paths as `type: 'polyline'` with local
-`points` and optional `style`. It applies the owner transform to the points
-and emits a structural polyline and a line style reference in the scene.
-Stored placement contains `x`, `y` and an optional nonzero `angle`. Legacy `attrs.scaleX` and
-`attrs.scaleY` are omitted during import. Set dimensions through object `bounds` or grid `cellBounds`.
-Metadata fields are written directly to the converted object or grid
-`attributes`. An existing attribute takes precedence for a duplicate key.
-The importer chooses the structural label from `label`, `attrs.label`, a string `attrs.name` or
-`attrs.metadata.label`, in that order, and removes the duplicate attribute.
-For `display: 'panelGroup'`, imported metadata omits `size` and `spec.model`.
-For `display: 'inverter'`, the importer omits the model and cached string list.
-DC switches and MPPTs become unplaced objects in `structure` with their original
-IDs. The legacy scoped parent path resolves to a hierarchy edge from the MPPT to
-the original connection. Distinct nodes whose IDs collide in the v1 namespace
-get numeric suffixes.
-Other inverter specification fields are preserved.
-For scene object references, `visible` and `interactive` fall back to the chosen
-definition and then to `true`. The converter omits redundant `true` flags.
-An authored `locked: true` disables interaction for the imported object or grid.
-Group, layer and canvas locks apply to all their descendants. A locked grid item
-template also disables interaction for its cells.
-Complete converted elements omit neutral defaults such as `visible: true`,
-zero frame offsets/insets, center anchoring, square corners,
-`wrap: 'none'` and `overflow: 'clip'`. Opaque lines omit `alpha: 1`.
-Colors, text (including empty strings), font sizes, dimensions and authored bar
-`heightFraction` remain explicit. Partial overrides are not compacted.
-Lines with the same width, cap, join and alpha share one named line definition.
-Different colors are stored as scene `overrides.color`; a color common to the
-whole group is stored once in the definition. A line style used once stays inline.
-Imported hierarchy rows have generated 15-character alphanumeric Nano IDs.
-The importer uses the child ID and checks for collisions with existing IDs.
-Changing only the parent keeps the hierarchy ID stable.
-Child components retain their local offsets. Child-local rotations are omitted. Standalone text starts at its authored origin and uses
-`style.fill` with a black default. Pixi item and grid text use `tint` with a white
-default. The importer maps both source color fields to v1 text `fill`.
-A valid legacy `autoFont: {min, max}` becomes a size range,
-and a positive numeric `style.fontSize` becomes a fixed size. An omitted font size
-uses Pixi's default of 16. Supported `style.fontWeight` values become numeric
-`font.weight`. `wordWrap: true` maps to `wrap: 'word'`, including
-when Pixi sets `breakWords: true`. Legacy ellipsis maps to v1 ellipsis.
-Text wraps within its v1 frame and uses the v1 font and line metrics.
-Legacy visible overflow is clipped. Standalone Pixi text with
-no authored size becomes a content-sized structural object and a legacy auto-font
-range uses its minimum size, as it does in Pixi without a content frame.
-The importer combines inherited and authored Pixi `attrs.alpha` into element
-`alpha`. For text, it also multiplies the result by `style.alpha`. Connections
-combine the inherited alpha with the legacy line style's `opacity` or `alpha`.
-
-Use `frame.inset` for element spacing in v1. A number applies to all four sides.
-`inset: {x: 3, y: 4}` applies 3 to the left and right and 4 to the top and bottom,
-in local units. An explicit `top`, `right`, `bottom`, or `left` takes precedence over its axis.
-Unspecified sides on a base element default to zero. A negative side extends the
-available area. Object-valued overrides and runtime patches retain unspecified sides.
-A runtime axis value of `null` restores each side on that axis to its own authored
-value. Object-valued insets are exposed as individual sides in viewer queries.
-The importer writes a single number for four equal sides and uses `x` or `y`
-for an equal pair of opposite sides.
-The importer handles Pixi padding and margins
-by component: a background fills the owner, bars and icons retain their padded
-size and only anchored edges shift, and all four text margins affect fitting.
-Fitted text preserves the padded center on each unanchored axis. Use `align`
-to position its lines within the frame (see [Text elements](#text-elements)).
-
-The importer uses the `primary.light` palette token for connections and polylines
-whose source omits `style.color`. Set `palette.primary.light` to change that default.
-The importer keeps the first link for each directed endpoint pair. Grid cells
-with `1` or a string, including `''`, are visible. A cell with `0` is retained
-as hidden when `inactiveCellStrategy: 'hide'`. Other entries remain empty.
-
-Element layout, IDs and status image variants follow fixed conversion rules.
-An element ID uses its role such as `background`, `bar`, `text` or `icon`. When
-that role repeats, it uses `role:<encoded component ID>`, or `role:@<index>` for an
-unnamed component. The index starts at zero in paint order. An image variant
-appends `:image:<encoded source alias>` so two aliases can share an asset and still
-have separate frames. Each object or grid cell can update its own elements using
-the stored IDs.
-The importer applies the inverter label, bar and frame layout and prepares the
-status image variants. The converter resolves standard PlantMap aliases to the
-file-service SVG URLs and writes those URLs into the v1 document. For custom
-images, put the URL in the legacy `source` field as a string or `{src}`.
-Runtime element patches take v1 image references and accept color strings or palette tokens.
-The importer writes a source used once directly into its inline element or
-element override. When multiple serialized fields reference the same source,
-it registers the source once under a readable role name such as `edge` or
-`inverter` in `appearance.assets`. Name collisions use numbered suffixes. An `asset: null` patch restores each object's effective authored source.
-
-Standalone images, rectangles and text are structural objects. The importer sets `attributes.display` to `'rect'` for standalone rectangles and `'text'` for standalone text. Their scene entries use `ref` to link to the structural object's placement and bounds. Natural-size text can omit either structural bounds axis. It remains addressable by the same object and element APIs, including bounds updates. The converter emits `interactive: false` for locked placements, including standalone shapes. Unlocked shapes use the default interactivity.
-
-Conversion rounds numeric stored fields to two decimal places, including opaque attribute values; decimal ties round away from zero (`10.075 → 10.08`, `-10.075 → -10.08`). It preserves strings and runtime update precision. Positive bounds or font sizes that round to zero are rejected. Only actual numeric values are rounded; text, IDs and URLs are unchanged.
-
-The importer accepts Pixi connection endpoints as string IDs or `{id}` and writes string IDs to v1. It preserves custom connection attributes and omits empty `attributes`. For string circuits it keeps `attributes.display: 'string'` and drops `attributes.color` and `attributes.parent`. The line color is stored in appearance, and the importer uses the original parent reference to build the hierarchy. A standalone image's element ID is `image`; a standalone rectangle uses `rect`. Internal object components retain role IDs such as `icon` and `background`; runtime consumers update elements by these stored local IDs.
-
-Shared object definition names come from their source display classification (`edge`, `combiner`, `inverter`, `panel`) or primitive kind. Asset, image tint, fill and border-color differences can use `overrides.elements` when other fields and field presence match. Shared equipment roles use `equipment`; other mixed roles use `object`. The converter omits the asset in named shared image definitions. Each scene binding supplies it through `overrides.elements`, even when the asset is the same. An unresolved asset-less binding is rejected. Inline images require `asset`. Composition differences keep separate definitions with numbered suffixes. Definition names and structural IDs have separate roles.
-
 ## Image elements
 
 ```js
@@ -663,8 +538,7 @@ page-relative path. A replacement appears once loaded.
 An optional `tint` multiplies the image's RGB by a `#RGB` or `#RRGGBB` color,
 RGB integer or stored palette token. White preserves the source colors. Opacity
 uses `alpha`. Runtime patches take the same color values, and
-`tint: null` restores the authored tint. The converter preserves supported
-legacy image colors, including palette references.
+`tint: null` restores the authored tint.
 
 The viewer can batch small images through shared texture
 pages. It keeps draw order and the same asset references. While a page is
@@ -766,7 +640,7 @@ const orderedTileIds = structure.serialMembersOf(connectionId);
 
 Each result is detached. The standalone structure keeps the data it was created from. Use `viewer.structure` to query the state of an open view after `viewer.objects.update()`.
 
-Every stored structure kind accepts an optional string `label`. Empty and duplicate names are valid. Read the label through `structure.get(id)?.label` or `objects.get(id)?.structure.label`. Write display text separately on a text element. The blueprint importer promotes legacy names to this root field, preferring `label`, then `attrs.label`, then a string `attrs.name`, then `attrs.metadata.label`, and removes the duplicate attribute field. Grid names belong to the grid record.
+Every stored structure kind accepts an optional string `label`. Empty and duplicate names are valid. Read the label through `structure.get(id)?.label` or `objects.get(id)?.structure.label`. Write display text separately on a text element. Grid names belong to the grid record.
 
 ## Reading objects and connections
 
@@ -864,14 +738,6 @@ same references. The viewer resolves them against its active palette during
 validation. An undeclared or malformed token rejects the whole batch.
 Object queries return resolved colors. A runtime color reset via `null`
 restores the color after applying the stored overrides and the viewer's palette.
-
-The Pixi importer always writes the default `primary.light/base/dark`,
-`gray.base/dark`, `red.base`, `black` and `white` to the document palette.
-It maps legacy Pixi color names to current token names and accepts direct color
-values. To store a themed document, edit `appearance.palette` after conversion.
-If a legacy color combination cannot be represented by one token, the importer
-calculates and stores a literal color using the defaults. A pure white mask
-preserves the other color token.
 
 ## Updating objects
 
@@ -1197,19 +1063,7 @@ to qualify other rendering paths and performance scenarios.
 
 ## Real-map checks
 
-Supply the original JSON and a resources JSON with `colors` (token to CSS
-color) and `images` (legacy URL to local SVG path relative to that resources
-JSON), plus a nonempty `sampleIds` array of source record IDs. The converter
-validates references, reports conversion losses and writes
-`full-v1.json`, `sample-v1.json`, their `*-v1-initial.json` update arrays and
-`manifest-v1.json` under the output directory.
-
-```sh
-node tools/convert-fixture.mjs --source "$PATCHMAP_FIXTURE_SOURCE" \
-  --resources "$PATCHMAP_FIXTURE_RESOURCES" --out artifacts/fixture
-```
-
-To check the converted sample and its sidecar, run
+Supply a v1 drawing and a matching `*-initial.json` array of runtime updates. To check the sample and its sidecar, run
 `PATCHMAP_TEST_SCENE=/artifacts/fixture/sample-v1.json npm run test:browser`.
 To check both views of the full map, run the following with the local server
 started.

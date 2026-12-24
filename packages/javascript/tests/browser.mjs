@@ -1,4 +1,4 @@
-import {verifyDirectElements,verifyConvertedDefaults,verifyConvertedStructureObjects,verifyConvertedVariants} from './element-updates-browser.mjs';
+import {verifyDirectElements,verifyStoredDefaults,verifyStoredStructureObjects,verifyStoredVariants} from './element-updates-browser.mjs';
 import {chromium} from 'playwright-core';import assert from 'node:assert/strict';import fs from 'node:fs/promises';
 import path from 'node:path';
 import {verifySelectionGestures, verifySelectionStroke, verifyTreeSelectionOutlines} from './selection-browser.mjs';
@@ -478,13 +478,13 @@ async function verifyLifecycle(page) {
   return {lateAssetCallback: true, lateAssetSuccess: true, activeAssetFailure: true, repeatedResizeAndDispose: 3, renderFailure: true};
 }
 
-async function verifyConvertedSample(page, url) {
+async function verifyStoredSample(page, url) {
   const probes = await page.evaluate(async ({url, initialUrl}) => {
     const documentResponse = await fetch(url);
-    if (!documentResponse.ok) throw new Error('Converted sample unavailable');
+    if (!documentResponse.ok) throw new Error('Stored sample unavailable');
     const data = await documentResponse.json();
     const initialResponse = await fetch(initialUrl);
-    if (!initialResponse.ok) throw new Error('Converted sample runtime updates unavailable');
+    if (!initialResponse.ok) throw new Error('Stored sample runtime updates unavailable');
     const initial = await initialResponse.json();
     const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
     const host = document.createElement('div');
@@ -516,16 +516,16 @@ async function verifyConvertedSample(page, url) {
       viewer.diagnostics.setCamera({pan, zoom, animation: false});
       return point;
     }
-    window.convertedSample = {viewer, host, selected, focus, cell, node};
+    window.storedSample = {viewer, host, selected, focus, cell, node};
     return {cell: cell.id, node: node.id, count: ids.length};
   }, {url, initialUrl: process.env.PATCHMAP_TEST_SCENE_INITIAL
     ? new URL(process.env.PATCHMAP_TEST_SCENE_INITIAL, url).href : url.replace(/\.json$/, '-initial.json')});
   await page.waitForFunction(() => {
-    const snapshot = convertedSample.viewer.diagnostics.snapshot();
+    const snapshot = storedSample.viewer.diagnostics.snapshot();
     return snapshot.stats.frames > 0 && snapshot.assets.length > 0 && snapshot.assets.every(asset => asset.ready);
   });
   const cellPoint = await page.evaluate(async () => {
-    const {viewer, cell, focus} = convertedSample;
+    const {viewer, cell, focus} = storedSample;
     const point = focus(cell, .27, .77);
     await new Promise(resolve => requestAnimationFrame(resolve));
     const readback = document.createElement('canvas');
@@ -538,7 +538,7 @@ async function verifyConvertedSample(page, url) {
   assert.ok(cellPoint.pixel.every((channel, i) => Math.abs(channel - [57, 89, 175, 255][i]) <= 2), JSON.stringify(cellPoint));
   await page.mouse.click(...cellPoint.point);
   const sample = await page.evaluate(async () => {
-    const {viewer, node, focus} = convertedSample;
+    const {viewer, node, focus} = storedSample;
     const point = focus(node, .5, .5);
     await new Promise(resolve => requestAnimationFrame(resolve));
     const canvas = document.createElement('canvas');
@@ -571,10 +571,10 @@ async function verifyConvertedSample(page, url) {
   assert.ok(sample.assetCount > 0 && sample.ink > 0, JSON.stringify(sample));
   await page.mouse.click(...sample.point);
   const picked = await page.evaluate(() => {
-    const {viewer, host, selected} = convertedSample;
+    const {viewer, host, selected} = storedSample;
     viewer.dispose();
     host.remove();
-    delete window.convertedSample;
+    delete window.storedSample;
     return selected;
   });
   assert.deepEqual(picked, [probes.cell, probes.node]);
@@ -869,9 +869,9 @@ try{
  assert.equal(pixel.hit,'B');assert.ok(pixel.rgba[0]>70&&pixel.rgba[0]<200&&pixel.rgba[2]>70&&pixel.rgba[2]<200&&pixel.rgba[1]<20,JSON.stringify(pixel));
  await page.evaluate(() => viewer.dispose());await page.waitForTimeout(150);assert.equal(await page.locator('#map canvas').count(),0);assert.equal(await page.evaluate(()=>viewer.diagnostics.stats.disposed),true);const after=await page.evaluate(()=>viewer.diagnostics.stats.frames);await page.waitForTimeout(100);assert.equal(await page.evaluate(()=>viewer.diagnostics.stats.frames),after);assert.deepEqual(errors,[]);
  await verifyDirectElements(page);
- await verifyConvertedDefaults(page);
- const convertedStructureObjects = await verifyConvertedStructureObjects(page);
- const convertedVariants = await verifyConvertedVariants(page);
+ await verifyStoredDefaults(page);
+ const storedStructureObjects = await verifyStoredStructureObjects(page);
+ const storedVariants = await verifyStoredVariants(page);
  const viewerInterface=await verifyViewerInterface(page);
  const publication=await verifyFramePublication(page);
  const lifecycle=await verifyLifecycle(page);
@@ -917,8 +917,8 @@ try{
  selectionGestures.treeOutlines = await verifyTreeSelectionOutlines(page);
  const viewHighlight = await verifyViewHighlight(page);
  assert.deepEqual(errors,[]);
- const convertedFixture=process.env.PATCHMAP_TEST_SCENE
-   ? await verifyConvertedSample(page,new URL(process.env.PATCHMAP_TEST_SCENE,baseURL).href) : undefined;
+ const storedFixture=process.env.PATCHMAP_TEST_SCENE
+   ? await verifyStoredSample(page,new URL(process.env.PATCHMAP_TEST_SCENE,baseURL).href) : undefined;
  assert.deepEqual(errors,[]);
- const result={convertedVariants,convertedStructureObjects,viewerInterface,publication,lifecycle,failures,queue,bulkQueue,ownership,backendLifetime,reentry,offscreen,orderedImages,elementMembership,elementOrder,svgDensity,runtimeStyles,elementOpacity,lineStrokes,orderedLabels,repeatedLabels,depthOcclusion,glyphLabels,glyphResources,textLayout,autoTextFrames,textSpacing,schemaGeometry,schemaHit,schemaImages,camera,selectionGestures,viewHighlight,convertedFixture,browser:browser.version(),initial,afterInteraction:state,pixel,colorPixel,disposed:true,pageErrors:errors,scope:'Small viewer correctness and optional actual-map sample', actual, mode};await fs.writeFile(path.join(artifactDir,'browser-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({pass:true,browser:result.browser,pixel,colorPixel,frames:state.stats.frames}));
+ const result={storedVariants,storedStructureObjects,viewerInterface,publication,lifecycle,failures,queue,bulkQueue,ownership,backendLifetime,reentry,offscreen,orderedImages,elementMembership,elementOrder,svgDensity,runtimeStyles,elementOpacity,lineStrokes,orderedLabels,repeatedLabels,depthOcclusion,glyphLabels,glyphResources,textLayout,autoTextFrames,textSpacing,schemaGeometry,schemaHit,schemaImages,camera,selectionGestures,viewHighlight,storedFixture,browser:browser.version(),initial,afterInteraction:state,pixel,colorPixel,disposed:true,pageErrors:errors,scope:'Small viewer correctness and optional actual-map sample', actual, mode};await fs.writeFile(path.join(artifactDir,'browser-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify({pass:true,browser:result.browser,pixel,colorPixel,frames:state.stats.frames}));
 }finally{await browser.close();}

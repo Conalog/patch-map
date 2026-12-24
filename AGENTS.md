@@ -43,7 +43,7 @@
   change. Do not retain old paths, branch-specific guidance, migration aliases,
   or compatibility layers without a current product requirement. For schema
   or API changes, update the owner documentation, readers, writers and relevant
-  callers and fixtures together. Pixi blueprints enter through the explicit converter.
+  callers and fixtures together. Hosts supply v1 drawings and own import from other formats.
   Preserve original drawing fixtures and recorded performance evidence.
 - Production code must not import tests, verification or performance tooling.
   Keep renderer dependencies within the boundaries in

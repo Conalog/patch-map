@@ -10,7 +10,7 @@ has its own [architecture](flutter-runtime/architecture.md).
 | Root | Owner |
 | --- | --- |
 | `.github/` | pull-request, release, dependency and workflow automation |
-| `packages/javascript/` | Three.js SDK, document reader and converter, package docs and tests |
+| `packages/javascript/` | Three.js SDK, document reader, package docs and tests |
 | `packages/flutter/` | native runtime, generated assets and development hosts; [qualification status](flutter-runtime/coverage.md) |
 | `shared/assets/` | canonical SVG/font sources, license and native provenance; [shared assets](shared-assets.md) |
 | `docs/engineering/` | runtime ownership, verification, development environments and release operations |
