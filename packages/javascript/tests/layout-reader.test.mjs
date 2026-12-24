@@ -10,13 +10,13 @@ test('detached layout queries match committed queries and isolate both sides', (
   const input = JSON.parse(readFileSync(new URL('./fixtures/storage-v1.json', import.meta.url), 'utf8'));
   const reader = createReader(input);
   const editor = createEditorSession(input);
-  const cell = 'roof.0.0';
+  const cell = 'matrix.0.0';
   const expected = editor.appearance.get(cell);
   assert.deepEqual(reader.appearance.get(cell), expected);
   reader.appearance.get(cell).elements.length = 0;
   input.structure[0].placement.x = -1;
   assert.deepEqual(reader.appearance.get(cell), expected);
-  assert.equal(reader.structure.get('roof').placement.x, 18);
+  assert.equal(reader.structure.get('matrix').placement.x, 18);
   assert.equal(reader.appearance.get('missing'), undefined);
   editor.dispose();
 });
@@ -31,7 +31,7 @@ test('structure does not touch appearance and combined queries reuse the layout 
       return {...input.appearance, get treeView() { assert.fail('tree was read'); }};
     },
   });
-  const id = 'roof.0.0';
+  const id = 'matrix.0.0';
   const row = reader.structure.get(id);
   assert.equal(reader.objects.get('missing'), undefined);
   assert.equal(reads, 0);
@@ -44,18 +44,18 @@ test('structure does not touch appearance and combined queries reuse the layout 
 
 test('viewer and editor agree on locked, hidden grids and independent cell activity', () => {
   const input = JSON.parse(readFileSync(new URL('./fixtures/storage-v1.json', import.meta.url), 'utf8'));
-  const grid = input.appearance.layoutView.scene.find(entry => entry.ref === 'roof');
+  const grid = input.appearance.layoutView.scene.find(entry => entry.ref === 'matrix');
   grid.visible = grid.interactive = false;
   const viewer = createDocumentCore(input);
   const editor = createEditorSession(input);
   try {
-    for (const id of ['roof', 'roof.0.0', 'roof.0.1', 'inv', 'string']) {
+    for (const id of ['matrix', 'matrix.0.0', 'matrix.0.1', 'hub', 'route']) {
       assert.deepEqual(viewer.appearance.get(id), editor.appearance.get(id), id);
     }
-    assert.equal(viewer.appearance.get('roof.0.0').active, true);
-    assert.equal(viewer.appearance.get('roof.0.0').visible, false);
-    assert.equal(viewer.appearance.get('roof.0.0').interactive, false);
-    const cell = 'roof.0.0';
+    assert.equal(viewer.appearance.get('matrix.0.0').active, true);
+    assert.equal(viewer.appearance.get('matrix.0.0').visible, false);
+    assert.equal(viewer.appearance.get('matrix.0.0').interactive, false);
+    const cell = 'matrix.0.0';
     for (const visible of [false, true]) {
       viewer.objects.update(cell, {visible});
       editor.objects.update(cell, {visible});
@@ -75,16 +75,16 @@ test('viewer and editor agree on locked, hidden grids and independent cell activ
 
 test('a vacancy preview can reveal a masked cell and restore its original activity', () => {
   const input = JSON.parse(readFileSync(new URL('./fixtures/storage-v1.json', import.meta.url), 'utf8'));
-  input.appearance.layoutView.scene.find(entry => entry.ref === 'roof').visible = false;
+  input.appearance.layoutView.scene.find(entry => entry.ref === 'matrix').visible = false;
   const core = createDocumentCore(input);
-  const cell = 'roof.0.0';
+  const cell = 'matrix.0.0';
   const before = core.appearance.get(cell);
   const preview = createEditorPreview({core: () => core, alive() {},
     projectVacancies() { preview.refresh(new Set([cell])); },
     vacancyRows: () => [{objectId: cell, visible: true}]});
   const scope = preview.create();
   try {
-    scope.setGridVacancies('roof');
+    scope.setGridVacancies('matrix');
     assert.equal(core.visible(cell), true);
     scope.dispose();
     assert.deepEqual(core.appearance.get(cell), before);

@@ -166,7 +166,7 @@ async function verifyFramePublication(page) {
   // body and its connection. Geometry changes preserve an existing selection.
   const initialView = await page.evaluate(() => frameTest.viewer.camera.getState());
   await page.evaluate(() => frameTest.viewer.objects.update('B', {
-    bounds: {width: 60, height: 70}, elements:{update: [{id:'caption',text:'INV'}]},
+    bounds: {width: 60, height: 70}, elements:{update: [{id:'caption',text:'BOX'}]},
   }));
   const displayedCaption = () => page.evaluate(() => frameTest.viewer.diagnostics.snapshot().objects
     .find(o => o.id === 'B').elements.find(e => e.id === 'caption'));
@@ -174,7 +174,7 @@ async function verifyFramePublication(page) {
   assert.equal(await pick(73, 82), null);
   await sample(73, 82, [250, 250, 250, 255]);
   await page.evaluate(() => frameTest.advance());
-  assert.equal((await displayedCaption()).text, 'INV');
+  assert.equal((await displayedCaption()).text, 'BOX');
   assert.equal((await displayedCaption()).visible, true);
   assert.equal(await pick(73, 82), 'B');
   await sample(73, 82, [125, 125, 252, 255]);

@@ -14,12 +14,12 @@ const bytes = document => Buffer.byteLength(JSON.stringify(document));
 
 test('snapshots detach the authored document and preserve omitted views', () => {
   const input = storedDocument();
-  input.metadata = {editor: {selected: ['roof']}};
+  input.metadata = {editor: {selected: ['matrix']}};
   const result = snapshotDocument(input);
   assert.deepEqual(result, input);
   result.appearance.layoutView.scene.reverse();
   result.metadata.editor.selected.push('other');
-  assert.deepEqual(input.metadata.editor.selected, ['roof']);
+  assert.deepEqual(input.metadata.editor.selected, ['matrix']);
   assert.notDeepEqual(result.appearance.layoutView.scene, input.appearance.layoutView.scene);
 
   for (const omit of ['layoutView', 'treeView']) {
@@ -52,7 +52,7 @@ test('snapshots reject values that cannot be stored as plain JSON', () => {
 });
 
 test('document exports accept arrays and records parsed in another realm', () => {
-  const input = {...storedDocument(), metadata: {labels: ['roof', {name: 'east'}]}};
+  const input = {...storedDocument(), metadata: {labels: ['matrix', {name: 'east'}]}};
   const foreign = runInNewContext('JSON.parse(source)', {source: JSON.stringify(input)});
   assert.deepEqual(snapshotDocument(foreign), input);
   assert.deepEqual(compact(foreign), compact(input));

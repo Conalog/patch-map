@@ -36,6 +36,8 @@ export interface ViewerOptions extends PatchMapData {
   ariaLabel?: string;
   /** Admit placed noninteractive objects through the selection API, while leaving pointer picking and transforms disabled. */
   canSelectNonInteractive?: (object: Structure) => boolean;
+  /** Use visible element bounds for picking and selection of a placed layout object. */
+  useAppearanceForHit?: (object: Structure) => boolean;
   selectionOutlineColor?: StoredColor;
 }
 

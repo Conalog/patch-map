@@ -22,11 +22,10 @@ export type EditorOperation =
       gap?: Partial<Point>;
     }
   | {
-      type: 'set-string-members';
+      type: 'set-connection-links';
       id: string;
-      memberIds: readonly string[];
-      /** Keeps an empty draft or a single linked panel while the string is being edited. */
-      keepIncomplete?: boolean;
+      /** Empty links keep the record as an unplaced object. */
+      links: readonly {source: string; target: string}[];
       /** Applied when the draft first receives links. Existing lines keep their appearance. */
       draftStyle?: LineStyle;
     };
@@ -181,8 +180,8 @@ export interface Editor extends Pick<
     setGridVacancies(gridId?: string): void;
     transform(operations: readonly Extract<EditorOperation, {type: 'transform-object' | 'transform-grid'}>[]): void;
     resetTransforms(ids: readonly string[]): void;
-    /** Preview string links. Supply a stroke style for a draft string with no authored line. */
-    setStringLinks(id: string, links?: readonly {source: string; target: string}[], draftStyle?: LineStyle): void;
+    /** Preview connection links. Supply a stroke style for an unplaced object. */
+    setConnectionLinks(id: string, links?: readonly {source: string; target: string}[], draftStyle?: LineStyle): void;
     updateMany(updates: readonly {objectId: string; visible?: boolean; elements?: readonly ElementPatch[]}[]): void;
   };
   readonly objects: EditorObjects;

@@ -79,54 +79,44 @@ function transformGrid(row, {placement, cellBounds, gap}) {
     ...(gap === undefined ? {} : {gap: coordinates(row.gap, gap, ['x', 'y'])})};
 }
 
-function setStringMembers(row, {memberIds, keepIncomplete = false}, objects) {
-  const draft = row.kind === 'object' && row.placement === null;
-  if ((!draft && row.kind !== 'connection') || row.attributes?.display !== 'string') {
-    throw new Error('EDITOR_STRING_REQUIRED');
-  }
-  if (typeof keepIncomplete !== 'boolean') throw new Error('EDITOR_INVALID_STRING_OPTIONS');
-  if (!Array.isArray(memberIds) || new Set(memberIds).size !== memberIds.length) {
-    throw new Error('EDITOR_INVALID_STRING_MEMBERS');
-  }
-  for (const id of memberIds) {
-    if (!objects.has(id)) throw new Error(`EDITOR_UNKNOWN_ENDPOINT:${id}`);
-  }
-  if (!keepIncomplete && memberIds.length < 2) return null;
-  if (!memberIds.length) {
-    if (draft) return row;
+function editConnection(draft, row, {id, links, draftStyle}) {
+  const unplaced = row.kind === 'object' && row.placement === null;
+  if (!unplaced && row.kind !== 'connection') throw new Error('EDITOR_CONNECTION_REQUIRED');
+  if (!Array.isArray(links)) throw new Error('EDITOR_INVALID_CONNECTION_LINKS');
+  if (!links.length) {
+    if (unplaced) return;
     const next = {...row, kind: 'object', placement: null};
     delete next.links;
-    return next;
+    draft.set('row', id, next);
+    draft.set('layer', id, undefined);
+    return;
   }
-  const links = memberIds.length === 1
-    ? [{source: memberIds[0], target: memberIds[0]}]
-    : memberIds.slice(1).map((target, index) => ({source: memberIds[index], target}));
-  const next = {...row, kind: 'connection', links};
+  const checkEndpoint = key => {
+    if (typeof key !== 'string') throw new Error('EDITOR_INVALID_CONNECTION_LINKS');
+    if (draft.get('row', key)?.kind !== 'object' && !draft.cell(key)) throw new Error('EDITOR_UNKNOWN_ENDPOINT:' + key);
+  };
+  const nextLinks = links.map(link => {
+    checkEndpoint(link?.source);
+    checkEndpoint(link?.target);
+    return {source: link.source, target: link.target};
+  });
+  if (!unplaced && row.links.length === links.length) {
+    // Reordering a path returned by serialMembersOf does not change connectivity.
+    const targets = new Map(row.links.map(link => [link.source, link.target]));
+    if (targets.size === links.length && nextLinks.every(({source, target}) =>
+      targets.get(source) === target && targets.delete(source))) return;
+    if (row.links.every(({source, target}, i) => source === links[i].source && target === links[i].target)) return;
+  }
+  const next = {...row, kind: 'connection', links: nextLinks};
   delete next.placement;
   delete next.bounds;
-  return next;
-}
-
-function editString(draft, row, edit) {
-  const {id, draftStyle} = edit;
-  const next = setStringMembers(row, edit, {
-    has: key => draft.get('row', key)?.kind === 'object' || draft.cell(key) !== undefined,
-  });
-  if (row.kind === 'connection' && next?.kind === 'connection' && row.links.length === next.links.length) {
-    const links = new Map(row.links.map(link => [link.source, link.target]));
-    if (next.links.every(link => links.get(link.source) === link.target)) return;
+  draft.set('row', id, next);
+  if (unplaced) {
+    if (draftStyle !== undefined && (!draftStyle || typeof draftStyle !== 'object' || Array.isArray(draftStyle))) {
+      throw new Error('EDITOR_INVALID_CONNECTION_OPTIONS');
+    }
+    draft.set('layer', id, {...draftStyle, ref: id, kind: 'line'});
   }
-  draft.set('row', id, next ?? undefined);
-  if (!next || next.kind !== row.kind) {
-    if (next?.kind === 'connection') {
-      if (draftStyle !== undefined && (!draftStyle || typeof draftStyle !== 'object' || Array.isArray(draftStyle))) {
-        throw new Error('EDITOR_INVALID_STRING_OPTIONS');
-      }
-      draft.set('layer', id, {...draftStyle, ref: id, kind: 'line'});
-    } else draft.set('layer', id, undefined);
-  }
-  if (next) return;
-  removeTreeReferences(draft, new Set([id]));
 }
 
 function removeTreeReferences(draft, removed) {
@@ -204,10 +194,10 @@ function apply(draft, edit) {
   if (edit.type === 'set-cell') return editCells(draft, edit, [edit.cell]);
   if (edit.type === 'set-cells') return editCells(draft, edit, edit.cells);
   if (isTransform(edit)) return draft.set('row', edit.id, transformRow(draft.get('row', edit.id), edit));
-  if (edit.type !== 'set-string-members') return draft.edit(edit);
+  if (edit.type !== 'set-connection-links') return draft.edit(edit);
   const row = draft.get('row', edit.id);
   if (!row) throw new Error('EDITOR_UNKNOWN_TARGET:' + edit.id);
-  return editString(draft, row, edit);
+  return editConnection(draft, row, edit);
 }
 
 function sameGeometry(a, b) {

@@ -35,7 +35,7 @@ export async function verifyGlyphLabels(page) {
       };
       const width = 480;
       const height = 300;
-      const words = tiny ? ['12.5'] : ['1', '123456', '-12.5', '12.5\nkW', '한국어', '98.7\nkW', '7', denseNumber];
+      const words = tiny ? ['12.5'] : ['1', '123456', '-12.5', '12.5\nkm', '한국어', '98.7\n°C', '7', denseNumber];
       const color = '#5b291cba';
       function png(text) {
         const canvas = document.createElement('canvas');

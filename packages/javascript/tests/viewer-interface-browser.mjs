@@ -83,10 +83,10 @@ export async function verifyViewerInterface(page) {
     host.style.cssText = 'position:fixed;left:0;top:0;width:300px;height:180px;z-index:10000';
     const blueprint = {
       structure: [
-        {kind:'object',id:'a',attributes:{display:'rect'},placement:{x:20,y:60},bounds:{width:40,height:40}},
-        {kind:'object',id:'locked',attributes:{display:'rect'},placement:{x:240,y:60},bounds:{width:40,height:40}},
+        {kind:'object',id:'a',attributes:{display:'custom'},placement:{x:20,y:60},bounds:{width:40,height:40}},
+        {kind:'object',id:'locked',attributes:{display:'custom'},placement:{x:240,y:60},bounds:{width:40,height:40}},
         {kind:'grid',id:'g',placement:{x:100,y:60},rows:1,columns:2,cellBounds:{width:40,height:40},gap:{x:40,y:0}},
-        {kind:'connection',id:'line',attributes:{display:'string'},links:[{source:'g.0.0',target:'g.0.1'}]},
+        {kind:'connection',id:'line',links:[{source:'g.0.0',target:'g.0.1'}]},
       ],
       appearance:{layoutView:{scene:[
         {ref:'a',elements:[{id:'body',kind:'rect',frame:{inset:10},fill:'#ff0000'}]},
@@ -95,7 +95,7 @@ export async function verifyViewerInterface(page) {
         {ref:'line',kind:'line',width:4,color:'#00ff00'},
       ]}},
     };
-    const options = {backend:window.patchmapBackend,camera:{initial:{center:[150,90],zoom:1,rotation:0}},
+    const options = {useAppearanceForHit: row => row.id === 'a', backend:window.patchmapBackend,camera:{initial:{center:[150,90],zoom:1,rotation:0}},
       interaction:{pickConnections:true,resolveSelectionTarget:id=>id.startsWith('g.')?'g':id}};
     const results = [];
     for (const edit of ['viewer','editor','controls']) {
@@ -103,7 +103,7 @@ export async function verifyViewerInterface(page) {
         : createViewer(host,{...options,...blueprint});
       try {
         await view.ready;
-        if (edit !== 'controls' && view.selection.canSelect('locked')) throw new Error('locked rect selectable');
+        if (view.selection.canSelect('locked')) throw new Error('locked rect selectable');
         const hits = [25,40,120,160].map(clientX => view.interaction.getTargetAt({clientX,clientY:80}));
         view.selection.set(['g']);
         results.push({hits,ids:view.selection.get(),bounds:['a','g','line'].map(id=>view.selection.getBounds(id))});
@@ -127,7 +127,7 @@ export async function verifyViewerInterface(page) {
       structure: [
         {kind:'object',id:'a',placement:{x:20,y:60},bounds:{width:40,height:40}},
         {kind:'object',id:'b',placement:{x:220,y:60},bounds:{width:40,height:40}},
-        {kind:'connection',id:'wire',attributes:{display:'string'},links:[{source:'a',target:'b'}]},
+        {kind:'connection',id:'wire',links:[{source:'a',target:'b'}]},
       ],
       canSelectNonInteractive: row => row.id === 'b',
       appearance:{layoutView:{scene:[
@@ -168,7 +168,7 @@ export async function verifyViewerInterface(page) {
   const mounted = await page.evaluate(async () => {
     const {createViewer} = await import('/src/index.mjs');
     const doc = await fetch('/tests/fixtures/storage-v1.json').then(r => r.json());
-    const id = 'roof.0.2', backend = window.patchmapBackend;
+    const id = 'matrix.0.2', backend = window.patchmapBackend;
     const host = document.createElement('div');
     host.id = 'd37-layout';
     host.style.cssText = 'position:fixed;top:0;left:0;width:360px;height:270px;z-index:100';
@@ -181,7 +181,7 @@ export async function verifyViewerInterface(page) {
     const early = createViewer(host, options);
     early.dispose(); early.dispose();
     const earlyError = await early.ready.then(() => null, e => e.message);
-    const layout = createViewer(host, {...options, ariaLabel: 'Panel layout',
+    const layout = createViewer(host, {...options, ariaLabel: 'Tile layout',
       camera: {initial: {center: [105, 65], zoom: 2, rotation: 0}}});
     const tree = createViewer(treeHost, {...options, view: 'treeView'});
     const events = {click: [], selection: [], changes: []};
@@ -199,20 +199,20 @@ export async function verifyViewerInterface(page) {
     window.contract = {host, treeHost, layout, tree, id, events, frame, submitted};
     await Promise.all([layout.ready, tree.ready]);
     return {before, earlyError, keys: Object.keys(layout).sort(), selectionKeys: Object.keys(layout.selection).sort(),
-      layoutSelectable: [id, 'roof.0.1', 'note'].map(layout.selection.canSelect),
-      treeSelectable: [id, 'roof.0.1', 'note'].map(tree.selection.canSelect),
+      layoutSelectable: [id, 'matrix.0.1', 'note'].map(layout.selection.canSelect),
+      treeSelectable: [id, 'matrix.0.1', 'note'].map(tree.selection.canSelect),
       interactionKeys: Object.keys(layout.interaction).sort(), initial: layout.camera.getState(),
       canvasName: host.querySelector('canvas').getAttribute('aria-label'), accepted: layoutCell.appearance.elements.find(e=>e.id==='bar').frame.heightFraction,
       sameCoordinates: layoutCell.structure.placement.x === tree.objects.get(id).structure.placement.x,
       fill: layoutCell.appearance.elements[0].fill, changes: events.changes,
-      layoutLine: layout.objects.get('string').appearance.kind, treeNode: tree.objects.get('string').appearance.kind};
+      layoutLine: layout.objects.get('route').appearance.kind, treeNode: tree.objects.get('route').appearance.kind};
   });
   try {
     assert.deepEqual(mounted, {before: undefined, earlyError: 'DISPOSED',
       keys: ['appearance','camera','dispose','highlight','interaction','objects','on','ready','selection','setZoomRules','structure'],
       selectionKeys: ['add','canSelect','clear','get','getBounds','remove','set','toggle'], interactionKeys: ['cancelGesture','configure','getTargetAt'],
       layoutSelectable: [true, false, false], treeSelectable: [true, false, false],
-      initial: {center: [105, 65], zoom: 2, rotation: 0}, canvasName: 'Panel layout', accepted: 0,
+      initial: {center: [105, 65], zoom: 2, rotation: 0}, canvasName: 'Tile layout', accepted: 0,
       sameCoordinates: true, fill: '#e6bd67', changes: [{revision: 1, ids: []}],
       layoutLine: 'line', treeNode: 'elements'});
 
@@ -270,8 +270,8 @@ export async function verifyViewerInterface(page) {
           visibleOnRelease, isolated: tree.selection.get(), error: failure.message, released: !host.childElementCount};
       } finally { WebGPURenderer.prototype.render = original; }
     });
-    assert.deepEqual(result, {clicks: ['roof.0.2','roof.0.2','roof.0.2',null], changes: 1,
-      selections: [['roof.0.2'], []], visibleOnRelease: false, isolated: [], error: 'D37_DRAW_FAILURE', released: true});
+    assert.deepEqual(result, {clicks: ['matrix.0.2','matrix.0.2','matrix.0.2',null], changes: 1,
+      selections: [['matrix.0.2'], []], visibleOnRelease: false, isolated: [], error: 'D37_DRAW_FAILURE', released: true});
     return {restoredPixels: true, ...result};
   } finally {
     await page.evaluate(() => {

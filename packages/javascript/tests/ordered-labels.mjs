@@ -63,7 +63,7 @@ export async function verifyOrderedLabels(page) {
       radius: 6, border: {width: 2, color: '#3ac4d5'}};
     const trailing = {id: 'trailing', kind: 'rect', fill: '#22ff66', alpha: .3,
       frame: {height: 12, anchor: 'bottom'}};
-    const scene = ids.map(ref => ({ref, definition: 'panel'}));
+    const scene = ids.map(ref => ({ref, definition: 'tile'}));
     const host = document.createElement('div');
     host.style.cssText = 'position:fixed;left:0;top:0;width:240px;height:180px;z-index:10000';
     document.body.append(host);
@@ -126,14 +126,14 @@ export async function verifyOrderedLabels(page) {
     try {
       viewer = createDiagnosticViewer(host, {
         backend: window.patchmapBackend, capture: true, pixelRatio: 1, initialCamera: {pan: {x: 20, y: 20}, zoom: 1},
-        structure, appearance: {definitions: {panel: {elements: [base,
+        structure, appearance: {definitions: {tile: {elements: [base,
           {id: 'title', kind: 'text', text: "", fill, frame}, trailing]}}, layoutView: {scene}},
       });
       viewer.on('click', event => picked.push(event.objectId));
       reference = createDiagnosticViewer(referenceHost, {
         backend: window.patchmapBackend, capture: true, pixelRatio: 1, imageAtlas: false,
         initialCamera: {pan: {x: 20, y: 20}, zoom: 1},
-        structure, appearance: {assets, definitions: {panel: {elements: [base,
+        structure, appearance: {assets, definitions: {tile: {elements: [base,
           ...words.map(word => ({id: `title${word}`, kind: 'image', asset: word, frame,
             visible:false})), trailing]}}, layoutView: {scene}},
       });

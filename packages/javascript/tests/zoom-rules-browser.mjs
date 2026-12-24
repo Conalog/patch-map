@@ -62,15 +62,15 @@ export async function verifyZoomRules(page) {
       const host=document.body.appendChild(document.createElement('div'));
       host.style.cssText='position:fixed;left:0;top:0;width:320px;height:180px;z-index:10001';
       const doc={structure:[
-        {kind:'object',id:'box',attributes:{display:'rect'},placement:{x:50,y:35},bounds:{width:40,height:40}},
-        {kind:'object',id:'text',attributes:{display:'text'},placement:{x:180,y:35},bounds:{width:100,height:80}},
+        {kind:'object',id:'box',placement:{x:50,y:35},bounds:{width:40,height:40}},
+        {kind:'object',id:'text',placement:{x:180,y:35},bounds:{width:100,height:80}},
         {kind:'object',id:'end1',placement:{x:30,y:140},bounds:{width:2,height:2}},
         {kind:'object',id:'end2',placement:{x:250,y:140},bounds:{width:2,height:2}},
         {kind:'connection',id:'wire',links:[{source:'end1',target:'end2'}]},
       ],appearance:{layoutView:{scene:[{ref:'box',elements:[{id:'body',kind:'rect',fill:'#ff0000'}]},
         {ref:'text',elements:[{id:'label',kind:'text',text:'MMMM',font:{size:50},fill:'#000000'}]},
         {ref:'wire',kind:'line',width:8,color:'#00ff00'}]}}};
-      const editor=createEditor(host,doc,{backend:window.patchmapBackend,pixelRatio:1,
+      const editor=createEditor(host,doc,{useAppearanceForHit: row => row.id === 'box' || row.id === 'text',backend:window.patchmapBackend,pixelRatio:1,
         camera:{initial:{center:[160,90],zoom:1,rotation:0}},transformControls:true});
       await editor.ready; editor.interaction.configure({pickConnections:true});
       window.zoomRulesEditor={editor,host,before:editor.export(),wait:()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))};

@@ -15,19 +15,19 @@ const text = {id:'text',kind:'text',text:'before',font:{size:12,weight:600}};
 
 test('edits only stored local geometry and optional structure fields', () => {
   const {draft,maps} = stub({rows:[object]});
-  applyAuthoredPatch(draft,'p',{label:'Panel',attributes:{model:'a'},placement:{angle:90},bounds:{width:null}});
-  assert.deepEqual(maps.row.get('p'), {...object,label:'Panel',attributes:{model:'a'},placement:{x:3,y:4,angle:90},bounds:{height:30}});
+  applyAuthoredPatch(draft,'p',{label:'Tile',attributes:{model:'a'},placement:{angle:90},bounds:{width:null}});
+  assert.deepEqual(maps.row.get('p'), {...object,label:'Tile',attributes:{model:'a'},placement:{x:3,y:4,angle:90},bounds:{height:30}});
   applyAuthoredPatch(draft,'p',{label:null,attributes:null,bounds:null});
   assert.equal(Object.hasOwn(maps.row.get('p'),'bounds'),false);
   assert.deepEqual(object.bounds,{width:20,height:30});
 });
 
 test('shared element updates preserve tokens, definitions and unrelated policies', () => {
-  const layer = {ref:'p',definition:'panel',overrides:{elements:[{id:'text',font:{weight:700}}]}};
-  const {draft,maps} = stub({rows:[object],layers:[layer],definitions:{panel:{elements:[body,text],visible:false,interactive:false}}});
+  const layer = {ref:'p',definition:'tile',overrides:{elements:[{id:'text',font:{weight:700}}]}};
+  const {draft,maps} = stub({rows:[object],layers:[layer],definitions:{tile:{elements:[body,text],visible:false,interactive:false}}});
   const input = {elements:{update:[{id:'body',fill:{token:'secondary'}},{id:'text',font:{weight:null,size:16}},{id:'text',text:'after'}]}};
   applyAuthoredPatch(draft,'p',input);
-  assert.deepEqual(maps.layer.get('p'), {ref:'p',definition:'panel',overrides:{elements:[{id:'text',font:{size:16},text:'after'},{id:'body',fill:{token:'secondary'}}]}});
+  assert.deepEqual(maps.layer.get('p'), {ref:'p',definition:'tile',overrides:{elements:[{id:'text',font:{size:16},text:'after'},{id:'body',fill:{token:'secondary'}}]}});
   input.elements.update[0].fill.token = 'mutated';
   assert.equal(maps.layer.get('p').overrides.elements[1].fill.token,'secondary');
   assert.equal(layer.overrides.elements[0].font.weight,700);
@@ -41,21 +41,21 @@ test('inline partial updates delete fields and expand inset axes before merging'
 
 test('membership changes inline only owner, retaining inherited flags and tokens', () => {
   const base = {elements:[body,text],visible:false,interactive:false};
-  const {draft,maps} = stub({rows:[object],layers:[{ref:'p',definition:'panel'}],definitions:{panel:base}});
+  const {draft,maps} = stub({rows:[object],layers:[{ref:'p',definition:'tile'}],definitions:{tile:base}});
   applyAuthoredPatch(draft,'p',{elements:{add:[{id:'icon',kind:'image',asset:'registered'}],remove:['text'],move:[{id:'icon',before:'body'}]}});
   assert.deepEqual(maps.layer.get('p'),{ref:'p',elements:[{id:'icon',kind:'image',asset:'registered'},body],visible:false,interactive:false});
-  assert.equal(maps.definition.get('panel'),base);
+  assert.equal(maps.definition.get('tile'),base);
 });
 
 test('absent removal and a move preserving order do not inline a definition', () => {
-  const {draft,maps} = stub({rows:[object],layers:[{ref:'p',definition:'panel'}],definitions:{panel:{elements:[body,text]}}});
+  const {draft,maps} = stub({rows:[object],layers:[{ref:'p',definition:'tile'}],definitions:{tile:{elements:[body,text]}}});
   applyAuthoredPatch(draft,'p',{elements:{remove:['absent'],move:[{id:'body',before:'text'}]}});
-  assert.deepEqual(maps.layer.get('p'),{ref:'p',definition:'panel'});
+  assert.deepEqual(maps.layer.get('p'),{ref:'p',definition:'tile'});
 });
 
 test('occupied cells edit common-grid exceptions and preserve the group lock', () => {
-  const grid = {ref:'g',definition:'panel',interactive:false,visible:false};
-  const {draft,maps} = stub({layers:[grid],definitions:{panel:{elements:[body,text]}},cells:{'g.0.2':{gridId:'g',row:0,column:2}}});
+  const grid = {ref:'g',definition:'tile',interactive:false,visible:false};
+  const {draft,maps} = stub({layers:[grid],definitions:{tile:{elements:[body,text]}},cells:{'g.0.2':{gridId:'g',row:0,column:2}}});
   applyAuthoredPatch(draft,'g.0.2',{elements:{update:[{id:'text',text:'cell'}]},interactive:true});
   assert.deepEqual(maps.layer.get('g'),{...grid,cellOverrides:[{cell:[0,2],interactive:true,overrides:{elements:[{id:'text',text:'cell'}]}}]});
   applyAuthoredPatch(draft,'g.0.2',{elements:{remove:['text']}});
@@ -116,9 +116,18 @@ test('inlining a cell preserves common visibility, including replacement definit
 
 test('empty element operations preserve explicit stored empty overrides', () => {
   for (const overrides of [{}, {elements:[]}]) {
-    const {draft,maps,calls} = stub({rows:[object],layers:[{ref:'p',definition:'panel',overrides}],definitions:{panel:{elements:[text]}}});
+    const {draft,maps,calls} = stub({rows:[object],layers:[{ref:'p',definition:'tile',overrides}],definitions:{tile:{elements:[text]}}});
     applyAuthoredPatch(draft,'p',{elements:{update:[{id:'text',fill:null}],remove:['absent']}});
-    assert.deepEqual(maps.layer.get('p'),{ref:'p',definition:'panel',overrides});
+    assert.deepEqual(maps.layer.get('p'),{ref:'p',definition:'tile',overrides});
     assert.deepEqual(calls,[]);
   }
+});
+
+test('rectangle border alignment can be authored and reset independently', () => {
+  const {draft,maps} = stub({rows:[object],layers:[{ref:'p',elements:[{...body,border:{width:2}}]}]});
+  const set = align => applyAuthoredPatch(draft,'p',{elements:{update:[{id:'body',border:{align}}]}});
+  set('inside');
+  assert.deepEqual(maps.layer.get('p').elements[0].border,{width:2,align:'inside'});
+  set(null);
+  assert.deepEqual(maps.layer.get('p').elements[0].border,{width:2});
 });

@@ -15,7 +15,7 @@ export async function verifyEditorReconciliation(page) {
     // Move b across batch boundaries when its layer is put in front of c.
     const offscreen = Array.from({length: 520}, (_, index) =>
       rectangle('filler-' + index, 1000 + index * 20, 1000, 10, 10));
-    const label = {...rectangle('label', 20, 120, 120, 40), attributes: {display: 'text'}};
+    const label = rectangle('label', 20, 120, 120, 40);
     const colors = {a: '#ff0000', b: '#00ff00', c: '#0000ff', endpoint: '#666666'};
     const map = (rows, source, target = endpoint, text = label) => ({
       structure: [...rows, ...offscreen, target, text, {id: 'wire', kind: 'connection', links: [{source, target: target.id}]}],

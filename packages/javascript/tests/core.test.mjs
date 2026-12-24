@@ -367,7 +367,7 @@ test('service changes never clone input keys or details and preserve accepted wr
 test('a renderer plus service observer accepts 9336 element patches once without cloning the bulk key map', () => {
   const source=fixture(), grid=source.structure.find(row=>row.kind==='grid');
   Object.assign(grid,{rows:24,columns:389,emptyCells:[]});
-  source.appearance.layoutView.scene[1]={ref:'G1',definition:'panel'};
+  source.appearance.layoutView.scene[1]={ref:'G1',definition:'tile'};
   const core=createDocumentCore(source), ids=core.structure.cellsOf(grid.id), service=[];
   assert.equal(ids.length,9336);
   let raw;
@@ -391,12 +391,12 @@ test('inset sides merge across named, scene, cell and tree overrides', () => {
     {kind: 'grid', id: 'g', placement: {x: 0, y: 0}, cellBounds: {width: 40, height: 80},
       rows: 1, columns: 3, gap: {x: 0, y: 0}},
   ], appearance: {
-    definitions: {panel: {elements: [{id: 'mark', kind: 'rect',
+    definitions: {tile: {elements: [{id: 'mark', kind: 'rect',
       frame: {inset: 3}}]}},
-    layoutView: {scene: [{ref: 'g', definition: 'panel',
+    layoutView: {scene: [{ref: 'g', definition: 'tile',
       overrides: {elements: [{id: 'mark', frame: {inset: {top: 6}}}]},
       cellOverrides: [{cell: [0, 1], overrides: {elements: [{id: 'mark', frame: {inset: {right: 9}}}]}}]}]},
-    treeView: {defaultNode: {definition: 'panel', size: {width: 20, height: 30}},
+    treeView: {defaultNode: {definition: 'tile', size: {width: 20, height: 30}},
       roots: ['g.0.0'], nodes: [{ref: 'g.0.0', overrides: {elements: [{id: 'mark', frame: {inset: {top: 1}}}]}}]},
   }};
   const original = structuredClone(doc);

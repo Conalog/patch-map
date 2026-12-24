@@ -5,7 +5,7 @@ import {createSelectionModel} from '../src/selection-model.mjs';
 function fixture(options = {}) {
   const invalidations = [];
   const model = createSelectionModel({
-    isSelectableId: id => ['A', 'B', 'C', 'hidden', 'roof.0.2'].includes(id),
+    isSelectableId: id => ['A', 'B', 'C', 'hidden', 'matrix.0.2'].includes(id),
     invalidate: (added, removed) => invalidations.push({added, removed}),
     ...options,
   });
@@ -15,15 +15,15 @@ function fixture(options = {}) {
 test('selection is viewer-local with unique stable logical IDs and detached reads', () => {
   const {model, selection} = fixture();
   const other = fixture();
-  const ids = ['roof.0.2', 'hidden', 'roof.0.2'];
+  const ids = ['matrix.0.2', 'hidden', 'matrix.0.2'];
   assert.equal(selection.set(ids), true);
   ids.push('C');
   const read = selection.get();
   read.reverse();
   read.push('B');
-  assert.deepEqual(selection.get(), ['roof.0.2', 'hidden']);
+  assert.deepEqual(selection.get(), ['matrix.0.2', 'hidden']);
   assert.deepEqual(other.selection.get(), []);
-  assert.equal(model.has('roof.0.2'), true);
+  assert.equal(model.has('matrix.0.2'), true);
   assert.equal(model.has('missing'), false);
   assert.equal(model.primary(), 'hidden');
 });

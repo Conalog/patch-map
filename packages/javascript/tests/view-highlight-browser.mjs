@@ -127,7 +127,7 @@ export async function verifyViewHighlight(page) {
       const composite = 1 - (1 - .32) ** 2;
       close(pixel(viewer, 112, 90), [255 * composite + clear[0] * (1 - composite), clear[1] * (1 - composite), clear[2] * (1 - composite), 255],
         'each overlapping element must be dimmed before compositing');
-      close(pixel(viewer, 292, 90), pixel(viewer, 112, 90), 'nonselectable equipment must still be dimmed');
+      close(pixel(viewer, 292, 90), pixel(viewer, 112, 90), 'nonselectable block must still be dimmed');
       close(pixel(viewer, 101, 25), [clear[0] * .68, 255 * .32 + clear[1] * .68, clear[2] * .68, 255], 'border alpha');
       const baseCamera = viewer.diagnostics.snapshot().camera;
       const baseLines = [pixel(viewer, 85, 60), pixel(viewer, 80, 130)];

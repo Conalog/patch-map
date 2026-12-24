@@ -5,10 +5,10 @@ import {createEditorSession} from '../src/editor.mjs';
 import {createEditor} from '../src/three-viewer.mjs';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/storage-v1.json', import.meta.url)));
-const move = x => ({type: 'move', id: 'inv', x, y: 10});
+const move = x => ({type: 'move', id: 'hub', x, y: 10});
 function session() {
   const editor = createEditorSession(fixture);
-  let selected = ['inv'];
+  let selected = ['hub'];
   const events = [], changes = [], projections = [];
   editor.bindSelection({get: () => selected.slice(), set: ids => { selected = ids; }});
   editor.onHistoryChange(event => events.push(event));
@@ -26,7 +26,7 @@ test('a dependent command is suppressed on unchanged edits and malformed calls n
   assert.equal('replay' in editor, false);
   editor.transaction([move(100)]);
   editor.undo();
-  for (const edits of [[], [move(2), {...move(2), ...fixture.structure.find(r => r.id === 'inv').placement}]]) {
+  for (const edits of [[], [move(2), {...move(2), ...fixture.structure.find(r => r.id === 'hub').placement}]]) {
     assert.equal(editor.transaction({edits, commands, selectionAfter: []}), false);
   }
   assert.throws(() => editor.transaction({commands, edits: undefined}), /OPERATIONS_REQUIRED/);
@@ -36,7 +36,7 @@ test('a dependent command is suppressed on unchanged edits and malformed calls n
   assert.throws(() => editor.transaction([], {commands}), /INVALID_OPTIONS/);
   assert.throws(() => editor.transaction({commands, edits: [{type: 'bad'}]}));
   assert.equal(events.length, 2);
-  assert.deepEqual(selection(), ['inv']);
+  assert.deepEqual(selection(), ['hub']);
   assert.equal(editor.redo(), true);
 });
 
@@ -51,11 +51,11 @@ test('host and selection changes do not publish drawing changes', () => {
   const start = editor.stateId;
   editor.transaction({commands: [command]});
   assert.equal(command.value, 1);
-  assert.equal(editor.transaction([], {selectionAfter: ['inv']}), false);
+  assert.equal(editor.transaction([], {selectionAfter: ['hub']}), false);
   editor.transaction([], {selectionAfter: []});
   assert.deepEqual(selection(), []);
   editor.undo();
-  assert.deepEqual(selection(), ['inv']);
+  assert.deepEqual(selection(), ['hub']);
   editor.undo();
   assert.equal(command.value, 0);
   editor.redo();
@@ -76,21 +76,21 @@ test('failed command compensates in reverse including itself and preserves drawi
     execute() {
       log.push(n);
       if (n === 2) {
-        assert.throws(() => editor.records.get('row', 'inv'), /COMMAND_ACCESS/);
+        assert.throws(() => editor.records.get('row', 'hub'), /COMMAND_ACCESS/);
         assert.throws(() => editor.undo(), /REENTRANT/);
         throw new Error('host');
       }
     },
     undo() { log.push(-n); },
   }));
-  for (const edits of [[move(12)], [{type:'remove', at:'layer', key:'inv'}],
+  for (const edits of [[move(12)], [{type:'remove', at:'layer', key:'hub'}],
     [{type:'set', at:'metadata', key:'test', value:1}]]) {
     log.length = 0;
     assert.throws(() => editor.transaction({edits, commands, selectionAfter: []}),
       error => error.commandIndex === 1 && error.cause.message === 'host');
     assert.deepEqual(log, [1,2,-2,-1]);
     assert.deepEqual(editor.export(), fixture);
-    assert.deepEqual(selection(), ['inv']);
+    assert.deepEqual(selection(), ['hub']);
     assert.equal(editor.stateId, state);
   }
   assert.equal(changes.length, 2);
@@ -171,7 +171,7 @@ test('host commands survive a group with no net drawing delta, even across a sel
   editor.undo();
   assert.equal(local, false);
   assert.equal(editor.stateId, start);
-  assert.deepEqual(selection(), ['inv']);
+  assert.deepEqual(selection(), ['hub']);
   editor.redo();
   assert.equal(local, true);
   assert.equal(editor.stateId, end);
@@ -184,7 +184,7 @@ test('eviction counts complete groups and success after undo clears the previous
     for (let n = 0; n < 2; n++) editor.transaction([move(2*i+n)], {historyId: String(i)});
   }
   for (let i = 0; i < 50; i++) assert.equal(editor.undo(), true);
-  assert.equal(editor.records.get('row', 'inv').placement.x, 1);
+  assert.equal(editor.records.get('row', 'hub').placement.x, 1);
   assert.equal(editor.undo(), false);
   editor.transaction([], {selectionAfter: []});
   assert.equal(editor.redo(), false);
@@ -196,10 +196,10 @@ test('selectionBefore is an owned undo snapshot, not a live write or a group bou
   assert.throws(() => editor.transaction([move(20)], {selectionBefore: ['']}), /INVALID_SELECTION/);
   assert.throws(() => editor.transaction([{type: 'bad'}], {selectionBefore: ids}));
   assert.equal(events.length, 0);
-  assert.deepEqual(selection(), ['inv']);
+  assert.deepEqual(selection(), ['hub']);
   editor.transaction([move(20)], {selectionBefore: ids, historyId: 'text'});
   ids.length = 0;
-  assert.deepEqual(selection(), ['inv']);
+  assert.deepEqual(selection(), ['hub']);
   editor.transaction([], {selectionAfter: [], historyId: 'text'});
   assert.equal(editor.undo(), true);
   assert.deepEqual(selection(), ['free']);

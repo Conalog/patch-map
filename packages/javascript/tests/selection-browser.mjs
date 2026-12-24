@@ -57,10 +57,10 @@ export async function verifySelectionStroke(page) {
     const documentV1 = {structure: [
       {kind: 'grid', id: 'grid', rows: 1, columns: 2, placement: {x: 0, y: 0},
         cellBounds: {width: 80, height: 40}, gap: {x: 4, y: 0}},
-    ], appearance: {definitions: {panel: {elements: [
+    ], appearance: {definitions: {tile: {elements: [
       {id: 'body', kind: 'rect', fill: '#000000'},
-      {id: 'label', kind: 'text', text: 'Panel', frame: {x: 20, y: 5, width: 40, height: 12}},
-    ]}}, layoutView: {scene: [{ref: 'grid', definition: 'panel'}]}}};
+      {id: 'label', kind: 'text', text: 'Tile', frame: {x: 20, y: 5, width: 40, height: 12}},
+    ]}}, layoutView: {scene: [{ref: 'grid', definition: 'tile'}]}}};
     const pan = {x: 8, y: 8};
     const sampleCanvas = document.createElement('canvas');
     const context = sampleCanvas.getContext('2d', {willReadFrequently: true});
@@ -113,7 +113,7 @@ export async function verifySelectionGestures(page) {
     host.style.cssText = 'position:fixed;left:0;top:0;width:320px;height:190px;z-index:100000';
     host.tabIndex = 0;
     const documentV1 = {structure: [
-      {kind: 'grid', id: 'roof', rows: 2, columns: 4, emptyCells: [[0, 1]],
+      {kind: 'grid', id: 'matrix', rows: 2, columns: 4, emptyCells: [[0, 1]],
         placement: {x: 20, y: 30}, cellBounds: {width: 30, height: 30}, gap: {x: 10, y: 20}},
       ...['bottom', 'top', 'cover', 'hidden'].map(id => ({kind: 'object', id,
         placement: {x: id === 'cover' ? 20 : id === 'hidden' ? 100 : 210, y: 30},
@@ -121,13 +121,13 @@ export async function verifySelectionGestures(page) {
       {kind: 'grid', id: 'distant', rows: 1, columns: 128, placement: {x: 10000, y: 10000},
         cellBounds: {width: 10, height: 10}, gap: {x: 0, y: 0}},
       {kind: 'object', id: 'moving', placement: {x: 10000, y: 10000}, bounds: {width: 20, height: 12}},
-    ], appearance: {definitions: {panel: {elements: [{id: 'body', kind: 'rect', fill: '#31557a'}]}},
+    ], appearance: {definitions: {tile: {elements: [{id: 'body', kind: 'rect', fill: '#31557a'}]}},
       layoutView: {scene: [
-        {ref: 'roof', definition: 'panel'}, {ref: 'bottom', definition: 'panel'},
-        {ref: 'top', definition: 'panel'},
-        {ref: 'cover', definition: 'panel', interactive: false},
-        {ref: 'hidden', definition: 'panel', visible: false},
-        {ref: 'distant', definition: 'panel'}, {ref: 'moving', definition: 'panel'},
+        {ref: 'matrix', definition: 'tile'}, {ref: 'bottom', definition: 'tile'},
+        {ref: 'top', definition: 'tile'},
+        {ref: 'cover', definition: 'tile', interactive: false},
+        {ref: 'hidden', definition: 'tile', visible: false},
+        {ref: 'distant', definition: 'tile'}, {ref: 'moving', definition: 'tile'},
       ]}}};
     const counts = [], changes = [], pointers = [], legacy = [], gestures = [], hover = [], tooltips = [], resolverCalls = [];
     let viewer;
@@ -221,50 +221,50 @@ export async function verifySelectionGestures(page) {
   try {
     const api = await page.evaluate(() => {
       const {viewer, changes, pointers, legacy} = selectionTest;
-      viewer.selection.set(['roof.0.0', 'roof.0.2']);
-      viewer.selection.add(['roof.0.3']);
-      viewer.selection.remove(['roof.0.0']);
-      viewer.selection.toggle(['roof.0.2', 'roof.1.0']);
+      viewer.selection.set(['matrix.0.0', 'matrix.0.2']);
+      viewer.selection.add(['matrix.0.3']);
+      viewer.selection.remove(['matrix.0.0']);
+      viewer.selection.toggle(['matrix.0.2', 'matrix.1.0']);
       const beforeClear = viewer.selection.get();
       viewer.selection.clear();
       return {beforeClear, changes, pointers, legacy};
     });
-    assert.deepEqual(sorted(api.beforeClear), ['roof.0.3', 'roof.1.0']);
+    assert.deepEqual(sorted(api.beforeClear), ['matrix.0.3', 'matrix.1.0']);
     assert.equal(api.changes.length, 5);
-    event(api.changes[0], {selected: ['roof.0.0', 'roof.0.2'], added: ['roof.0.0', 'roof.0.2'], removed: [], source: 'api', gesture: null});
-    event(api.changes[3], {selected: ['roof.0.3', 'roof.1.0'], added: ['roof.1.0'], removed: ['roof.0.2'], source: 'api', gesture: null});
+    event(api.changes[0], {selected: ['matrix.0.0', 'matrix.0.2'], added: ['matrix.0.0', 'matrix.0.2'], removed: [], source: 'api', gesture: null});
+    event(api.changes[3], {selected: ['matrix.0.3', 'matrix.1.0'], added: ['matrix.1.0'], removed: ['matrix.0.2'], source: 'api', gesture: null});
     assert.deepEqual(api.pointers, []); assert.deepEqual(api.legacy, []);
     await selected([]);
     result.api = true;
 
     await reset();
-    for (const [point, id] of [[[225, 45], 'top'], [[25, 45], 'roof.0.0'], [[105, 45], 'roof.0.2'], [[65, 45], null]]) {
+    for (const [point, id] of [[[225, 45], 'top'], [[25, 45], 'matrix.0.0'], [[105, 45], 'matrix.0.2'], [[65, 45], null]]) {
       await page.mouse.click(...point);
       await selected(id ? [id] : []);
     }
     let state = await read();
-    assert.deepEqual(state.legacy, ['top', 'roof.0.0', 'roof.0.2', null]);
+    assert.deepEqual(state.legacy, ['top', 'matrix.0.0', 'matrix.0.2', null]);
     assert.equal(state.changes.length, 4); assert.deepEqual(state.pointers, state.changes);
     event(state.pointers[0], {selected: ['top'], added: ['top'], removed: [], source: 'pointer', gesture: 'point'});
-    event(state.pointers[3], {selected: [], added: [], removed: ['roof.0.2'], source: 'pointer', gesture: 'point'});
+    event(state.pointers[3], {selected: [], added: [], removed: ['matrix.0.2'], source: 'pointer', gesture: 'point'});
     result.point = true;
 
     await reset();
     await page.mouse.click(25, 45); await page.mouse.click(25, 45);
     await page.mouse.dblclick(25, 45);
-    state = await selected(['roof.0.0']);
+    state = await selected(['matrix.0.0']);
     assert.equal(state.changes.length, 1, 'default repeated target clicks must preserve membership');
-    assert.deepEqual(state.legacy, Array(4).fill('roof.0.0'), 'legacy point notification repeats even without a selection change');
-    await reset(['roof.0.0'], {clearOnBlankClick: 'double'});
-    await page.mouse.click(65, 45); await selected(['roof.0.0']);
+    assert.deepEqual(state.legacy, Array(4).fill('matrix.0.0'), 'legacy point notification repeats even without a selection change');
+    await reset(['matrix.0.0'], {clearOnBlankClick: 'double'});
+    await page.mouse.click(65, 45); await selected(['matrix.0.0']);
     await page.waitForTimeout(550); // The preceding single click is a separate sequence.
     await page.mouse.dblclick(65, 45); state = await selected([]);
     assert.equal(state.changes.length, 1, 'double blank policy clears once');
-    await reset(['roof.0.0'], {clearOnBlankClick: 'never'});
+    await reset(['matrix.0.0'], {clearOnBlankClick: 'never'});
     await page.mouse.click(65, 45); await page.mouse.dblclick(65, 45);
-    state = await selected(['roof.0.0']); assert.deepEqual(state.changes, []);
-    await reset(['roof.0.0'], {deselectOnTargetDoubleClick: true});
-    await page.mouse.click(25, 45); await selected(['roof.0.0']);
+    state = await selected(['matrix.0.0']); assert.deepEqual(state.changes, []);
+    await reset(['matrix.0.0'], {deselectOnTargetDoubleClick: true});
+    await page.mouse.click(25, 45); await selected(['matrix.0.0']);
     await page.waitForTimeout(550);
     await page.mouse.dblclick(25, 45); state = await selected([]);
     assert.equal(state.changes.length, 1, 'target double-click policy deselects once');
@@ -273,28 +273,28 @@ export async function verifySelectionGestures(page) {
     await page.mouse.click(25, 45);
     await page.evaluate(() => selectionTest.viewer.interaction.configure({clickContext: 'next'}));
     await page.mouse.dblclick(25, 45);
-    assert.deepEqual((await selected(['roof.0.0'])).counts, [1, 2, 1, 1, 2]);
+    assert.deepEqual((await selected(['matrix.0.0'])).counts, [1, 2, 1, 1, 2]);
     result.repeatedClicks = true;
 
     await reset();
     await page.evaluate(() => selectionTest.viewer.interaction.configure({resolvePointSelection: query => {
       selectionTest.resolverCalls.push(structuredClone(query));
-      if (query.objectId === 'roof.0.0' && query.modifiers.ctrl) return ['roof.0.0', 'roof.0.2'];
+      if (query.objectId === 'matrix.0.0' && query.modifiers.ctrl) return ['matrix.0.0', 'matrix.0.2'];
       if (query.objectId === 'top') return [];
       return undefined;
     }}));
     await page.keyboard.down('Control');
     await page.mouse.click(25, 45);
     await page.keyboard.up('Control');
-    state = await selected(['roof.0.0', 'roof.0.2']);
+    state = await selected(['matrix.0.0', 'matrix.0.2']);
     const query = state.resolverCalls[0];
-    assert.equal(query.objectId, 'roof.0.0'); assert.deepEqual(query.selected, []);
+    assert.equal(query.objectId, 'matrix.0.0'); assert.deepEqual(query.selected, []);
     assert.equal(query.operation, 'replace');
     assert.deepEqual(query.modifiers, {ctrl: true, meta: false, shift: false, alt: false});
-    await page.mouse.click(145, 45); state = await selected(['roof.0.3']);
-    assert.deepEqual(sorted(state.resolverCalls[1].selected), ['roof.0.0', 'roof.0.2']);
+    await page.mouse.click(145, 45); state = await selected(['matrix.0.3']);
+    assert.deepEqual(sorted(state.resolverCalls[1].selected), ['matrix.0.0', 'matrix.0.2']);
     await page.mouse.click(225, 45); state = await selected([]);
-    assert.deepEqual(state.legacy, ['roof.0.0', 'roof.0.3', 'top']);
+    assert.deepEqual(state.legacy, ['matrix.0.0', 'matrix.0.3', 'top']);
     assert.ok(state.changes.every(change => change.source === 'pointer' && change.gesture === 'point'));
     result.pointResolver = true;
 
@@ -304,19 +304,19 @@ export async function verifySelectionGestures(page) {
     await page.mouse.move(25, 45); await page.mouse.move(26, 46); await page.mouse.move(105, 45);
     state = await read();
     assert.deepEqual(state.hover.map(({objectId, phase}) => [objectId, phase]), [
-      ['roof.0.0', 'hover'], ['roof.0.0', 'move'], ['roof.0.0', 'leave'], ['roof.0.2', 'hover'],
+      ['matrix.0.0', 'hover'], ['matrix.0.0', 'move'], ['matrix.0.0', 'leave'], ['matrix.0.2', 'hover'],
     ]);
     assert.deepEqual(state.hover[0].screen, {x: 25, y: 45});
     assert.deepEqual(state.hover[0].world, {x: 25, y: 45});
     assert.equal(state.hover[0].pointerType, 'mouse');
     assert.deepEqual(state.tooltips.map(({objectId, phase}) => [objectId, phase]), [
-      ['roof.0.0', 'show'], ['roof.0.0', 'move'], ['roof.0.2', 'show'],
+      ['matrix.0.0', 'show'], ['matrix.0.0', 'move'], ['matrix.0.2', 'show'],
     ]);
     await page.mouse.click(25, 45, {button: 'right'});
     state = await selected([]);
     assert.deepEqual(state.changes, []); assert.deepEqual(state.legacy, []);
     assert.equal(state.tooltips.at(-1).phase, 'pin'); assert.equal(state.tooltips.at(-1).pinned, true);
-    assert.equal(state.tooltips.at(-1).objectId, 'roof.0.0');
+    assert.equal(state.tooltips.at(-1).objectId, 'matrix.0.0');
     const pinnedCount = state.tooltips.length;
     await page.mouse.move(225, 45); await page.mouse.move(350, 150);
     state = await read(); assert.equal(state.tooltips.length, pinnedCount, 'hover and leave must preserve pinned tooltip');
@@ -327,43 +327,43 @@ export async function verifySelectionGestures(page) {
     assert.equal(state.tooltips.at(-1).phase, 'hide');
     result.hoverTooltip = true;
 
-    await reset(['roof.1.0']);
+    await reset(['matrix.1.0']);
     await drag([260, 130], [280, 145]);
     await page.evaluate(() => selectionTest.advance());
-    state = await selected(['roof.1.0']);
+    state = await selected(['matrix.1.0']);
     assert.deepEqual(state.changes, []); assert.deepEqual(state.legacy, []);
     assert.notDeepEqual(state.camera.pan, {x: 0, y: 0});
-    await reset(['roof.1.0'], {drag: 'box', operation: 'replace'});
+    await reset(['matrix.1.0'], {drag: 'box', operation: 'replace'});
     await drag([260, 130], [280, 145], {button: 'middle'});
     await page.evaluate(() => selectionTest.advance());
-    state = await selected(['roof.1.0']);
+    state = await selected(['matrix.1.0']);
     assert.deepEqual(state.changes, []); assert.deepEqual(state.legacy, []);
     assert.notDeepEqual(state.camera.pan, {x: 0, y: 0});
     result.pan = true;
 
-    await reset(['roof.1.0']);
+    await reset(['matrix.1.0']);
     await page.evaluate(() => selectionTest.host.focus());
     await page.keyboard.down('Shift');
     await page.mouse.move(15, 25); await page.mouse.down(); await page.mouse.move(90, 65);
     assert.deepEqual((await read()).changes, [], 'box must commit only on release');
     await page.keyboard.up('Shift'); // Host changes to pan/replace during this box/add gesture.
     await page.mouse.move(175, 65); await page.mouse.up();
-    state = await selected(['roof.1.0', 'roof.0.0', 'roof.0.2', 'roof.0.3']);
+    state = await selected(['matrix.1.0', 'matrix.0.0', 'matrix.0.2', 'matrix.0.3']);
     assert.equal(state.changes.length, 1); assert.deepEqual(state.pointers, state.changes);
     assert.deepEqual(state.legacy, []);
-    event(state.changes[0], {selected: state.selected, added: ['roof.0.0', 'roof.0.2', 'roof.0.3'], removed: [], source: 'pointer', gesture: 'box'});
+    event(state.changes[0], {selected: state.selected, added: ['matrix.0.0', 'matrix.0.2', 'matrix.0.3'], removed: [], source: 'pointer', gesture: 'box'});
     assert.deepEqual(state.camera.pan, {x: 0, y: 0});
     result.hostModifiers = true;
 
     for (const partialIntersection of [false, true]) {
-      await reset(['roof.1.0'], {drag: 'box', operation: 'replace', partialIntersection});
+      await reset(['matrix.1.0'], {drag: 'box', operation: 'replace', partialIntersection});
       await drag([15, 25], [35, 45]);
-      await selected(partialIntersection ? ['roof.0.0'] : []);
+      await selected(partialIntersection ? ['matrix.0.0'] : []);
     }
-    await reset(['roof.0.0', 'roof.0.2', 'roof.1.0'], {drag: 'box', operation: 'remove'});
+    await reset(['matrix.0.0', 'matrix.0.2', 'matrix.1.0'], {drag: 'box', operation: 'remove'});
     await drag([15, 25], [175, 65]);
-    state = await selected(['roof.1.0']);
-    event(state.changes[0], {selected: ['roof.1.0'], added: [], removed: ['roof.0.0', 'roof.0.2'], source: 'pointer', gesture: 'box'});
+    state = await selected(['matrix.1.0']);
+    event(state.changes[0], {selected: ['matrix.1.0'], added: [], removed: ['matrix.0.0', 'matrix.0.2'], source: 'pointer', gesture: 'box'});
     result.box = true;
 
     // Chrome on a Mac trackpad can report capture loss with no buttons down,
@@ -379,14 +379,14 @@ export async function verifySelectionGestures(page) {
         }
       });
       await page.mouse.up();
-      state = await selected(['roof.0.0']);
-      assert.deepEqual(state.legacy, ['roof.0.0'], drag);
+      state = await selected(['matrix.0.0']);
+      assert.deepEqual(state.legacy, ['matrix.0.0'], drag);
       assert.deepEqual(state.gestures, [], drag);
     }
     result.clickAfterCaptureLoss = true;
 
     for (const mode of ['box', 'paint']) for (const finish of ['canvas', 'outside', 'cancel', 'held loss', 'blur', 'abandoned']) {
-      await reset(['roof.1.3'], {drag: mode, operation: 'add', partialIntersection: true});
+      await reset(['matrix.1.3'], {drag: mode, operation: 'add', partialIntersection: true});
       await page.mouse.move(25, 35); await page.mouse.down();
       // A detour and revisit belong to the paint path, outside the final box.
       await page.mouse.move(25, 95); await page.mouse.move(25, 45); await page.mouse.move(90, 45);
@@ -406,25 +406,25 @@ export async function verifySelectionGestures(page) {
       }
       await page.mouse.up();
       const completed = finish === 'canvas' || finish === 'outside';
-      const hits = ['roof.0.0'];
-      if (mode === 'paint') hits.push('roof.1.0');
-      hits.push('roof.0.2', 'roof.0.3');
+      const hits = ['matrix.0.0'];
+      if (mode === 'paint') hits.push('matrix.1.0');
+      hits.push('matrix.0.2', 'matrix.0.3');
       // Paint breaks simultaneous contacts in topmost-first order.
       if (finish === 'outside') hits.push(...(mode === 'paint' ? ['top', 'bottom'] : ['bottom', 'top']));
-      state = await selected(completed ? ['roof.1.3', ...hits] : ['roof.1.3']);
+      state = await selected(completed ? ['matrix.1.3', ...hits] : ['matrix.1.3']);
       if (completed) assert.deepEqual(state.gestures.at(-1).ids, hits, mode + ' ' + finish);
       assert.equal(state.changes.length, completed ? 1 : 0, finish);
       assert.deepEqual(state.gestures.filter(e => ['end', 'cancel'].includes(e.phase)).map(e => e.phase),
         [completed ? 'end' : 'cancel'], finish);
     }
 
-    // The marquee overlaps just 1 CSS pixel of each of two disjoint panels.
-    const both = ['roof.0.0', 'roof.0.2'];
+    // The marquee overlaps just 1 CSS pixel of each of two disjoint tiles.
+    const both = ['matrix.0.0', 'matrix.0.2'];
     for (const [change, expected] of [
-      ['wheel', both], ['queued pan', both], ['published pan', ['roof.0.2']],
-      ['surface moved', ['roof.0.2']], ['surface scaled', ['roof.0.0']], ['outside surface', []],
+      ['wheel', both], ['queued pan', both], ['published pan', ['matrix.0.2']],
+      ['surface moved', ['matrix.0.2']], ['surface scaled', ['matrix.0.0']], ['outside surface', []],
     ]) {
-      await reset(['roof.1.3'], {drag: 'box', partialIntersection: true});
+      await reset(['matrix.1.3'], {drag: 'box', partialIntersection: true});
       await page.mouse.move(49, 40); await page.mouse.down(); await page.mouse.move(101, 50);
       assert.deepEqual((await read()).gestures.at(-1).ids, both);
       if (change === 'wheel') {
@@ -457,30 +457,30 @@ export async function verifySelectionGestures(page) {
     }
     result.partialBoxOnChangingView = true;
 
-    await reset(['roof.1.1'], {drag: 'paint', operation: 'toggle', paintRadius: 2});
+    await reset(['matrix.1.1'], {drag: 'paint', operation: 'toggle', paintRadius: 2});
     await page.mouse.move(25, 95); await page.mouse.down();
     await page.mouse.move(165, 95); // One event spans all four cells.
     await page.mouse.move(25, 95); await page.mouse.move(350, 95);
     const paintPath = page.locator('body > canvas[aria-hidden="true"]');
     assert.equal(await paintPath.count(), 1);
-    state = await selected(['roof.1.1']); assert.deepEqual(state.changes, []);
+    state = await selected(['matrix.1.1']); assert.deepEqual(state.changes, []);
     await page.mouse.up();
     assert.equal(await paintPath.count(), 0);
-    state = await selected(['roof.1.0', 'roof.1.2', 'roof.1.3']);
+    state = await selected(['matrix.1.0', 'matrix.1.2', 'matrix.1.3']);
     assert.equal(state.changes.length, 1); assert.deepEqual(state.pointers, state.changes);
     assert.deepEqual(state.legacy, []);
-    event(state.changes[0], {selected: state.selected, added: state.selected, removed: ['roof.1.1'], source: 'pointer', gesture: 'paint'});
+    event(state.changes[0], {selected: state.selected, added: state.selected, removed: ['matrix.1.1'], source: 'pointer', gesture: 'paint'});
     result.paint = true;
 
     await reset([], {drag: 'paint', showPaintPath: false});
     await page.mouse.move(25, 95); await page.mouse.down(); await page.mouse.move(165, 95);
     assert.equal(await paintPath.count(), 0);
     const live = await selected([]);
-    assert.ok(live.gestures.some(({phase, ids}) => phase === 'update' && ids.includes('roof.1.1')));
+    assert.ok(live.gestures.some(({phase, ids}) => phase === 'update' && ids.includes('matrix.1.1')));
     await page.mouse.up();
     const committed = await read();
     assert.deepEqual(committed.selected, committed.gestures.at(-1).ids);
-    assert.ok(committed.selected.includes('roof.1.1'));
+    assert.ok(committed.selected.includes('matrix.1.1'));
 
     for (const [scaleX, scaleY] of [[2, 1], [1, 2]]) {
       await page.evaluate(([x, y]) => {
@@ -491,7 +491,7 @@ export async function verifySelectionGestures(page) {
         await reset([], {drag: 'paint', paintRadius: 10});
         const y = 30 * scaleY - distance;
         await drag([25 * scaleX, y], [45 * scaleX, y]);
-        await selected(distance < 10 ? ['roof.0.0'] : []);
+        await selected(distance < 10 ? ['matrix.0.0'] : []);
       }
     }
     await page.evaluate(() => { selectionTest.host.style.transform = ''; });
@@ -502,12 +502,12 @@ export async function verifySelectionGestures(page) {
     await page.mouse.move(25, 95); await page.mouse.move(165, 95); await page.mouse.move(25, 95);
     state = await read(); assert.deepEqual(state.changes, []);
     await page.mouse.up();
-    state = await selected(['roof.1.3', 'roof.1.2', 'roof.1.1', 'roof.1.0']);
+    state = await selected(['matrix.1.3', 'matrix.1.2', 'matrix.1.1', 'matrix.1.0']);
     const paintEvents = state.gestures.filter(event => event.gesture === 'paint');
     assert.equal(paintEvents[0].phase, 'start'); assert.deepEqual(paintEvents[0].ids, []);
-    assert.equal(paintEvents[0].objectId, 'roof.1.3');
+    assert.equal(paintEvents[0].objectId, 'matrix.1.3');
     assert.equal(paintEvents.at(-1).phase, 'end');
-    const ordered = ['roof.1.3', 'roof.1.2', 'roof.1.1', 'roof.1.0'];
+    const ordered = ['matrix.1.3', 'matrix.1.2', 'matrix.1.1', 'matrix.1.0'];
     assert.deepEqual(paintEvents.filter(event => event.phase === 'update').flatMap(event => event.ids), ordered,
       'updates must report only newly touched IDs in directed stroke order');
     assert.deepEqual(paintEvents.at(-1).ids, ordered, 'end must retain the full first-touch order');
@@ -516,7 +516,7 @@ export async function verifySelectionGestures(page) {
     assert.deepEqual(state.selected, ordered, 'paint replace must preserve first-touch order');
     result.orderedPaint = true;
 
-    await reset(['roof.0.0'], {drag: 'paint', operation: 'replace'});
+    await reset(['matrix.0.0'], {drag: 'paint', operation: 'replace'});
     await page.evaluate(() => {
       const {viewer, extraDisposers} = selectionTest;
       selectionTest.reentry = [];
@@ -527,7 +527,7 @@ export async function verifySelectionGestures(page) {
       extraDisposers.push(viewer.on('gesture', event => selectionTest.reentry.push('second:' + event.phase)));
     });
     await drag([165, 95], [25, 95]);
-    state = await selected(['roof.0.0']);
+    state = await selected(['matrix.0.0']);
     assert.deepEqual(state.changes, []);
     assert.deepEqual(state.gestures.map(event => event.phase), ['start', 'cancel']);
     assert.deepEqual(await page.evaluate(() => selectionTest.reentry),
@@ -538,31 +538,31 @@ export async function verifySelectionGestures(page) {
 
     await reset();
     await page.evaluate(() => selectionTest.viewer.interaction.configure({
-      isSelectable: id => id.startsWith('roof.') && id !== 'roof.0.2' && id !== 'roof.1.1',
+      isSelectable: id => id.startsWith('matrix.') && id !== 'matrix.0.2' && id !== 'matrix.1.1',
     }));
-    await page.evaluate(() => selectionTest.viewer.selection.set(['roof.0.2']));
-    await selected(['roof.0.2']); // The host predicate filters pointer candidates only.
+    await page.evaluate(() => selectionTest.viewer.selection.set(['matrix.0.2']));
+    await selected(['matrix.0.2']); // The host predicate filters pointer candidates only.
     await page.mouse.click(225, 45); await selected([]);
     await page.mouse.click(105, 45); state = await selected([]);
-    assert.equal(state.tooltips.at(-1).objectId, 'roof.0.2', 'a filtered owner still supplies its tooltip');
+    assert.equal(state.tooltips.at(-1).objectId, 'matrix.0.2', 'a filtered owner still supplies its tooltip');
     await page.evaluate(() => selectionTest.viewer.interaction.configure({isSelectable: id => id !== 'top'}));
     await page.mouse.click(225, 45); state = await selected([]);
     assert.equal(state.tooltips.at(-1).objectId, 'top', 'filtered topmost owner prevents selecting through it');
     await page.mouse.click(65, 45); state = await selected([]);
-    assert.deepEqual(state.legacy, ['top', 'roof.0.2', 'top', null], 'click reports filtered hits and distinguishes empty space');
+    assert.deepEqual(state.legacy, ['top', 'matrix.0.2', 'top', null], 'click reports filtered hits and distinguishes empty space');
     assert.equal(state.pointers.length, 1);
-    event(state.pointers[0], {selected: [], added: [], removed: ['roof.0.2'], source: 'pointer', gesture: 'point'});
+    event(state.pointers[0], {selected: [], added: [], removed: ['matrix.0.2'], source: 'pointer', gesture: 'point'});
     await page.evaluate(() => selectionTest.viewer.interaction.configure({
-      isSelectable: id => id.startsWith('roof.') && id !== 'roof.0.2' && id !== 'roof.1.1',
+      isSelectable: id => id.startsWith('matrix.') && id !== 'matrix.0.2' && id !== 'matrix.1.1',
     }));
-    await page.mouse.click(25, 45); await selected(['roof.0.0']);
+    await page.mouse.click(25, 45); await selected(['matrix.0.0']);
     await page.evaluate(() => selectionTest.viewer.interaction.configure({drag: 'box'}));
-    await drag([15, 25], [175, 65]); await selected(['roof.0.0', 'roof.0.3']);
+    await drag([15, 25], [175, 65]); await selected(['matrix.0.0', 'matrix.0.3']);
     await page.evaluate(() => selectionTest.viewer.interaction.configure({drag: 'paint'}));
-    await drag([165, 95], [25, 95]); await selected(['roof.1.3', 'roof.1.2', 'roof.1.0']);
+    await drag([165, 95], [25, 95]); await selected(['matrix.1.3', 'matrix.1.2', 'matrix.1.0']);
     result.selectableFilter = true;
 
-    await reset(['roof.1.0', 'roof.1.1', 'roof.1.2', 'roof.1.3'], {drag: 'pan', operation: 'add'});
+    await reset(['matrix.1.0', 'matrix.1.1', 'matrix.1.2', 'matrix.1.3'], {drag: 'pan', operation: 'add'});
     await page.evaluate(() => {
       selectionTest.operationCalls = [];
       selectionTest.viewer.interaction.configure({resolveGesture: query => {
@@ -574,10 +574,10 @@ export async function verifySelectionGestures(page) {
     state = await selected([]);
     assert.ok(state.gestures.every(event => event.operation === 'remove'));
     await drag([165, 95], [25, 95]);
-    state = await selected(['roof.1.3', 'roof.1.2', 'roof.1.1', 'roof.1.0']);
+    state = await selected(['matrix.1.3', 'matrix.1.2', 'matrix.1.1', 'matrix.1.0']);
     const operationCalls = await page.evaluate(() => selectionTest.operationCalls);
     assert.equal(operationCalls.length, 2, 'operation resolver runs once per pointerdown');
-    assert.equal(operationCalls[0].objectId, 'roof.1.3');
+    assert.equal(operationCalls[0].objectId, 'matrix.1.3');
     assert.equal(operationCalls[0].drag, 'pan'); assert.equal(operationCalls[0].operation, 'add');
     assert.deepEqual(operationCalls[1].selected, []);
     assert.equal(state.gestures.at(-1).operation, 'add');
@@ -601,16 +601,16 @@ export async function verifySelectionGestures(page) {
       await page.mouse.move(105, 45);
       state = await read();
       if (hoverDuringPress) {
-        assert.equal(state.hover.at(-1).objectId, 'roof.0.2');
-        assert.equal(state.tooltips.at(-1).objectId, 'roof.0.2');
+        assert.equal(state.hover.at(-1).objectId, 'matrix.0.2');
+        assert.equal(state.tooltips.at(-1).objectId, 'matrix.0.2');
       } else {
         assert.deepEqual(state.hover, []); assert.deepEqual(state.tooltips, []);
       }
       await page.mouse.up();
       state = await read();
-      assert.equal(state.hover.at(-1)?.objectId, 'roof.0.2', mode);
-      assert.equal(state.tooltips.at(-1)?.objectId, 'roof.0.2', mode);
-      assert.equal(state.hover.filter(e => e.objectId === 'roof.0.2').length, 1);
+      assert.equal(state.hover.at(-1)?.objectId, 'matrix.0.2', mode);
+      assert.equal(state.tooltips.at(-1)?.objectId, 'matrix.0.2', mode);
+      assert.equal(state.hover.filter(e => e.objectId === 'matrix.0.2').length, 1);
     }
     result.releaseHover = true;
     await reset([], {wheelZoom: false});
@@ -634,7 +634,7 @@ export async function verifySelectionGestures(page) {
     result.hostControls = true;
 
     for (const cancellation of ['escape', 'pointercancel', 'lostcapture', 'blur']) {
-      await reset(['roof.0.0'], {drag: 'paint', operation: 'replace', paintRadius: 2});
+      await reset(['matrix.0.0'], {drag: 'paint', operation: 'replace', paintRadius: 2});
       await page.evaluate(() => selectionTest.host.focus());
       await page.mouse.move(25, 95); await page.mouse.down(); await page.mouse.move(165, 95);
       if (cancellation === 'escape') await page.keyboard.press('Escape');
@@ -646,7 +646,7 @@ export async function verifySelectionGestures(page) {
       }, cancellation);
       await page.mouse.move(164, 95); // Flush pending capture loss before release.
       await page.mouse.up();
-      state = await selected(['roof.0.0']);
+      state = await selected(['matrix.0.0']);
       assert.deepEqual(state.changes, [], cancellation); assert.deepEqual(state.pointers, [], cancellation);
       assert.deepEqual(state.legacy, [], cancellation);
       assert.equal(state.gestures.at(-1).phase, 'cancel', cancellation);
@@ -657,7 +657,7 @@ export async function verifySelectionGestures(page) {
     await reset();
     const outlinePixels = await page.evaluate(() => {
       const before = selectionTest.pixels();
-      selectionTest.viewer.selection.set(['roof.1.3']); selectionTest.advance();
+      selectionTest.viewer.selection.set(['matrix.1.3']); selectionTest.advance();
       const after = selectionTest.pixels();
       return before.reduce((count, value, i) => count + (i % 4 === 0 &&
         before.slice(i, i + 4).some((channel, offset) => channel !== after[i + offset]) ? 1 : 0), 0);

@@ -20,14 +20,14 @@ export async function verifyTextLayout(page) {
       {id: 'clip', text: '1234567890', font: {size: 18}, width: 30, height: 20, expected: ['1234567890'], size: 18},
       {id: 'korean', text: '가나 다라', font: {size: 12}, wrap: 'word', align: 'left-top', width: 30, height: 64, expected: ['가나', '다라'], size: 12},
       {id: 'range-clip', text: '1234567890', font: {size: {min: 14, max: 20}}, width: 30, height: 20, expected: ['1234567890'], size: 14},
-      {id: 'default-size', text: '12.5\nkW', width: 100, height: 64, expected: ['12.5', 'kW'], size: 14},
-      {id: 'ranged', text: '12.5\nkW', font: {size: {min: 8, max: 64}}, width: 100, height: 64, expected: ['12.5', 'kW'], fitMultiline: true},
-      {id: 'new-breaks', text: '12.5\r\nkW', font: {size: {min: 8, max: 64}}, width: 100, height: 64,
-        expected: ['12.5', 'kW'], fitMultiline: true},
-      {id: 'left-clip', text: 'Pump A with a very long equipment name\nOK', font: {size: 14}, align: 'left',
-        width: 80, height: 42, expected: ['Pump A with a very long equipment name', 'OK'], size: 14},
-      {id: 'right-clip', text: '1234567890123456\nkW', font: {size: 14}, align: 'right',
-        width: 38, height: 40, expected: ['1234567890123456', 'kW'], size: 14},
+      {id: 'default-size', text: '12.5\n°C', width: 100, height: 64, expected: ['12.5', '°C'], size: 14},
+      {id: 'ranged', text: '12.5\n°C', font: {size: {min: 8, max: 64}}, width: 100, height: 64, expected: ['12.5', '°C'], fitMultiline: true},
+      {id: 'new-breaks', text: '12.5\r\n°C', font: {size: {min: 8, max: 64}}, width: 100, height: 64,
+        expected: ['12.5', '°C'], fitMultiline: true},
+      {id: 'left-clip', text: 'Pump A with a very long block name\nOK', font: {size: 14}, align: 'left',
+        width: 80, height: 42, expected: ['Pump A with a very long block name', 'OK'], size: 14},
+      {id: 'right-clip', text: '1234567890123456\n°C', font: {size: 14}, align: 'right',
+        width: 38, height: 40, expected: ['1234567890123456', '°C'], size: 14},
       {id: 'ligatures', text: '12--3 4//5 6...7', font: {size: 12},
         width: 124, height: 28, expected: ['12--3 4//5 6...7'], size: 12},
       {id: 'weighted', text: '12.5', font: {size: 10, weight: 400}, width: 100, height: 64, expected: ['12.5'], size: 10},
@@ -212,14 +212,14 @@ export async function verifyAutoTextFrames(page) {
     const label = {kind:'text', id:'label', text:'', font:{size:16}, fill:'#172331'};
     const documentInput = {
       structure:[
-        {id:'panel', kind:'object', placement:{x:20,y:25}, bounds:{width:15,height:10}},
+        {id:'tile', kind:'object', placement:{x:20,y:25}, bounds:{width:15,height:10}},
         {id:'offscreen', kind:'object', placement:{x:480,y:25}, bounds:{width:10,height:20}},
 
 {kind:'object', id:'title', placement:{x:40,y:90}},
 {kind:'object', id:'note', placement:{x:200,y:90}}
 ],
       appearance:{layoutView:{scene:[
-        {ref:'panel', elements:[{...label, extendHitArea:true,
+        {ref:'tile', elements:[{...label, extendHitArea:true,
           frame:{width:'auto',height:'auto',anchor:'left-top'}}]},
         {ref:'offscreen', elements:[{...label, frame:{width:'auto',anchor:'right'}}]},
         {ref:'title', interactive:false, elements:[{...label, id:'content', text:'Area'}]},
@@ -259,7 +259,7 @@ export async function verifyAutoTextFrames(page) {
         await new Promise(requestAnimationFrame);
       }
     }
-    viewer.objects.updateMany(['panel','offscreen','note'].map(objectId=>({objectId,elements:{update: [{id:objectId==='note'?'content':'label',text:'1'}]}})));
+    viewer.objects.updateMany(['tile','offscreen','note'].map(objectId=>({objectId,elements:{update: [{id:objectId==='note'?'content':'label',text:'1'}]}})));
     window.autoTextFrames = {host, viewer, picks, inkRows, submit,
       update: rows => submit(() => viewer.objects.updateMany(rows))};
     await viewer.ready;
@@ -272,19 +272,19 @@ export async function verifyAutoTextFrames(page) {
         title:inkRows(39,88,66,25).length};
       const firstBounds = viewer.diagnostics.core.viewBounds({targets:'note'});
       await update([
-        {objectId:'panel', elements:{update: [{id:"label",text:'12345678'}]}},
+        {objectId:'tile', elements:{update: [{id:"label",text:'12345678'}]}},
         {objectId:'offscreen', elements:{update: [{id:"label",text:'1234567890'.repeat(2)}]}},
         {objectId:'note', elements:{update: [{id:"content",text:'ABC DEF GHI'}]}},
       ]);
       return {before, firstBounds, after:{offscreen:inkRows(330,20,110,40).length,
         note:inkRows(195,88,60,70)}, lastBounds:viewer.diagnostics.core.viewBounds({targets:'note'}),
-        owner:viewer.structure.get('panel').bounds};
+        owner:viewer.structure.get('tile').bounds};
     });
     await page.mouse.click(63, 33);
-    await page.evaluate(() => window.autoTextFrames.update([{objectId:'panel', elements:{update: [{id:"label",text:null}]}}]));
+    await page.evaluate(() => window.autoTextFrames.update([{objectId:'tile', elements:{update: [{id:"label",text:null}]}}]));
     await page.mouse.click(63, 33);
     const picks = await page.evaluate(() => window.autoTextFrames.picks);
-    assert.deepEqual(picks, [null, 'panel', null]);
+    assert.deepEqual(picks, [null, 'tile', null]);
     assert.deepEqual(result.owner, {width:15,height:10});
     assert.ok(result.before.title > 0);
     assert.equal(result.before.offscreen, 0);

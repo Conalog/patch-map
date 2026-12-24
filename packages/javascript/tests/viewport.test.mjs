@@ -156,7 +156,7 @@ test('focus and fit consume rotated bounds, preserve rotation, and use explicit 
   const {model, camera, calls} = fixture(t, {initialCamera: {pan: {x: 0, y: 0}, zoom: 2}},
     (input, angle) => angle === 90 ? {left: -50, top: 0, right: 0, bottom: 100} : {left: 0, top: 0, right: 100, bottom: 50});
   model.resize(232, 132); camera.rotateBy(90 - model.pending.angle);
-  assert.deepEqual(camera.focus(['roof']), {status: 'applied', changed: true});
+  assert.deepEqual(camera.focus(['matrix']), {status: 'applied', changed: true});
   assert.equal(model.pending.zoom, 2);
   close(model.pending.x, 166); close(model.pending.y, -34);
   assert.deepEqual(camera.fit(), {status: 'applied', changed: true});
@@ -752,22 +752,22 @@ test('fit then rotate retains the fitted destination center and zoom', t => {
   assert.equal(model.pending.angle, 90);
 });
 
-test('an off-center panel stays in view throughout selection fit and the return to overview', t => {
+test('an off-center tile stays in view throughout selection fit and the return to overview', t => {
   const overview = {left: -3840, right: 3840, top: -2840, bottom: 2840};
-  const panel = {left: 2490, right: 2510, top: -1820, bottom: -1780};
+  const tile = {left: 2490, right: 2510, top: -1820, bottom: -1780};
   const {camera, model, publish} = smooth(t, {camera: {initial: {center: [0, 0], zoom: .1, rotation: 0}}},
-    ({targets}) => targets ? panel : overview);
+    ({targets}) => targets ? tile : overview);
   const initialZoom = model.pending.zoom, fittedZoom = (600 - 32) / 40;
   for (const [returning, start] of [[false, 0], [true, 500]]) {
     if (returning) camera.fit();
-    else camera.fit('panel');
+    else camera.fit('tile');
     for (const elapsed of [0, 16, 100, 200, 300, 399, 400]) {
       model.advance(start + elapsed); publish();
       const {x, y, zoom} = model.pending;
       const fraction = elapsed / 400;
       const progress = fraction ** 2 * (3 - 2 * fraction);
       const overviewFraction = returning ? progress : 1 - progress;
-      // The same panel travels between its original screen offset and the center in both directions.
+      // The same tile travels between its original screen offset and the center in both directions.
       close(x + 2500 * zoom - 400, 250 * overviewFraction);
       close(y - 1800 * zoom - 300, -180 * overviewFraction);
       close(Math.log(zoom / initialZoom) / Math.log(fittedZoom / initialZoom), 1 - overviewFraction);
@@ -786,7 +786,7 @@ test('fit timing follows the zoom ratio from the current view, including pan-onl
       {left: 100 - halfWidth, right: 100 + halfWidth, top: -1, bottom: 1});
     // Fit must time the journey from the visible zoom, even if a button zoom was just requested.
     camera.zoomBy(3);
-    camera.fit('panel', {padding: 0});
+    camera.fit('tile', {padding: 0});
     model.advance(0); model.advance(duration / 4); publish();
     const quarterProgress = 5 / 32;
     if (ratio === 1) close(camera.getState().center[0], 100 * quarterProgress);
@@ -1208,8 +1208,8 @@ test('D37 target arguments, empty targets, CSS zoom anchor, and settled payload 
   const before = {...view.model.pending};
   assert.deepEqual(view.camera.fit([]), {status: 'empty', changed: false});
   assert.deepEqual(view.model.pending, before);
-  view.camera.focus('panel', {padding: 10});
-  assert.equal(seen.at(-1).targets, 'panel'); assert.equal(view.model.pending.zoom, 1);
+  view.camera.focus('tile', {padding: 10});
+  assert.equal(seen.at(-1).targets, 'tile'); assert.equal(view.model.pending.zoom, 1);
   const anchor = [120, 170], fixed = world(view.model.pending, anchor);
   view.camera.zoomBy(2, {anchor});
   world(view.model.pending, anchor).forEach((coordinate, axis) => close(coordinate, fixed[axis]));

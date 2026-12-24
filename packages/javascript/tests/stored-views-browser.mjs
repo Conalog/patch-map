@@ -9,7 +9,7 @@ const origin = process.env.PATCHMAP_TEST_URL ?? 'http://127.0.0.1:' + (process.e
 const identity = await (await fetch(new URL('/__patchmap_test_identity', origin))).json();
 assert.equal(identity.root, await realpath(new URL('..', import.meta.url)));
 const backend = process.env.PATCHMAP_TEST_BACKEND ?? 'webgl2';
-const cases = [{name:'synthetic', path:'/tests/fixtures/storage-v1.json', cell:'roof.0.2', connection:'string'}];
+const cases = [{name:'synthetic', path:'/tests/fixtures/storage-v1.json', cell:'matrix.0.2', connection:'route'}];
 if (process.env.PATCHMAP_TEST_FULL_V1) {
   const path = process.env.PATCHMAP_TEST_FULL_V1;
   const response = await fetch(new URL(path, origin));
@@ -69,7 +69,7 @@ async function verifyLayoutGestures() {
     await page.mouse.move(viewport.width - 2, viewport.height - 2); await page.mouse.up();
     await page.keyboard.up('Shift');
     const fullSelection = await selected();
-    assert.ok(fullSelection.includes('roof.0.0') && fullSelection.includes('roof.0.2'));
+    assert.ok(fullSelection.includes('matrix.0.0') && fullSelection.includes('matrix.0.2'));
     assert.deepEqual(await canvas.boundingBox(), box);
     await page.mouse.click(2, box.y + 2);
     assert.deepEqual(await selected(), []);
@@ -77,7 +77,7 @@ async function verifyLayoutGestures() {
 
     await page.evaluate(() => {
       layoutViewer.camera.configure({animate: false});
-      layoutViewer.camera.focus('roof.0.2');
+      layoutViewer.camera.focus('matrix.0.2');
     });
     await afterFrame();
     // Initial scene spans x=15..242 and y=18..162 in this authored fixture.
@@ -94,9 +94,9 @@ async function verifyLayoutGestures() {
     await page.locator('#host-control').focus();
     await page.keyboard.down('Shift');
     await drag(left - 4, firstY, left + 2, firstY + 8);
-    assert.deepEqual(await selected(), ['roof.0.2']);
+    assert.deepEqual(await selected(), ['matrix.0.2']);
     await drag(left + 2, secondY + 8, left - 4, secondY);
-    const both = ['roof.0.2', 'roof.1.2'];
+    const both = ['matrix.0.2', 'matrix.1.2'];
     assert.deepEqual(await selected(), both);
     await drag(left - 4, firstY, left + 2, firstY + 8);
     assert.deepEqual(await selected(), both, 'a repeated hit adds no duplicate');
@@ -105,15 +105,15 @@ async function verifyLayoutGestures() {
     await page.mouse.click(left - 3, firstY);
     assert.deepEqual(await selected(), both, 'a blank Shift press below drag threshold preserves selection');
     await page.mouse.click(centerX, firstY);
-    assert.deepEqual(await selected(), ['roof.1.2'], 'Shift click removes the selected cell');
+    assert.deepEqual(await selected(), ['matrix.1.2'], 'Shift click removes the selected cell');
     await page.mouse.click(centerX, firstY);
-    assert.deepEqual(await selected(), ['roof.1.2', 'roof.0.2'], 'Shift click adds the unselected cell');
+    assert.deepEqual(await selected(), ['matrix.1.2', 'matrix.0.2'], 'Shift click adds the unselected cell');
     await page.keyboard.up('Shift');
     await page.mouse.click(left - 3, firstY);
     assert.deepEqual(await selected(), []);
 
     await page.mouse.click(centerX, firstY);
-    assert.deepEqual(await selected(), ['roof.0.2']);
+    assert.deepEqual(await selected(), ['matrix.0.2']);
     for (const action of [
       () => layoutViewer.camera.fit(layoutViewer.selection.get()),
       () => layoutViewer.camera.zoomBy(1.25),
@@ -124,20 +124,20 @@ async function verifyLayoutGestures() {
       await page.evaluate(action);
       await afterFrame();
     }
-    assert.deepEqual(await selected(), ['roof.0.2']);
+    assert.deepEqual(await selected(), ['matrix.0.2']);
     // At 90 degrees a positive world y offset lies to the left of the viewport center.
     const rotatedZoom = Math.min((box.width - 32) / (162 - 18), (box.height - 32) / (242 - 15));
     await page.mouse.click(centerX - (46 - 90) * rotatedZoom, firstY + (38 - 128.5) * rotatedZoom);
-    assert.deepEqual(await selected(), ['roof.0.0']);
+    assert.deepEqual(await selected(), ['matrix.0.0']);
 
     await page.evaluate(() => {
       layoutViewer.camera.configure({animate: true});
-      layoutViewer.camera.focus('roof.0.2');
+      layoutViewer.camera.focus('matrix.0.2');
       layoutViewer.camera.configure({animate: false});
     });
     await afterFrame();
     await page.mouse.click(centerX, firstY);
-    assert.deepEqual(await selected(), ['roof.0.2']);
+    assert.deepEqual(await selected(), ['matrix.0.2']);
   } finally {
     await page.close();
   }
@@ -157,13 +157,13 @@ async function verifyEditorRoundTrip() {
         structure: [
           ...nodes.map((id, index) => ({kind: 'object', id,
             placement: {x: 27 + index * 100, y: 57}, bounds: {width: 6, height: 6}})),
-          {id: 'string', kind: 'connection', attributes: {display: 'string'}, links: [
+          {id: 'route', kind: 'connection', links: [
             {source: 'start', target: 'middle'}, {source: 'middle', target: 'end'},
           ]},
         ],
         appearance: {layoutView: {scene: [
           ...nodes.map(ref => ({ref, elements: [{id: 'body', kind: 'rect', fill: '#000000'}]})),
-          {ref: 'string', kind: 'line', width: 8, color: '#ff0000'},
+          {ref: 'route', kind: 'line', width: 8, color: '#ff0000'},
         ]}},
       }, options);
       const changes = [];
@@ -213,14 +213,14 @@ async function verifyEditorRoundTrip() {
       window.pathInFit = () => {
         let found = false;
         editor.camera.fit(undefined, {filter: candidate => {
-          if (candidate.id === 'string') found = true;
+          if (candidate.id === 'route') found = true;
           return false;
         }});
         return found;
       };
       const state = {edits: [...changes], camera: editor.camera.getState(),
         movedY: editor.export().structure[0].placement.y};
-      editor.transaction([{type: 'set-string-members', id: 'string', memberIds: ['middle', 'end']}]);
+      editor.transaction([{type: 'set-connection-links', id: 'route', links: [{source:'middle', target:'end'}]}]);
       return state;
     });
     assert.equal(initial.edits.length, 1);
@@ -229,10 +229,10 @@ async function verifyEditorRoundTrip() {
     assert.deepEqual(await sampleFrame(), shortened);
     assert.deepEqual(await page.evaluate(() => editing.editor.structure.connectionsOf('start')), []);
 
-    await page.evaluate(() => editing.editor.transaction([{type: 'set-string-members', id: 'string', memberIds: ['middle']}]));
+    await page.evaluate(() => editing.editor.transaction([{type: 'set-connection-links', id: 'route', links: []}]));
     assert.deepEqual(await sampleFrame(), removed);
     assert.equal(await page.evaluate(() => pathInFit()), false);
-    assert.equal(await page.evaluate(() => editing.editor.structure.get('string')), undefined);
+    assert.equal(await page.evaluate(() => editing.editor.structure.get('route').placement), null);
     assert.equal(await page.evaluate(() => editing.editor.undo()), true);
     assert.deepEqual(await sampleFrame(), shortened);
     assert.equal(await page.evaluate(() => pathInFit()), true);
@@ -369,7 +369,7 @@ async function verifyEditorSelectionTools() {
       const structure = [30, 100, 180].map((x, index) => ({
         id: String(index), kind: 'object', placement: {x, y: 45}, bounds: {width: 24, height: 25},
       }));
-      structure.push({kind: 'grid', id: 'roof', rows: 1, columns: 2, placement: {x: 230, y: 45},
+      structure.push({kind: 'grid', id: 'matrix', rows: 1, columns: 2, placement: {x: 230, y: 45},
         cellBounds: {width: 18, height: 25}, gap: {x: 6, y: 0}});
       const appearance = {layoutView: {scene: structure.map(row => ({
         ref: row.id, ...(row.id === '0' && {interactive: false}), elements: [{id: 'body', kind: 'rect', fill: '#000000'}],
@@ -438,13 +438,13 @@ async function verifyEditorSelectionTools() {
       await new Promise(requestAnimationFrame);
     });
     await page.mouse.click(238, 55);
-    assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), ['roof']);
+    assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), ['matrix']);
     await drag(238, 55, 248, 63);
-    assert.deepEqual(await page.evaluate(() => [toolsEditor.structure.get('roof').placement,
-      toolsEditor.structure.get('roof.0.1').placement]), [{x: 240, y: 53, angle: 0}, {x: 264, y: 53, angle: 0}]);
+    assert.deepEqual(await page.evaluate(() => [toolsEditor.structure.get('matrix').placement,
+      toolsEditor.structure.get('matrix.0.1').placement]), [{x: 240, y: 53, angle: 0}, {x: 264, y: 53, angle: 0}]);
     await page.evaluate(() => toolsEditor.interaction.configure({resolveSelectionTarget: null}));
     await page.mouse.click(272, 63);
-    assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), ['roof.0.1']);
+    assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), ['matrix.0.1']);
     const projection = await page.evaluate(async () => {
       const editor = toolsEditor;
       const host = document.getElementById('map');
@@ -453,30 +453,30 @@ async function verifyEditorSelectionTools() {
       const camera = editor.camera.getState();
       editor.selection.add(['1']);
       editor.transaction([
-        {type: 'remove', at: 'row', key: 'roof'}, {type: 'remove', at: 'layer', key: 'roof'},
+        {type: 'remove', at: 'row', key: 'matrix'}, {type: 'remove', at: 'layer', key: 'matrix'},
         {type: 'insert', at: 'row', key: 'new', value: {id: 'new', kind: 'object', placement: {x: 235, y: 94}, bounds: {width: 25, height: 20}}},
         {type: 'insert', at: 'layer', key: 'new', value: {ref: 'new', elements: [{id: 'body', kind: 'rect', fill: '#2468ac'}]}},
       ]);
       await new Promise(requestAnimationFrame);
       await new Promise(requestAnimationFrame);
       return {canvas: canvas === host.querySelector('canvas'), camera: editor.camera.getState(), initialCamera: camera,
-        selected: editor.selection.get(), newX: structure.get('new').placement.x, old: structure.get('roof') ?? null};
+        selected: editor.selection.get(), newX: structure.get('new').placement.x, old: structure.get('matrix') ?? null};
     });
     assert.deepEqual(projection, {canvas: true, camera: projection.initialCamera, initialCamera: projection.initialCamera,
       selected: ['1'], newX: 235, old: null});
     await page.mouse.click(244, 100);
     assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), ['new']);
     assert.equal(await page.evaluate(() => toolsEditor.undo()), true);
-    assert.equal(await page.evaluate(() => toolsEditor.structure.get('roof').placement.x), 240);
-    assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), ['roof.0.1', '1']);
+    assert.equal(await page.evaluate(() => toolsEditor.structure.get('matrix').placement.x), 240);
+    assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), ['matrix.0.1', '1']);
     const saved = await page.evaluate(async () => {
       const editor = toolsEditor;
       editor.transaction([
-        {type: 'insert', at: 'row', key: 'wire', value: {kind: 'connection', id: 'wire', attributes: {display: 'string'}, links: [{source: '1', target: '2'}]}},
+        {type: 'insert', at: 'row', key: 'wire', value: {kind: 'connection', id: 'wire', links: [{source: '1', target: '2'}]}},
         {type: 'insert', at: 'layer', key: 'wire', value: {ref: 'wire', kind: 'line', color: '#000000', width: 2}},
       ]);
       editor.interaction.configure({drag: 'box', pickConnections: true});
-      editor.preview.updateMany([{objectId: 'roof.0.1', visible: false}]);
+      editor.preview.updateMany([{objectId: 'matrix.0.1', visible: false}]);
       editor.preview.transform([{type: 'transform-object', id: '0', placement: {x: 28}},
         {type: 'transform-object', id: '0', bounds: {width: 31}}]);
       if (editor.structure.get('0').placement.x !== 28 || editor.structure.get('0').bounds.width !== 31 ||
@@ -487,16 +487,16 @@ async function verifyEditorSelectionTools() {
       if (editor.structure.get('0').bounds.width !== 24) throw new Error('Editor resize preview was not restored');
       await new Promise(requestAnimationFrame);
       await new Promise(requestAnimationFrame);
-      return {export: editor.export(), visible: editor.preview.get('roof.0.1').appearance.visible};
+      return {export: editor.export(), visible: editor.preview.get('matrix.0.1').appearance.visible};
     });
     assert.equal(saved.visible, false);
-    assert.equal(saved.export.appearance.layoutView.scene.find(row => row.ref === 'roof').cellOverrides, undefined);
+    assert.equal(saved.export.appearance.layoutView.scene.find(row => row.ref === 'matrix').cellOverrides, undefined);
     await page.mouse.click(150, 58);
     assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), ['wire']);
     await drag(145, 54, 160, 62);
     assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), ['wire']);
     await page.evaluate(async () => {
-      toolsEditor.preview.setStringLinks('wire', [{source: '0', target: '1'}]);
+      toolsEditor.preview.setConnectionLinks('wire', [{source: '0', target: '1'}]);
       await new Promise(requestAnimationFrame);
       await new Promise(requestAnimationFrame);
     });
@@ -505,7 +505,7 @@ async function verifyEditorSelectionTools() {
     await page.mouse.click(75, 58);
     assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), ['wire']);
     await page.evaluate(async () => {
-      toolsEditor.preview.setStringLinks('wire');
+      toolsEditor.preview.setConnectionLinks('wire');
       await new Promise(requestAnimationFrame);
       await new Promise(requestAnimationFrame);
     });
@@ -516,30 +516,30 @@ async function verifyEditorSelectionTools() {
     assert.deepEqual(await page.evaluate(() => toolsEditor.selection.get()), []);
     await page.evaluate(() => {
       toolsEditor.transaction([{type: 'insert', at: 'row', key: 'draft',
-        value: {id: 'draft', kind: 'object', placement: null, attributes: {display: 'string'}}}]);
+        value: {id: 'draft', kind: 'object', placement: null}}]);
     });
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const draftClip = {x: 65, y: 50, width: 30, height: 16};
     const draftStyle = {color: '#287449', width: 8, cap: 'round', join: 'bevel', alpha: .65};
     const beforeDraft = await page.screenshot({clip: draftClip});
     await page.evaluate(async style => {
-      toolsEditor.preview.setStringLinks('draft', [{source: '0', target: '1'}], style);
+      toolsEditor.preview.setConnectionLinks('draft', [{source: '0', target: '1'}], style);
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     }, draftStyle);
     const draftPixels = await page.screenshot({clip: draftClip});
     assert.notDeepEqual(draftPixels, beforeDraft);
     assert.equal(await page.evaluate(() => toolsEditor.export().structure.find(row => row.id === 'draft').placement), null);
     await page.evaluate(async () => {
-      toolsEditor.preview.setStringLinks('draft');
+      toolsEditor.preview.setConnectionLinks('draft');
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     });
     assert.deepEqual(await page.screenshot({clip: draftClip}), beforeDraft);
     await page.evaluate(async style => {
-      toolsEditor.transaction([{type: 'set-string-members', id: 'draft', memberIds: ['0', '1'], draftStyle: style}]);
+      toolsEditor.transaction([{type: 'set-connection-links', id: 'draft', links: [{source:'0',target:'1'}], draftStyle: style}]);
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     }, draftStyle);
     assert.ok((await page.screenshot({clip: draftClip})).equals(draftPixels),
-      'preview and committed string must render the same stroke');
+      'preview and committed connection must render the same stroke');
     await page.mouse.move(75, 25);
     await page.mouse.down();
     await page.mouse.move(296, 90, {steps: 5});

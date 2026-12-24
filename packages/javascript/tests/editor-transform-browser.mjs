@@ -10,27 +10,30 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
       const {createEditor} = await import('/src/index.mjs');
       const host = document.getElementById('map');
       host.style.height = '250px';
-      const rect = {kind: 'object', id: 'rect', attributes: {display: 'rect'},
+      const rect = {kind: 'object', id: 'rect', attributes: {display: 'custom', editorLocked: true},
         placement: {x: 50, y: 50, angle: 7}, bounds: {width: 40, height: 30}};
-      const equipment = {kind: 'object', id: 'equipment', attributes: {display: 'inverter'},
+      const block = {kind: 'object', id: 'block', attributes: {display: 'custom'},
         placement: {x: 150, y: 65}, bounds: {width: 30, height: 20}};
-      const caption = {kind: 'object', id: 'caption', attributes: {display: 'text'},
+      const caption = {kind: 'object', id: 'caption',
         placement: {x: 205, y: 45}, bounds: {width: 80, height: 28}};
       const grid = {kind: 'grid', id: 'grid', placement: {x: 240, y: 120},
         rows: 1, columns: 3, cellBounds: {width: 18, height: 15}, gap: {x: 5, y: 0}, emptyCells: [[0, 0]]};
-      const string = {kind: 'connection', id: 'string', attributes: {display: 'string'},
+      const route = {kind: 'connection', id: 'route',
         links: [{source: 'grid.0.1', target: 'grid.0.2'}]};
       const body = [{id: 'body', kind: 'rect', fill: '#123456'}];
-      window.editor = createEditor(host, {structure: [rect, equipment, caption, grid, string], appearance: {
-        layoutView: {scene: [{ref: 'rect', elements: body}, {ref: 'equipment', elements: body},
+      window.editor = createEditor(host, {structure: [rect, block, caption, grid, route], appearance: {
+        layoutView: {scene: [{ref: 'rect', elements: body}, {ref: 'block', elements: body},
           {ref: 'caption', interactive: false, elements: [{id: 'text', kind: 'text', text: '12',
             frame: {width: 20, height: 14, anchor: 'left-top'}}]},
-          {ref: 'grid', elements: body}, {ref: 'string', kind: 'line', color: '#c05040', width: 4, cap: 'round'}]},
+          {ref: 'grid', elements: body}, {ref: 'route', kind: 'line', color: '#c05040', width: 4, cap: 'round'}]},
       }}, {backend, pixelRatio: 1, camera: {initial: {center: [180, 125], zoom: 1, rotation: 0}},
         resolveMoveOrigin(position) {
           return window.snapMoveOrigin ? {x: Math.round(position.x), y: Math.round(position.y)} : position;
         },
-        transformControls: {keepAspectRatio() {
+        useAppearanceForHit: row => row.id === 'caption' || row.id === 'rect',
+        canSelectDecoration: row => row.id === 'caption',
+        canSelectNonInteractive: row => window.keepSelected === true && row.id === 'block',
+        transformControls: {canResize: row => row.id === 'rect', keepAspectRatio() {
           if (window.interruptResize) {
             window.interruptResize = false;
             editor.transformControls.setEnabled(false);
@@ -76,7 +79,7 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
     });
     assert.deepEqual(appearance, [false, '#ffeedd', true, '#123456']);
 
-    const selectionIds = ['rect', 'equipment'];
+    const selectionIds = ['rect', 'block'];
     const placements = () => page.evaluate(ids => editor.export().structure
       .filter(({id}) => ids.includes(id)).map(({placement: {x, y}}) => [x, y]), selectionIds);
     await page.evaluate(ids => editor.selection.set(ids), selectionIds);
@@ -86,17 +89,17 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
     assert.equal(await targetAt(110, 69), 'rect');
     assert.equal(await targetAt(12, 12), null);
     assert.deepEqual(await selected(), selectionIds);
-    await page.evaluate(() => editor.objects.update('equipment', {interactive: false}));
+    await page.evaluate(() => editor.objects.update('block', {interactive: false}));
     await frame();
     assert.deepEqual(await selected(), ['rect']);
     assert.equal(await targetAt(165, 75), null);
-    assert.equal(await page.evaluate(() => editor.selection.canSelect('equipment')), false);
+    assert.equal(await page.evaluate(() => editor.selection.canSelect('block')), false);
     await page.mouse.click(165, 75);
     assert.deepEqual(await selected(), []);
     await page.evaluate(() => editor.undo());
     await frame();
     assert.deepEqual(await selected(), selectionIds);
-    assert.equal(await page.evaluate(() => editor.selection.canSelect('equipment')), true);
+    assert.equal(await page.evaluate(() => editor.selection.canSelect('block')), true);
     await page.evaluate(() => editor.redo());
     await frame();
     assert.equal(await targetAt(165, 75), null);
@@ -129,10 +132,9 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
     assert.equal(await page.evaluate(() => editor.undo()), true);
     await frame();
 
-    const originalDocument = await page.evaluate(() => editor.export());
     await page.evaluate(() => {
-      const row = editor.records.get('row', 'equipment');
-      editor.objects.update('equipment', {attributes: {...row.attributes, editorLocked: true}});
+      window.keepSelected = true;
+      editor.objects.update('block', {interactive: false});
     });
     await frame();
     const camera = await page.evaluate(() => editor.camera.getState());
@@ -145,7 +147,7 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
     assert.deepEqual(await placements(), originalPlacements, 'a locked member prevents the whole selection from moving');
     assert.deepEqual(await selected(), selectionIds, 'a locked member does not turn the frame into a marquee');
     assert.deepEqual(await page.evaluate(() => editor.camera.getState()), camera);
-    await page.evaluate(map => editor.objects.update('equipment', {attributes: map.structure.find(({id}) => id === 'equipment').attributes}), originalDocument);
+    await page.evaluate(() => { editor.objects.update('block', {interactive: true}); window.keepSelected = false; });
     await frame();
 
     await page.evaluate(() => editor.interaction.configure({
@@ -191,25 +193,25 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
 
     await page.evaluate(() => editor.interaction.configure({pickConnections: true}));
     await page.mouse.click(283, 128);
-    assert.deepEqual(await selected(), ['string']);
+    assert.deepEqual(await selected(), ['route']);
     await frame();
-    const stringOutline = overlay.locator('path').first();
-    assert.equal(await stringOutline.getAttribute('d'), 'M270,125.5L297,125.5L297,129.5L270,129.5Z');
+    const routeOutline = overlay.locator('path').first();
+    assert.equal(await routeOutline.getAttribute('d'), 'M270,125.5L297,125.5L297,129.5L270,129.5Z');
     assert.equal(await handle('bottom-right').isVisible(), false);
     assert.equal(await handle('rotate-bottom-right').isVisible(), false);
-    await page.evaluate(() => editor.preview.setStringLinks('string', [{source: 'equipment', target: 'grid.0.2'}]));
+    await page.evaluate(() => editor.preview.setConnectionLinks('route', [{source: 'block', target: 'grid.0.2'}]));
     await frame();
-    assert.notEqual(await stringOutline.getAttribute('d'), 'M270,125.5L297,125.5L297,129.5L270,129.5Z');
-    await page.evaluate(() => editor.selection.set(['equipment']));
+    assert.notEqual(await routeOutline.getAttribute('d'), 'M270,125.5L297,125.5L297,129.5L270,129.5Z');
+    await page.evaluate(() => editor.selection.set(['block']));
     await frame();
     const rotateHandle = handle('rotate-bottom-right');
-    const equipmentRotateHandle = await centerOf(rotateHandle);
-    await page.evaluate(() => editor.selection.add(['string']));
+    const blockRotateHandle = await centerOf(rotateHandle);
+    await page.evaluate(() => editor.selection.add(['route']));
     await frame();
-    assert.deepEqual(await centerOf(rotateHandle), equipmentRotateHandle,
-      'adding a string to the selection does not move the equipment rotation handle');
+    assert.deepEqual(await centerOf(rotateHandle), blockRotateHandle,
+      'adding a connection to the selection does not move the block rotation handle');
     await page.evaluate(() => {
-      editor.preview.setStringLinks('string');
+      editor.preview.setConnectionLinks('route');
       editor.selection.clear();
       editor.interaction.configure({pickConnections: false});
     });
@@ -250,7 +252,7 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
       performance.now = () => time += 10;
       try {
         editor.preview.updateMany([
-          {objectId: 'equipment', elements: [{id: 'body', frame: {width: 20}}]},
+          {objectId: 'block', elements: [{id: 'body', frame: {width: 20}}]},
           {objectId: 'rect', elements: [{id: 'body', frame: {width: 25}}]},
         ]);
         await new Promise(requestAnimationFrame);
@@ -319,7 +321,7 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
     assert.equal((await overlay.locator('path').first().getAttribute('d')).split('M').length, 4);
     await page.mouse.up();
     await page.keyboard.up('Shift');
-    assert.deepEqual(await selected(), ['rect', 'equipment']);
+    assert.deepEqual(await selected(), ['rect', 'block']);
     await frame();
     assert.equal((await overlay.locator('path').first().getAttribute('d')).split('M').length, 4);
     await page.screenshot({path: `${artifactDir}/editor-transform-selection.png`});
@@ -372,7 +374,7 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
     assert.equal(await page.evaluate(() => editor.undo()), true);
     assert.deepEqual(await documentRect(), fractional);
 
-    await page.evaluate(() => editor.selection.set(['rect', 'equipment']));
+    await page.evaluate(() => editor.selection.set(['rect', 'block']));
     await frame();
     await page.mouse.move(70, 65);
     await page.mouse.down();
@@ -380,7 +382,7 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
     assert.deepEqual(await livePlacement(), {x: 62.6, y: 58.4, angle: fractional.placement.angle});
     await page.mouse.up();
 
-    await page.evaluate(() => editor.selection.set(['equipment']));
+    await page.evaluate(() => editor.selection.set(['block']));
     await frame();
     assert.equal(await handle('right').isVisible(), false);
     assert.equal(await handle('rotate-top-left').isVisible(), true);
@@ -391,7 +393,7 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
     const {measured, outlineBounds, fixed, missing} = await page.evaluate(async () => {
       editor.transaction([
         {type: 'insert', at: 'row', key: 'auto-caption', value: {kind: 'object', id: 'auto-caption',
-          attributes: {display: 'text'}, placement: {x: 100, y: 100}}},
+          placement: {x: 100, y: 100}}},
         {type: 'insert', at: 'layer', key: 'auto-caption', value: {ref: 'auto-caption', elements: [{id: 'text', kind: 'text',
           text: '123', align: 'left-top', font: {size: 32}, orientation: 'readable'}]}},
       ]);
@@ -465,7 +467,7 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
     assert.equal((await documentRect()).placement.x, 70);
     await frame();
     await page.mouse.click(165, 75);
-    assert.deepEqual(await selected(), ['equipment']);
+    assert.deepEqual(await selected(), ['block']);
     await page.evaluate(() => editor.undo());
     assert.deepEqual(await selected(), ['rect']);
     await frame();
@@ -476,7 +478,7 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
     await page.mouse.up();
     assert.deepEqual(await selected(), ['rect']);
     assert.equal(await page.evaluate(() => editor.redo()), true, 'cancel preserves the prior branch');
-    assert.deepEqual(await selected(), ['equipment']);
+    assert.deepEqual(await selected(), ['block']);
     await frame();
     await page.mouse.move(90, 78);
     await page.mouse.down();
@@ -485,7 +487,7 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
     assert.deepEqual(await selected(), ['rect']);
     assert.equal((await documentRect()).placement.x, 80);
     await page.evaluate(() => editor.undo());
-    assert.deepEqual(await selected(), ['equipment']);
+    assert.deepEqual(await selected(), ['block']);
     assert.equal((await documentRect()).placement.x, 70);
     await page.evaluate(() => editor.redo());
     assert.deepEqual(await selected(), ['rect']);

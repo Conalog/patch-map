@@ -12,7 +12,7 @@ import {createEditorSession, projectGridVacancyRecords} from './editor.mjs';
 import {boundsInFrame, frameCorners} from './editor-transform.mjs';
 import {createEditorTransformControls} from './editor-transform-controls.mjs';
 import {admitStoredStructure, transformPoint} from './structure.mjs';
-import {autoFrameAxis, frameAnchors, gridBackgroundBorderOutset, layout, needsReadableHalfTurn, projectElement} from './element-geometry.mjs';
+import {autoFrameAxis, frameAnchors, rectangleBorderOutset, layout, needsReadableHalfTurn, projectElement} from './element-geometry.mjs';
 import {createOrderedBatches, meshBounds} from './rect-batch.mjs';
 import {createLabelResources} from './label-resources.mjs';
 import {createImageAtlas} from './image-atlas.mjs';
@@ -159,7 +159,8 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
   if (edgePan !== undefined && ![edgePan?.distance, edgePan?.speed].every(value => Number.isFinite(value) && value > 0)) {
     throw new Error('INVALID_EDITOR_EDGE_PAN');
   }
-  if (canSelectNonInteractive !== undefined && typeof canSelectNonInteractive !== 'function') {
+  if ((canSelectNonInteractive !== undefined && typeof canSelectNonInteractive !== 'function') ||
+      (options.useAppearanceForHit !== undefined && typeof options.useAppearanceForHit !== 'function')) {
     throw new Error('INVALID_EDITOR_SELECTION_POLICY');
   }
   if (transformOptions !== undefined && typeof transformOptions !== 'boolean' &&
@@ -168,7 +169,6 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
           typeof transformOptions[key] !== 'function'))) throw new Error('INVALID_EDITOR_TRANSFORM_CONTROLS');
   const interaction = selectionInteraction(transformOptions ? {
     resolveSelectionTarget: id => core.structure.get(id)?.gridId ?? id,
-    isSelectable: id => !core.structure.get(id)?.attributes?.editorLocked,
     resolveGesture: ({objectId, modifiers, drag, operation}) => {
       if (drag !== 'pan') return;
       return modifiers.shift ? {drag: 'box', operation: 'add', clearOnBlankClick: 'never'} :
@@ -253,7 +253,7 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
     if (changedIds.size || refreshed.size) request();
     return changedIds;
   }
-  const stringPreviews = new Set();
+  const connectionPreviews = new Set();
   let collecting;
   let viewDirty = true;
   let viewport, outlineColor;
@@ -414,13 +414,9 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
     const frame = transformFrame(row, node, cells);
     if (!frame) return null;
     if (row.kind === 'connection') return {id, kind: row.kind, frame, move: false, resize: false, rotate: false};
-    const display = row.attributes?.display;
     const elements = node?.elements;
-    const defaultResize = display === 'rect' || display === 'image' ||
-      (display === undefined && elements?.length === 1 &&
-        ['rect', 'image'].includes(elements[0].definition.kind));
-    const eligible = (node?.interactive || cells?.some(cell => cell.interactive && cell.visible)) &&
-      !row.attributes?.editorLocked;
+    const defaultResize = elements?.length === 1 && ['rect', 'image'].includes(elements[0].definition.kind);
+    const eligible = node?.interactive || cells?.some(cell => cell.interactive && cell.visible);
     return {id, kind: row.kind, frame, placement: row.placement, bounds: row.bounds ?? frame,
       move: eligible && row.kind !== 'cell',
       resize: eligible && row.kind === 'object' && (transformOptions.canResize?.(row) ?? defaultResize),
@@ -509,7 +505,7 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
     for (const objectId of ids) {
       const target = core.structure.get(objectId);
       if (!target || !['object', 'grid'].includes(target.kind) || !target.placement ||
-          target.attributes?.editorLocked || (canSelectNonInteractive && !isInteractiveSelection(objectId))) return null;
+          !isInteractiveSelection(objectId)) return null;
       origins.push(target);
     }
     const singlePlacement = origins.length === 1 ? origins[0].placement : undefined;
@@ -622,7 +618,7 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
 
   function releaseProjection() {
     retainedCameraView = undefined;
-    stringPreviews.clear();
+    connectionPreviews.clear();
     picker.dispose();
     aliases.clear();
     gridNodes.clear();
@@ -866,16 +862,44 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
     visibilityDirty.add(node.id);
   }
 
-  function usesAppearanceForHit(object) {
-    const display = object.attributes?.display;
-    return viewName === 'layoutView' && (display === 'rect' || display === 'image' ||
-      display === 'text' || !object.width || !object.height);
+  function usesAppearanceForHit(runtime, id, object) {
+    return viewName === 'layoutView' && object.group === undefined &&
+      (!object.width || !object.height || options.useAppearanceForHit?.(runtime.structure.get(id)) === true);
   }
 
-  function isObjectInteractive(runtime, id, object, binding, standalone) {
-    return binding.interactive !== false || Boolean(editor && (options.canSelectDecoration
-      ? options.canSelectDecoration(runtime.structure.get(id)) === true
-      : standalone && (transformOptions || !object.width || !object.height) && !object.attributes.editorLocked));
+  function isObjectInteractive(runtime, id, binding) {
+    return binding.interactive !== false || Boolean(editor && options.canSelectDecoration?.(runtime.structure.get(id)) === true);
+  }
+
+  // A single segment needs only one instance. Keep its batch position when a
+  // preview changes between a segment and a path, including an empty path.
+  function configureLine(node, links, before) {
+    const {style, group} = node;
+    const segment = links ? links.length === 1 && links[0].source !== links[0].target : style.points.length === 2;
+    const previous = node.mesh ?? node.stroke;
+    if (segment) {
+      node.line = links ? links[0] : {a: style.points[0], b: style.points[1]};
+      const radius = style.cap === 'round' ? (style.width ?? 1) / 2 : 0;
+      if (node.mesh) {
+        node.mesh.material.userData.rectangle.radius = radius;
+        return;
+      }
+      node.mesh = meshFor(rectMaterial(undefined, radius, style.alpha ?? 1), group, 'rect', false, previous ?? before);
+      node.stroke = node.paths = undefined;
+    } else {
+      node.paths = links ? connectionStrokePaths(links) : null;
+      if (node.stroke) return;
+      node.stroke = meshFor(new THREE.MeshBasicMaterial({...layer, opacity: style.alpha ?? 1}),
+        group, 'stroke', false, previous ?? before);
+      node.stroke.userData.strokeQuads = [];
+      node.mesh = node.line = undefined;
+    }
+    if (previous) {
+      batches.untrack(previous);
+      previous.material.dispose();
+      previous.removeFromParent();
+      node.lineColor = undefined;
+    }
   }
 
   function buildNode(entry, before) {
@@ -885,8 +909,8 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
     if (entry.type === 'object') {
       const binding = readObjectBinding(core, entry.id);
       const object = readObjectGeometry(core, entry.id);
-      const standalone = usesAppearanceForHit(object);
-      const interactive = isObjectInteractive(core, entry.id, object, binding, standalone);
+      const standalone = usesAppearanceForHit(core, entry.id, object);
+      const interactive = isObjectInteractive(core, entry.id, binding);
       const selectionId = core.selectionId(entry.id);
       const values = binding.values;
       node = {...entry, group, interactive, selectionId, hitByAppearance: standalone,
@@ -904,22 +928,10 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
     } else {
       const relation = entry.type === 'relation' ? core.structure.get(entry.id) : null;
       const links = relation?.links;
-      const points = entry.style.points;
       node = {...entry, style: structuredClone(entry.style), group, lineGeometryDirty: true, lineColor: undefined};
       if (zoomBand) node.zoomStyle = resolveZoomStyle(zoomBand, 'line', node.id);
       if (relation) node.pickFootprints = [];
-      const string = relation?.attributes?.display === 'string';
-      if (links ? string || links.length > 1 : points.length > 2) {
-        const material = new THREE.MeshBasicMaterial({...layer, opacity: entry.style.alpha ?? 1});
-        const stroke = meshFor(material, group, 'stroke', false, before);
-        stroke.userData.strokeQuads = [];
-        node.stroke = stroke;
-        node.paths = links ? connectionStrokePaths(links) : null;
-      } else {
-        node.line = links ? links[0] : {a: points[0], b: points[1]};
-        const radius = entry.style.cap === 'round' ? (entry.style.width ?? 1) / 2 : 0;
-        node.mesh = meshFor(rectMaterial(undefined, radius, entry.style.alpha ?? 1), group, 'rect', false, before);
-      }
+      configureLine(node, links, before);
     }
     nodes.set(entry.id, node);
     dirty.add(entry.id);
@@ -1219,7 +1231,6 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
       const style = mesh.material.userData.rectangle;
       style.radius = definition.radius ?? 0;
       style.borderWidth = definition.border?.width ?? 0;
-      style.borderOutset = gridBackgroundBorderOutset(viewName, node.placement, definition);
       const borderColor = (live & liveStyleFields.borderColor ? undefined : zoom?.borderColor) ?? definition.border?.color;
       style.borderColor.set(borderColor ?? '#ffffff');
     }
@@ -1253,6 +1264,7 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
       const fractionSource = definition.frame?.heightFraction;
       const rect = element.rect ??= layout(fractionSource === undefined ? definition.frame :
         {...definition.frame, heightFraction: 1}, node.placement);
+      mesh.material.userData.rectangle.borderOutset = rectangleBorderOutset(viewName, node.placement, definition, rect);
       const motion = node.tweens.get(definition.id);
       const gpuMotion = motion?.gpu ? motion : null;
       const fraction = gpuMotion?.from ?? fractionSource;
@@ -1448,7 +1460,7 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
       applyLineColor(materialColor, color);
       node.lineColor = color;
     }
-    mesh.material.opacity = zoom?.alpha ?? node.style.alpha ?? 1;
+    mesh.material.opacity = visible ? (zoom?.alpha ?? node.style.alpha ?? 1) : 0;
     if ((node.lineGeometryDirty || visibilityChanged) && node.pickFootprints &&
         (selection.has(node.id) || boxSelection?.has(node.id))) transformControls?.invalidate();
     if (node.lineGeometryDirty) {
@@ -1708,8 +1720,7 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
       if (change.reason === 'interactivity') {
         for (const id of change.ids) {
           const node = nodes.get(id);
-          node.interactive = isObjectInteractive(core, id, readObjectGeometry(core, id),
-            readObjectBinding(core, id), node.hitByAppearance);
+          node.interactive = isObjectInteractive(core, id, readObjectBinding(core, id));
           batches.setSelectionOutlineVisible(node.selectionOutline, isNodeSelected(node));
         }
         transformControls?.invalidate();
@@ -1854,8 +1865,8 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
     const before = readObjectBinding(core, id);
     const after = readObjectBinding(replacement, id);
     const object = readObjectGeometry(replacement, id);
-    const standalone = usesAppearanceForHit(object);
-    const interactive = isObjectInteractive(replacement, id, object, after, standalone);
+    const standalone = usesAppearanceForHit(replacement, id, object);
+    const interactive = isObjectInteractive(replacement, id, after);
     if (node.hitByAppearance !== standalone || node.interactive !== interactive ||
         node.selectionId !== replacement.selectionId(id) || node.gridId !== object.group ||
         membershipDirty.has(node) || targetDirty.has(id) || node.tweens.size ||
@@ -1883,14 +1894,13 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
   }
 
   function retainLine(node, entry, replacement, changedIds) {
-    if (stringPreviews.has(node.id) || !sameStoredAppearance(node.style, entry.style) ||
+    if (connectionPreviews.has(node.id) || !sameStoredAppearance(node.style, entry.style) ||
         (node.zoomStyle?.color !== undefined && core.styleOverrides(node.id))) return false;
     if (node.type !== 'relation') return true;
 
     const before = core.structure.get(node.id);
     const after = replacement.structure.get(node.id);
-    if ((before.attributes?.display === 'string') !== (after.attributes?.display === 'string') ||
-        !sameStoredAppearance(before.links, after.links)) return false;
+    if (!sameStoredAppearance(before.links, after.links)) return false;
     const moved = id => !samePlacement(readObjectGeometry(core, id), readObjectGeometry(replacement, id));
     if (after.links.some(({source, target}) => moved(source) || moved(target))) {
       node.lineGeometryDirty = true;
@@ -1994,12 +2004,12 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
           removeNode(node);
           reindex = true;
         }
-        stringPreviews.delete(id);
+        connectionPreviews.delete(id);
         continue;
       }
       const object = readObjectGeometry(core, id);
-      node.hitByAppearance = usesAppearanceForHit(object);
-      node.interactive = isObjectInteractive(core, id, object, binding, node.hitByAppearance);
+      node.hitByAppearance = usesAppearanceForHit(core, id, object);
+      node.interactive = isObjectInteractive(core, id, binding);
       updates.set(id, binding);
     }
     if (reindex) {
@@ -2057,7 +2067,7 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
     for (let index = 0; index < sequence.length; index++) {
       const entry = sequence[index];
       const node = nodes.get(entry.id);
-      const keep = node?.type === entry.type && !node.draftString && (node.type === 'object'
+      const keep = node?.type === entry.type && !node.draftConnection && (node.type === 'object'
         ? retainObject(node, replacement, changedImages, comparisons, changedIds, overrides)
         : retainLine(node, entry, replacement, changedIds));
       if (!keep) {
@@ -2085,7 +2095,7 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
       releaseImage(image);
       unusedImages.delete(image);
     }
-    stringPreviews.clear();
+    connectionPreviews.clear();
     unsubscribe?.();
     unsubscribeObjects?.();
     releaseCore();
@@ -2336,45 +2346,40 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
         },
         transform(operations) { core.previewEditorGeometry(editor.geometryRows(operations)); },
         resetTransforms(ids) { core.previewEditorGeometry(editor.geometryRows(ids, true)); },
-        setStringLinks(id, links, draftStyle) {
+        setConnectionLinks(id, links, draftStyle) {
           const relation = core.structure.get(id);
           const unplaced = relation?.kind === 'object' && relation.placement === null;
-          if ((!unplaced && relation?.kind !== 'connection') || relation.attributes?.display !== 'string') {
-            throw new Error('EDITOR_STRING_REQUIRED');
+          if (!unplaced && relation?.kind !== 'connection') {
+            throw new Error('EDITOR_CONNECTION_REQUIRED');
           }
           let node = nodes.get(id);
-          if (links === undefined && node?.draftString) {
-            batches.untrack(node.stroke);
-            node.stroke.material.dispose();
-            node.group.removeFromParent();
-            nodes.delete(id);
-            dirty.delete(id);
+          if (links === undefined && node?.draftConnection) {
+            removeNode(node);
+            connectionPreviews.delete(id);
             request();
             return;
           }
           const next = links ?? relation.links ?? [];
           if (!Array.isArray(next) || next.some(link => [link?.source, link?.target].some(endpoint =>
             typeof endpoint !== 'string' || !core.objects.get(endpoint)))) {
-            throw new Error('EDITOR_INVALID_STRING_LINKS');
+            throw new Error('EDITOR_INVALID_CONNECTION_LINKS');
           }
-          if (unplaced && next.length && (!node || (node.draftString && draftStyle !== undefined))) {
+          if (unplaced && next.length && (!node || (node.draftConnection && draftStyle !== undefined))) {
             const style = {...draftStyle, kind: 'line'};
-            normalizeStoredLine(style, color => core.resolveColorToken(color, 'preview.setStringLinks.color'));
+            normalizeStoredLine(style, color => core.resolveColorToken(color, 'preview.setConnectionLinks.color'));
             if (!node) {
               const group = new THREE.Group();
               scene.add(group);
-              const stroke = meshFor(new THREE.MeshBasicMaterial(layer), group, 'stroke');
-              stroke.userData.strokeQuads = [];
-              node = {id, type: 'relation', draftString: true, group, stroke};
+              node = {id, type: 'relation', draftConnection: true, group};
               if (zoomBand) node.zoomStyle = resolveZoomStyle(zoomBand, 'line', id);
               nodes.set(id, node);
             }
             node.style = style;
-            node.stroke.material.opacity = style.alpha ?? 1;
           }
-          if (!node?.stroke) return;
-          stringPreviews.add(id);
-          node.paths = connectionStrokePaths(next);
+          if (!node) return;
+          if (links === undefined) connectionPreviews.delete(id);
+          else connectionPreviews.add(id);
+          configureLine(node, next);
           node.lineGeometryDirty = true;
           dirty.add(id);
           request();

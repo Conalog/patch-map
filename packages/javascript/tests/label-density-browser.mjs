@@ -56,7 +56,7 @@ export async function verifyLabelDensity(page) {
       await new Promise(resolve => setTimeout(resolve, 160));
       const revisit = measure();
       await presented(() => viewer.objects.updateMany(ids.map(id => ({
-        objectId: id, elements: {update: [{id: 'text', text: '설비 교체'}]},
+        objectId: id, elements: {update: [{id: 'text', text: '항목 교체'}]},
       }))));
       const replaced = measure();
       viewer.dispose();

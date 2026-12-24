@@ -9,14 +9,14 @@ export async function verifyGridBorders(page) {
     const grid = (id, x, gap) => ({kind:'grid', id, placement:{x,y:0}, rows:1, columns:2,
       cellBounds, gap:{x:gap,y:4}});
     const doc = {
-      structure: [grid('roof', 0, 4), grid('overlap', 110, 0),
+      structure: [grid('matrix', 0, 4), grid('overlap', 110, 0),
         {kind:'object', id:'standalone', placement:{x:0,y:110}, bounds:cellBounds}],
       appearance: {
-        definitions: {panel:{elements:[{kind:'rect', id:'background', fill:'#003399', radius:6,
+        definitions: {tile:{elements:[{kind:'rect', id:'tile-frame', fill:'#003399', radius:6,
           border:{width:2,color:'#003399'}}]}},
-        layoutView:{scene:[{ref:'roof',definition:'panel'}, {ref:'overlap',definition:'panel',
-          cellOverrides:[{cell:[0,1],overrides:{elements:[{id:'background',border:{color:'#993300'}}]}}]},
-        {ref:'standalone',definition:'panel'}]},
+        layoutView:{scene:[{ref:'matrix',definition:'tile'}, {ref:'overlap',definition:'tile',
+          cellOverrides:[{cell:[0,1],overrides:{elements:[{id:'tile-frame',border:{color:'#993300'}}]}}]},
+        {ref:'standalone',definition:'tile'}]},
       },
     };
     const options = {backend:window.patchmapBackend, pixelRatio:1};
@@ -41,7 +41,7 @@ export async function verifyGridBorders(page) {
         }).join('');
       };
       return {gap:mask(59,50,6), overlap:mask(167,50,5),
-        standalone:mask(19,150,2), left:viewer.structure.get('roof.0.0'), right:viewer.structure.get('roof.0.1')};
+        standalone:mask(19,150,2), left:viewer.structure.get('matrix.0.0'), right:viewer.structure.get('matrix.0.1')};
     });
     assert.equal(pixels.gap, 'BB..BB');
     assert.equal(pixels.overlap, 'BBRRB', 'later cell draws its border over the earlier cell');
@@ -49,29 +49,38 @@ export async function verifyGridBorders(page) {
     assert.deepEqual(pixels.left.bounds, {width:40,height:80});
     assert.deepEqual(pixels.right.placement, {x:44,y:0,angle:0});
     await page.mouse.click(40,50);
-    assert.deepEqual(await selected(), ['roof.0.0']);
+    assert.deepEqual(await selected(), ['matrix.0.0']);
     await page.mouse.click(19.5,50);
     assert.deepEqual(await selected(), [], 'outset pixels alone do not change the hit area');
     await page.mouse.click(62,50);
     assert.deepEqual(await selected(), []);
     await page.mouse.click(84,50);
-    assert.deepEqual(await selected(), ['roof.0.1']);
+    assert.deepEqual(await selected(), ['matrix.0.1']);
 
     const fitting = await page.evaluate(async () => {
       const {viewer} = gridBorderTest;
       const fit = async () => {
-        viewer.camera.fit('roof', {padding:0, animate:false});
+        viewer.camera.fit('matrix', {padding:0, animate:false});
         await new Promise(requestAnimationFrame);
         return viewer.camera.getState();
       };
       const flat = await fit();
       viewer.camera.setState({...flat, rotation:30}, {animate:false});
       const rotated = await fit();
-      viewer.objects.update('roof.0.0', {elements:{update:[{id:'background',border:{width:0}}]}});
+      viewer.camera.setState({...flat, rotation:0}, {animate:false});
+      const align = value => viewer.objects.update('matrix.0.0',
+        {elements:{update:[{id:'tile-frame',border:{align:value}}]}});
+      align('inside');
+      const inside = await fit();
+      align('center');
+      const centered = await fit();
+      viewer.objects.update('matrix.0.0', {elements:{update:[{id:'tile-frame',border:{width:0}}]}});
       viewer.camera.setState({...flat, rotation:0}, {animate:false});
       const withoutLeftBorder = await fit();
-      return {flat, rotated, withoutLeftBorder};
+      return {flat, rotated, inside, centered, withoutLeftBorder};
     });
+    assert.deepEqual(fitting.centered, fitting.flat);
+    assert.deepEqual(fitting.inside, fitting.withoutLeftBorder);
     assert.deepEqual(fitting.flat.center, [42,40]);
     assert.ok(Math.abs(fitting.flat.zoom - 220 / 86) < 1e-9);
     const [sin, cos] = [0.5, Math.sqrt(3) / 2];
@@ -89,7 +98,7 @@ export async function verifyGridBorders(page) {
       await editor.ready;
     });
     await page.mouse.click(40,50);
-    assert.deepEqual(await selected(), ['roof']);
+    assert.deepEqual(await selected(), ['matrix']);
     const outline = page.locator('[data-patchmap-transform-controls] path').first();
     await page.waitForFunction(() => document.querySelector('[data-patchmap-transform-controls] path').hasAttribute('d'));
     const edit = await page.evaluate(() => {

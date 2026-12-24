@@ -268,7 +268,7 @@ export function resolveBindings(input, graph, paletteOverrides, layoutIndex, lay
   }
   function addObject(ref, style, groupVisible = true) {
     reserve(ref);
-    // Unplaced equipment still participates in structure queries and connections.
+    // Unplaced objects still participate in structure queries and connections.
     const object = graph.objects.get(ref);
     const visible = groupVisible && style.visible;
     const interactive = !lockedGrids.has(object.group) && style.interactive;

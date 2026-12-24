@@ -56,9 +56,9 @@ export async function verifyCamera(page) {
     assert.deepEqual(await selected(),['east']);
     await page.evaluate(() => cameraTest.v.interaction.configure({drag:'box',partialIntersection:true}));
     await drag(175,150,184,157);
-    assert.deepEqual(await selected(),[], 'blank wedge inside the rotated panel AABB');
+    assert.deepEqual(await selected(),[], 'blank wedge inside the rotated tile AABB');
     await drag(174,129,180,134);
-    assert.deepEqual(await selected(),['east'], 'a box clipping one corner of the rotated panel');
+    assert.deepEqual(await selected(),['east'], 'a box clipping one corner of the rotated tile');
     const at90 = await page.evaluate(async () => {
       const {v,flush,pixel,label} = cameraTest;
       const animation = v.camera.rotateTo(90,{durationMs:90,path:'clockwise'});
@@ -84,7 +84,7 @@ export async function verifyCamera(page) {
       const focus = v.camera.getState();
       v.camera.setState({center:[-40,-40],zoom:.2,rotation:90},{animate:false}); await flush();
       const fitting = await motion(() => v.camera.fit('east',{padding:10}));
-      // At 90°, the east panel's world center (26, 0) projects to (x, y + 26 × zoom).
+      // At 90°, the east tile's world center (26, 0) projects to (x, y + 26 × zoom).
       const distances = fitting.map(view => Math.hypot(view.x - view.width / 2,
         view.y + 26 * view.zoom - view.height / 2));
       const fit = v.camera.getState();
@@ -132,7 +132,7 @@ export async function verifyCamera(page) {
       'wheel zoom reaches its target on the first submitted frame and stays there');
     let previous = Math.hypot(66,40) * .2;
     for (const d of controls.distances) {
-      assert.ok(d <= previous + 1e-7, 'fit must move the off-center panel toward the center on each submitted frame');
+      assert.ok(d <= previous + 1e-7, 'fit must move the off-center tile toward the center on each submitted frame');
       previous = d;
     }
     assert.ok(previous < 1e-7);

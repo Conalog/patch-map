@@ -120,21 +120,21 @@ test('the v1 reader validates auto axes against resolved object bounds and font 
 });
 
 test('auto frame extents update diagnostic hit and fit without changing structure bounds', () => {
-  const document = {structure:[{kind:'object', id:'panel', placement:{x:0,y:0}, bounds:{width:5,height:5}},
+  const document = {structure:[{kind:'object', id:'tile', placement:{x:0,y:0}, bounds:{width:5,height:5}},
 {kind:'object', id:'note', placement:{x:20,y:16,angle:90}}
 ],
-    appearance:{layoutView:{scene:[{ref:'panel', elements:[{kind:'text', id:'label',
+    appearance:{layoutView:{scene:[{ref:'tile', elements:[{kind:'text', id:'label',
       text:"", extendHitArea:true, frame:{width:'auto', height:'auto', anchor:'left-top'}, font:{size:10}}]},
       {ref:'note', interactive:false, elements:[{id:'content', kind:'text', text:"", font:{size:10}}]}]}}};
   const core = createDocumentCore(document, 'layoutView', measure);
   try {
-    core.objects.updateMany([{objectId:'panel',elements:{update: [{id:'label',text:'A'}]}},{objectId:'note',elements:{update: [{id:'content',text:'A'}]}}]);
+    core.objects.updateMany([{objectId:'tile',elements:{update: [{id:'label',text:'A'}]}},{objectId:'note',elements:{update: [{id:'content',text:'A'}]}}]);
     assert.equal(core.hit(12, 3), null);
     assert.deepEqual(core.viewBounds({targets:'note'}), {left:7.5, top:16, right:20, bottom:21});
-    core.objects.updateMany([{objectId:'panel',elements:{update: [{id:'label',text:'AAAA'}]}},{objectId:'note',elements:{update: [{id:'content',text:'AAAA'}]}}]);
-    assert.equal(core.hit(12, 3), 'panel');
+    core.objects.updateMany([{objectId:'tile',elements:{update: [{id:'label',text:'AAAA'}]}},{objectId:'note',elements:{update: [{id:'content',text:'AAAA'}]}}]);
+    assert.equal(core.hit(12, 3), 'tile');
     assert.equal(core.hit(10, 26), null);
-    assert.deepEqual(core.structure.get('panel').bounds, {width:5, height:5});
+    assert.deepEqual(core.structure.get('tile').bounds, {width:5, height:5});
     assert.deepEqual(core.viewBounds({targets:'note'}), {left:7.5, top:16, right:20, bottom:36});
   } finally {core.dispose();}
 });

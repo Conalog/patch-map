@@ -11,7 +11,7 @@ const shapes = {
   image:[...common,'asset','tint'],
   frame:['x','y','width','height','inset','anchor'],
   rectangleFrame:['x','y','width','height','inset','anchor','heightFraction'],
-  inset:['top','right','bottom','left'], border:['width','color'],
+  inset:['top','right','bottom','left'], border:['width','color','align'],
   font:['size','weight'], size:['min','max'],
 };
 function allowed(value, keys) {

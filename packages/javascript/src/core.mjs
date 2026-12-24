@@ -7,7 +7,7 @@ import {isImageTint, resolveColorToken} from './color-palette.mjs';
 import {compileStoredAppearance, normalizeStoredElement, validateElementContext} from './stored-appearance.mjs';
 import {isRectangleRadius} from './rectangle-style.mjs';
 import {admitStoredStructure, prepareStoredChanges, contains, finite, gridCellPlacement, readBounds, structureQueries} from './structure.mjs';
-import {frameAnchors, containsElement, gridBackgroundBorderOutset, layout} from './element-geometry.mjs';
+import {frameAnchors, containsElement, rectangleBorderOutset, layout} from './element-geometry.mjs';
 import {layoutTextFrame, usesAutoTextFrame} from './text-layout.mjs';
 import {isTextWeight} from './default-font.mjs';
 
@@ -110,7 +110,8 @@ function validateElement(element, assets, previous, template = false) {
   if (element.kind === 'rect') {
     if ((element.radius !== previous?.radius && element.radius !== undefined && !isRectangleRadius(element.radius)) ||
         (element.border !== previous?.border && element.border !== undefined && (!record(element.border) ||
-          Object.keys(element.border).some(key => key !== 'width' && key !== 'color') ||
+          Object.keys(element.border).some(key => key !== 'width' && key !== 'color' && key !== 'align') ||
+          (element.border.align !== undefined && !['inside','center'].includes(element.border.align)) ||
           (element.border.width !== undefined && !nonnegative(element.border.width)) ||
           (element.border.color !== undefined && typeof element.border.color !== 'string')))) throw new Error('INVALID_RECT_STYLE');
   }
@@ -284,10 +285,11 @@ function runtimeCore(admitted, projection, view, measureText) {
     const missingBounds = object.width === undefined || object.height === undefined;
     const frames = [];
     for (const element of binding.elements) {
-      const outset = gridBackgroundBorderOutset(view, object, element);
-      if (outset && element.visible !== false && element.alpha !== 0) {
-        const {x, y, width, height} = layout(element.frame, object);
-        if (width > 0 && height > 0) frames.push({element, rectangle: {
+      if (element.kind === 'rect' && element.border?.width && element.visible !== false && element.alpha !== 0) {
+        const rect = layout(element.frame, object);
+        const outset = rectangleBorderOutset(view, object, element, rect);
+        const {x, y, width, height} = rect;
+        if (outset && width > 0 && height > 0) frames.push({element, rectangle: {
           x: x - outset, y: y - outset, width: width + 2 * outset, height: height + 2 * outset,
         }});
       }

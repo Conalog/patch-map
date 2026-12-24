@@ -8,10 +8,14 @@ export const frameAnchors = Object.freeze({
   none: [0, 0],
 });
 
-export function gridBackgroundBorderOutset(view, object, element) {
-  if (view !== 'layoutView' || object.group === undefined || element.kind !== 'rect' ||
-      (element.id !== 'background' && !element.id.startsWith('background:'))) return 0;
-  return (element.border?.width ?? 0) / 2;
+export function rectangleBorderOutset(view, object, element, rect) {
+  const {border} = element;
+  if (!border?.width || border.align === 'inside') return 0;
+  if (border.align === 'center') return border.width / 2;
+  // Full-cell frames share the cell boundary. Partial and animated fills stay inside.
+  return view === 'layoutView' && object.group !== undefined && element.frame?.heightFraction === undefined &&
+    rect.x === 0 && rect.y === 0 && rect.width === object.width && rect.height === object.height
+    ? border.width / 2 : 0;
 }
 
 export function needsReadableHalfTurn(cosine, sine) {

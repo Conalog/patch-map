@@ -53,12 +53,12 @@ test('canonical structure reads expose only explicit queries and visit only the 
   assert.equal(map.serialMembersOf('missing'), undefined);
 });
 
-test('flat structure resolves forward references and preserves isolated and unplaced equipment', () => {
+test('flat structure resolves forward references and preserves isolated and unplaced block', () => {
   const source = document([
     hierarchy('H2', 'M', 'S'), hierarchy('H1', 'I', 'M'),
     connection('S', [['G.0.0', 'G.1.2']]),
     object('M', null), object('I'), object('isolated', null),
-    grid({filledCells: [[1, 2], [0, 0]], attributes: {tiltDeg: 15, custom: {value: 'opaque'}}}),
+    grid({filledCells: [[1, 2], [0, 0]], attributes: {priority: 15, custom: {value: 'opaque'}}}),
   ]);
   const {structure: map} = createReader(source);
   assert.deepEqual(map.cellsOf('G'), ['G.0.0', 'G.1.2']);
@@ -74,7 +74,7 @@ test('flat structure resolves forward references and preserves isolated and unpl
   assert.deepEqual(map.serialMembersOf('S'), ['G.0.0', 'G.1.2']);
   assert.deepEqual(map.get('H1'), {kind: 'hierarchy', id: 'H1', source: 'I', target: 'M'});
   assert.equal(map.get('G.0.0').attributes, undefined);
-  assert.equal(map.get('G').attributes.tiltDeg, 15);
+  assert.equal(map.get('G').attributes.priority, 15);
   const point = map.get('G.1.2');
   assert.ok(Math.abs(point.placement.x - -13) < 1e-10);
   assert.ok(Math.abs(point.placement.y - 44) < 1e-10);
@@ -133,9 +133,9 @@ test('grid coordinates and generated IDs are validated across every structural r
 });
 
 test('connection links preserve distinct runs, branches and cycles without inferring a serial path', () => {
-  const equipment = ['A', 'B', 'C', 'D'].map(id => object(id));
+  const block = ['A', 'B', 'C', 'D'].map(id => object(id));
   const map = createReader(document([
-    ...equipment,
+    ...block,
     connection('serial', [['B', 'C'], ['A', 'B'], ['C', 'D']]),
     connection('branch', [['A', 'B'], ['A', 'C'], ['C', 'D']]),
     connection('merge', [['A', 'B'], ['C', 'B']]),
@@ -157,7 +157,7 @@ test('connection links preserve distinct runs, branches and cycles without infer
     [[], /CONNECTION_LINKS_REQUIRED/],
     [[['A', 'missing']], /UNKNOWN_ENDPOINT/],
     [[['A', 'serial']], /UNKNOWN_ENDPOINT/],
-  ]) assert.throws(() => createReader(document([...equipment, connection('serial', links)])).structure, error);
+  ]) assert.throws(() => createReader(document([...block, connection('serial', links)])).structure, error);
 });
 
 test('hierarchy admits multiple roots but rejects duplicate parent, cycles and invalid references', () => {

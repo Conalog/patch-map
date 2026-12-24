@@ -6,27 +6,27 @@ import {canInterpolateHeightOnGpu, gpuHeightProgress} from '../src/height-motion
 
 function fixture() {
   return {structure: [
-    {kind: 'grid', id: 'roof', placement: {x: 0, y: 0}, rows: 1, columns: 2,
+    {kind: 'grid', id: 'matrix', placement: {x: 0, y: 0}, rows: 1, columns: 2,
       cellBounds: {width: 40, height: 80}},
   ], appearance: {
-    definitions: {panel: {elements: [
+    definitions: {tile: {elements: [
       {id: 'background', kind: 'rect', fill: '#ffffff'},
       {id: 'bar', kind: 'rect', fill: '#008800', frame: {heightFraction: .4, inset: 4, anchor: 'bottom'}},
       {id: 'value', kind: 'text', text: '40%', font: {size: 12}},
     ]}},
-    layoutView: {scene: [{ref: 'roof', definition: 'panel'}]},
+    layoutView: {scene: [{ref: 'matrix', definition: 'tile'}]},
   }};
 }
 
 test('explicit style presence is atomic, sparse and cleared on reset or removal', () => {
   const doc = fixture();
-  doc.appearance.definitions.panel.elements[0].border = {width: 1, color: '#000000'};
+  doc.appearance.definitions.tile.elements[0].border = {width: 1, color: '#000000'};
   doc.structure.push({kind:'polyline', id:'line', points:[[0, 0], [10, 10]]});
   doc.appearance.layoutView.scene.push({ref:'line', kind:'line', color:'#112233'});
   const core = createDocumentCore(doc), changes = [], publicChanges = [];
   core.subscribe(change => changes.push(change));
   core.onObjectsChange(change => publicChanges.push(change));
-  const id = 'roof.0.0';
+  const id = 'matrix.0.0';
   core.objects.update(id, {elements:{update:[{id:'background', fill:'#ffffff', border:{color:'#000000'}}]}});
   assert.equal(core.styleOverrides(id, 'background'), fields.fill | fields.borderColor);
   assert.deepEqual(changes.at(-1).styleOverrides, new Map([[id, new Set(['background'])]]));
@@ -60,40 +60,40 @@ test('explicit style presence is atomic, sparse and cleared on reset or removal'
 test('direct updates preserve shared definitions, original document, and unaffected objects', () => {
   const source = fixture(), original = structuredClone(source);
   const core = createDocumentCore(source);
-  const before = core.elementValues('roof.0.1');
-  core.objects.update('roof.0.0', {elements: {update: [
+  const before = core.elementValues('matrix.0.1');
+  core.objects.update('matrix.0.0', {elements: {update: [
     {id: 'bar', fill: '#ff0000', frame: {heightFraction: 0, inset: {top: 8}}},
     {id: 'value', text: '', visible: false},
   ]}});
-  const changed = core.elementValues('roof.0.0');
+  const changed = core.elementValues('matrix.0.0');
   assert.deepEqual(changed.bar.frame, {heightFraction: 0, inset: {top: 8, right: 4, bottom: 4, left: 4}, anchor: 'bottom'});
   assert.equal(changed.value.text, '');
   assert.equal(changed.value.visible, false);
-  assert.deepEqual(core.elementValues('roof.0.1'), before);
+  assert.deepEqual(core.elementValues('matrix.0.1'), before);
   assert.deepEqual(source, original);
-  const read = core.objects.get('roof.0.0');
+  const read = core.objects.get('matrix.0.0');
   read.appearance.elements[1].frame.inset.top = 999;
-  assert.equal(core.elementValues('roof.0.0').bar.frame.inset.top, 8);
+  assert.equal(core.elementValues('matrix.0.0').bar.frame.inset.top, 8);
 });
 
 test('nested null restores authored values and omission retains accepted state', () => {
   const core = createDocumentCore(fixture());
-  core.objects.update('roof.0.0', {elements: {update: [{id: 'bar', fill: 'red', frame: {inset: {top: 12, left: 2}}}]}});
-  core.objects.update('roof.0.0', {elements: {update: [{id: 'bar', fill: null, frame: {inset: {top: null}}}]}});
-  let bar = core.elementValues('roof.0.0').bar;
+  core.objects.update('matrix.0.0', {elements: {update: [{id: 'bar', fill: 'red', frame: {inset: {top: 12, left: 2}}}]}});
+  core.objects.update('matrix.0.0', {elements: {update: [{id: 'bar', fill: null, frame: {inset: {top: null}}}]}});
+  let bar = core.elementValues('matrix.0.0').bar;
   assert.equal(bar.fill, '#008800');
   assert.deepEqual(bar.frame.inset, {top: 4, right: 4, bottom: 4, left: 2});
-  core.objects.update('roof.0.0', {elements: {update: [{id: 'bar', frame: null}]}});
-  bar = core.elementValues('roof.0.0').bar;
+  core.objects.update('matrix.0.0', {elements: {update: [{id: 'bar', frame: null}]}});
+  bar = core.elementValues('matrix.0.0').bar;
   assert.deepEqual(bar.frame, {heightFraction: .4, inset: 4, anchor: 'bottom'});
 });
 
 test('rectangle radius replaces all corners and resets to the authored radius', () => {
   const source = fixture();
-  source.appearance.definitions.panel.elements[0].radius = 6;
+  source.appearance.definitions.tile.elements[0].radius = 6;
   const core = createDocumentCore(source);
-  const read = () => core.elementValues('roof.0.0').background.radius;
-  const update = radius => core.objects.update('roof.0.0', {elements:{update:[{id:'background',radius}]}});
+  const read = () => core.elementValues('matrix.0.0').background.radius;
+  const update = radius => core.objects.update('matrix.0.0', {elements:{update:[{id:'background',radius}]}});
   const corners = {topLeft: 12, topRight: 4, bottomRight: 0, bottomLeft: 8};
   update(corners);
   assert.deepEqual(read(), corners);
@@ -106,15 +106,15 @@ test('rectangle radius replaces all corners and resets to the authored radius', 
   assert.equal(read(), 3);
   update(null);
   assert.equal(read(), 6);
-  assert.equal(core.elementValues('roof.0.1').background.radius, 6);
+  assert.equal(core.elementValues('matrix.0.1').background.radius, 6);
   core.dispose();
 });
 
 test('axis inset patches merge and restore individual sides', () => {
   const source = fixture();
-  source.appearance.definitions.panel.elements[1].frame.inset = {x: 2, y: 4, right: 7};
+  source.appearance.definitions.tile.elements[1].frame.inset = {x: 2, y: 4, right: 7};
   const core = createDocumentCore(source);
-  const id = 'roof.0.0';
+  const id = 'matrix.0.0';
   const update = inset => core.objects.update(id, {elements: {update: [{id: 'bar', frame: {inset}}]}});
   const inset = () => core.elementValues(id).bar.frame.inset;
   try {
@@ -126,8 +126,8 @@ test('axis inset patches merge and restore individual sides', () => {
     assert.deepEqual(inset(), {top: 1, right: 7, bottom: 4, left: 2});
     update(null);
     assert.deepEqual(inset(), {top: 4, right: 7, bottom: 4, left: 2});
-    assert.deepEqual(core.elementValues('roof.0.1').bar.frame.inset, inset());
-    assert.deepEqual(source.appearance.definitions.panel.elements[1].frame.inset, {x: 2, y: 4, right: 7});
+    assert.deepEqual(core.elementValues('matrix.0.1').bar.frame.inset, inset());
+    assert.deepEqual(source.appearance.definitions.tile.elements[1].frame.inset, {x: 2, y: 4, right: 7});
   } finally {core.dispose();}
 });
 
@@ -144,13 +144,13 @@ test('batch validation is atomic across objects, nested fields and geometry', ()
     {id: 'bar', fill: {input: 'color'}},
     {id: 'value', wrap: 'char'},
   ]) {
-    const core = createDocumentCore(fixture()), before = core.objects.get('roof.0.0');
+    const core = createDocumentCore(fixture()), before = core.objects.get('matrix.0.0');
     assert.throws(() => core.objects.updateMany([
-      {objectId: 'roof.0.0', visible: false, elements: {update: [{id: 'bar', fill: '#123456'}]}},
-      {objectId: 'roof.0.1', elements: {update: [invalid]}},
+      {objectId: 'matrix.0.0', visible: false, elements: {update: [{id: 'bar', fill: '#123456'}]}},
+      {objectId: 'matrix.0.1', elements: {update: [invalid]}},
     ]));
     assert.equal(core.revision, 0);
-    assert.deepEqual(core.objects.get('roof.0.0'), before);
+    assert.deepEqual(core.objects.get('matrix.0.0'), before);
   }
 });
 
@@ -158,32 +158,32 @@ test('repeated rows merge partial fields and immediate control follows the final
   const core = createDocumentCore(fixture()), events = [];
   core.subscribe(event => events.push(event));
   core.objects.updateMany([
-    {objectId: 'roof.0.0', animate: false, elements: {update: [{id: 'bar', frame: {inset: 3}}]}},
-    {objectId: 'roof.0.0', elements: {update: [{id: 'bar', frame: {heightFraction: .8}}]}},
+    {objectId: 'matrix.0.0', animate: false, elements: {update: [{id: 'bar', frame: {inset: 3}}]}},
+    {objectId: 'matrix.0.0', elements: {update: [{id: 'bar', frame: {heightFraction: .8}}]}},
   ]);
-  assert.deepEqual(core.elementValues('roof.0.0').bar.frame, {heightFraction: .8, inset: 3, anchor: 'bottom'});
+  assert.deepEqual(core.elementValues('matrix.0.0').bar.frame, {heightFraction: .8, inset: 3, anchor: 'bottom'});
   assert.equal(events.length, 1);
-  assert.equal(events[0].heightActions.get('roof.0.0'), 'bar');
+  assert.equal(events[0].heightActions.get('matrix.0.0'), 'bar');
   core.objects.updateMany([
-    {objectId:'roof.0.0',animate:false,elements:{update: [{id:'bar',frame:{heightFraction:.5}}]}},
-    {objectId:'roof.0.0',elements:{update: [{id:'bar',fill:'#ff0000'}]}},
+    {objectId:'matrix.0.0',animate:false,elements:{update: [{id:'bar',frame:{heightFraction:.5}}]}},
+    {objectId:'matrix.0.0',elements:{update: [{id:'bar',fill:'#ff0000'}]}},
   ]);
-  assert.equal(events[1].heightActions.get('roof.0.0').get('bar'), false);
-  core.objects.update('roof.0.0',{animate:false,elements:{update: [{id:'bar',fill:'#0000ff'}]}});
+  assert.equal(events[1].heightActions.get('matrix.0.0').get('bar'), false);
+  core.objects.update('matrix.0.0',{animate:false,elements:{update: [{id:'bar',fill:'#0000ff'}]}});
   assert.equal(events[2].heightActions, undefined);
 
 });
 
 test('height rows override only the affected elements’ authored animation policies', () => {
   const source = fixture();
-  const {elements} = source.appearance.definitions.panel;
+  const {elements} = source.appearance.definitions.tile;
   elements.find(element => element.id === 'bar').animate = false;
   source.appearance.layoutView.scene[0].cellOverrides = [
     {cell: [0, 1], overrides: {elements: [{id: 'bar', animate: true}]}},
   ];
   const core = createDocumentCore(source), events = [];
   core.subscribe(event => events.push(event));
-  const [left, right] = ['roof.0.0', 'roof.0.1'];
+  const [left, right] = ['matrix.0.0', 'matrix.0.1'];
   const bar = {id: 'bar', frame: {heightFraction: .6}};
   const background = {id: 'background', frame: {heightFraction: .6}};
   core.objects.updateMany([left, right], {elements: {update: [bar]}});
@@ -201,11 +201,11 @@ test('height rows override only the affected elements’ authored animation poli
 
 test('stored height animation policy accepts only booleans on rectangles', () => {
   const source = fixture();
-  const [background, bar, value] = source.appearance.definitions.panel.elements;
+  const [background, bar, value] = source.appearance.definitions.tile.elements;
   bar.animate = null;
   assert.throws(() => createDocumentCore(source), /INVALID_ELEMENT_ANIMATE/);
   bar.animate = true;
-  Object.assign(background, {kind: 'image', asset: '/panel.svg', animate: false});
+  Object.assign(background, {kind: 'image', asset: '/tile.svg', animate: false});
   delete background.fill;
   assert.throws(() => createDocumentCore(source), /INVALID_ELEMENT_FIELDS/);
   delete background.animate;
@@ -213,16 +213,16 @@ test('stored height animation policy accepts only booleans on rectangles', () =>
   assert.throws(() => createDocumentCore(source), /INVALID_ELEMENT_FIELDS/);
   delete value.animate;
   const core = createDocumentCore(source);
-  try {assert.equal(core.elementValues('roof.0.0').bar.animate, true);}
+  try {assert.equal(core.elementValues('matrix.0.0').bar.animate, true);}
   finally {core.dispose();}
 });
 
 test('only rectangles accept height fractions in definitions, overrides and runtime updates', () => {
   const source = fixture();
   const {definitions, layoutView} = source.appearance;
-  const image = {id: 'icon', kind: 'image', asset: '/panel.svg'};
-  const text = definitions.panel.elements[2];
-  definitions.panel.elements.push(image);
+  const image = {id: 'icon', kind: 'image', asset: '/tile.svg'};
+  const text = definitions.tile.elements[2];
+  definitions.tile.elements.push(image);
   for (const element of [image, text]) {
     element.frame = {heightFraction: .5};
     assert.throws(() => createDocumentCore(source), /INVALID_ELEMENT_HEIGHT_FRACTION/);
@@ -233,7 +233,7 @@ test('only rectangles accept height fractions in definitions, overrides and runt
   }
 
   const core = createDocumentCore(source);
-  const [first, second] = ['roof.0.0', 'roof.0.1'];
+  const [first, second] = ['matrix.0.0', 'matrix.0.1'];
   try {
     for (const {id} of [image, text]) {
       for (const heightFraction of [.5, null]) {
@@ -273,32 +273,32 @@ test('submitted GPU height progress uses quantized start, time and end', () => {
 test('diagnostic element values cannot edit shared authored or accepted values', () => {
   const core = createDocumentCore(fixture());
   try {
-    core.elementValues('roof.0.0').bar.frame.heightFraction = .7;
-    core.paintPlan().bindings.get('roof.0.0').authored[1].frame.heightFraction = .6;
-    for (const id of ['roof.0.0', 'roof.0.1']) {
+    core.elementValues('matrix.0.0').bar.frame.heightFraction = .7;
+    core.paintPlan().bindings.get('matrix.0.0').authored[1].frame.heightFraction = .6;
+    for (const id of ['matrix.0.0', 'matrix.0.1']) {
       assert.equal(core.elementValues(id).bar.frame.heightFraction, .4);
     }
     assert.equal(core.revision, 0);
-    core.objects.update('roof.0.0', {elements: {update: [{id: 'bar', frame: {heightFraction: .3}}]}});
-    core.elementValues('roof.0.0').bar.frame.heightFraction = .8;
-    assert.equal(core.elementValues('roof.0.0').bar.frame.heightFraction, .3);
-    core.objects.update('roof.0.0', {elements: {update: [{id: 'bar', frame: null}]}});
-    assert.equal(core.elementValues('roof.0.0').bar.frame.heightFraction, .4);
+    core.objects.update('matrix.0.0', {elements: {update: [{id: 'bar', frame: {heightFraction: .3}}]}});
+    core.elementValues('matrix.0.0').bar.frame.heightFraction = .8;
+    assert.equal(core.elementValues('matrix.0.0').bar.frame.heightFraction, .3);
+    core.objects.update('matrix.0.0', {elements: {update: [{id: 'bar', frame: null}]}});
+    assert.equal(core.elementValues('matrix.0.0').bar.frame.heightFraction, .4);
   } finally { core.dispose(); }
 });
 
 test('retired input bindings fail both at admission and the public update boundary', () => {
   const source = fixture();
-  source.appearance.definitions.panel.elements[1].fill = {input: 'fill'};
+  source.appearance.definitions.tile.elements[1].fill = {input: 'fill'};
   assert.throws(() => createDocumentCore(source), /INVALID_COLOR_TOKEN/);
   const core = createDocumentCore(fixture());
-  assert.throws(() => core.objects.update('roof.0.0', {inputs: {fill: 'red'}}), /INVALID_OBJECT_PATCH/);
+  assert.throws(() => core.objects.update('matrix.0.0', {inputs: {fill: 'red'}}), /INVALID_OBJECT_PATCH/);
   assert.equal(core.revision, 0);
 });
 
 test('rectangles reject tint in stored definitions, overrides and runtime updates', () => {
   const source = fixture();
-  const bar = source.appearance.definitions.panel.elements[1];
+  const bar = source.appearance.definitions.tile.elements[1];
   bar.tint = 0;
   assert.throws(() => createDocumentCore(source), /INVALID_ELEMENT_FIELDS/);
   delete bar.tint;
@@ -311,27 +311,27 @@ test('rectangles reject tint in stored definitions, overrides and runtime update
   try {
     for (const tint of [0, null]) {
       assert.throws(() => core.objects.updateMany([
-        {objectId: 'roof.0.0', elements: {update: [{id: 'bar', fill: '#000000'}]}},
-        {objectId: 'roof.0.1', elements: {update: [{id: 'bar', tint}]}},
+        {objectId: 'matrix.0.0', elements: {update: [{id: 'bar', fill: '#000000'}]}},
+        {objectId: 'matrix.0.1', elements: {update: [{id: 'bar', tint}]}},
       ]), /INVALID_ELEMENT_PATCH/);
     }
     assert.equal(core.revision, 0);
-    assert.equal(core.elementValues('roof.0.0').bar.fill, '#008800');
+    assert.equal(core.elementValues('matrix.0.0').bar.fill, '#008800');
   } finally { core.dispose(); }
 });
 
 
 test('clearing an unauthored nested style restores its field default', () => {
   const source=fixture();
-  delete source.appearance.definitions.panel.elements[2].font;
+  delete source.appearance.definitions.tile.elements[2].font;
   const core=createDocumentCore(source);
-  core.objects.update('roof.0.0',{elements:{update: [{id:'value',font:{size:18}},{id:'bar',border:{width:2,color:'#123456'}}]}});
-  core.objects.update('roof.0.0',{elements:{update: [{id:'value',font:{size:null}},{id:'bar',border:{width:null}}]}});
-  const values=core.elementValues('roof.0.0');
+  core.objects.update('matrix.0.0',{elements:{update: [{id:'value',font:{size:18}},{id:'bar',border:{width:2,color:'#123456'}}]}});
+  core.objects.update('matrix.0.0',{elements:{update: [{id:'value',font:{size:null}},{id:'bar',border:{width:null}}]}});
+  const values=core.elementValues('matrix.0.0');
   assert.deepEqual(values.value.font,{});
   assert.deepEqual(values.bar.border,{color:'#123456'});
-  core.objects.update('roof.0.0',{elements:{update: [{id:'bar',border:{color:null}}]}});
-  assert.deepEqual(core.elementValues('roof.0.0').bar.border,{});
+  core.objects.update('matrix.0.0',{elements:{update: [{id:'bar',border:{color:null}}]}});
+  assert.deepEqual(core.elementValues('matrix.0.0').bar.border,{});
 });
 
 
@@ -352,66 +352,66 @@ test('runtime decoration style patches preserve the authored frame context const
 
 test('partial validation rechecks fit constraints when only a frame changes', () => {
   const core=createDocumentCore(fixture());
-  core.objects.update('roof.0.0',{elements:{update: [{id:'value',font:{size:{min:8,max:14}}}]}});
-  const before=core.objects.get('roof.0.0'),revision=core.revision;
+  core.objects.update('matrix.0.0',{elements:{update: [{id:'value',font:{size:{min:8,max:14}}}]}});
+  const before=core.objects.get('matrix.0.0'),revision=core.revision;
   assert.throws(()=>core.objects.updateMany([
-    {objectId:'roof.0.1',elements:{update: [{id:'bar',fill:'#123456'}]}},
-    {objectId:'roof.0.0',elements:{update: [{id:'value',frame:{width:'auto'}}]}},
-    {objectId:'roof.0.0',elements:{update: [{id:'value',font:{size:12}}]}},
+    {objectId:'matrix.0.1',elements:{update: [{id:'bar',fill:'#123456'}]}},
+    {objectId:'matrix.0.0',elements:{update: [{id:'value',frame:{width:'auto'}}]}},
+    {objectId:'matrix.0.0',elements:{update: [{id:'value',font:{size:12}}]}},
   ]),/TEXT_FONT_FIT_REQUIRES_FRAME_SIZE/);
   assert.equal(core.revision,revision);
-  assert.deepEqual(core.objects.get('roof.0.0'),before);
-  assert.equal(core.elementValues('roof.0.1').bar.fill,'#008800');
-  core.objects.update('roof.0.0',{elements:{update: [{id:'value',font:{size:12},frame:{width:'auto'}}]}});
-  assert.equal(core.elementValues('roof.0.0').value.frame.width,'auto');
+  assert.deepEqual(core.objects.get('matrix.0.0'),before);
+  assert.equal(core.elementValues('matrix.0.1').bar.fill,'#008800');
+  core.objects.update('matrix.0.0',{elements:{update: [{id:'value',font:{size:12},frame:{width:'auto'}}]}});
+  assert.equal(core.elementValues('matrix.0.0').value.frame.width,'auto');
 });
 
 test('repeated writes that return to accepted state preserve no-op notifications', () => {
   const core=createDocumentCore(fixture()),events=[];
   core.subscribe(e=>events.push(e));
   core.objects.updateMany([
-    {objectId:'roof.0.0',elements:{update: [{id:'bar',frame:{heightFraction:.8,inset:{top:12}}}]}},
-    {objectId:'roof.0.0',elements:{update: [{id:'bar',frame:null}]}},
-    {objectId:'roof.0.1',elements:{update: [{id:'bar',frame:{heightFraction:.7}}]}},
+    {objectId:'matrix.0.0',elements:{update: [{id:'bar',frame:{heightFraction:.8,inset:{top:12}}}]}},
+    {objectId:'matrix.0.0',elements:{update: [{id:'bar',frame:null}]}},
+    {objectId:'matrix.0.1',elements:{update: [{id:'bar',frame:{heightFraction:.7}}]}},
   ]);
-  assert.deepEqual(events[0].ids,['roof.0.1']);
-  assert.equal(events[0].keys.has('roof.0.0'),false);
-  assert.deepEqual(core.elementValues('roof.0.0').bar.frame,{heightFraction:.4,inset:4,anchor:'bottom'});
+  assert.deepEqual(events[0].ids,['matrix.0.1']);
+  assert.equal(events[0].keys.has('matrix.0.0'),false);
+  assert.deepEqual(core.elementValues('matrix.0.0').bar.frame,{heightFraction:.4,inset:4,anchor:'bottom'});
 });
 
 test('image tint resolves authored palette colors and resets independently of the asset', () => {
   const source = fixture();
   source.appearance.palette = {primary:{base:'#0c73bf',light:'#5588cc'}};
-  source.appearance.definitions.panel.elements.push({id:'icon',kind:'image',asset:'/icons/warning.svg',tint:{token:'primary.base'}});
+  source.appearance.definitions.tile.elements.push({id:'icon',kind:'image',asset:'/icons/warning.svg',tint:{token:'primary.base'}});
   source.appearance.layoutView.scene[0].cellOverrides = [{cell:[0,1],overrides:{elements:[{id:'icon',tint:'#008000'}]}}];
   const invalid = structuredClone(source);
-  invalid.appearance.definitions.panel.elements.at(-1).tint = 'not-a-color';
+  invalid.appearance.definitions.tile.elements.at(-1).tint = 'not-a-color';
   assert.throws(() => createDocumentCore(invalid), /INVALID_IMAGE_TINT/);
-  invalid.appearance.definitions.panel.elements.at(-1).tint = {token:'primary.missing'};
+  invalid.appearance.definitions.tile.elements.at(-1).tint = {token:'primary.missing'};
   assert.throws(() => createDocumentCore(invalid), /UNKNOWN_COLOR_TOKEN/);
   const core = createDocumentCore(source);
   let publications = 0;
   core.subscribe(() => publications++);
   try {
-    const before = core.objects.get('roof.0.0');
+    const before = core.objects.get('matrix.0.0');
     for (const tint of ['not-a-color', -1, 'rgba(255, 0, 0, .5)']) {
       assert.throws(() => core.objects.updateMany([
-        {objectId:'roof.0.0',elements:{update: [{id:'bar',fill:'red'}]}},
-        {objectId:'roof.0.1',elements:{update: [{id:'icon',tint}]}},
+        {objectId:'matrix.0.0',elements:{update: [{id:'bar',fill:'red'}]}},
+        {objectId:'matrix.0.1',elements:{update: [{id:'icon',tint}]}},
       ]), /INVALID_IMAGE_TINT/);
-      assert.deepEqual(core.objects.get('roof.0.0'), before);
+      assert.deepEqual(core.objects.get('matrix.0.0'), before);
     }
     assert.equal(publications, 0);
-    assert.equal(core.elementValues('roof.0.0').icon.tint, '#0c73bf');
-    core.objects.updateMany(['roof.0.0','roof.0.1'], {elements:{update: [{id:'icon',tint:0,asset:'/icons/other.svg'}]}});
-    assert.equal(core.elementValues('roof.0.0').icon.tint, 0);
-    core.objects.updateMany(['roof.0.0','roof.0.1'], {elements:{update: [{id:'icon',tint:{token:'primary.light'}}]}});
-    assert.equal(core.elementValues('roof.0.0').icon.tint, '#5588cc');
-    assert.equal(core.elementValues('roof.0.1').icon.tint, '#5588cc');
-    core.objects.updateMany(['roof.0.0','roof.0.1'], {elements:{update: [{id:'icon',tint:null}]}});
-    assert.equal(core.elementValues('roof.0.0').icon.tint, '#0c73bf');
-    assert.equal(core.elementValues('roof.0.1').icon.tint, '#008000');
-    assert.equal(core.elementValues('roof.0.0').icon.asset, '/icons/other.svg');
+    assert.equal(core.elementValues('matrix.0.0').icon.tint, '#0c73bf');
+    core.objects.updateMany(['matrix.0.0','matrix.0.1'], {elements:{update: [{id:'icon',tint:0,asset:'/icons/other.svg'}]}});
+    assert.equal(core.elementValues('matrix.0.0').icon.tint, 0);
+    core.objects.updateMany(['matrix.0.0','matrix.0.1'], {elements:{update: [{id:'icon',tint:{token:'primary.light'}}]}});
+    assert.equal(core.elementValues('matrix.0.0').icon.tint, '#5588cc');
+    assert.equal(core.elementValues('matrix.0.1').icon.tint, '#5588cc');
+    core.objects.updateMany(['matrix.0.0','matrix.0.1'], {elements:{update: [{id:'icon',tint:null}]}});
+    assert.equal(core.elementValues('matrix.0.0').icon.tint, '#0c73bf');
+    assert.equal(core.elementValues('matrix.0.1').icon.tint, '#008000');
+    assert.equal(core.elementValues('matrix.0.0').icon.asset, '/icons/other.svg');
   } finally { core.dispose(); }
 });
 
@@ -428,8 +428,8 @@ test('a natural-size structural text accepts bounds and dependent font updates a
 
 test('asset-less shared image layouts require a source on every bound image and retain per-object null resets', () => {
   const doc={structure:[{kind:'object',id:'a',placement:{x:0,y:0},bounds:{width:20,height:20}}],appearance:{
-    definitions:{equipment:{elements:[{id:'icon',kind:'image'}]}},layoutView:{scene:[
-      {ref:'a',definition:'equipment',overrides:{elements:[{id:'icon',asset:'/authored.svg'}]}},
+    definitions:{block:{elements:[{id:'icon',kind:'image'}]}},layoutView:{scene:[
+      {ref:'a',definition:'block',overrides:{elements:[{id:'icon',asset:'/authored.svg'}]}},
     ]},
   }};
   const core=createDocumentCore(doc);
@@ -442,6 +442,6 @@ test('asset-less shared image layouts require a source on every bound image and 
   assert.throws(()=>createDocumentCore(missing),/IMAGE_ASSET_REQUIRED/);
   const inline=structuredClone(doc);inline.appearance.layoutView.scene=[{ref:'a',elements:[{id:'icon',kind:'image'}]}];
   assert.throws(()=>createDocumentCore(inline),/IMAGE_ASSET_REQUIRED/);
-  const invalid=structuredClone(doc);invalid.appearance.definitions.equipment.elements[0].asset='not-a-source';
+  const invalid=structuredClone(doc);invalid.appearance.definitions.block.elements[0].asset='not-a-source';
   assert.throws(()=>createDocumentCore(invalid),/UNKNOWN_ASSET/);
 });

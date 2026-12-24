@@ -41,7 +41,7 @@ function combinations(seed) {
   appearance.palette = {ink: '#123456', alternate: '#765432'};
   appearance.assets = {day: {source: '/images/day.svg'}, night: {source: '/images/night.svg'}};
   appearance.definitions.undefined = {kind: 'line', width: 2, color: {token: 'ink'}, cap: 'round', join: 'bevel'};
-  appearance.layoutView.scene.find(row => row.ref === 'string').definition = 'undefined';
+  appearance.layoutView.scene.find(row => row.ref === 'route').definition = 'undefined';
 
   for (let index = 0; index < 9; index++) {
     const id = 'extra-' + index;
@@ -49,7 +49,7 @@ function combinations(seed) {
       {id: 'body', kind: 'rect', fill: pick(2) ? {token: 'ink'} : '#123456',
         ...(pick(2) ? {border: {width: 2, color: {token: 'alternate'}}} : {}),
         frame: {inset: pick(2) ? {x: 2, y: 3} : 3, width: 48, height: 24}},
-      {id: 'caption', kind: 'text', text: pick(2) ? '패널 ' + index : 'Array ' + index,
+      {id: 'caption', kind: 'text', text: pick(2) ? '도형 ' + index : 'Array ' + index,
         font: {size: pick(2) ? {min: 9, max: 20} : 16}, frame: {width: 72, height: 30},
         align: pick(2) ? 'center' : 'left-top'},
       {id: 'icon', kind: 'image', asset: pick(2) ? 'day' : 'night',
@@ -115,17 +115,17 @@ test('snapshot round-trips mixed generated layout and tree documents', t => {
 
 test('snapshot preserves rotated sparse grid order and authored cell overrides', () => {
   const input = fixtureDocument();
-  const roof = input.structure.find(row => row.id === 'roof');
-  roof.placement.angle = 27;
-  input.appearance.layoutView.scene[0] = {ref: 'roof', children: [
-    {ref: 'roof.1.2', definition: 'panel', interactive: false},
-    {ref: 'roof.0.2', definition: 'panel', overrides: {visible: false, elements: [{id: 'name', text: 'Inspection'}]}},
-    {ref: 'roof.0.0', definition: 'panel'},
+  const matrix = input.structure.find(row => row.id === 'matrix');
+  matrix.placement.angle = 27;
+  input.appearance.layoutView.scene[0] = {ref: 'matrix', children: [
+    {ref: 'matrix.1.2', definition: 'tile', interactive: false},
+    {ref: 'matrix.0.2', definition: 'tile', overrides: {visible: false, elements: [{id: 'name', text: 'Inspection'}]}},
+    {ref: 'matrix.0.0', definition: 'tile'},
   ]};
   const core = createDocumentCore(input);
   try {
     const result = snapshotDocument(input, compact);
-    assert.deepEqual(result.appearance.layoutView.scene[0].children.map(row => row.ref), ['roof.1.2', 'roof.0.2', 'roof.0.0']);
+    assert.deepEqual(result.appearance.layoutView.scene[0].children.map(row => row.ref), ['matrix.1.2', 'matrix.0.2', 'matrix.0.0']);
     assertReopens(core, result, 'layoutView');
     assert.ok(bytes(result) <= bytes(input));
   } finally {
@@ -162,16 +162,16 @@ test('snapshot retains an unplaced image template and resolves individually assi
 
 test('snapshot preserves one authored tree override for a cell under multiple branches', () => {
   const input = fixtureDocument();
-  input.structure.push({kind: 'connection', id: 'second', links: [{source: 'roof.0.2', target: 'roof.1.2'}]});
+  input.structure.push({kind: 'connection', id: 'second', links: [{source: 'matrix.0.2', target: 'matrix.1.2'}]});
   input.appearance.treeView.roots.push('second');
-  input.appearance.treeView.nodes.push({ref: 'roof.0.2', elements: [{id: 'name', kind: 'text', text: 'Same cell'}], visible: false});
+  input.appearance.treeView.nodes.push({ref: 'matrix.0.2', elements: [{id: 'name', kind: 'text', text: 'Same cell'}], visible: false});
   const core = createDocumentCore(input, 'treeView');
   try {
-    const appearances = inspect(core).filter(row => row.selectedId === 'roof.0.2');
+    const appearances = inspect(core).filter(row => row.selectedId === 'matrix.0.2');
     assert.equal(appearances.length, 2);
     assert.ok(appearances.every(row => !row.visible && row.elements.some(element => element.text === 'Same cell')));
     const result = snapshotDocument(input, compact);
-    assert.equal(result.appearance.treeView.nodes.filter(row => row.ref === 'roof.0.2').length, 1);
+    assert.equal(result.appearance.treeView.nodes.filter(row => row.ref === 'matrix.0.2').length, 1);
     assertReopens(core, result, 'treeView');
   } finally {
     core.dispose();

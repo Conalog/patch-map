@@ -91,7 +91,7 @@ export interface RectangleElement<Color extends StoredColor = StoredColor> exten
   /** Animate changes to frame.heightFraction by default. Defaults to true. */
   animate?: boolean;
   fill?: Color;
-  border?: {width?: number; color?: Color};
+  border?: {width?: number; color?: Color; align?: 'inside' | 'center'};
   radius?: RectangleRadius;
 }
 
@@ -135,7 +135,7 @@ export interface ElementPatch {
   extendHitArea?: boolean | null;
   alpha?: number | null;
   fill?: StoredColor | null;
-  border?: {width?: number | null; color?: StoredColor | null} | null;
+  border?: {width?: number | null; color?: StoredColor | null; align?: 'inside' | 'center' | null} | null;
   radius?: RectangleRadius | null;
   /** Only accepted when the element ID refers to an image. Null restores the authored tint. */
   tint?: StoredColor | number | null;

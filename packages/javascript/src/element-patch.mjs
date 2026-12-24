@@ -13,7 +13,7 @@ const fields = {
   frame: new Set(frame),
   rectangleFrame: new Set([...frame, 'heightFraction']),
   inset: new Set(['top', 'right', 'bottom', 'left']),
-  border: new Set(['width', 'color']),
+  border: new Set(['width', 'color', 'align']),
   font: new Set(['size', 'weight']),
   size: new Set(['min', 'max']),
 };

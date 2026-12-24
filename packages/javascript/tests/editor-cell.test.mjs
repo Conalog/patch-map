@@ -8,7 +8,7 @@ function document(entry) {
   return {
     structure: [{id: 'grid', kind: 'grid', rows: 1, columns: 2, filledCells: [[0, 0]],
       placement: {x: 0, y: 0}, cellBounds: {width: 20, height: 20}}],
-    appearance: {definitions: {panel: {elements: [{id: 'panel', kind: 'rect', fill: '#123456'}]}},
+    appearance: {definitions: {tile: {elements: [{id: 'tile', kind: 'rect', fill: '#123456'}]}},
       layoutView: {scene: entry ? [entry] : []}},
   };
 }
@@ -19,8 +19,8 @@ function rendered(document) {
 }
 
 for (const [name, entry] of [
-  ['definition children', {ref: 'grid', children: [{ref: 'grid.0.0', definition: 'panel'}]}],
-  ['hidden children', {ref: 'grid', children: [{ref: 'grid.0.0', definition: 'panel', visible: false}]}],
+  ['definition children', {ref: 'grid', children: [{ref: 'grid.0.0', definition: 'tile'}]}],
+  ['hidden children', {ref: 'grid', children: [{ref: 'grid.0.0', definition: 'tile', visible: false}]}],
   ['empty children', {ref: 'grid', children: []}],
   ['no layer', undefined],
 ]) {
@@ -47,24 +47,24 @@ for (const [name, entry] of [
 test('activation prefers a visible sibling over earlier hidden bindings', () => {
   const input = document({ref: 'grid', children: [
     {ref: 'grid.0.0', elements: [{id: 'hidden', kind: 'rect', fill: '#000000'}], visible: false},
-    {ref: 'grid.0.2', definition: 'panel'},
+    {ref: 'grid.0.2', definition: 'tile'},
   ]});
   input.structure[0].columns = 3;
   input.structure[0].filledCells.push([0, 2]);
   const editor = createEditorSession(input);
   editor.transaction([cell(true)]);
-  assert.equal(rendered(editor.export()).elements[0].id, 'panel');
+  assert.equal(rendered(editor.export()).elements[0].id, 'tile');
   editor.dispose();
 });
 
 test('activation leaves shared bindings unchanged', () => {
   const editor = createEditorSession(document({ref: 'grid', children: [
-    {ref: 'grid.0.0', definition: 'panel', visible: false},
+    {ref: 'grid.0.0', definition: 'tile', visible: false},
   ]}));
   editor.transaction([cell(true)]);
   assert.equal(editor.appearance.get('grid.0.1').visible, true);
   editor.dispose();
-  const shared = {ref: 'grid', definition: 'panel'};
+  const shared = {ref: 'grid', definition: 'tile'};
   const other = createEditorSession(document(shared));
   other.transaction([cell(true)]);
   assert.deepEqual(other.export().appearance.layoutView.scene, [shared]);
@@ -73,11 +73,11 @@ test('activation leaves shared bindings unchanged', () => {
 });
 
 test('bulk removal drops hierarchy and tree references and undo restores exact data', () => {
-  const input = document({ref: 'grid', definition: 'panel'});
+  const input = document({ref: 'grid', definition: 'tile'});
   delete input.structure[0].filledCells;
   input.structure.push({kind: 'hierarchy', id: 'h', source: 'grid.0.0', target: 'grid.0.1'});
-  input.appearance.treeView = {roots: ['grid.0.0'], nodes: [{ref: 'grid.0.0', definition: 'panel'}],
-    defaultNode: {definition: 'panel', size: {width: 10, height: 10}}};
+  input.appearance.treeView = {roots: ['grid.0.0'], nodes: [{ref: 'grid.0.0', definition: 'tile'}],
+    defaultNode: {definition: 'tile', size: {width: 10, height: 10}}};
   const editor = createEditorSession(input);
   editor.transaction([{type: 'set-cells', gridId: 'grid', cells: [[0, 0], [0, 1], [0, 0]], occupied: false}]);
   const result = editor.export();

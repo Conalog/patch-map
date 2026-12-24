@@ -41,9 +41,9 @@ import {createEditor} from '@conalog/patch-map';
 const editor = createEditor(host, mapData);
 await editor.ready;
 
-// The host supplies controls for the selected string and its panel IDs.
-editor.transaction([{type: 'set-string-members', id: 'string-1', memberIds: ['roof.0.0']}]);
-editor.undo(); // Restore the string and its links on the same canvas.
+editor.transaction([{type: 'set-connection-links', id: 'route-1',
+  links: [{source: 'matrix.0.0', target: 'matrix.0.1'}]}]);
+editor.undo(); // Restore the previous links.
 editor.redo();
 const editedMap = editor.export();
 const payload = JSON.stringify(editedMap);
@@ -54,16 +54,12 @@ const payload = JSON.stringify(editedMap);
 - `transform-object` edits a placed object's position, angle or bounds.
   `transform-grid` edits a grid's placement, cell bounds or gap while preserving
   cell IDs, occupied coordinates and links. Pass only the fields to change.
-- `set-string-members` replaces the path of a string connection or gives an
-  unplaced string object its first links. The row must have
-  `attributes.display: 'string'`. Supply distinct endpoint IDs in path order.
-  Each endpoint must be a stored object or generated grid cell. For a new line,
-  supply `draftStyle` to create its layout appearance in the same transaction.
-  With zero or one member, the default removes the string and its hierarchy and
-  view references. Pass `keepIncomplete: true` to keep its ID and hierarchy while
-  editing. Zero members leaves an unplaced draft, and one member stores a link
-  to that same endpoint. Existing connections keep their appearance when their
-  links change.
+- `set-connection-links` replaces a connection's links or turns an unplaced
+  object into a connection. Supply each directed link explicitly, including any
+  self-link. Endpoints must be objects or grid cells. Pass `draftStyle` for
+  a new line. Existing lines retain their appearance. An empty array leaves
+  an unplaced object with the same ID and hierarchy. Delete the record
+  explicitly when the application no longer needs it.
 - A transaction applies its operations in order and creates one undo entry.
   Invalid operations throw before the document or history changes. An unchanged
   transaction returns `false` and preserves redo. The editor retains up to 50
@@ -71,7 +67,7 @@ const payload = JSON.stringify(editedMap);
   `editor.onChange(listener)` reports the accepted revision and `canUndo` and
   `canRedo` after a document-changing transaction, undo, or redo. It returns an
   unsubscribe function.
-- Use `editor.structure` to query string membership, `editor.selection` to
+- Use `editor.structure` to query connection links, `editor.selection` to
   inspect or update the selection, and `editor.on('selectionchange', listener)`
   to update host controls. The editor also exposes the canvas camera,
   interaction and highlight controls. Use `canSelectDecoration` to make selected
@@ -80,6 +76,10 @@ const payload = JSON.stringify(editedMap);
   `editor.selection.set()` and other selection API calls, for example when a
   layer list is clicked. These objects keep their stored pointer and transform
   behavior.
+  In layout views, picking defaults to the stored object bounds for fixed-size
+  objects and the appearance for auto-sized objects. Both viewers and editors
+  accept `useAppearanceForHit(object)` to opt fixed-size objects into appearance
+  picking. Custom attributes do not control picking or editing.
   Both layout viewers and editors accept `canSelectNonInteractive` and can
   select a placed connection by ID. Set `interaction.pickConnections` to
   true for pointer and box picking of visible connections behind objects.
@@ -109,8 +109,8 @@ const payload = JSON.stringify(editedMap);
   available for preview updates and picking. They start hidden. Call it
   without an ID to remove the preview slots. To fill a slot, edit the
   authored grid occupancy and commit the new layout.
-  Use `editor.preview.setStringLinks(id, links, draftStyle)` to preview a draft
-  string with the same stroke that the host will commit. Existing connections
+  Use `editor.preview.setConnectionLinks(id, links, draftStyle)` to preview a draft
+  connection with the same stroke that the host will commit. Existing connections
   use their authored stroke. Omit `links` to clear the preview.
   Hosts that draw their own controls can use `preview.transform()` and
   `preview.resetTransforms()` to manage a temporary resize or rotation.
@@ -137,7 +137,7 @@ and remap against the destination. Neither operation edits the drawing.
 ```js
 const fragment = editor.fragments.capture(selectedIds);
 const copy = destination.fragments.remap(fragment, {
-  structureIds: new Map([['roof', 'roof-copy']]),
+  structureIds: new Map([['matrix', 'matrix-copy']]),
   createId: () => crypto.randomUUID(),
 });
 ```
@@ -159,7 +159,7 @@ copy with shared definitions, overrides and the blueprint palette resolved.
 Temporary previews, host palette overrides and zoom rules do not affect it.
 
 ```js
-const style = editor.appearance.get('roof.0.2');
+const style = editor.appearance.get('matrix.0.2');
 if (style?.kind === 'elements') {
   console.log(style.visible, style.interactive, style.elements);
 }
@@ -190,7 +190,7 @@ Use `resolveMoveOrigin` to adjust a single object's starting position and
 `resolveMoveDelta` to adjust the drag displacement. Group moves use their
 original positions, so applying the same displacement preserves spacing.
 
-A single selected object uses its oriented visible bounds. A selected string
+A single selected object uses its oriented visible bounds. A selected connection
 uses the axis-aligned bounds of its visible stroke and has no transform handles.
 A standalone text outline centers on the visible text along automatic axes
 and keeps the text frame size. Read the world-axis envelope of an individual
@@ -281,7 +281,7 @@ editor.transaction([
   Use `{type: 'set-cell', gridId, cell: [row, column], occupied}` for occupancy.
   For a batch use `{type: 'set-cells', gridId, cells: [[0, 1], [0, 2]], occupied}`.
   Removing occupied cells also clears their layer, hierarchy and tree references.
-  Resolve connected string endpoints in the same transaction before removal.
+  Resolve connection endpoints in the same transaction before removal.
   Vacating clears the slot's layout binding. Supply any required new child
   bindings explicitly. Use a grid row write for dimension changes.
 - Use `{type: 'set-tree', options}` for defaults, direction and roots, or null
@@ -407,7 +407,7 @@ const response = await fetch('/drawings/site.json');
 if (!response.ok) throw new Error('Could not load the drawing');
 const drawing = await response.json();
 const viewer = createViewer(host, {
-  ...drawing, view: 'layoutView', ariaLabel: 'Panel layout',
+  ...drawing, view: 'layoutView', ariaLabel: 'Tile layout',
 });
 
 const stopDetails = viewer.on('click', ({objectId}) => {
@@ -453,7 +453,7 @@ replacement, undo and redo. Zoom is the submitted camera zoom, where 1 is 100%.
 ```js
 const viewer = createViewer(host, {...drawing, view: 'layoutView', zoomRules: [
   {target: {kind: 'text'}, maxZoom: 0.4, set: {visible: false}},
-  {target: {kind: 'rect', objectId: 'roof.0.2'}, maxZoom: 0.7,
+  {target: {kind: 'rect', objectId: 'matrix.0.2'}, maxZoom: 0.7,
     set: {border: {color: '#8c98a3'}}},
 ]});
 viewer.setZoomRules([]); // Replace the whole list and show text at every zoom.
@@ -652,7 +652,7 @@ const waiting = {id: 'waiting', kind: 'image', asset: '/images/loading.svg'};
 const plan = {id: 'plan', kind: 'image', asset: '/images/site-plan.png'};
 const status = {id: 'status', kind: 'image',
   asset: '/images/default-device.svg', tint: {token: 'primary.base'}};
-viewer.objects.update('inverter-1', {elements: {update: [
+viewer.objects.update('node-1', {elements: {update: [
   {id: 'status', asset: '/images/warning.svg', tint: '#ff8844'},
 ]}});
 ```
@@ -680,7 +680,7 @@ const powerLabel = {
   frame: {inset: 4}, font: {size: {min: 8, max: 14}},
   wrap: 'none', overflow: 'clip',
 };
-const equipmentName = {
+const objectName = {
   id: 'name', kind: 'text', text: 'INV 01', orientation: 'readable',
   font: {size: 9, weight: 700}, wrap: 'word', overflow: 'ellipsis', align: 'top',
 };
@@ -704,11 +704,11 @@ const zoneName = {ref:'zone-a',elements:[{id:'label',kind:'text',text:'A 구역'
 | `font.weight` | `300`, `400`, `500`, `600`, or `700`. Defaults to `600`. An element patch with `font: {weight: null}` restores the authored weight. |
 | `wrap` | `'none'` (default) keeps authored lines. `'word'` adds breaks at breakable spaces and keeps unbroken tokens together. Both honor explicit line breaks. |
 | `overflow` | `'clip'` (default) crops excess ink at the frame. `'ellipsis'` shortens a line that exceeds its width and marks the last visible line when additional lines exceed the height. A frame narrower than the ellipsis leaves that line blank. |
-| `align` | Aligns each line horizontally within the inset frame and the whole block vertically. Defaults to `'center'` and accepts the same edges and corners as `frame.anchor`. With `'left-top'`, a long equipment name and a short status on the next line both start at the left edge, even if the name is clipped. |
+| `align` | Aligns each line horizontally within the inset frame and the whole block vertically. Defaults to `'center'` and accepts the same edges and corners as `frame.anchor`. With `'left-top'`, a long object name and a short status on the next line both start at the left edge, even if the name is clipped. |
 
 Text style fields can be updated through an element patch.
 
-The example equipment name uses `readable`. The owner and camera rotations set the
+The example object name uses `readable`. The owner and camera rotations set the
 screen angle. If the name would read upside down, it turns 180° about the frame
 center. For example, an owner at 45° and camera at 50° gives the name a screen
 angle of −85°. Vertical names read at −90°. The frame keeps its position and
@@ -744,7 +744,7 @@ accept a numeric `alpha`.
 
 ```js
 const label = {id: 'status', kind: 'text', text: 'Standby', alpha: 1};
-viewer.objects.update('inverter-1', {elements: {update: [{id: 'body', alpha: 0.5}]}});
+viewer.objects.update('node-1', {elements: {update: [{id: 'body', alpha: 0.5}]}});
 ```
 
 ## Headless structure queries
@@ -760,8 +760,8 @@ binding still returns an object with `appearance: undefined`.
 import {createReader} from '@conalog/patch-map/headless';
 
 const {structure} = createReader({structure: rows});
-const panel = structure.get(panelId);
-const orderedPanelIds = structure.serialMembersOf(stringId);
+const tile = structure.get(tileId);
+const orderedTileIds = structure.serialMembersOf(connectionId);
 ```
 
 Each result is detached. The standalone structure keeps the data it was created from. Use `viewer.structure` to query the state of an open view after `viewer.objects.update()`.
@@ -771,12 +771,12 @@ Every stored structure kind accepts an optional string `label`. Empty and duplic
 ## Reading objects and connections
 
 ```js
-const cell = viewer.objects.get('roof.0.2');
+const cell = viewer.objects.get('matrix.0.2');
 cell.structure;   // {kind: 'cell', id, gridId, row, column, placement, bounds}
 cell.appearance;  // {kind: 'elements', visible, elements} in this view
 cell.appearance.elements; // Effective element values, including runtime patches
-const circuits = viewer.structure.connectionsOf('roof.0.2');
-const links = viewer.structure.get(circuits[0]).links;
+const connections = viewer.structure.connectionsOf('matrix.0.2');
+const links = viewer.structure.get(connections[0]).links;
 ```
 
 - `objects.get(id)` reads detached copies of the latest accepted structure, effective appearance and element values. Optional element defaults can remain omitted in these records; for example, read visibility as `element.visible ?? true`. A hidden binding has `visible: false`. A structure with no representation in this view has `appearance: undefined`. Connections use `{kind: 'line', visible, style}` and polylines use `{kind: 'polyline', visible, style}` in layout appearance. Polyline points are available in `structure.points` and through `structure.get(id)`.
@@ -787,7 +787,7 @@ const links = viewer.structure.get(circuits[0]).links;
 
 ```js
 const saved = viewer.camera.getState(); // {center: [x, y], zoom, rotation}
-viewer.camera.focus('roof.0.2');        // Center with the current zoom.
+viewer.camera.focus('matrix.0.2');        // Center with the current zoom.
 viewer.camera.fit(viewer.selection.get(), {padding: [24, 16]});
 viewer.camera.fit();                    // Fit the whole view.
 viewer.camera.toScreen([10, 20]);       // World to viewport CSS coordinates.
@@ -817,8 +817,8 @@ text or image. A scene entry cannot combine `definition` with inline `elements`,
 or attach `overrides` to its own inline presentation.
 
 ```js
-{ref: 'panel', elements: [{id: 'bar', kind: 'rect', fill: '#008800'}]}
-{ref: 'other', definition: 'panelStyle', overrides: {elements: [{id: 'bar', fill: '#ff0000'}]}}
+{ref: 'tile', elements: [{id: 'bar', kind: 'rect', fill: '#008800'}]}
+{ref: 'other', definition: 'tileStyle', overrides: {elements: [{id: 'bar', fill: '#ff0000'}]}}
 {ref: 'title', elements: [{id: 'caption', kind: 'text', text: 'Area'}]}
 ```
 
@@ -831,7 +831,7 @@ An inline connection writes `{ref: 'wire', kind: 'line', width: 4, color: '#1122
 Shared line styles use `{ref: 'wire', definition: 'line1', overrides: {color: '#112233'}}`.
 A connection can store separate link paths under one ID. The layout draws each path
 with the connection's style, and the tree retains the connection and its explicit
-hierarchy. Automatic panel children require a single directed path.
+hierarchy. Automatic endpoint children require a single directed path.
 A standalone polyline has a structure row
 `{id: 'boundary', kind: 'polyline', points: [[0, 0], [120, 0], [120, 40]]}`.
 Its scene entry uses the same inline or shared line style as a connection,
@@ -1120,11 +1120,11 @@ the effective operation is `add`. The default `'single'` clears selection.
 
 `viewer.highlight.set(ids, {dimMultiplier})` keeps the supplied logical IDs at
 their current opacity and dims the other rendered nodes. The service chooses
-the IDs and combines selection, filters, and related equipment as needed.
-For example, two panels can stay prominent while only one has a selection outline.
+the IDs and combines selection, filters, and related objects as needed.
+For example, two tiles can stay prominent while only one has a selection outline.
 
 ```js
-viewer.highlight.set(['roof.0.0', 'roof.0.2'], {dimMultiplier: 0.32});
+viewer.highlight.set(['matrix.0.0', 'matrix.0.2'], {dimMultiplier: 0.32});
 viewer.highlight.clear();
 ```
 
@@ -1184,7 +1184,7 @@ do not request an extra draw.
 ## SDK scope
 
 The SDK supports viewing, selection, runtime object updates, and authored
-edits to placement and string membership with v1 export.
+edits to placement and connection links with v1 export.
 The host owns persistence and map replacement. To
 swap drawings, open a viewer for the new document, wait for its `ready`,
 then show the new view and dispose the previous one. Store and restore
