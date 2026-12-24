@@ -1,14 +1,4 @@
 {
-  "provenance": {
-    "repository": "Conalog/patch-service",
-    "revision": "e6e3e0093",
-    "sources": [
-      "src/lib/editor/plantmap/toolbar-panel-group-tool.js",
-      "src/lib/dashboard/widgets/plant-map-pixi/initial-state.js",
-      "src/lib/dashboard/widgets/plant-map-pixi/display/shared/common-state.js"
-    ],
-    "adaptations": "Stable component IDs for v1 batch addressing; deterministic group layout and seed; service test theme palette."
-  },
   "groups": 50,
   "rows": 5,
   "columns": 20,
@@ -32,7 +22,7 @@
       "x": 0,
       "y": 0,
       "angle": 0,
-      "display": "panelGroup"
+      "display": "grid"
     },
     "item": {
       "padding": 3,

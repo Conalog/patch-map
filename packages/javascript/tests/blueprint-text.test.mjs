@@ -20,14 +20,14 @@ test('alpha numeric fonts, complete automatic ranges and its default 16px have d
   }
 });
 
-test('actual service auto-font, automatic wrap width and overflow map without discarding supported policies',()=>{
+test('auto-font, automatic wrap width and overflow map without discarding supported policies',()=>{
   const {policy}=blueprintText({fontFamily:'FiraCode',fontWeight:'600',fontSize:'auto',
     autoFont:{min:8,max:14},align:'center',wordWrap:true,breakWords:false,wordWrapWidth:'auto',overflow:'hidden'});
   assert.deepEqual(policy,{font:{size:{min:8,max:14},weight:600},wrap:'word',overflow:'clip'});
   const splitWords=blueprintText({fontSize:12,wordWrap:true,breakWords:true,overflow:'ellipsis'});
   assert.deepEqual(splitWords.policy,{font:{size:12},wrap:'word',overflow:'ellipsis'});
   assert.equal(blueprintText({fontSize:12,wordWrap:false,breakWords:true}).policy.wrap,'none');
-  // The dashboard inverter and ESS styles omit wordWrap. Alpha ignores both
+  // Both text styles omit wordWrap. Alpha ignores both
   // breakWords and its automatic width until wordWrap is explicitly true.
   for(const max of [14,16]) {
     const result=blueprintText({fontSize:'auto',autoFont:{min:8,max},breakWords:true,wordWrapWidth:'auto'});

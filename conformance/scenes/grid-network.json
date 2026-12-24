@@ -1,23 +1,7 @@
 {
   "schemaRevision": "patch-map-conformance/1",
-  "id": "service-blueprint",
-  "description": "Service-derived synthetic blueprint: 50 panelGroups × 5 rows × 20 columns, combiner/inverter items and string links.",
-  "provenance": {
-    "repository": "Conalog/patch-service",
-    "revision": "e6e3e00937bc5dad9b95ea1a0d01b18a1f74cd17",
-    "sources": [
-      "src/lib/editor/plantmap/toolbar-panel-group-tool.js",
-      "src/lib/dashboard/widgets/plant-map-pixi/initial-state.js",
-      "src/lib/dashboard/widgets/plant-map-pixi/display/shared/common-state.js",
-      "src/lib/editor/plantmap/toolbar-item-tool.js",
-      "src/lib/editor/plantmap/toolbar-text-tool.js",
-      "src/lib/features/plantmap/item-icon-sources.js",
-      "src/lib/editor/plantmap/toolbar-rect-tool.js",
-      "src/lib/features/plantmap/patchmap-assets.js",
-      "static/icons/cloud-alert.svg"
-    ],
-    "adaptations": "Synthetic coordinates, PG labels and deterministic readings. Stable component IDs for v1. Service item HTTP icon descriptors use fixture-owned synthetic SVG data descriptors for offline reproduction; equipment icons are not package builtins. String link placement is illustrative; no customer plant IDs or telemetry."
-  },
+  "id": "grid-network",
+  "description": "Synthetic scene with 50 grids of 5 rows and 20 columns, paired nodes and paths.",
   "surface": {
     "width": 480,
     "height": 520,
@@ -161,7 +145,7 @@
         "x": 0,
         "y": 0,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -236,7 +220,7 @@
         ]
       },
       "id": "g0",
-      "label": "PG-01",
+      "label": "G-01",
       "cells": [
         [
           1,
@@ -353,7 +337,7 @@
     {
       "type": "text",
       "id": "text",
-      "text": "PG-01 · 100 panels",
+      "text": "G-01 · 100 cells",
       "attrs": {
         "x": 0,
         "y": -48,
@@ -370,14 +354,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-0",
-      "label": "COMBINER-0",
+      "id": "start-0",
+      "label": "START-0",
       "size": 40,
       "attrs": {
         "x": 350,
         "y": 440,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -416,14 +400,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-0",
-      "label": "INVERTER-0",
+      "id": "end-0",
+      "label": "END-0",
       "size": 40,
       "attrs": {
         "x": 480,
         "y": 440,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -462,14 +446,14 @@
     },
     {
       "type": "relations",
-      "id": "string-0",
+      "id": "path-0",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-0",
-          "target": "inverter-0"
+          "source": "start-0",
+          "target": "end-0"
         }
       ],
       "style": {
@@ -485,7 +469,7 @@
         "x": 980,
         "y": 0,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -560,7 +544,7 @@
         ]
       },
       "id": "g1",
-      "label": "PG-02",
+      "label": "G-02",
       "cells": [
         [
           1,
@@ -677,7 +661,7 @@
     {
       "type": "text",
       "id": "label-1",
-      "text": "PG-02 · 100 panels",
+      "text": "G-02 · 100 cells",
       "attrs": {
         "x": 980,
         "y": -48,
@@ -694,14 +678,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-1",
-      "label": "COMBINER-1",
+      "id": "start-1",
+      "label": "START-1",
       "size": 40,
       "attrs": {
         "x": 1330,
         "y": 440,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -740,14 +724,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-1",
-      "label": "INVERTER-1",
+      "id": "end-1",
+      "label": "END-1",
       "size": 40,
       "attrs": {
         "x": 1460,
         "y": 440,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -786,14 +770,14 @@
     },
     {
       "type": "relations",
-      "id": "string-1",
+      "id": "path-1",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-1",
-          "target": "inverter-1"
+          "source": "start-1",
+          "target": "end-1"
         }
       ],
       "style": {
@@ -809,7 +793,7 @@
         "x": 1960,
         "y": 0,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -884,7 +868,7 @@
         ]
       },
       "id": "g2",
-      "label": "PG-03",
+      "label": "G-03",
       "cells": [
         [
           1,
@@ -1001,7 +985,7 @@
     {
       "type": "text",
       "id": "label-2",
-      "text": "PG-03 · 100 panels",
+      "text": "G-03 · 100 cells",
       "attrs": {
         "x": 1960,
         "y": -48,
@@ -1018,14 +1002,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-2",
-      "label": "COMBINER-2",
+      "id": "start-2",
+      "label": "START-2",
       "size": 40,
       "attrs": {
         "x": 2310,
         "y": 440,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -1064,14 +1048,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-2",
-      "label": "INVERTER-2",
+      "id": "end-2",
+      "label": "END-2",
       "size": 40,
       "attrs": {
         "x": 2440,
         "y": 440,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -1110,14 +1094,14 @@
     },
     {
       "type": "relations",
-      "id": "string-2",
+      "id": "path-2",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-2",
-          "target": "inverter-2"
+          "source": "start-2",
+          "target": "end-2"
         }
       ],
       "style": {
@@ -1133,7 +1117,7 @@
         "x": 2940,
         "y": 0,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -1208,7 +1192,7 @@
         ]
       },
       "id": "g3",
-      "label": "PG-04",
+      "label": "G-04",
       "cells": [
         [
           1,
@@ -1325,7 +1309,7 @@
     {
       "type": "text",
       "id": "label-3",
-      "text": "PG-04 · 100 panels",
+      "text": "G-04 · 100 cells",
       "attrs": {
         "x": 2940,
         "y": -48,
@@ -1342,14 +1326,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-3",
-      "label": "COMBINER-3",
+      "id": "start-3",
+      "label": "START-3",
       "size": 40,
       "attrs": {
         "x": 3290,
         "y": 440,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -1388,14 +1372,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-3",
-      "label": "INVERTER-3",
+      "id": "end-3",
+      "label": "END-3",
       "size": 40,
       "attrs": {
         "x": 3420,
         "y": 440,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -1434,14 +1418,14 @@
     },
     {
       "type": "relations",
-      "id": "string-3",
+      "id": "path-3",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-3",
-          "target": "inverter-3"
+          "source": "start-3",
+          "target": "end-3"
         }
       ],
       "style": {
@@ -1457,7 +1441,7 @@
         "x": 3920,
         "y": 0,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -1532,7 +1516,7 @@
         ]
       },
       "id": "g4",
-      "label": "PG-05",
+      "label": "G-05",
       "cells": [
         [
           1,
@@ -1649,7 +1633,7 @@
     {
       "type": "text",
       "id": "label-4",
-      "text": "PG-05 · 100 panels",
+      "text": "G-05 · 100 cells",
       "attrs": {
         "x": 3920,
         "y": -48,
@@ -1666,14 +1650,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-4",
-      "label": "COMBINER-4",
+      "id": "start-4",
+      "label": "START-4",
       "size": 40,
       "attrs": {
         "x": 4270,
         "y": 440,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -1712,14 +1696,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-4",
-      "label": "INVERTER-4",
+      "id": "end-4",
+      "label": "END-4",
       "size": 40,
       "attrs": {
         "x": 4400,
         "y": 440,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -1758,14 +1742,14 @@
     },
     {
       "type": "relations",
-      "id": "string-4",
+      "id": "path-4",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-4",
-          "target": "inverter-4"
+          "source": "start-4",
+          "target": "end-4"
         }
       ],
       "style": {
@@ -1781,7 +1765,7 @@
         "x": 0,
         "y": 580,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -1856,7 +1840,7 @@
         ]
       },
       "id": "g5",
-      "label": "PG-06",
+      "label": "G-06",
       "cells": [
         [
           1,
@@ -1973,7 +1957,7 @@
     {
       "type": "text",
       "id": "label-5",
-      "text": "PG-06 · 100 panels",
+      "text": "G-06 · 100 cells",
       "attrs": {
         "x": 0,
         "y": 532,
@@ -1990,14 +1974,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-5",
-      "label": "COMBINER-5",
+      "id": "start-5",
+      "label": "START-5",
       "size": 40,
       "attrs": {
         "x": 350,
         "y": 1020,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -2036,14 +2020,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-5",
-      "label": "INVERTER-5",
+      "id": "end-5",
+      "label": "END-5",
       "size": 40,
       "attrs": {
         "x": 480,
         "y": 1020,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -2082,14 +2066,14 @@
     },
     {
       "type": "relations",
-      "id": "string-5",
+      "id": "path-5",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-5",
-          "target": "inverter-5"
+          "source": "start-5",
+          "target": "end-5"
         }
       ],
       "style": {
@@ -2105,7 +2089,7 @@
         "x": 980,
         "y": 580,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -2180,7 +2164,7 @@
         ]
       },
       "id": "g6",
-      "label": "PG-07",
+      "label": "G-07",
       "cells": [
         [
           1,
@@ -2297,7 +2281,7 @@
     {
       "type": "text",
       "id": "label-6",
-      "text": "PG-07 · 100 panels",
+      "text": "G-07 · 100 cells",
       "attrs": {
         "x": 980,
         "y": 532,
@@ -2314,14 +2298,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-6",
-      "label": "COMBINER-6",
+      "id": "start-6",
+      "label": "START-6",
       "size": 40,
       "attrs": {
         "x": 1330,
         "y": 1020,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -2360,14 +2344,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-6",
-      "label": "INVERTER-6",
+      "id": "end-6",
+      "label": "END-6",
       "size": 40,
       "attrs": {
         "x": 1460,
         "y": 1020,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -2406,14 +2390,14 @@
     },
     {
       "type": "relations",
-      "id": "string-6",
+      "id": "path-6",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-6",
-          "target": "inverter-6"
+          "source": "start-6",
+          "target": "end-6"
         }
       ],
       "style": {
@@ -2429,7 +2413,7 @@
         "x": 1960,
         "y": 580,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -2504,7 +2488,7 @@
         ]
       },
       "id": "g7",
-      "label": "PG-08",
+      "label": "G-08",
       "cells": [
         [
           1,
@@ -2621,7 +2605,7 @@
     {
       "type": "text",
       "id": "label-7",
-      "text": "PG-08 · 100 panels",
+      "text": "G-08 · 100 cells",
       "attrs": {
         "x": 1960,
         "y": 532,
@@ -2638,14 +2622,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-7",
-      "label": "COMBINER-7",
+      "id": "start-7",
+      "label": "START-7",
       "size": 40,
       "attrs": {
         "x": 2310,
         "y": 1020,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -2684,14 +2668,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-7",
-      "label": "INVERTER-7",
+      "id": "end-7",
+      "label": "END-7",
       "size": 40,
       "attrs": {
         "x": 2440,
         "y": 1020,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -2730,14 +2714,14 @@
     },
     {
       "type": "relations",
-      "id": "string-7",
+      "id": "path-7",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-7",
-          "target": "inverter-7"
+          "source": "start-7",
+          "target": "end-7"
         }
       ],
       "style": {
@@ -2753,7 +2737,7 @@
         "x": 2940,
         "y": 580,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -2828,7 +2812,7 @@
         ]
       },
       "id": "g8",
-      "label": "PG-09",
+      "label": "G-09",
       "cells": [
         [
           1,
@@ -2945,7 +2929,7 @@
     {
       "type": "text",
       "id": "label-8",
-      "text": "PG-09 · 100 panels",
+      "text": "G-09 · 100 cells",
       "attrs": {
         "x": 2940,
         "y": 532,
@@ -2962,14 +2946,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-8",
-      "label": "COMBINER-8",
+      "id": "start-8",
+      "label": "START-8",
       "size": 40,
       "attrs": {
         "x": 3290,
         "y": 1020,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -3008,14 +2992,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-8",
-      "label": "INVERTER-8",
+      "id": "end-8",
+      "label": "END-8",
       "size": 40,
       "attrs": {
         "x": 3420,
         "y": 1020,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -3054,14 +3038,14 @@
     },
     {
       "type": "relations",
-      "id": "string-8",
+      "id": "path-8",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-8",
-          "target": "inverter-8"
+          "source": "start-8",
+          "target": "end-8"
         }
       ],
       "style": {
@@ -3077,7 +3061,7 @@
         "x": 3920,
         "y": 580,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -3152,7 +3136,7 @@
         ]
       },
       "id": "g9",
-      "label": "PG-10",
+      "label": "G-10",
       "cells": [
         [
           1,
@@ -3269,7 +3253,7 @@
     {
       "type": "text",
       "id": "label-9",
-      "text": "PG-10 · 100 panels",
+      "text": "G-10 · 100 cells",
       "attrs": {
         "x": 3920,
         "y": 532,
@@ -3286,14 +3270,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-9",
-      "label": "COMBINER-9",
+      "id": "start-9",
+      "label": "START-9",
       "size": 40,
       "attrs": {
         "x": 4270,
         "y": 1020,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -3332,14 +3316,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-9",
-      "label": "INVERTER-9",
+      "id": "end-9",
+      "label": "END-9",
       "size": 40,
       "attrs": {
         "x": 4400,
         "y": 1020,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -3378,14 +3362,14 @@
     },
     {
       "type": "relations",
-      "id": "string-9",
+      "id": "path-9",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-9",
-          "target": "inverter-9"
+          "source": "start-9",
+          "target": "end-9"
         }
       ],
       "style": {
@@ -3401,7 +3385,7 @@
         "x": 0,
         "y": 1160,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -3476,7 +3460,7 @@
         ]
       },
       "id": "g10",
-      "label": "PG-11",
+      "label": "G-11",
       "cells": [
         [
           1,
@@ -3593,7 +3577,7 @@
     {
       "type": "text",
       "id": "label-10",
-      "text": "PG-11 · 100 panels",
+      "text": "G-11 · 100 cells",
       "attrs": {
         "x": 0,
         "y": 1112,
@@ -3610,14 +3594,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-10",
-      "label": "COMBINER-10",
+      "id": "start-10",
+      "label": "START-10",
       "size": 40,
       "attrs": {
         "x": 350,
         "y": 1600,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -3656,14 +3640,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-10",
-      "label": "INVERTER-10",
+      "id": "end-10",
+      "label": "END-10",
       "size": 40,
       "attrs": {
         "x": 480,
         "y": 1600,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -3702,14 +3686,14 @@
     },
     {
       "type": "relations",
-      "id": "string-10",
+      "id": "path-10",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-10",
-          "target": "inverter-10"
+          "source": "start-10",
+          "target": "end-10"
         }
       ],
       "style": {
@@ -3725,7 +3709,7 @@
         "x": 980,
         "y": 1160,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -3800,7 +3784,7 @@
         ]
       },
       "id": "g11",
-      "label": "PG-12",
+      "label": "G-12",
       "cells": [
         [
           1,
@@ -3917,7 +3901,7 @@
     {
       "type": "text",
       "id": "label-11",
-      "text": "PG-12 · 100 panels",
+      "text": "G-12 · 100 cells",
       "attrs": {
         "x": 980,
         "y": 1112,
@@ -3934,14 +3918,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-11",
-      "label": "COMBINER-11",
+      "id": "start-11",
+      "label": "START-11",
       "size": 40,
       "attrs": {
         "x": 1330,
         "y": 1600,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -3980,14 +3964,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-11",
-      "label": "INVERTER-11",
+      "id": "end-11",
+      "label": "END-11",
       "size": 40,
       "attrs": {
         "x": 1460,
         "y": 1600,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -4026,14 +4010,14 @@
     },
     {
       "type": "relations",
-      "id": "string-11",
+      "id": "path-11",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-11",
-          "target": "inverter-11"
+          "source": "start-11",
+          "target": "end-11"
         }
       ],
       "style": {
@@ -4049,7 +4033,7 @@
         "x": 1960,
         "y": 1160,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -4124,7 +4108,7 @@
         ]
       },
       "id": "g12",
-      "label": "PG-13",
+      "label": "G-13",
       "cells": [
         [
           1,
@@ -4241,7 +4225,7 @@
     {
       "type": "text",
       "id": "label-12",
-      "text": "PG-13 · 100 panels",
+      "text": "G-13 · 100 cells",
       "attrs": {
         "x": 1960,
         "y": 1112,
@@ -4258,14 +4242,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-12",
-      "label": "COMBINER-12",
+      "id": "start-12",
+      "label": "START-12",
       "size": 40,
       "attrs": {
         "x": 2310,
         "y": 1600,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -4304,14 +4288,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-12",
-      "label": "INVERTER-12",
+      "id": "end-12",
+      "label": "END-12",
       "size": 40,
       "attrs": {
         "x": 2440,
         "y": 1600,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -4350,14 +4334,14 @@
     },
     {
       "type": "relations",
-      "id": "string-12",
+      "id": "path-12",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-12",
-          "target": "inverter-12"
+          "source": "start-12",
+          "target": "end-12"
         }
       ],
       "style": {
@@ -4373,7 +4357,7 @@
         "x": 2940,
         "y": 1160,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -4448,7 +4432,7 @@
         ]
       },
       "id": "g13",
-      "label": "PG-14",
+      "label": "G-14",
       "cells": [
         [
           1,
@@ -4565,7 +4549,7 @@
     {
       "type": "text",
       "id": "label-13",
-      "text": "PG-14 · 100 panels",
+      "text": "G-14 · 100 cells",
       "attrs": {
         "x": 2940,
         "y": 1112,
@@ -4582,14 +4566,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-13",
-      "label": "COMBINER-13",
+      "id": "start-13",
+      "label": "START-13",
       "size": 40,
       "attrs": {
         "x": 3290,
         "y": 1600,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -4628,14 +4612,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-13",
-      "label": "INVERTER-13",
+      "id": "end-13",
+      "label": "END-13",
       "size": 40,
       "attrs": {
         "x": 3420,
         "y": 1600,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -4674,14 +4658,14 @@
     },
     {
       "type": "relations",
-      "id": "string-13",
+      "id": "path-13",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-13",
-          "target": "inverter-13"
+          "source": "start-13",
+          "target": "end-13"
         }
       ],
       "style": {
@@ -4697,7 +4681,7 @@
         "x": 3920,
         "y": 1160,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -4772,7 +4756,7 @@
         ]
       },
       "id": "g14",
-      "label": "PG-15",
+      "label": "G-15",
       "cells": [
         [
           1,
@@ -4889,7 +4873,7 @@
     {
       "type": "text",
       "id": "label-14",
-      "text": "PG-15 · 100 panels",
+      "text": "G-15 · 100 cells",
       "attrs": {
         "x": 3920,
         "y": 1112,
@@ -4906,14 +4890,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-14",
-      "label": "COMBINER-14",
+      "id": "start-14",
+      "label": "START-14",
       "size": 40,
       "attrs": {
         "x": 4270,
         "y": 1600,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -4952,14 +4936,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-14",
-      "label": "INVERTER-14",
+      "id": "end-14",
+      "label": "END-14",
       "size": 40,
       "attrs": {
         "x": 4400,
         "y": 1600,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -4998,14 +4982,14 @@
     },
     {
       "type": "relations",
-      "id": "string-14",
+      "id": "path-14",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-14",
-          "target": "inverter-14"
+          "source": "start-14",
+          "target": "end-14"
         }
       ],
       "style": {
@@ -5021,7 +5005,7 @@
         "x": 0,
         "y": 1740,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -5096,7 +5080,7 @@
         ]
       },
       "id": "g15",
-      "label": "PG-16",
+      "label": "G-16",
       "cells": [
         [
           1,
@@ -5213,7 +5197,7 @@
     {
       "type": "text",
       "id": "label-15",
-      "text": "PG-16 · 100 panels",
+      "text": "G-16 · 100 cells",
       "attrs": {
         "x": 0,
         "y": 1692,
@@ -5230,14 +5214,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-15",
-      "label": "COMBINER-15",
+      "id": "start-15",
+      "label": "START-15",
       "size": 40,
       "attrs": {
         "x": 350,
         "y": 2180,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -5276,14 +5260,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-15",
-      "label": "INVERTER-15",
+      "id": "end-15",
+      "label": "END-15",
       "size": 40,
       "attrs": {
         "x": 480,
         "y": 2180,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -5322,14 +5306,14 @@
     },
     {
       "type": "relations",
-      "id": "string-15",
+      "id": "path-15",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-15",
-          "target": "inverter-15"
+          "source": "start-15",
+          "target": "end-15"
         }
       ],
       "style": {
@@ -5345,7 +5329,7 @@
         "x": 980,
         "y": 1740,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -5420,7 +5404,7 @@
         ]
       },
       "id": "g16",
-      "label": "PG-17",
+      "label": "G-17",
       "cells": [
         [
           1,
@@ -5537,7 +5521,7 @@
     {
       "type": "text",
       "id": "label-16",
-      "text": "PG-17 · 100 panels",
+      "text": "G-17 · 100 cells",
       "attrs": {
         "x": 980,
         "y": 1692,
@@ -5554,14 +5538,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-16",
-      "label": "COMBINER-16",
+      "id": "start-16",
+      "label": "START-16",
       "size": 40,
       "attrs": {
         "x": 1330,
         "y": 2180,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -5600,14 +5584,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-16",
-      "label": "INVERTER-16",
+      "id": "end-16",
+      "label": "END-16",
       "size": 40,
       "attrs": {
         "x": 1460,
         "y": 2180,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -5646,14 +5630,14 @@
     },
     {
       "type": "relations",
-      "id": "string-16",
+      "id": "path-16",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-16",
-          "target": "inverter-16"
+          "source": "start-16",
+          "target": "end-16"
         }
       ],
       "style": {
@@ -5669,7 +5653,7 @@
         "x": 1960,
         "y": 1740,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -5744,7 +5728,7 @@
         ]
       },
       "id": "g17",
-      "label": "PG-18",
+      "label": "G-18",
       "cells": [
         [
           1,
@@ -5861,7 +5845,7 @@
     {
       "type": "text",
       "id": "label-17",
-      "text": "PG-18 · 100 panels",
+      "text": "G-18 · 100 cells",
       "attrs": {
         "x": 1960,
         "y": 1692,
@@ -5878,14 +5862,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-17",
-      "label": "COMBINER-17",
+      "id": "start-17",
+      "label": "START-17",
       "size": 40,
       "attrs": {
         "x": 2310,
         "y": 2180,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -5924,14 +5908,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-17",
-      "label": "INVERTER-17",
+      "id": "end-17",
+      "label": "END-17",
       "size": 40,
       "attrs": {
         "x": 2440,
         "y": 2180,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -5970,14 +5954,14 @@
     },
     {
       "type": "relations",
-      "id": "string-17",
+      "id": "path-17",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-17",
-          "target": "inverter-17"
+          "source": "start-17",
+          "target": "end-17"
         }
       ],
       "style": {
@@ -5993,7 +5977,7 @@
         "x": 2940,
         "y": 1740,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -6068,7 +6052,7 @@
         ]
       },
       "id": "g18",
-      "label": "PG-19",
+      "label": "G-19",
       "cells": [
         [
           1,
@@ -6185,7 +6169,7 @@
     {
       "type": "text",
       "id": "label-18",
-      "text": "PG-19 · 100 panels",
+      "text": "G-19 · 100 cells",
       "attrs": {
         "x": 2940,
         "y": 1692,
@@ -6202,14 +6186,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-18",
-      "label": "COMBINER-18",
+      "id": "start-18",
+      "label": "START-18",
       "size": 40,
       "attrs": {
         "x": 3290,
         "y": 2180,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -6248,14 +6232,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-18",
-      "label": "INVERTER-18",
+      "id": "end-18",
+      "label": "END-18",
       "size": 40,
       "attrs": {
         "x": 3420,
         "y": 2180,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -6294,14 +6278,14 @@
     },
     {
       "type": "relations",
-      "id": "string-18",
+      "id": "path-18",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-18",
-          "target": "inverter-18"
+          "source": "start-18",
+          "target": "end-18"
         }
       ],
       "style": {
@@ -6317,7 +6301,7 @@
         "x": 3920,
         "y": 1740,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -6392,7 +6376,7 @@
         ]
       },
       "id": "g19",
-      "label": "PG-20",
+      "label": "G-20",
       "cells": [
         [
           1,
@@ -6509,7 +6493,7 @@
     {
       "type": "text",
       "id": "label-19",
-      "text": "PG-20 · 100 panels",
+      "text": "G-20 · 100 cells",
       "attrs": {
         "x": 3920,
         "y": 1692,
@@ -6526,14 +6510,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-19",
-      "label": "COMBINER-19",
+      "id": "start-19",
+      "label": "START-19",
       "size": 40,
       "attrs": {
         "x": 4270,
         "y": 2180,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -6572,14 +6556,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-19",
-      "label": "INVERTER-19",
+      "id": "end-19",
+      "label": "END-19",
       "size": 40,
       "attrs": {
         "x": 4400,
         "y": 2180,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -6618,14 +6602,14 @@
     },
     {
       "type": "relations",
-      "id": "string-19",
+      "id": "path-19",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-19",
-          "target": "inverter-19"
+          "source": "start-19",
+          "target": "end-19"
         }
       ],
       "style": {
@@ -6641,7 +6625,7 @@
         "x": 0,
         "y": 2320,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -6716,7 +6700,7 @@
         ]
       },
       "id": "g20",
-      "label": "PG-21",
+      "label": "G-21",
       "cells": [
         [
           1,
@@ -6833,7 +6817,7 @@
     {
       "type": "text",
       "id": "label-20",
-      "text": "PG-21 · 100 panels",
+      "text": "G-21 · 100 cells",
       "attrs": {
         "x": 0,
         "y": 2272,
@@ -6850,14 +6834,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-20",
-      "label": "COMBINER-20",
+      "id": "start-20",
+      "label": "START-20",
       "size": 40,
       "attrs": {
         "x": 350,
         "y": 2760,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -6896,14 +6880,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-20",
-      "label": "INVERTER-20",
+      "id": "end-20",
+      "label": "END-20",
       "size": 40,
       "attrs": {
         "x": 480,
         "y": 2760,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -6942,14 +6926,14 @@
     },
     {
       "type": "relations",
-      "id": "string-20",
+      "id": "path-20",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-20",
-          "target": "inverter-20"
+          "source": "start-20",
+          "target": "end-20"
         }
       ],
       "style": {
@@ -6965,7 +6949,7 @@
         "x": 980,
         "y": 2320,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -7040,7 +7024,7 @@
         ]
       },
       "id": "g21",
-      "label": "PG-22",
+      "label": "G-22",
       "cells": [
         [
           1,
@@ -7157,7 +7141,7 @@
     {
       "type": "text",
       "id": "label-21",
-      "text": "PG-22 · 100 panels",
+      "text": "G-22 · 100 cells",
       "attrs": {
         "x": 980,
         "y": 2272,
@@ -7174,14 +7158,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-21",
-      "label": "COMBINER-21",
+      "id": "start-21",
+      "label": "START-21",
       "size": 40,
       "attrs": {
         "x": 1330,
         "y": 2760,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -7220,14 +7204,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-21",
-      "label": "INVERTER-21",
+      "id": "end-21",
+      "label": "END-21",
       "size": 40,
       "attrs": {
         "x": 1460,
         "y": 2760,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -7266,14 +7250,14 @@
     },
     {
       "type": "relations",
-      "id": "string-21",
+      "id": "path-21",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-21",
-          "target": "inverter-21"
+          "source": "start-21",
+          "target": "end-21"
         }
       ],
       "style": {
@@ -7289,7 +7273,7 @@
         "x": 1960,
         "y": 2320,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -7364,7 +7348,7 @@
         ]
       },
       "id": "g22",
-      "label": "PG-23",
+      "label": "G-23",
       "cells": [
         [
           1,
@@ -7481,7 +7465,7 @@
     {
       "type": "text",
       "id": "label-22",
-      "text": "PG-23 · 100 panels",
+      "text": "G-23 · 100 cells",
       "attrs": {
         "x": 1960,
         "y": 2272,
@@ -7498,14 +7482,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-22",
-      "label": "COMBINER-22",
+      "id": "start-22",
+      "label": "START-22",
       "size": 40,
       "attrs": {
         "x": 2310,
         "y": 2760,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -7544,14 +7528,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-22",
-      "label": "INVERTER-22",
+      "id": "end-22",
+      "label": "END-22",
       "size": 40,
       "attrs": {
         "x": 2440,
         "y": 2760,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -7590,14 +7574,14 @@
     },
     {
       "type": "relations",
-      "id": "string-22",
+      "id": "path-22",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-22",
-          "target": "inverter-22"
+          "source": "start-22",
+          "target": "end-22"
         }
       ],
       "style": {
@@ -7613,7 +7597,7 @@
         "x": 2940,
         "y": 2320,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -7688,7 +7672,7 @@
         ]
       },
       "id": "g23",
-      "label": "PG-24",
+      "label": "G-24",
       "cells": [
         [
           1,
@@ -7805,7 +7789,7 @@
     {
       "type": "text",
       "id": "label-23",
-      "text": "PG-24 · 100 panels",
+      "text": "G-24 · 100 cells",
       "attrs": {
         "x": 2940,
         "y": 2272,
@@ -7822,14 +7806,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-23",
-      "label": "COMBINER-23",
+      "id": "start-23",
+      "label": "START-23",
       "size": 40,
       "attrs": {
         "x": 3290,
         "y": 2760,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -7868,14 +7852,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-23",
-      "label": "INVERTER-23",
+      "id": "end-23",
+      "label": "END-23",
       "size": 40,
       "attrs": {
         "x": 3420,
         "y": 2760,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -7914,14 +7898,14 @@
     },
     {
       "type": "relations",
-      "id": "string-23",
+      "id": "path-23",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-23",
-          "target": "inverter-23"
+          "source": "start-23",
+          "target": "end-23"
         }
       ],
       "style": {
@@ -7937,7 +7921,7 @@
         "x": 3920,
         "y": 2320,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -8012,7 +7996,7 @@
         ]
       },
       "id": "g24",
-      "label": "PG-25",
+      "label": "G-25",
       "cells": [
         [
           1,
@@ -8129,7 +8113,7 @@
     {
       "type": "text",
       "id": "label-24",
-      "text": "PG-25 · 100 panels",
+      "text": "G-25 · 100 cells",
       "attrs": {
         "x": 3920,
         "y": 2272,
@@ -8146,14 +8130,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-24",
-      "label": "COMBINER-24",
+      "id": "start-24",
+      "label": "START-24",
       "size": 40,
       "attrs": {
         "x": 4270,
         "y": 2760,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -8192,14 +8176,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-24",
-      "label": "INVERTER-24",
+      "id": "end-24",
+      "label": "END-24",
       "size": 40,
       "attrs": {
         "x": 4400,
         "y": 2760,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -8238,14 +8222,14 @@
     },
     {
       "type": "relations",
-      "id": "string-24",
+      "id": "path-24",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-24",
-          "target": "inverter-24"
+          "source": "start-24",
+          "target": "end-24"
         }
       ],
       "style": {
@@ -8261,7 +8245,7 @@
         "x": 0,
         "y": 2900,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -8336,7 +8320,7 @@
         ]
       },
       "id": "g25",
-      "label": "PG-26",
+      "label": "G-26",
       "cells": [
         [
           1,
@@ -8453,7 +8437,7 @@
     {
       "type": "text",
       "id": "label-25",
-      "text": "PG-26 · 100 panels",
+      "text": "G-26 · 100 cells",
       "attrs": {
         "x": 0,
         "y": 2852,
@@ -8470,14 +8454,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-25",
-      "label": "COMBINER-25",
+      "id": "start-25",
+      "label": "START-25",
       "size": 40,
       "attrs": {
         "x": 350,
         "y": 3340,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -8516,14 +8500,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-25",
-      "label": "INVERTER-25",
+      "id": "end-25",
+      "label": "END-25",
       "size": 40,
       "attrs": {
         "x": 480,
         "y": 3340,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -8562,14 +8546,14 @@
     },
     {
       "type": "relations",
-      "id": "string-25",
+      "id": "path-25",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-25",
-          "target": "inverter-25"
+          "source": "start-25",
+          "target": "end-25"
         }
       ],
       "style": {
@@ -8585,7 +8569,7 @@
         "x": 980,
         "y": 2900,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -8660,7 +8644,7 @@
         ]
       },
       "id": "g26",
-      "label": "PG-27",
+      "label": "G-27",
       "cells": [
         [
           1,
@@ -8777,7 +8761,7 @@
     {
       "type": "text",
       "id": "label-26",
-      "text": "PG-27 · 100 panels",
+      "text": "G-27 · 100 cells",
       "attrs": {
         "x": 980,
         "y": 2852,
@@ -8794,14 +8778,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-26",
-      "label": "COMBINER-26",
+      "id": "start-26",
+      "label": "START-26",
       "size": 40,
       "attrs": {
         "x": 1330,
         "y": 3340,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -8840,14 +8824,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-26",
-      "label": "INVERTER-26",
+      "id": "end-26",
+      "label": "END-26",
       "size": 40,
       "attrs": {
         "x": 1460,
         "y": 3340,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -8886,14 +8870,14 @@
     },
     {
       "type": "relations",
-      "id": "string-26",
+      "id": "path-26",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-26",
-          "target": "inverter-26"
+          "source": "start-26",
+          "target": "end-26"
         }
       ],
       "style": {
@@ -8909,7 +8893,7 @@
         "x": 1960,
         "y": 2900,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -8984,7 +8968,7 @@
         ]
       },
       "id": "g27",
-      "label": "PG-28",
+      "label": "G-28",
       "cells": [
         [
           1,
@@ -9101,7 +9085,7 @@
     {
       "type": "text",
       "id": "label-27",
-      "text": "PG-28 · 100 panels",
+      "text": "G-28 · 100 cells",
       "attrs": {
         "x": 1960,
         "y": 2852,
@@ -9118,14 +9102,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-27",
-      "label": "COMBINER-27",
+      "id": "start-27",
+      "label": "START-27",
       "size": 40,
       "attrs": {
         "x": 2310,
         "y": 3340,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -9164,14 +9148,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-27",
-      "label": "INVERTER-27",
+      "id": "end-27",
+      "label": "END-27",
       "size": 40,
       "attrs": {
         "x": 2440,
         "y": 3340,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -9210,14 +9194,14 @@
     },
     {
       "type": "relations",
-      "id": "string-27",
+      "id": "path-27",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-27",
-          "target": "inverter-27"
+          "source": "start-27",
+          "target": "end-27"
         }
       ],
       "style": {
@@ -9233,7 +9217,7 @@
         "x": 2940,
         "y": 2900,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -9308,7 +9292,7 @@
         ]
       },
       "id": "g28",
-      "label": "PG-29",
+      "label": "G-29",
       "cells": [
         [
           1,
@@ -9425,7 +9409,7 @@
     {
       "type": "text",
       "id": "label-28",
-      "text": "PG-29 · 100 panels",
+      "text": "G-29 · 100 cells",
       "attrs": {
         "x": 2940,
         "y": 2852,
@@ -9442,14 +9426,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-28",
-      "label": "COMBINER-28",
+      "id": "start-28",
+      "label": "START-28",
       "size": 40,
       "attrs": {
         "x": 3290,
         "y": 3340,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -9488,14 +9472,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-28",
-      "label": "INVERTER-28",
+      "id": "end-28",
+      "label": "END-28",
       "size": 40,
       "attrs": {
         "x": 3420,
         "y": 3340,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -9534,14 +9518,14 @@
     },
     {
       "type": "relations",
-      "id": "string-28",
+      "id": "path-28",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-28",
-          "target": "inverter-28"
+          "source": "start-28",
+          "target": "end-28"
         }
       ],
       "style": {
@@ -9557,7 +9541,7 @@
         "x": 3920,
         "y": 2900,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -9632,7 +9616,7 @@
         ]
       },
       "id": "g29",
-      "label": "PG-30",
+      "label": "G-30",
       "cells": [
         [
           1,
@@ -9749,7 +9733,7 @@
     {
       "type": "text",
       "id": "label-29",
-      "text": "PG-30 · 100 panels",
+      "text": "G-30 · 100 cells",
       "attrs": {
         "x": 3920,
         "y": 2852,
@@ -9766,14 +9750,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-29",
-      "label": "COMBINER-29",
+      "id": "start-29",
+      "label": "START-29",
       "size": 40,
       "attrs": {
         "x": 4270,
         "y": 3340,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -9812,14 +9796,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-29",
-      "label": "INVERTER-29",
+      "id": "end-29",
+      "label": "END-29",
       "size": 40,
       "attrs": {
         "x": 4400,
         "y": 3340,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -9858,14 +9842,14 @@
     },
     {
       "type": "relations",
-      "id": "string-29",
+      "id": "path-29",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-29",
-          "target": "inverter-29"
+          "source": "start-29",
+          "target": "end-29"
         }
       ],
       "style": {
@@ -9881,7 +9865,7 @@
         "x": 0,
         "y": 3480,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -9956,7 +9940,7 @@
         ]
       },
       "id": "g30",
-      "label": "PG-31",
+      "label": "G-31",
       "cells": [
         [
           1,
@@ -10073,7 +10057,7 @@
     {
       "type": "text",
       "id": "label-30",
-      "text": "PG-31 · 100 panels",
+      "text": "G-31 · 100 cells",
       "attrs": {
         "x": 0,
         "y": 3432,
@@ -10090,14 +10074,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-30",
-      "label": "COMBINER-30",
+      "id": "start-30",
+      "label": "START-30",
       "size": 40,
       "attrs": {
         "x": 350,
         "y": 3920,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -10136,14 +10120,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-30",
-      "label": "INVERTER-30",
+      "id": "end-30",
+      "label": "END-30",
       "size": 40,
       "attrs": {
         "x": 480,
         "y": 3920,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -10182,14 +10166,14 @@
     },
     {
       "type": "relations",
-      "id": "string-30",
+      "id": "path-30",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-30",
-          "target": "inverter-30"
+          "source": "start-30",
+          "target": "end-30"
         }
       ],
       "style": {
@@ -10205,7 +10189,7 @@
         "x": 980,
         "y": 3480,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -10280,7 +10264,7 @@
         ]
       },
       "id": "g31",
-      "label": "PG-32",
+      "label": "G-32",
       "cells": [
         [
           1,
@@ -10397,7 +10381,7 @@
     {
       "type": "text",
       "id": "label-31",
-      "text": "PG-32 · 100 panels",
+      "text": "G-32 · 100 cells",
       "attrs": {
         "x": 980,
         "y": 3432,
@@ -10414,14 +10398,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-31",
-      "label": "COMBINER-31",
+      "id": "start-31",
+      "label": "START-31",
       "size": 40,
       "attrs": {
         "x": 1330,
         "y": 3920,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -10460,14 +10444,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-31",
-      "label": "INVERTER-31",
+      "id": "end-31",
+      "label": "END-31",
       "size": 40,
       "attrs": {
         "x": 1460,
         "y": 3920,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -10506,14 +10490,14 @@
     },
     {
       "type": "relations",
-      "id": "string-31",
+      "id": "path-31",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-31",
-          "target": "inverter-31"
+          "source": "start-31",
+          "target": "end-31"
         }
       ],
       "style": {
@@ -10529,7 +10513,7 @@
         "x": 1960,
         "y": 3480,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -10604,7 +10588,7 @@
         ]
       },
       "id": "g32",
-      "label": "PG-33",
+      "label": "G-33",
       "cells": [
         [
           1,
@@ -10721,7 +10705,7 @@
     {
       "type": "text",
       "id": "label-32",
-      "text": "PG-33 · 100 panels",
+      "text": "G-33 · 100 cells",
       "attrs": {
         "x": 1960,
         "y": 3432,
@@ -10738,14 +10722,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-32",
-      "label": "COMBINER-32",
+      "id": "start-32",
+      "label": "START-32",
       "size": 40,
       "attrs": {
         "x": 2310,
         "y": 3920,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -10784,14 +10768,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-32",
-      "label": "INVERTER-32",
+      "id": "end-32",
+      "label": "END-32",
       "size": 40,
       "attrs": {
         "x": 2440,
         "y": 3920,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -10830,14 +10814,14 @@
     },
     {
       "type": "relations",
-      "id": "string-32",
+      "id": "path-32",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-32",
-          "target": "inverter-32"
+          "source": "start-32",
+          "target": "end-32"
         }
       ],
       "style": {
@@ -10853,7 +10837,7 @@
         "x": 2940,
         "y": 3480,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -10928,7 +10912,7 @@
         ]
       },
       "id": "g33",
-      "label": "PG-34",
+      "label": "G-34",
       "cells": [
         [
           1,
@@ -11045,7 +11029,7 @@
     {
       "type": "text",
       "id": "label-33",
-      "text": "PG-34 · 100 panels",
+      "text": "G-34 · 100 cells",
       "attrs": {
         "x": 2940,
         "y": 3432,
@@ -11062,14 +11046,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-33",
-      "label": "COMBINER-33",
+      "id": "start-33",
+      "label": "START-33",
       "size": 40,
       "attrs": {
         "x": 3290,
         "y": 3920,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -11108,14 +11092,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-33",
-      "label": "INVERTER-33",
+      "id": "end-33",
+      "label": "END-33",
       "size": 40,
       "attrs": {
         "x": 3420,
         "y": 3920,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -11154,14 +11138,14 @@
     },
     {
       "type": "relations",
-      "id": "string-33",
+      "id": "path-33",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-33",
-          "target": "inverter-33"
+          "source": "start-33",
+          "target": "end-33"
         }
       ],
       "style": {
@@ -11177,7 +11161,7 @@
         "x": 3920,
         "y": 3480,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -11252,7 +11236,7 @@
         ]
       },
       "id": "g34",
-      "label": "PG-35",
+      "label": "G-35",
       "cells": [
         [
           1,
@@ -11369,7 +11353,7 @@
     {
       "type": "text",
       "id": "label-34",
-      "text": "PG-35 · 100 panels",
+      "text": "G-35 · 100 cells",
       "attrs": {
         "x": 3920,
         "y": 3432,
@@ -11386,14 +11370,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-34",
-      "label": "COMBINER-34",
+      "id": "start-34",
+      "label": "START-34",
       "size": 40,
       "attrs": {
         "x": 4270,
         "y": 3920,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -11432,14 +11416,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-34",
-      "label": "INVERTER-34",
+      "id": "end-34",
+      "label": "END-34",
       "size": 40,
       "attrs": {
         "x": 4400,
         "y": 3920,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -11478,14 +11462,14 @@
     },
     {
       "type": "relations",
-      "id": "string-34",
+      "id": "path-34",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-34",
-          "target": "inverter-34"
+          "source": "start-34",
+          "target": "end-34"
         }
       ],
       "style": {
@@ -11501,7 +11485,7 @@
         "x": 0,
         "y": 4060,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -11576,7 +11560,7 @@
         ]
       },
       "id": "g35",
-      "label": "PG-36",
+      "label": "G-36",
       "cells": [
         [
           1,
@@ -11693,7 +11677,7 @@
     {
       "type": "text",
       "id": "label-35",
-      "text": "PG-36 · 100 panels",
+      "text": "G-36 · 100 cells",
       "attrs": {
         "x": 0,
         "y": 4012,
@@ -11710,14 +11694,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-35",
-      "label": "COMBINER-35",
+      "id": "start-35",
+      "label": "START-35",
       "size": 40,
       "attrs": {
         "x": 350,
         "y": 4500,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -11756,14 +11740,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-35",
-      "label": "INVERTER-35",
+      "id": "end-35",
+      "label": "END-35",
       "size": 40,
       "attrs": {
         "x": 480,
         "y": 4500,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -11802,14 +11786,14 @@
     },
     {
       "type": "relations",
-      "id": "string-35",
+      "id": "path-35",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-35",
-          "target": "inverter-35"
+          "source": "start-35",
+          "target": "end-35"
         }
       ],
       "style": {
@@ -11825,7 +11809,7 @@
         "x": 980,
         "y": 4060,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -11900,7 +11884,7 @@
         ]
       },
       "id": "g36",
-      "label": "PG-37",
+      "label": "G-37",
       "cells": [
         [
           1,
@@ -12017,7 +12001,7 @@
     {
       "type": "text",
       "id": "label-36",
-      "text": "PG-37 · 100 panels",
+      "text": "G-37 · 100 cells",
       "attrs": {
         "x": 980,
         "y": 4012,
@@ -12034,14 +12018,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-36",
-      "label": "COMBINER-36",
+      "id": "start-36",
+      "label": "START-36",
       "size": 40,
       "attrs": {
         "x": 1330,
         "y": 4500,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -12080,14 +12064,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-36",
-      "label": "INVERTER-36",
+      "id": "end-36",
+      "label": "END-36",
       "size": 40,
       "attrs": {
         "x": 1460,
         "y": 4500,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -12126,14 +12110,14 @@
     },
     {
       "type": "relations",
-      "id": "string-36",
+      "id": "path-36",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-36",
-          "target": "inverter-36"
+          "source": "start-36",
+          "target": "end-36"
         }
       ],
       "style": {
@@ -12149,7 +12133,7 @@
         "x": 1960,
         "y": 4060,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -12224,7 +12208,7 @@
         ]
       },
       "id": "g37",
-      "label": "PG-38",
+      "label": "G-38",
       "cells": [
         [
           1,
@@ -12341,7 +12325,7 @@
     {
       "type": "text",
       "id": "label-37",
-      "text": "PG-38 · 100 panels",
+      "text": "G-38 · 100 cells",
       "attrs": {
         "x": 1960,
         "y": 4012,
@@ -12358,14 +12342,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-37",
-      "label": "COMBINER-37",
+      "id": "start-37",
+      "label": "START-37",
       "size": 40,
       "attrs": {
         "x": 2310,
         "y": 4500,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -12404,14 +12388,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-37",
-      "label": "INVERTER-37",
+      "id": "end-37",
+      "label": "END-37",
       "size": 40,
       "attrs": {
         "x": 2440,
         "y": 4500,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -12450,14 +12434,14 @@
     },
     {
       "type": "relations",
-      "id": "string-37",
+      "id": "path-37",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-37",
-          "target": "inverter-37"
+          "source": "start-37",
+          "target": "end-37"
         }
       ],
       "style": {
@@ -12473,7 +12457,7 @@
         "x": 2940,
         "y": 4060,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -12548,7 +12532,7 @@
         ]
       },
       "id": "g38",
-      "label": "PG-39",
+      "label": "G-39",
       "cells": [
         [
           1,
@@ -12665,7 +12649,7 @@
     {
       "type": "text",
       "id": "label-38",
-      "text": "PG-39 · 100 panels",
+      "text": "G-39 · 100 cells",
       "attrs": {
         "x": 2940,
         "y": 4012,
@@ -12682,14 +12666,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-38",
-      "label": "COMBINER-38",
+      "id": "start-38",
+      "label": "START-38",
       "size": 40,
       "attrs": {
         "x": 3290,
         "y": 4500,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -12728,14 +12712,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-38",
-      "label": "INVERTER-38",
+      "id": "end-38",
+      "label": "END-38",
       "size": 40,
       "attrs": {
         "x": 3420,
         "y": 4500,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -12774,14 +12758,14 @@
     },
     {
       "type": "relations",
-      "id": "string-38",
+      "id": "path-38",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-38",
-          "target": "inverter-38"
+          "source": "start-38",
+          "target": "end-38"
         }
       ],
       "style": {
@@ -12797,7 +12781,7 @@
         "x": 3920,
         "y": 4060,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -12872,7 +12856,7 @@
         ]
       },
       "id": "g39",
-      "label": "PG-40",
+      "label": "G-40",
       "cells": [
         [
           1,
@@ -12989,7 +12973,7 @@
     {
       "type": "text",
       "id": "label-39",
-      "text": "PG-40 · 100 panels",
+      "text": "G-40 · 100 cells",
       "attrs": {
         "x": 3920,
         "y": 4012,
@@ -13006,14 +12990,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-39",
-      "label": "COMBINER-39",
+      "id": "start-39",
+      "label": "START-39",
       "size": 40,
       "attrs": {
         "x": 4270,
         "y": 4500,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -13052,14 +13036,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-39",
-      "label": "INVERTER-39",
+      "id": "end-39",
+      "label": "END-39",
       "size": 40,
       "attrs": {
         "x": 4400,
         "y": 4500,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -13098,14 +13082,14 @@
     },
     {
       "type": "relations",
-      "id": "string-39",
+      "id": "path-39",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-39",
-          "target": "inverter-39"
+          "source": "start-39",
+          "target": "end-39"
         }
       ],
       "style": {
@@ -13121,7 +13105,7 @@
         "x": 0,
         "y": 4640,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -13196,7 +13180,7 @@
         ]
       },
       "id": "g40",
-      "label": "PG-41",
+      "label": "G-41",
       "cells": [
         [
           1,
@@ -13313,7 +13297,7 @@
     {
       "type": "text",
       "id": "label-40",
-      "text": "PG-41 · 100 panels",
+      "text": "G-41 · 100 cells",
       "attrs": {
         "x": 0,
         "y": 4592,
@@ -13330,14 +13314,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-40",
-      "label": "COMBINER-40",
+      "id": "start-40",
+      "label": "START-40",
       "size": 40,
       "attrs": {
         "x": 350,
         "y": 5080,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -13376,14 +13360,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-40",
-      "label": "INVERTER-40",
+      "id": "end-40",
+      "label": "END-40",
       "size": 40,
       "attrs": {
         "x": 480,
         "y": 5080,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -13422,14 +13406,14 @@
     },
     {
       "type": "relations",
-      "id": "string-40",
+      "id": "path-40",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-40",
-          "target": "inverter-40"
+          "source": "start-40",
+          "target": "end-40"
         }
       ],
       "style": {
@@ -13445,7 +13429,7 @@
         "x": 980,
         "y": 4640,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -13520,7 +13504,7 @@
         ]
       },
       "id": "g41",
-      "label": "PG-42",
+      "label": "G-42",
       "cells": [
         [
           1,
@@ -13637,7 +13621,7 @@
     {
       "type": "text",
       "id": "label-41",
-      "text": "PG-42 · 100 panels",
+      "text": "G-42 · 100 cells",
       "attrs": {
         "x": 980,
         "y": 4592,
@@ -13654,14 +13638,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-41",
-      "label": "COMBINER-41",
+      "id": "start-41",
+      "label": "START-41",
       "size": 40,
       "attrs": {
         "x": 1330,
         "y": 5080,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -13700,14 +13684,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-41",
-      "label": "INVERTER-41",
+      "id": "end-41",
+      "label": "END-41",
       "size": 40,
       "attrs": {
         "x": 1460,
         "y": 5080,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -13746,14 +13730,14 @@
     },
     {
       "type": "relations",
-      "id": "string-41",
+      "id": "path-41",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-41",
-          "target": "inverter-41"
+          "source": "start-41",
+          "target": "end-41"
         }
       ],
       "style": {
@@ -13769,7 +13753,7 @@
         "x": 1960,
         "y": 4640,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -13844,7 +13828,7 @@
         ]
       },
       "id": "g42",
-      "label": "PG-43",
+      "label": "G-43",
       "cells": [
         [
           1,
@@ -13961,7 +13945,7 @@
     {
       "type": "text",
       "id": "label-42",
-      "text": "PG-43 · 100 panels",
+      "text": "G-43 · 100 cells",
       "attrs": {
         "x": 1960,
         "y": 4592,
@@ -13978,14 +13962,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-42",
-      "label": "COMBINER-42",
+      "id": "start-42",
+      "label": "START-42",
       "size": 40,
       "attrs": {
         "x": 2310,
         "y": 5080,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -14024,14 +14008,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-42",
-      "label": "INVERTER-42",
+      "id": "end-42",
+      "label": "END-42",
       "size": 40,
       "attrs": {
         "x": 2440,
         "y": 5080,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -14070,14 +14054,14 @@
     },
     {
       "type": "relations",
-      "id": "string-42",
+      "id": "path-42",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-42",
-          "target": "inverter-42"
+          "source": "start-42",
+          "target": "end-42"
         }
       ],
       "style": {
@@ -14093,7 +14077,7 @@
         "x": 2940,
         "y": 4640,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -14168,7 +14152,7 @@
         ]
       },
       "id": "g43",
-      "label": "PG-44",
+      "label": "G-44",
       "cells": [
         [
           1,
@@ -14285,7 +14269,7 @@
     {
       "type": "text",
       "id": "label-43",
-      "text": "PG-44 · 100 panels",
+      "text": "G-44 · 100 cells",
       "attrs": {
         "x": 2940,
         "y": 4592,
@@ -14302,14 +14286,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-43",
-      "label": "COMBINER-43",
+      "id": "start-43",
+      "label": "START-43",
       "size": 40,
       "attrs": {
         "x": 3290,
         "y": 5080,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -14348,14 +14332,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-43",
-      "label": "INVERTER-43",
+      "id": "end-43",
+      "label": "END-43",
       "size": 40,
       "attrs": {
         "x": 3420,
         "y": 5080,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -14394,14 +14378,14 @@
     },
     {
       "type": "relations",
-      "id": "string-43",
+      "id": "path-43",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-43",
-          "target": "inverter-43"
+          "source": "start-43",
+          "target": "end-43"
         }
       ],
       "style": {
@@ -14417,7 +14401,7 @@
         "x": 3920,
         "y": 4640,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -14492,7 +14476,7 @@
         ]
       },
       "id": "g44",
-      "label": "PG-45",
+      "label": "G-45",
       "cells": [
         [
           1,
@@ -14609,7 +14593,7 @@
     {
       "type": "text",
       "id": "label-44",
-      "text": "PG-45 · 100 panels",
+      "text": "G-45 · 100 cells",
       "attrs": {
         "x": 3920,
         "y": 4592,
@@ -14626,14 +14610,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-44",
-      "label": "COMBINER-44",
+      "id": "start-44",
+      "label": "START-44",
       "size": 40,
       "attrs": {
         "x": 4270,
         "y": 5080,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -14672,14 +14656,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-44",
-      "label": "INVERTER-44",
+      "id": "end-44",
+      "label": "END-44",
       "size": 40,
       "attrs": {
         "x": 4400,
         "y": 5080,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -14718,14 +14702,14 @@
     },
     {
       "type": "relations",
-      "id": "string-44",
+      "id": "path-44",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-44",
-          "target": "inverter-44"
+          "source": "start-44",
+          "target": "end-44"
         }
       ],
       "style": {
@@ -14741,7 +14725,7 @@
         "x": 0,
         "y": 5220,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -14816,7 +14800,7 @@
         ]
       },
       "id": "g45",
-      "label": "PG-46",
+      "label": "G-46",
       "cells": [
         [
           1,
@@ -14933,7 +14917,7 @@
     {
       "type": "text",
       "id": "label-45",
-      "text": "PG-46 · 100 panels",
+      "text": "G-46 · 100 cells",
       "attrs": {
         "x": 0,
         "y": 5172,
@@ -14950,14 +14934,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-45",
-      "label": "COMBINER-45",
+      "id": "start-45",
+      "label": "START-45",
       "size": 40,
       "attrs": {
         "x": 350,
         "y": 5660,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -14996,14 +14980,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-45",
-      "label": "INVERTER-45",
+      "id": "end-45",
+      "label": "END-45",
       "size": 40,
       "attrs": {
         "x": 480,
         "y": 5660,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -15042,14 +15026,14 @@
     },
     {
       "type": "relations",
-      "id": "string-45",
+      "id": "path-45",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-45",
-          "target": "inverter-45"
+          "source": "start-45",
+          "target": "end-45"
         }
       ],
       "style": {
@@ -15065,7 +15049,7 @@
         "x": 980,
         "y": 5220,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -15140,7 +15124,7 @@
         ]
       },
       "id": "g46",
-      "label": "PG-47",
+      "label": "G-47",
       "cells": [
         [
           1,
@@ -15257,7 +15241,7 @@
     {
       "type": "text",
       "id": "label-46",
-      "text": "PG-47 · 100 panels",
+      "text": "G-47 · 100 cells",
       "attrs": {
         "x": 980,
         "y": 5172,
@@ -15274,14 +15258,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-46",
-      "label": "COMBINER-46",
+      "id": "start-46",
+      "label": "START-46",
       "size": 40,
       "attrs": {
         "x": 1330,
         "y": 5660,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -15320,14 +15304,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-46",
-      "label": "INVERTER-46",
+      "id": "end-46",
+      "label": "END-46",
       "size": 40,
       "attrs": {
         "x": 1460,
         "y": 5660,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -15366,14 +15350,14 @@
     },
     {
       "type": "relations",
-      "id": "string-46",
+      "id": "path-46",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-46",
-          "target": "inverter-46"
+          "source": "start-46",
+          "target": "end-46"
         }
       ],
       "style": {
@@ -15389,7 +15373,7 @@
         "x": 1960,
         "y": 5220,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -15464,7 +15448,7 @@
         ]
       },
       "id": "g47",
-      "label": "PG-48",
+      "label": "G-48",
       "cells": [
         [
           1,
@@ -15581,7 +15565,7 @@
     {
       "type": "text",
       "id": "label-47",
-      "text": "PG-48 · 100 panels",
+      "text": "G-48 · 100 cells",
       "attrs": {
         "x": 1960,
         "y": 5172,
@@ -15598,14 +15582,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-47",
-      "label": "COMBINER-47",
+      "id": "start-47",
+      "label": "START-47",
       "size": 40,
       "attrs": {
         "x": 2310,
         "y": 5660,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -15644,14 +15628,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-47",
-      "label": "INVERTER-47",
+      "id": "end-47",
+      "label": "END-47",
       "size": 40,
       "attrs": {
         "x": 2440,
         "y": 5660,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -15690,14 +15674,14 @@
     },
     {
       "type": "relations",
-      "id": "string-47",
+      "id": "path-47",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-47",
-          "target": "inverter-47"
+          "source": "start-47",
+          "target": "end-47"
         }
       ],
       "style": {
@@ -15713,7 +15697,7 @@
         "x": 2940,
         "y": 5220,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -15788,7 +15772,7 @@
         ]
       },
       "id": "g48",
-      "label": "PG-49",
+      "label": "G-49",
       "cells": [
         [
           1,
@@ -15905,7 +15889,7 @@
     {
       "type": "text",
       "id": "label-48",
-      "text": "PG-49 · 100 panels",
+      "text": "G-49 · 100 cells",
       "attrs": {
         "x": 2940,
         "y": 5172,
@@ -15922,14 +15906,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-48",
-      "label": "COMBINER-48",
+      "id": "start-48",
+      "label": "START-48",
       "size": 40,
       "attrs": {
         "x": 3290,
         "y": 5660,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -15968,14 +15952,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-48",
-      "label": "INVERTER-48",
+      "id": "end-48",
+      "label": "END-48",
       "size": 40,
       "attrs": {
         "x": 3420,
         "y": 5660,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -16014,14 +15998,14 @@
     },
     {
       "type": "relations",
-      "id": "string-48",
+      "id": "path-48",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-48",
-          "target": "inverter-48"
+          "source": "start-48",
+          "target": "end-48"
         }
       ],
       "style": {
@@ -16037,7 +16021,7 @@
         "x": 3920,
         "y": 5220,
         "angle": 0,
-        "display": "panelGroup"
+        "display": "grid"
       },
       "item": {
         "padding": 3,
@@ -16112,7 +16096,7 @@
         ]
       },
       "id": "g49",
-      "label": "PG-50",
+      "label": "G-50",
       "cells": [
         [
           1,
@@ -16229,7 +16213,7 @@
     {
       "type": "text",
       "id": "label-49",
-      "text": "PG-50 · 100 panels",
+      "text": "G-50 · 100 cells",
       "attrs": {
         "x": 3920,
         "y": 5172,
@@ -16246,14 +16230,14 @@
     },
     {
       "type": "item",
-      "id": "combiner-49",
-      "label": "COMBINER-49",
+      "id": "start-49",
+      "label": "START-49",
       "size": 40,
       "attrs": {
         "x": 4270,
         "y": 5660,
         "angle": 0,
-        "display": "combiner"
+        "display": "start"
       },
       "components": [
         {
@@ -16292,14 +16276,14 @@
     },
     {
       "type": "item",
-      "id": "inverter-49",
-      "label": "INVERTER-49",
+      "id": "end-49",
+      "label": "END-49",
       "size": 40,
       "attrs": {
         "x": 4400,
         "y": 5660,
         "angle": 0,
-        "display": "inverter"
+        "display": "end"
       },
       "components": [
         {
@@ -16338,14 +16322,14 @@
     },
     {
       "type": "relations",
-      "id": "string-49",
+      "id": "path-49",
       "attrs": {
-        "display": "string"
+        "display": "path"
       },
       "links": [
         {
-          "source": "combiner-49",
-          "target": "inverter-49"
+          "source": "start-49",
+          "target": "end-49"
         }
       ],
       "style": {

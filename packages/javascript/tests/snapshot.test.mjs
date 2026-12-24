@@ -186,7 +186,7 @@ test('exact definition matches compete with shared definitions and overrides', (
   input.appearance.layoutView.scene.forEach((row, index) => {
     const element = row.elements[0];
     element.font.size = index < 8 ? 24 : 36;
-    element.text = index % 8 < 4 ? '태양광 설비 제목 A' : '태양광 설비 제목 B';
+    element.text = index % 8 < 4 ? '테스트 도형 제목 A' : '테스트 도형 제목 B';
   });
   const result = compact(input);
   assert.ok(bytes(result) < bytes(input));
