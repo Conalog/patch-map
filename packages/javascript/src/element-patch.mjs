@@ -1,22 +1,22 @@
 import {expandInset} from './frame-inset.mjs';
 import {resolveColorToken} from './color-palette.mjs';
 
+export const liveStyleFields = Object.freeze({alpha: 1, fill: 2, tint: 4, borderColor: 8, color: 16});
+
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const common = ['id', 'frame', 'visible', 'orientation', 'extendHitArea', 'alpha'];
 const frame = ['x', 'y', 'width', 'height', 'inset', 'anchor'];
 const fields = {
   rect: new Set([...common, 'fill', 'border', 'radius']),
-  text: new Set([...common, 'text', 'fill', 'font', 'wrap', 'overflow', 'align']),
+  text: new Set([...common, 'text', 'fill', 'font', 'lineHeight', 'letterSpacing', 'wrap', 'overflow', 'align']),
   image: new Set([...common, 'asset', 'tint']),
   frame: new Set(frame),
   rectangleFrame: new Set([...frame, 'heightFraction']),
   inset: new Set(['top', 'right', 'bottom', 'left']),
-  border: new Set(['width', 'color']),
+  border: new Set(['width', 'color', 'align']),
   font: new Set(['size', 'weight']),
   size: new Set(['min', 'max']),
 };
-
-export const colorFields = {fill: 1, tint: 2, border: 4};
 
 // The authored value is also the reset destination. Element membership stays fixed at runtime.
 export function patchElement(current, patch, authored, colors, shape = current.kind) {
@@ -31,7 +31,10 @@ export function patchElement(current, patch, authored, colors, shape = current.k
       next = authored[key];
       if (sameElement(current[key], next)) continue;
     } else if (record(value)) {
-      if (key === 'fill' || key === 'tint' || key === 'color') {
+      if (key === 'radius') {
+        if (sameElement(current.radius, value)) continue;
+        next = {...value};
+      } else if (key === 'fill' || key === 'tint' || key === 'color') {
         next = resolveColorToken(colors, value, key === 'color' ? 'elements.border.color' : `elements.${key}`);
       } else {
         let previous = current[key];

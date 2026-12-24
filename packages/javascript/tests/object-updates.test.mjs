@@ -164,10 +164,10 @@ test('moving an owner with identical supplied elements retains the signal to con
 
 test('tree occurrences share logical elements and visibility, and notifications cannot mutate projection IDs', () => {
   const doc = fixture('storage-v1');
-  doc.structure.push({kind: 'connection', id: 'second', links: [{source: 'roof.0.2', target: 'roof.1.2'}]});
+  doc.structure.push({kind: 'connection', id: 'second', links: [{source: 'matrix.0.2', target: 'matrix.1.2'}]});
   doc.appearance.treeView.roots.push('second');
   const core = createDocumentCore(doc, 'treeView');
-  const copies = core.sequence().filter(entry => entry.type === 'object' && core.selectionId(entry.id) === 'roof.0.2').map(entry => entry.id);
+  const copies = core.sequence().filter(entry => entry.type === 'object' && core.selectionId(entry.id) === 'matrix.0.2').map(entry => entry.id);
   assert.equal(copies.length, 2);
   const changes = [];
   const stop = core.subscribe(change => {
@@ -176,22 +176,22 @@ test('tree occurrences share logical elements and visibility, and notifications 
     change.keys?.clear();
     change.visibilityIds?.clear();
   });
-  core.objects.update('roof.0.2', {elements:{update: [{id:'name',text:'7'}]},visible:false});
+  core.objects.update('matrix.0.2', {elements:{update: [{id:'name',text:'7'}]},visible:false});
   for (const id of copies) {
     assert.equal(core.elementValues(id).name.text, '7');
     assert.equal(core.visible(id), false);
     assert.deepEqual(changes[0].keys.get(id), ['name']);
   }
   stop();
-  core.objects.update('roof.0.2', {visible: true});
+  core.objects.update('matrix.0.2', {visible: true});
   for (const id of copies) assert.equal(core.visible(id), true);
-  const alias = copies.find(id => id !== 'roof.0.2');
+  const alias = copies.find(id => id !== 'matrix.0.2');
   const revision = core.revision;
-  assert.throws(() => core.objects.updateMany(['roof.0.2', alias], {visible: false}), /UNKNOWN_OBJECT/);
+  assert.throws(() => core.objects.updateMany(['matrix.0.2', alias], {visible: false}), /UNKNOWN_OBJECT/);
   assert.equal(core.revision, revision);
   for (const id of copies) assert.equal(core.visible(id), true);
-  assert.throws(() => core.objects.update('inv', {elements:{update: [{id:'name',text:'9'}]},placement:{x:1}}), /VIEW_PLACEMENT_UNSUPPORTED/);
-  assert.equal(core.elementValues('inv').name.text, 'INV');
+  assert.throws(() => core.objects.update('hub', {elements:{update: [{id:'name',text:'9'}]},placement:{x:1}}), /VIEW_PLACEMENT_UNSUPPORTED/);
+  assert.equal(core.elementValues('hub').name.text, 'HUB');
 });
 
 test('subscribers receive independent containers while nested writes retain FIFO and error semantics', () => {
@@ -221,18 +221,18 @@ test('subscribers receive independent containers while nested writes retain FIFO
 
 test('stored geometry restrictions and disposal apply to single and batched objects updates', () => {
   const core = createDocumentCore(fixture('storage-v1'));
-  const original = core.object('inv');
-  for (const id of ['roof', 'roof.0.0', 'mppt', 'string']) {
+  const original = core.object('hub');
+  for (const id of ['matrix', 'matrix.0.0', 'branch', 'route']) {
     assert.throws(() => core.objects.update(id, {placement: {x: 1}}));
-    assert.throws(() => core.objects.updateMany(['inv', id], {placement: {x: 1}}));
-    assert.deepEqual(core.object('inv'), original);
+    assert.throws(() => core.objects.updateMany(['hub', id], {placement: {x: 1}}));
+    assert.deepEqual(core.object('hub'), original);
     assert.equal(core.revision, 0);
   }
-  core.objects.update('inv', {placement: {x: 300}, bounds: {width: 60, height: 70}});
-  assert.equal(core.structure.get('inv').placement.x, 300);
-  assert.deepEqual(core.structure.get('inv').bounds, {width: 60, height: 70});
+  core.objects.update('hub', {placement: {x: 300}, bounds: {width: 60, height: 70}});
+  assert.equal(core.structure.get('hub').placement.x, 300);
+  assert.deepEqual(core.structure.get('hub').bounds, {width: 60, height: 70});
   core.dispose();
-  assert.throws(() => core.objects.update('inv', {}), /DISPOSED/);
+  assert.throws(() => core.objects.update('hub', {}), /DISPOSED/);
   assert.throws(() => core.objects.updateMany([]), /DISPOSED/);
 });
 
@@ -249,28 +249,28 @@ test('standalone objects move and resize through the same atomic object update A
     {objectId: 'note', placement: {x: 200}},
     {objectId: 'note', placement: {y: 300}},
   ]);
-  const moved = core.object('note'), inv = core.object('inv');
+  const moved = core.object('note'), hub = core.object('hub');
   assert.deepEqual(moved, {...original, x: 200, y: 300, angle: 45,placement:{x:200,y:300,angle:45}});
   for (const change of [
     () => core.objects.update('note', {placement: {x: 1}, bounds: {width: 0, height: 30}}),
-    () => core.objects.updateMany(['inv', 'note'], {bounds: {width: 0, height: 30}}),
-    () => core.objects.updateMany([{objectId: 'inv', visible: false, elements:{update: [{id:"value",text:'pending'}]}},
+    () => core.objects.updateMany(['hub', 'note'], {bounds: {width: 0, height: 30}}),
+    () => core.objects.updateMany([{objectId: 'hub', visible: false, elements:{update: [{id:"value",text:'pending'}]}},
       {objectId: 'note', bounds: {width: 0, height: 30}}]),
     () => core.objects.updateMany(['note', 'missing'], {placement: {x: 1}}),
   ]) {
     assert.throws(change);
     assert.deepEqual(core.object('note'), moved);
-    assert.deepEqual(core.object('inv'), inv);
-    assert.equal(core.elementValues('inv').name.text, 'INV');
-    assert.equal(core.visible('inv'), true);
+    assert.deepEqual(core.object('hub'), hub);
+    assert.equal(core.elementValues('hub').name.text, 'HUB');
+    assert.equal(core.visible('hub'), true);
     assert.equal(core.revision, 2);
     assert.equal(changes.length, 2);
   }
   core.objects.update('note',{bounds:{width:20,height:30}});
   assert.deepEqual(core.structure.get('note').bounds,{width:20,height:30});
-  const tree = createDocumentCore(doc, 'treeView'), treeInv = tree.object('inv');
-  assert.throws(() => tree.objects.updateMany(['inv', 'roof.0.0'], {placement: {x: 1}}), /VIEW_PLACEMENT_UNSUPPORTED/);
-  assert.deepEqual(tree.object('inv'), treeInv);
+  const tree = createDocumentCore(doc, 'treeView'), treeInv = tree.object('hub');
+  assert.throws(() => tree.objects.updateMany(['hub', 'matrix.0.0'], {placement: {x: 1}}), /VIEW_PLACEMENT_UNSUPPORTED/);
+  assert.deepEqual(tree.object('hub'), treeInv);
   assert.equal(tree.revision, 0);
   assert.deepEqual(doc, authored);
 });

@@ -11,6 +11,14 @@ export function readObjectGeometry(core, id) {
   return readers(core).geometry(id);
 }
 
+export function readPaintEntries(core) {
+  return readers(core).paintEntries();
+}
+
+export function readObjectBinding(core, id) {
+  return readers(core).binding(id);
+}
+
 export function readElementValues(core, id) {
   return readers(core).elements(id);
 }

@@ -10,7 +10,7 @@ export async function verifySchemaGeometry(page) {
       return host;
     };
     const hosts = [makeHost(0), makeHost(900)];
-    const panel = [
+    const tile = [
       {id:'body',kind:'rect',fill:'#31557a'},
       {id:'bar',kind:'rect',fill:'#2ee584',orientation:'readable',
         frame:{inset:{x:5,y:8},anchor:'bottom',heightFraction:0}},
@@ -19,9 +19,9 @@ export async function verifySchemaGeometry(page) {
       {id:'name',kind:'text',text:'123\nW',fill:'#ff003c',font:{size:{min:1,max:128}},orientation:'readable',
         frame:{x:7,y:-8,width:56,height:24}};
     const definitions = {
-      panel: {elements:[...panel,label]},
-      canvas: {elements:[...panel,{...label,text:'INV 01'}]},
-      follow: {elements:[...panel,{...label,orientation:'follow'}]},
+      tile: {elements:[...tile,label]},
+      canvas: {elements:[...tile,{...label,text:'BOX 01'}]},
+      follow: {elements:[...tile,{...label,orientation:'follow'}]},
     };
     const poses = [
       {x:150,y:70,angle:45},
@@ -33,7 +33,7 @@ export async function verifySchemaGeometry(page) {
       {x:570,y:215,angle:0},
     ];
     const structure=poses.map(({x,y,angle},i)=>({kind:'object',id:'P'+i,placement:{x,y,angle},bounds:{width:80,height:100}}));
-    const actualDoc={structure,appearance:{definitions,layoutView:{scene:structure.map((o,i)=>({ref:o.id,definition:poses[i].definition ?? 'panel'}))}}};
+    const actualDoc={structure,appearance:{definitions,layoutView:{scene:structure.map((o,i)=>({ref:o.id,definition:poses[i].definition ?? 'tile'}))}}};
     // Reference geometry uses regular elements with explicit placement angles.
     const expectedObjects=[], expectedScene=[], expectedDefinitions={};
     const names = [];
@@ -50,7 +50,7 @@ export async function verifySchemaGeometry(page) {
         {name:'body',cx:40,cy:50,width:80,height:100,angle:p.angle,fill:'#31557a'},
         {name:'bar',cx:40,cy:50+21*dir,width:64,height:42,angle:p.angle+(dir<0?180:0),fill:'#2ee584'},
         {name:'name',cx:47,cy:42,width:56,height:24,angle:p.angle+(readable&&dir<0?180:0),
-          text:p.definition==='canvas'?'INV 01':'123\nW'},
+          text:p.definition==='canvas'?'BOX 01':'123\nW'},
       ];
       for(const part of pieces) {
         const id='P'+i+':'+part.name;

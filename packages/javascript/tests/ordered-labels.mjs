@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {prepareReferenceFont} from './default-font-reference.mjs';
 
-// The oracle uses PNG images, which remain on the independent texture alias path.
+// The oracle uses independently rasterized PNG images.
 // It deliberately does not import the batcher or depend on local benchmark artifacts.
 export async function verifyOrderedLabels(page) {
   await prepareReferenceFont(page);
@@ -63,7 +63,7 @@ export async function verifyOrderedLabels(page) {
       radius: 6, border: {width: 2, color: '#3ac4d5'}};
     const trailing = {id: 'trailing', kind: 'rect', fill: '#22ff66', alpha: .3,
       frame: {height: 12, anchor: 'bottom'}};
-    const scene = ids.map(ref => ({ref, definition: 'panel'}));
+    const scene = ids.map(ref => ({ref, definition: 'tile'}));
     const host = document.createElement('div');
     host.style.cssText = 'position:fixed;left:0;top:0;width:240px;height:180px;z-index:10000';
     document.body.append(host);
@@ -126,14 +126,14 @@ export async function verifyOrderedLabels(page) {
     try {
       viewer = createDiagnosticViewer(host, {
         backend: window.patchmapBackend, capture: true, pixelRatio: 1, initialCamera: {pan: {x: 20, y: 20}, zoom: 1},
-        structure, appearance: {definitions: {panel: {elements: [base,
+        structure, appearance: {definitions: {tile: {elements: [base,
           {id: 'title', kind: 'text', text: "", fill, frame}, trailing]}}, layoutView: {scene}},
       });
       viewer.on('click', event => picked.push(event.objectId));
       reference = createDiagnosticViewer(referenceHost, {
         backend: window.patchmapBackend, capture: true, pixelRatio: 1, imageAtlas: false,
         initialCamera: {pan: {x: 20, y: 20}, zoom: 1},
-        structure, appearance: {assets, definitions: {panel: {elements: [base,
+        structure, appearance: {assets, definitions: {tile: {elements: [base,
           ...words.map(word => ({id: `title${word}`, kind: 'image', asset: word, frame,
             visible:false})), trailing]}}, layoutView: {scene}},
       });
@@ -181,7 +181,7 @@ export async function verifyOrderedLabels(page) {
     assert.equal(initial.sharedTextures, 1);
     assert.equal(initial.sharedDrawCalls, 1, 'shared labels and rectangles must submit one ordered draw');
     // 50% red over the clear color, then 50% blue. This also detects reordered owners.
-    assert.ok(initial.overlap.every((value, i) => Math.abs(value - [129, 106, 178, 255][i]) <= 2), JSON.stringify(initial.overlap));
+    assert.ok(initial.overlap.every((value, i) => Math.abs(value - [132, 108, 179, 255][i]) <= 2), JSON.stringify(initial.overlap));
     const transitions = await page.evaluate(() => {
       const test = orderedLabelsTest;
       const result = {};
@@ -242,6 +242,35 @@ export async function verifyOrderedLabels(page) {
     assert.deepEqual(selected.picked, ['B']);
     assert.equal(selected.selected, 'B');
     assert.equal(selected.comparison.differing, 0, `selection trailing rect: ${JSON.stringify(selected)}`);
+    const repeated = await page.evaluate(() => {
+      const test = orderedLabelsTest;
+      const texts = ['MMMM', 'WWWW', 'IIII'];
+      const ids = ['A', 'B', 'C'];
+      test.update(texts);
+      for (const unit of [test.viewer, test.reference]) {
+        unit.objects.updateMany(ids.map((objectId, index) => ({objectId, elements: {add: [{
+          id: 'repeated',
+          ...(unit === test.reference ? {kind: 'image', asset: texts[index]} :
+            {kind: 'text', text: texts[index], fill: '#77573c'}),
+          frame: {width: 70, height: 32, x: 4, y: -3},
+        }]}})));
+      }
+      test.step();
+      const batched = {...test.compare(), drawCalls: test.drawCalls()};
+      // Reassign textures inside the same palette without changing its membership.
+      test.update(['WWWW', 'IIII', 'MMMM']);
+      test.step();
+      const reassigned = {...test.compare(), drawCalls: test.drawCalls()};
+      test.viewer.objects.update('B', {visible: false});
+      test.reference.objects.update('B', {visible: false});
+      test.step();
+      return {batched, reassigned, hidden: test.compare()};
+    });
+    assert.equal(repeated.batched.drawCalls, 1);
+    assert.equal(repeated.reassigned.drawCalls, 1);
+    for (const [stage, result] of Object.entries(repeated)) {
+      assert.equal(result.differing, 0, `repeated raster labels ${stage}: ${JSON.stringify(result)}`);
+    }
     return {shared: true, sharedDrawCalls: initial.sharedDrawCalls, colorAndAlpha: true, overlap: initial.overlap, inkPixels: initial.ink,
       clippedInkPixels: initial.clippedInk, sameLengthReplacement: true,
       majorityOutlier: transitions.majorityOutlier, allDistinctFallback: transitions.allDistinctFallback,

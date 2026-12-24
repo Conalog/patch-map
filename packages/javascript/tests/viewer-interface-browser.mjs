@@ -77,10 +77,98 @@ export async function verifyViewerListenerFailures(page) {
 // independently check the saved pose and the frame that pointer selection reads.
 export async function verifyViewerInterface(page) {
   await verifyViewerListenerFailures(page);
+  const parity = await page.evaluate(async () => {
+    const {createViewer, createEditor} = await import('/src/index.mjs');
+    const host = document.body.appendChild(document.createElement('div'));
+    host.style.cssText = 'position:fixed;left:0;top:0;width:300px;height:180px;z-index:10000';
+    const blueprint = {
+      structure: [
+        {kind:'object',id:'a',attributes:{display:'custom'},placement:{x:20,y:60},bounds:{width:40,height:40}},
+        {kind:'object',id:'locked',attributes:{display:'custom'},placement:{x:240,y:60},bounds:{width:40,height:40}},
+        {kind:'grid',id:'g',placement:{x:100,y:60},rows:1,columns:2,cellBounds:{width:40,height:40},gap:{x:40,y:0}},
+        {kind:'connection',id:'line',links:[{source:'g.0.0',target:'g.0.1'}]},
+      ],
+      appearance:{layoutView:{scene:[
+        {ref:'a',elements:[{id:'body',kind:'rect',frame:{inset:10},fill:'#ff0000'}]},
+        {ref:'locked',interactive:false,elements:[{id:'body',kind:'rect',fill:'#ff0000'}]},
+        {ref:'g',elements:[{id:'cell',kind:'rect',fill:'#0000ff'}]},
+        {ref:'line',kind:'line',width:4,color:'#00ff00'},
+      ]}},
+    };
+    const options = {useAppearanceForHit: row => row.id === 'a', backend:window.patchmapBackend,camera:{initial:{center:[150,90],zoom:1,rotation:0}},
+      interaction:{pickConnections:true,resolveSelectionTarget:id=>id.startsWith('g.')?'g':id}};
+    const results = [];
+    for (const edit of ['viewer','editor','controls']) {
+      const view = edit !== 'viewer' ? createEditor(host,blueprint,{...options,transformControls:edit === 'controls'})
+        : createViewer(host,{...options,...blueprint});
+      try {
+        await view.ready;
+        if (view.selection.canSelect('locked')) throw new Error('locked rect selectable');
+        const hits = [25,40,120,160].map(clientX => view.interaction.getTargetAt({clientX,clientY:80}));
+        view.selection.set(['g']);
+        results.push({hits,ids:view.selection.get(),bounds:['a','g','line'].map(id=>view.selection.getBounds(id))});
+      } finally { view.dispose(); }
+    }
+    host.remove();
+    return results;
+  });
+  assert.deepEqual(parity[0], parity[1]);
+  assert.deepEqual(parity[0], parity[2]);
+  assert.deepEqual(parity[0].hits, [null,'a','g','line']);
+  assert.deepEqual(parity[0].ids, ['g']);
+  assert.deepEqual(parity[0].bounds.slice(0,2), [{x:30,y:70,width:20,height:20},{x:100,y:60,width:120,height:40}]);
+
+  await page.evaluate(async () => {
+    const {createViewer} = await import('/src/index.mjs');
+    const host = document.body.appendChild(document.createElement('div'));
+    host.style.cssText = 'position:fixed;left:0;top:0;width:300px;height:180px;z-index:10000';
+    const viewer = createViewer(host, {backend: window.patchmapBackend,
+      camera: {initial: {center:[150,90], zoom:1, rotation:0}},
+      structure: [
+        {kind:'object',id:'a',placement:{x:20,y:60},bounds:{width:40,height:40}},
+        {kind:'object',id:'b',placement:{x:220,y:60},bounds:{width:40,height:40}},
+        {kind:'connection',id:'wire',links:[{source:'a',target:'b'}]},
+      ],
+      canSelectNonInteractive: row => row.id === 'b',
+      appearance:{layoutView:{scene:[
+        {ref:'a',elements:[{id:'body',kind:'rect',frame:{inset:10},fill:'#ff0000'}]},
+        {ref:'b',interactive:false,elements:[{id:'body',kind:'rect',fill:'#ff0000'}]},
+        {ref:'wire',kind:'line',width:6,color:'#00ff00'},
+      ]}},
+    });
+    await viewer.ready;
+    window.wireTest = {viewer,host};
+  });
+  try {
+    const target = x => page.evaluate(clientX => wireTest.viewer.interaction.getTargetAt({clientX, clientY:80}), x);
+    assert.equal(await target(140), null);
+    await page.evaluate(() => wireTest.viewer.interaction.configure({pickConnections:true}));
+    assert.equal(await target(140), 'wire');
+    assert.deepEqual(await page.evaluate(() => wireTest.viewer.selection.getBounds('a')),
+      {x:20,y:60,width:40,height:40});
+    assert.deepEqual(await page.evaluate(() => wireTest.viewer.selection.getBounds('wire')),
+      {x:40,y:77,width:200,height:6});
+    assert.equal(await target(40), 'a');
+    assert.equal(await target(255), null);
+    await page.mouse.click(140,80);
+    assert.deepEqual(await page.evaluate(() => wireTest.viewer.selection.get()), ['wire']);
+    await page.evaluate(() => {
+      wireTest.viewer.selection.set(['b']);
+      wireTest.viewer.interaction.configure({drag:'box',partialIntersection:true});
+    });
+    assert.deepEqual(await page.evaluate(() => wireTest.viewer.selection.get()), ['b']);
+    await page.mouse.move(120,60); await page.mouse.down();
+    await page.mouse.move(155,100,{steps:4}); await page.mouse.up();
+    assert.deepEqual(await page.evaluate(() => wireTest.viewer.selection.get()), ['wire']);
+    await page.evaluate(() => wireTest.viewer.interaction.configure({pickConnections:false}));
+    assert.equal(await target(140), null);
+  } finally {
+    await page.evaluate(() => {wireTest.viewer.dispose(); wireTest.host.remove(); delete window.wireTest;});
+  }
   const mounted = await page.evaluate(async () => {
     const {createViewer} = await import('/src/index.mjs');
     const doc = await fetch('/tests/fixtures/storage-v1.json').then(r => r.json());
-    const id = 'roof.0.2', backend = window.patchmapBackend;
+    const id = 'matrix.0.2', backend = window.patchmapBackend;
     const host = document.createElement('div');
     host.id = 'd37-layout';
     host.style.cssText = 'position:fixed;top:0;left:0;width:360px;height:270px;z-index:100';
@@ -93,7 +181,7 @@ export async function verifyViewerInterface(page) {
     const early = createViewer(host, options);
     early.dispose(); early.dispose();
     const earlyError = await early.ready.then(() => null, e => e.message);
-    const layout = createViewer(host, {...options, ariaLabel: 'Panel layout',
+    const layout = createViewer(host, {...options, ariaLabel: 'Tile layout',
       camera: {initial: {center: [105, 65], zoom: 2, rotation: 0}}});
     const tree = createViewer(treeHost, {...options, view: 'treeView'});
     const events = {click: [], selection: [], changes: []};
@@ -111,20 +199,20 @@ export async function verifyViewerInterface(page) {
     window.contract = {host, treeHost, layout, tree, id, events, frame, submitted};
     await Promise.all([layout.ready, tree.ready]);
     return {before, earlyError, keys: Object.keys(layout).sort(), selectionKeys: Object.keys(layout.selection).sort(),
-      layoutSelectable: [id, 'roof.0.1', 'note'].map(layout.selection.canSelect),
-      treeSelectable: [id, 'roof.0.1', 'note'].map(tree.selection.canSelect),
+      layoutSelectable: [id, 'matrix.0.1', 'note'].map(layout.selection.canSelect),
+      treeSelectable: [id, 'matrix.0.1', 'note'].map(tree.selection.canSelect),
       interactionKeys: Object.keys(layout.interaction).sort(), initial: layout.camera.getState(),
       canvasName: host.querySelector('canvas').getAttribute('aria-label'), accepted: layoutCell.appearance.elements.find(e=>e.id==='bar').frame.heightFraction,
       sameCoordinates: layoutCell.structure.placement.x === tree.objects.get(id).structure.placement.x,
       fill: layoutCell.appearance.elements[0].fill, changes: events.changes,
-      layoutLine: layout.objects.get('string').appearance.kind, treeNode: tree.objects.get('string').appearance.kind};
+      layoutLine: layout.objects.get('route').appearance.kind, treeNode: tree.objects.get('route').appearance.kind};
   });
   try {
     assert.deepEqual(mounted, {before: undefined, earlyError: 'DISPOSED',
-      keys: ['camera','dispose','highlight','interaction','objects','on','ready','selection','structure'],
-      selectionKeys: ['add','canSelect','clear','get','remove','set','toggle'], interactionKeys: ['cancelGesture','configure'],
+      keys: ['appearance','camera','dispose','highlight','interaction','objects','on','ready','selection','setZoomRules','structure'],
+      selectionKeys: ['add','canSelect','clear','get','getBounds','remove','set','toggle'], interactionKeys: ['cancelGesture','configure','getTargetAt'],
       layoutSelectable: [true, false, false], treeSelectable: [true, false, false],
-      initial: {center: [105, 65], zoom: 2, rotation: 0}, canvasName: 'Panel layout', accepted: 0,
+      initial: {center: [105, 65], zoom: 2, rotation: 0}, canvasName: 'Tile layout', accepted: 0,
       sameCoordinates: true, fill: '#e6bd67', changes: [{revision: 1, ids: []}],
       layoutLine: 'line', treeNode: 'elements'});
 
@@ -182,8 +270,8 @@ export async function verifyViewerInterface(page) {
           visibleOnRelease, isolated: tree.selection.get(), error: failure.message, released: !host.childElementCount};
       } finally { WebGPURenderer.prototype.render = original; }
     });
-    assert.deepEqual(result, {clicks: ['roof.0.2','roof.0.2','roof.0.2',null], changes: 1,
-      selections: [['roof.0.2'], []], visibleOnRelease: false, isolated: [], error: 'D37_DRAW_FAILURE', released: true});
+    assert.deepEqual(result, {clicks: ['matrix.0.2','matrix.0.2','matrix.0.2',null], changes: 1,
+      selections: [['matrix.0.2'], []], visibleOnRelease: false, isolated: [], error: 'D37_DRAW_FAILURE', released: true});
     return {restoredPixels: true, ...result};
   } finally {
     await page.evaluate(() => {

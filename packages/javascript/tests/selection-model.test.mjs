@@ -5,7 +5,7 @@ import {createSelectionModel} from '../src/selection-model.mjs';
 function fixture(options = {}) {
   const invalidations = [];
   const model = createSelectionModel({
-    isSelectableId: id => ['A', 'B', 'C', 'hidden', 'roof.0.2'].includes(id),
+    isSelectableId: id => ['A', 'B', 'C', 'hidden', 'matrix.0.2'].includes(id),
     invalidate: (added, removed) => invalidations.push({added, removed}),
     ...options,
   });
@@ -15,15 +15,15 @@ function fixture(options = {}) {
 test('selection is viewer-local with unique stable logical IDs and detached reads', () => {
   const {model, selection} = fixture();
   const other = fixture();
-  const ids = ['roof.0.2', 'hidden', 'roof.0.2'];
+  const ids = ['matrix.0.2', 'hidden', 'matrix.0.2'];
   assert.equal(selection.set(ids), true);
   ids.push('C');
   const read = selection.get();
   read.reverse();
   read.push('B');
-  assert.deepEqual(selection.get(), ['roof.0.2', 'hidden']);
+  assert.deepEqual(selection.get(), ['matrix.0.2', 'hidden']);
   assert.deepEqual(other.selection.get(), []);
-  assert.equal(model.has('roof.0.2'), true);
+  assert.equal(model.has('matrix.0.2'), true);
   assert.equal(model.has('missing'), false);
   assert.equal(model.primary(), 'hidden');
 });
@@ -252,5 +252,16 @@ test('listeners validate, deduplicate and aggregate independent errors', () => {
   model.subscribe(() => { throw second; });
   assert.throws(() => selection.add(['B']), error =>
     error instanceof AggregateError && error.errors[0] === first && error.errors[1] === second);
+  assert.deepEqual(selection.get(), ['A', 'B']);
+});
+
+test('restore skips denied and throwing candidates without weakening explicit selection', () => {
+  const {model, selection} = fixture({isSelectableId(id) {
+    if (id === 'bad') throw new Error('policy');
+    return id !== 'denied';
+  }});
+  assert.equal(model.restore(['A', 'bad', 'denied', 'B']), true);
+  assert.deepEqual(selection.get(), ['A', 'B']);
+  assert.throws(() => selection.set(['bad']), /policy/);
   assert.deepEqual(selection.get(), ['A', 'B']);
 });

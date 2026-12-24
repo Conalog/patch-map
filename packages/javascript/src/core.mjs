@@ -1,15 +1,15 @@
-import {colorFields, patchElement, sameElement} from './element-patch.mjs';
+import {liveStyleFields, patchElement, sameElement} from './element-patch.mjs';
+import {applyEditorDelta, prepareEditorDelta} from './editor-delta.mjs';
 import {runtimeReaders} from './geometry-reader.mjs';
 import {isImageReference} from './image-source.mjs';
 import {createViewBounds} from './view-bounds.mjs';
 import {isImageTint, resolveColorToken} from './color-palette.mjs';
 import {compileStoredAppearance, normalizeStoredElement, validateElementContext} from './stored-appearance.mjs';
-import {admitStoredStructure, contains, finite, readBounds, structureQueries} from './structure.mjs';
-import {frameAnchors, containsElement, layout} from './element-geometry.mjs';
+import {isRectangleRadius} from './rectangle-style.mjs';
+import {admitStoredStructure, prepareStoredChanges, contains, finite, gridCellPlacement, readBounds, structureQueries} from './structure.mjs';
+import {frameAnchors, containsElement, rectangleBorderOutset, layout} from './element-geometry.mjs';
 import {layoutTextFrame, usesAutoTextFrame} from './text-layout.mjs';
 import {isTextWeight} from './default-font.mjs';
-import {writeViewerSnapshot} from './viewer-snapshot.mjs';
-import {cloneSnapshotJSON} from './snapshot-json.mjs';
 
 function record(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -18,13 +18,14 @@ function record(value) {
 const commonFields = ['id', 'kind', 'frame', 'visible', 'orientation', 'extendHitArea', 'alpha'];
 const elementFields = {
   rect: new Set([...commonFields, 'fill', 'border', 'radius', 'animate']),
-  text: new Set([...commonFields, 'text', 'fill', 'font', 'wrap', 'overflow', 'align']),
+  text: new Set([...commonFields, 'text', 'fill', 'font', 'lineHeight', 'letterSpacing', 'wrap', 'overflow', 'align']),
   image: new Set([...commonFields, 'asset', 'tint']),
 };
 const frameFields = new Set(['x', 'y', 'width', 'height', 'heightFraction', 'inset', 'anchor']);
 const insetSides = new Set(['top', 'right', 'bottom', 'left']);
 const objectPatchFields = new Set(['elements', 'visible', 'placement', 'bounds', 'animate', 'style']);
 const elementOperations = new Set(['add', 'update', 'remove', 'move']);
+const scalarLiveStyles = Object.entries(liveStyleFields).filter(([key]) => key !== 'borderColor');
 
 function readElementOperations(operations) {
   if (Array.isArray(operations)) throw new Error('ELEMENT_OPERATIONS_REQUIRED: use elements.update');
@@ -45,7 +46,7 @@ function nonnegative(value) {
 }
 
 function validateTextPolicy(element, previous) {
-  const {text, font, align, wrap, overflow} = element;
+  const {text, font, lineHeight, letterSpacing, align, wrap, overflow} = element;
   if (text !== previous?.text && text !== undefined && typeof text !== 'string') throw new Error('INVALID_TEXT_VALUE');
   if (font !== previous?.font && font !== undefined) {
     if (!record(font) || Object.keys(font).some(key => key !== 'size' && key !== 'weight')) throw new Error('INVALID_TEXT_FONT');
@@ -63,6 +64,10 @@ function validateTextPolicy(element, previous) {
         (element.frame?.width === 'auto' || element.frame?.height === 'auto')) throw new Error('TEXT_FONT_FIT_REQUIRES_FRAME_SIZE');
   }
   if (wrap !== previous?.wrap && wrap !== undefined && wrap !== 'none' && wrap !== 'word') throw new Error('INVALID_TEXT_WRAP');
+  if (lineHeight !== previous?.lineHeight && lineHeight !== undefined &&
+      (!Number.isFinite(lineHeight) || lineHeight <= 0)) throw new Error('INVALID_TEXT_LINE_HEIGHT');
+  if (letterSpacing !== previous?.letterSpacing && letterSpacing !== undefined &&
+      !nonnegative(letterSpacing)) throw new Error('INVALID_TEXT_LETTER_SPACING');
   if (overflow !== previous?.overflow && overflow !== undefined && !['clip', 'ellipsis'].includes(overflow)) throw new Error('INVALID_TEXT_OVERFLOW');
   if (align !== previous?.align && align !== undefined && (typeof align !== 'string' ||
       align === 'none' || !Object.hasOwn(frameAnchors, align))) throw new Error('INVALID_TEXT_ALIGN');
@@ -103,9 +108,10 @@ function validateElement(element, assets, previous, template = false) {
   if (element.fill !== previous?.fill && element.fill !== undefined && typeof element.fill !== 'string') throw new Error('INVALID_ELEMENT_FILL');
   if (element.alpha !== previous?.alpha && element.alpha !== undefined && (!nonnegative(element.alpha) || element.alpha > 1)) throw new Error('INVALID_ELEMENT_ALPHA');
   if (element.kind === 'rect') {
-    if ((element.radius !== previous?.radius && element.radius !== undefined && !nonnegative(element.radius)) ||
+    if ((element.radius !== previous?.radius && element.radius !== undefined && !isRectangleRadius(element.radius)) ||
         (element.border !== previous?.border && element.border !== undefined && (!record(element.border) ||
-          Object.keys(element.border).some(key => key !== 'width' && key !== 'color') ||
+          Object.keys(element.border).some(key => key !== 'width' && key !== 'color' && key !== 'align') ||
+          (element.border.align !== undefined && !['inside','center'].includes(element.border.align)) ||
           (element.border.width !== undefined && !nonnegative(element.border.width)) ||
           (element.border.color !== undefined && typeof element.border.color !== 'string')))) throw new Error('INVALID_RECT_STYLE');
   }
@@ -139,38 +145,54 @@ function bindAppearance({assets, definitions, scene}, indexLines) {
       sequence.push({type: 'object', id: node.objectId});
     } else {
       const id = node.relationId ?? node.id;
-      if (indexLines) lines.set(id, {style: node, authoredColor: node.color});
-      sequence.push({type: node.relationId === undefined ? 'decoration' : 'relation', id, style: node});
+      const entry = {type: node.relationId === undefined ? 'decoration' : 'relation', id, style: node};
+      if (indexLines) lines.set(id, {style: node, authoredColor: node.color, entry});
+      sequence.push(entry);
     }
   }
   return {assets, bindings, lines, sequence};
 }
 
-export function createDocumentCore(document, view = 'layoutView', measureText, palette, retainSnapshotSource = false) {
+// Existing object bindings share the document's resources but have no dependencies
+// on unrelated layout rows. Validate and compile their new authored values in isolation.
+export function compileEditorBindings(appearance, rows, scene, index) {
+  return compileEditorDelta(appearance, rows, scene, index).bindings;
+}
+
+export function compileEditorDelta(appearance, rows, scene, index, graph, paletteOverrides) {
+  const {assets, palette, definitions} = appearance;
+  const subset = {layoutView: {scene}, ...(assets && {assets}), ...(palette && {palette}),
+    ...(definitions && {definitions})};
+  const admitted = admitStoredStructure(rows);
+  for (const {ref} of scene) {
+    if (graph?.relations.has(ref)) admitted.relations.set(ref, graph.relations.get(ref));
+  }
+  const projection = compileStoredAppearance(subset, admitted, 'layoutView', paletteOverrides, index);
+  return {admitted, index, colors: projection.colors, gridAppearance: projection.gridAppearance,
+    ...bindAppearance(projection.appearance, true)};
+}
+
+export function createDocumentCore(document, view = 'layoutView', measureText, palette, layoutIndex) {
   if (!record(document) || Object.keys(document).some(key => !['structure','appearance','metadata'].includes(key))) {
     throw new Error('INVALID_STORED_DOCUMENT_FIELDS');
   }
   if (document.metadata !== undefined && !record(document.metadata)) throw new Error('INVALID_DOCUMENT_METADATA');
   const admitted = admitStoredStructure(document.structure);
-  const projection = compileStoredAppearance(document.appearance, admitted, view, palette);
-  return runtimeCore(admitted, projection, view, measureText, retainSnapshotSource ? document : undefined);
+  const projection = compileStoredAppearance(document.appearance, admitted, view, palette, layoutIndex);
+  return runtimeCore(admitted, projection, view, measureText);
 }
 
-function runtimeCore(admitted, projection, view, measureText, source) {
+function runtimeCore(admitted, projection, view, measureText) {
   const {grids, relations, reverseRelations} = admitted;
-  const {objects, aliases, duplicates, colors} = projection;
+  const {objects, aliases, duplicates, colors, gridAppearance} = projection;
   const separateObjects = objects !== admitted.objects;
   const selectedRef = id => aliases?.get(id) ?? id;
   // Tree edges are anonymous projected geometry rather than independently
   // addressable logical objects. Only authored layout lines enter this index.
   const {assets, bindings, lines, sequence} = bindAppearance(projection.appearance, view === 'layoutView');
   const visibilityOverrides = new Map();
+  const styleOverrideMasks = new Map();
   const queries = Object.freeze(structureQueries(admitted, alive));
-  let snapshotSource, snapshotSourceError;
-  if (source) {
-    try { snapshotSource = cloneSnapshotJSON(source); }
-    catch (error) { snapshotSourceError = error; }
-  }
   let subscriptions = [];
   const notifications = [];
   let dispatching = false;
@@ -195,11 +217,23 @@ function runtimeCore(admitted, projection, view, measureText, source) {
     if (aliases?.has(id)) return undefined;
     const structure = queries.get(id);
     if (!structure) return undefined;
+    return {structure, appearance: getAppearance(id)};
+  }
+
+  function getAppearance(id) {
+    alive();
+    if (aliases?.has(id)) return undefined;
     const binding = bindings.get(id);
     const line = lines.get(id)?.style;
     let appearance;
     if (binding) {
       appearance = {kind: 'elements', visible: isVisible(id, binding), elements: structuredClone(binding.elements)};
+      if (view === 'layoutView') {
+        appearance.interactive = binding.interactive !== false;
+        if (binding.active !== undefined) appearance.active = visibilityOverrides.get(id) ?? binding.active;
+      }
+    } else if (gridAppearance?.has(id)) {
+      appearance = {...gridAppearance.get(id)};
     } else if (line) {
       const style = {};
       for (const key of ['width', 'color', 'cap', 'join', 'alpha']) {
@@ -207,7 +241,7 @@ function runtimeCore(admitted, projection, view, measureText, source) {
       }
       appearance = {kind: line.kind === 'polyline' ? 'polyline' : 'line', visible: line.visible !== false, style};
     }
-    return {structure, appearance};
+    return appearance;
   }
 
   function prepareGeometry(current, patch, fields) {
@@ -251,6 +285,14 @@ function runtimeCore(admitted, projection, view, measureText, source) {
     const missingBounds = object.width === undefined || object.height === undefined;
     const frames = [];
     for (const element of binding.elements) {
+      if (element.kind === 'rect' && element.border?.width && element.visible !== false && element.alpha !== 0) {
+        const rect = layout(element.frame, object);
+        const outset = rectangleBorderOutset(view, object, element, rect);
+        const {x, y, width, height} = rect;
+        if (outset && width > 0 && height > 0) frames.push({element, rectangle: {
+          x: x - outset, y: y - outset, width: width + 2 * outset, height: height + 2 * outset,
+        }});
+      }
       if (element.kind !== 'text') continue;
       const auto = usesAutoTextFrame(element.frame, object);
       if (!missingBounds && !auto) continue;
@@ -271,7 +313,7 @@ function runtimeCore(admitted, projection, view, measureText, source) {
     return ref;
   }
 
-  function emit(ids, reason, keys, geometryIds, visibilityIds, heightActions, lineColors, membershipIds) {
+  function emit(ids, reason, keys, geometryIds, visibilityIds, heightActions, lineColors, membershipIds, relationIds, styleOverrides) {
     const change = {ids, reason, revision: ++revision};
     if (keys) change.keys = keys;
     if (geometryIds) change.geometryIds = geometryIds;
@@ -279,6 +321,8 @@ function runtimeCore(admitted, projection, view, measureText, source) {
     if (heightActions?.size) change.heightActions = heightActions;
     if (lineColors) change.lineColors = lineColors;
     if (membershipIds?.size) change.membershipIds = membershipIds;
+    if (relationIds?.size) change.relationIds = relationIds;
+    if (styleOverrides?.size) change.styleOverrides = styleOverrides;
     if (!subscriptions.length) return;
     // A listener can commit another change while this revision is being delivered.
     const recipients = subscriptions;
@@ -376,7 +420,7 @@ function runtimeCore(admitted, projection, view, measureText, source) {
     return new Map(ordered.map(element => [element.id, element]));
   }
 
-  function prepareElements(pending, id, changes, rewritten, context, heightActions, animate, membership, snapshotColors) {
+  function prepareElements(pending, id, changes, rewritten, context, heightActions, animate, membership) {
     const binding = bindings.get(id);
     let next = pending.get(id);
     if (!next) pending.set(id, next = new Map());
@@ -397,30 +441,6 @@ function runtimeCore(admitted, projection, view, measureText, source) {
       }
       if (pendingValue) rewritten.add(element);
       next.set(patch.id, element);
-      if (snapshotSource && (Object.hasOwn(patch, 'fill') || Object.hasOwn(patch, 'tint') ||
-          (Object.hasOwn(patch, 'border') && (patch.border === null || Object.hasOwn(patch.border, 'color'))))) {
-        let pendingColors = snapshotColors?.get(id);
-        const previous = pendingColors?.get(authored) ?? binding.snapshotColors?.get(authored) ?? 0;
-        let explicit = previous;
-        for (const field of ['fill', 'tint']) {
-          if (!Object.hasOwn(patch, field)) continue;
-          const bit = colorFields[field];
-          // Different colors already survive by value. Track intent when it
-          // would be indistinguishable from the resolved authored color.
-          explicit = patch[field] !== null && element[field] === authored[field] ? explicit | bit : explicit & ~bit;
-        }
-        if (Object.hasOwn(patch, 'border')) {
-          if (patch.border === null || Object.hasOwn(patch.border, 'color')) {
-            const sameColor = patch.border?.color != null && element.border?.color === authored.border?.color;
-            explicit = sameColor ? explicit | colorFields.border : explicit & ~colorFields.border;
-          }
-        }
-        if (explicit !== previous) {
-          snapshotColors ??= new Map();
-          if (!pendingColors) snapshotColors.set(id, pendingColors = new Map());
-          pendingColors.set(authored, explicit);
-        }
-      }
       if (element.kind === 'rect' && Object.hasOwn(patch, 'frame') &&
           (patch.frame === null || Object.hasOwn(patch.frame, 'heightFraction'))) {
         // Most owners write one animated height. Store its ID inline and
@@ -435,7 +455,6 @@ function runtimeCore(admitted, projection, view, measureText, source) {
       }
     }
     if (actions !== previousActions) heightActions.set(id, actions);
-    return snapshotColors;
   }
 
   function commitMembership(pending) {
@@ -450,10 +469,6 @@ function runtimeCore(admitted, projection, view, measureText, source) {
         return binding.authored[index] === element ? binding.elements[index] : element;
       });
       const next = elementBinding(authored, elements);
-      if (snapshotSource) binding.snapshotAuthored ??= new Set(binding.authored);
-      for (const element of binding.snapshotColors?.keys() ?? []) {
-        if (authored[next.elementIndex.get(element.id)] !== element) binding.snapshotColors.delete(element);
-      }
       // Equal lists can share storage until their first value update.
       if (elements.every((element, index) => element === authored[index])) next.elements = authored;
       Object.assign(binding, next);
@@ -511,10 +526,18 @@ function runtimeCore(admitted, projection, view, measureText, source) {
 
   function commitVisibility(pending) {
     let changed;
-    for (const [id, visible] of pending ?? []) {
-      if (isVisible(id, bindings.get(id)) === visible) continue;
-      if ((bindings.get(id).visible !== false) === visible) visibilityOverrides.delete(id);
-      else visibilityOverrides.set(id, visible);
+    for (const [id, visible] of pending?.values ?? []) {
+      const binding = bindings.get(id);
+      // Viewer writes change cell activity under the mask. Preview layers can
+      // temporarily reveal masked cells without changing the underlying activity.
+      if (binding.maskedByGrid && !pending.preview) {
+        if (binding.active === visible) continue;
+        binding.active = visible;
+      } else {
+        if (isVisible(id, binding) === visible) continue;
+        if ((binding.visible !== false) === visible) visibilityOverrides.delete(id);
+        else visibilityOverrides.set(id, visible);
+      }
       (changed ??= new Set()).add(id);
     }
     return changed;
@@ -534,10 +557,9 @@ function runtimeCore(admitted, projection, view, measureText, source) {
   }
 
   function commitLineColors(pending) {
-    for (const [id, {color, explicit}] of pending) {
+    for (const [id, color] of pending) {
       const line = lines.get(id);
       const {style} = line;
-      if (snapshotSource) line.snapshotColorExplicit = explicit;
       if (style.color === color) pending.delete(id);
       else {
         if (color === undefined) delete style.color;
@@ -548,20 +570,11 @@ function runtimeCore(admitted, projection, view, measureText, source) {
     return pending.size ? pending : undefined;
   }
 
-  function commitObjects(pendingElements, pendingGeometry, pendingVisibility, publishValues, heightActions, rewritten, pendingLineColors, pendingMembership, snapshotColors) {
+  function commitObjects(pendingElements, pendingGeometry, pendingVisibility, publishValues, heightActions, rewritten, pendingLineColors, pendingMembership, relationIds, pendingStyleOverrides, metadataIds) {
     const membershipIds = commitMembership(pendingMembership);
     const keys = commitElements(pendingElements, heightActions, rewritten);
-    // Commit storage intent even when a repeated literal does not change pixels.
-    for (const [id, changes] of snapshotColors ?? []) {
-      const binding = bindings.get(id);
-      for (const [element, explicit] of changes) {
-        if (binding.authored[binding.elementIndex.get(element.id)] !== element) continue;
-        if (explicit) (binding.snapshotColors ??= new Map()).set(element, explicit);
-        else binding.snapshotColors?.delete(element);
-      }
-    }
     for (const id of membershipIds ?? []) if (!keys.has(id)) keys.set(id, []);
-    let geometryIds;
+    let geometryIds = relationIds?.size ? new Set(relationIds) : undefined;
     let resized = false;
     for (const [id, next] of pendingGeometry ?? []) {
       const current = object(id);
@@ -579,14 +592,35 @@ function runtimeCore(admitted, projection, view, measureText, source) {
     }
     const visibilityIds = commitVisibility(pendingVisibility);
     const lineColors = pendingLineColors && commitLineColors(pendingLineColors);
+    let styleOverrides;
+    for (const [id, entries] of pendingStyleOverrides ?? []) {
+      for (const [elementId, mask] of entries) {
+        const previous = styleOverrideMasks.get(id)?.get(elementId) ?? 0;
+        if (previous === mask) continue;
+        let stored = styleOverrideMasks.get(id);
+        if (mask) {
+          if (!stored) styleOverrideMasks.set(id, stored = new Map());
+          stored.set(elementId, mask);
+        } else {
+          stored.delete(elementId);
+          if (!stored.size) styleOverrideMasks.delete(id);
+        }
+        for (const displayId of duplicates?.get(id) ?? [id]) {
+          styleOverrides ??= new Map();
+          if (!styleOverrides.has(displayId)) styleOverrides.set(displayId, new Set());
+          styleOverrides.get(displayId).add(elementId);
+        }
+      }
+    }
     const valueIds = lineColors && new Set([...keys.keys(), ...lineColors.keys()]);
-    const categories = Number(keys.size > 0 || valueIds !== undefined) + Number(!!geometryIds) + Number(!!visibilityIds);
+    const categories = Number(keys.size > 0 || valueIds !== undefined) + Number(!!geometryIds) + Number(!!visibilityIds) + Number(!!metadataIds?.size);
     if (!categories && !publishValues) return;
     let reason, ids;
-    if (categories > 1) {
+    if (categories > 1 || metadataIds?.size) {
       const changedIds = valueIds ?? new Set(keys.keys());
       for (const id of geometryIds ?? []) changedIds.add(id);
       for (const id of visibilityIds ?? []) changedIds.add(id);
+      for (const id of metadataIds ?? []) changedIds.add(id);
       ids = [...changedIds];
       reason = 'objects';
     } else if (geometryIds) {
@@ -600,7 +634,99 @@ function runtimeCore(admitted, projection, view, measureText, source) {
       reason = 'values';
     }
     emit(ids, reason, keys.size || reason === 'values' ? keys : undefined,
-      reason === 'objects' ? geometryIds : undefined, reason === 'objects' ? visibilityIds : undefined, heightActions, lineColors, membershipIds);
+      reason === 'objects' ? geometryIds : undefined, reason === 'objects' ? visibilityIds : undefined, heightActions, lineColors, membershipIds, relationIds, styleOverrides);
+  }
+
+  function editorGeometry(rows) {
+    const geometry = new Map();
+    for (const row of rows) {
+      if (row.kind === 'object') {
+        const {x, y, angle = 0} = row.placement;
+        const {width, height} = row.bounds ?? {};
+        geometry.set(row.id, {...object(row.id), x, y, angle, width, height,
+          placement: {x, y, angle}, bounds: row.bounds});
+      }
+      if (row.kind === 'grid') {
+        const grid = grids.get(row.id);
+        const placement = {...row.placement, angle: row.placement.angle ?? 0};
+        const gap = {x: row.gap?.x ?? 0, y: row.gap?.y ?? 0};
+        const bounds = row.cellBounds;
+        grids.set(row.id, {...grid, placement, cellBounds: bounds, gap});
+        for (const id of grid.members) {
+          const cell = object(id);
+          const placed = gridCellPlacement(placement, bounds, gap, cell.row, cell.column);
+          geometry.set(id, {...cell, ...placed, ...bounds, placement: placed, bounds});
+        }
+      }
+    }
+    return geometry;
+  }
+
+  function previewEditorGeometry(rows) {
+    alive();
+    commitObjects(new Map(), editorGeometry(rows), undefined, false, new Map(), new WeakSet());
+  }
+
+  function applyEditorInteractivity(updates) {
+    alive();
+    for (const [id, interactive] of updates) bindings.get(id).interactive = interactive;
+    emit([...updates.keys()], 'interactivity');
+  }
+
+  function applyEditorBindings(updates) {
+    alive();
+    const ids = [...updates.keys()];
+    const keys = new Map();
+    for (const [id, binding] of updates) {
+      bindings.set(id, binding);
+      visibilityOverrides.delete(id);
+      styleOverrideMasks.delete(id);
+      keys.set(id, []);
+    }
+    const changed = new Set(ids);
+    emit(ids, 'objects', keys, changed, changed, undefined, undefined, changed);
+  }
+
+  function applyEditorDocument(previous, next, changedRows, geometryOnly) {
+    alive();
+    if (geometryOnly) {
+      commitObjects(new Map(), editorGeometry(changedRows.values()), undefined, false, new Map(), new WeakSet());
+      return;
+    }
+    const moved = [];
+    const relationIds = new Set();
+    const metadataIds = new Set();
+    // The editor owns changed-row discovery. Its incremental path must not
+    // revisit unrelated rows, including for label-only writes and replay.
+    const rows = changedRows.values();
+    for (const row of rows) {
+      if (row.kind === 'connection') relationIds.add(row.id);
+      else if (row.kind === 'hierarchy') metadataIds.add(row.id);
+      else if (row.kind === 'object' || row.kind === 'grid') {
+        const current = row.kind === 'grid' ? grids.get(row.id) : object(row.id);
+        const updated = {...current};
+        for (const key of ['label', 'attributes']) {
+          if (Object.hasOwn(row, key)) updated[key] = structuredClone(row[key]);
+          else delete updated[key];
+        }
+        metadataIds.add(row.id);
+        if (row.kind === 'grid') {
+          grids.set(row.id, updated);
+          const {placement, cellBounds, gap} = current;
+          if (placement.x !== row.placement.x || placement.y !== row.placement.y ||
+              placement.angle !== (row.placement.angle ?? 0) ||
+              cellBounds.width !== row.cellBounds.width || cellBounds.height !== row.cellBounds.height ||
+              gap.x !== (row.gap?.x ?? 0) || gap.y !== (row.gap?.y ?? 0)) moved.push(row);
+        } else {
+          objects.set(row.id, updated);
+          if (separateObjects) admitted.objects.set(row.id, updated);
+          if (row.placement !== null) moved.push(row);
+        }
+      }
+    }
+    if (relationIds.size) prepareStoredChanges(admitted, changedRows)();
+    commitObjects(new Map(), editorGeometry(moved), undefined, false, new Map(), new WeakSet(),
+      undefined, undefined, relationIds, undefined, metadataIds);
   }
 
   function validateObjectPatch(patch, row = false) {
@@ -611,7 +737,7 @@ function runtimeCore(admitted, projection, view, measureText, source) {
     }
   }
 
-  function updateObjects(updates, patch, shared) {
+  function updateObjects(updates, patch, shared, preview = false) {
     alive();
     if (!Array.isArray(updates)) throw new Error('UPDATES_ARRAY_REQUIRED');
     let sharedGeometry, sharedElements;
@@ -628,7 +754,29 @@ function runtimeCore(admitted, projection, view, measureText, source) {
     let pendingVisibility;
     let pendingLineColors;
     let pendingMembership;
-    let snapshotColors;
+    let pendingStyleOverrides;
+    function setStyleMask(id, elementId, patch) {
+      if (patch !== null && !Object.hasOwn(patch, 'alpha') && !Object.hasOwn(patch, 'fill') &&
+          !Object.hasOwn(patch, 'tint') && !Object.hasOwn(patch, 'color') && !Object.hasOwn(patch, 'border')) return;
+      let entries = pendingStyleOverrides?.get(id);
+      const previous = entries?.get(elementId) ?? styleOverrideMasks.get(id)?.get(elementId) ?? 0;
+      let mask = previous;
+      if (patch === null) mask = 0;
+      else {
+        for (const [key, bit] of scalarLiveStyles) {
+          if (Object.hasOwn(patch, key)) mask = patch[key] === null ? mask & ~bit : mask | bit;
+        }
+        if (Object.hasOwn(patch, 'border')) {
+          if (patch.border === null) mask &= ~liveStyleFields.borderColor;
+          else if (Object.hasOwn(patch.border, 'color')) mask = patch.border.color === null
+            ? mask & ~liveStyleFields.borderColor : mask | liveStyleFields.borderColor;
+        }
+      }
+      if (mask === previous) return;
+      pendingStyleOverrides ??= new Map();
+      if (!entries) pendingStyleOverrides.set(id, entries = new Map());
+      entries.set(elementId, mask);
+    }
     let publishValues = !updates.length;
     for (const update of updates) {
       const change = shared ? patch : update;
@@ -650,24 +798,28 @@ function runtimeCore(admitted, projection, view, measureText, source) {
         let membership = pendingMembership?.get(owner);
         if (operations.add?.length || operations.remove?.length) {
           membership = prepareMembership(binding, membership, owner, operations, context, pendingElements, heightActions);
+          for (const elementId of operations.remove ?? []) setStyleMask(owner, elementId, null);
         }
-        if (operations.update) snapshotColors = prepareElements(pendingElements, owner, operations.update, rewritten, context,
-          heightActions, change.animate, membership, snapshotColors);
+        if (operations.update) prepareElements(pendingElements, owner, operations.update, rewritten, context,
+          heightActions, change.animate, membership);
+        for (const element of operations.update ?? []) setStyleMask(owner, element.id, element);
         if (operations.move?.length) membership = prepareMoves(binding, membership, operations.move);
         if (membership) (pendingMembership ??= new Map()).set(owner, membership);
         publishValues = true;
       }
       if (Object.hasOwn(change, 'visible')) {
-        prepareVisibility(pendingVisibility ??= new Map(), id, change.visible);
+        pendingVisibility ??= {values: new Map(), preview};
+        prepareVisibility(pendingVisibility.values, id, change.visible);
       }
       if (Object.hasOwn(change, 'style')) {
         const color = prepareLineColor(owner, change.style);
-        (pendingLineColors ??= new Map()).set(owner, {color, explicit: change.style.color !== null});
+        setStyleMask(owner, undefined, change.style);
+        (pendingLineColors ??= new Map()).set(owner, color);
         publishValues = true;
       }
     }
     commitObjects(pendingElements, pendingGeometry, pendingVisibility, publishValues, heightActions, rewritten, pendingLineColors,
-      pendingMembership, snapshotColors);
+      pendingMembership, undefined, pendingStyleOverrides);
   }
 
   function subscribe(listener, service = false) {
@@ -689,20 +841,47 @@ function runtimeCore(admitted, projection, view, measureText, source) {
     get revision() { return revision; },
     get disposed() { return disposed; },
     get structure() { return queries; },
-    readStoredDocument(compactAppearance = false) {
+    applyEditorDocument,
+    prepareDelta(input) {
       alive();
-      if (snapshotSourceError) throw snapshotSourceError;
-      if (!snapshotSource) throw new Error('SNAPSHOT_SOURCE_REQUIRED');
-      return writeViewerSnapshot(snapshotSource, view, admitted, bindings, lines, visibilityOverrides, colors, aliases,
-        compactAppearance);
+      return prepareEditorDelta(compileEditorDelta, admitted, input);
     },
+    applyLayoutDelta(delta) {
+      alive();
+      if (delta.paletteChanged) {
+        colors.clear();
+        for (const [key, value] of delta.colors) colors.set(key, value);
+      }
+      for (const key of delta.changedAssets ?? []) {
+        if (Object.hasOwn(delta.assets, key)) Object.defineProperty(assets, key,
+          {value: delta.assets[key], configurable: true, enumerable: true, writable: true});
+        else delete assets[key];
+      }
+      const result = applyEditorDelta(delta, admitted, sequence, bindings, lines, id => {
+        visibilityOverrides.delete(id);
+        styleOverrideMasks.delete(id);
+        if (delta.owners.has(id)) {
+          const flags = delta.gridAppearance.get(id);
+          if (flags) gridAppearance.set(id, flags);
+          else gridAppearance.delete(id);
+        }
+      });
+      if (result.orderChanged || delta.lines.size) bounds.invalidate();
+      return result;
+    },
+    applyEditorBindings,
+    applyEditorInteractivity,
+    previewEditorGeometry,
+    previewEditorObjects(rows) { updateObjects(rows, undefined, false, true); },
     resolveColorToken(reference, path) { alive(); return resolveColorToken(colors, reference, path); },
+    appearance: Object.freeze({get: getAppearance}),
     objects: Object.freeze({
       get: getObject,
       update(id, patch) { updateObjects([id], patch, true); },
       updateMany(updates, patch) { updateObjects(updates, patch, arguments.length > 1); },
     }),
     selectionId: selectedRef,
+    styleOverrides(id, elementId) { alive(); return styleOverrideMasks.get(selectedRef(id))?.get(elementId) ?? 0; },
     viewBounds(options, angle = 0) { alive(); return bounds.measure(options, angle); },
     sequence() { alive(); return structuredClone(sequence); },
     paintPlan() {
@@ -765,28 +944,32 @@ function runtimeCore(admitted, projection, view, measureText, source) {
       for (const subscription of subscriptions) subscription.active = false;
       subscriptions = [];
       notifications.length = 0;
+      styleOverrideMasks.clear();
       objects.clear();
       if (objects !== admitted.objects) admitted.objects.clear();
       admitted.parents.clear();
       admitted.children.clear();
       admitted.hierarchies.clear();
+      admitted.parentEdges.clear();
+      admitted.relationOrder.clear();
       admitted.polylines.clear();
       aliases?.clear();
       duplicates?.clear();
       grids.clear();
+      gridAppearance?.clear();
       relations.clear();
       bindings.clear();
       lines.clear();
       for (const key of Object.keys(assets)) delete assets[key];
       colors.clear();
       visibilityOverrides.clear();
-      snapshotSource = undefined;
-      snapshotSourceError = undefined;
       reverseRelations.clear();
       sequence.length = 0;
     },
   };
   runtimeReaders.set(runtime, {
+    paintEntries: () => sequence,
+    binding: id => bindings.get(id),
     geometry: object,
     elements: id => bindings.get(id)?.values ?? {},
     membership: id => bindings.get(id).authored,

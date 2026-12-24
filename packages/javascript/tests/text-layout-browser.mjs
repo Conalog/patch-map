@@ -20,14 +20,14 @@ export async function verifyTextLayout(page) {
       {id: 'clip', text: '1234567890', font: {size: 18}, width: 30, height: 20, expected: ['1234567890'], size: 18},
       {id: 'korean', text: '가나 다라', font: {size: 12}, wrap: 'word', align: 'left-top', width: 30, height: 64, expected: ['가나', '다라'], size: 12},
       {id: 'range-clip', text: '1234567890', font: {size: {min: 14, max: 20}}, width: 30, height: 20, expected: ['1234567890'], size: 14},
-      {id: 'default-size', text: '12.5\nkW', width: 100, height: 64, expected: ['12.5', 'kW'], size: 14},
-      {id: 'ranged', text: '12.5\nkW', font: {size: {min: 8, max: 64}}, width: 100, height: 64, expected: ['12.5', 'kW'], fitMultiline: true},
-      {id: 'new-breaks', text: '12.5\r\nkW', font: {size: {min: 8, max: 64}}, width: 100, height: 64,
-        expected: ['12.5', 'kW'], fitMultiline: true},
-      {id: 'left-clip', text: 'Pump A with a very long equipment name\nOK', font: {size: 14}, align: 'left',
-        width: 80, height: 42, expected: ['Pump A with a very long equipment name', 'OK'], size: 14},
-      {id: 'right-clip', text: '1234567890123456\nkW', font: {size: 14}, align: 'right',
-        width: 38, height: 40, expected: ['1234567890123456', 'kW'], size: 14},
+      {id: 'default-size', text: '12.5\n°C', width: 100, height: 64, expected: ['12.5', '°C'], size: 14},
+      {id: 'ranged', text: '12.5\n°C', font: {size: {min: 8, max: 64}}, width: 100, height: 64, expected: ['12.5', '°C'], fitMultiline: true},
+      {id: 'new-breaks', text: '12.5\r\n°C', font: {size: {min: 8, max: 64}}, width: 100, height: 64,
+        expected: ['12.5', '°C'], fitMultiline: true},
+      {id: 'left-clip', text: 'Pump A with a very long block name\nOK', font: {size: 14}, align: 'left',
+        width: 80, height: 42, expected: ['Pump A with a very long block name', 'OK'], size: 14},
+      {id: 'right-clip', text: '1234567890123456\n°C', font: {size: 14}, align: 'right',
+        width: 38, height: 40, expected: ['1234567890123456', '°C'], size: 14},
       {id: 'ligatures', text: '12--3 4//5 6...7', font: {size: 12},
         width: 124, height: 28, expected: ['12--3 4//5 6...7'], size: 12},
       {id: 'weighted', text: '12.5', font: {size: 10, weight: 400}, width: 100, height: 64, expected: ['12.5'], size: 10},
@@ -212,14 +212,14 @@ export async function verifyAutoTextFrames(page) {
     const label = {kind:'text', id:'label', text:'', font:{size:16}, fill:'#172331'};
     const documentInput = {
       structure:[
-        {id:'panel', kind:'object', placement:{x:20,y:25}, bounds:{width:15,height:10}},
+        {id:'tile', kind:'object', placement:{x:20,y:25}, bounds:{width:15,height:10}},
         {id:'offscreen', kind:'object', placement:{x:480,y:25}, bounds:{width:10,height:20}},
 
 {kind:'object', id:'title', placement:{x:40,y:90}},
 {kind:'object', id:'note', placement:{x:200,y:90}}
 ],
       appearance:{layoutView:{scene:[
-        {ref:'panel', elements:[{...label, extendHitArea:true,
+        {ref:'tile', elements:[{...label, extendHitArea:true,
           frame:{width:'auto',height:'auto',anchor:'left-top'}}]},
         {ref:'offscreen', elements:[{...label, frame:{width:'auto',anchor:'right'}}]},
         {ref:'title', interactive:false, elements:[{...label, id:'content', text:'Area'}]},
@@ -259,7 +259,7 @@ export async function verifyAutoTextFrames(page) {
         await new Promise(requestAnimationFrame);
       }
     }
-    viewer.objects.updateMany(['panel','offscreen','note'].map(objectId=>({objectId,elements:{update: [{id:objectId==='note'?'content':'label',text:'1'}]}})));
+    viewer.objects.updateMany(['tile','offscreen','note'].map(objectId=>({objectId,elements:{update: [{id:objectId==='note'?'content':'label',text:'1'}]}})));
     window.autoTextFrames = {host, viewer, picks, inkRows, submit,
       update: rows => submit(() => viewer.objects.updateMany(rows))};
     await viewer.ready;
@@ -272,19 +272,19 @@ export async function verifyAutoTextFrames(page) {
         title:inkRows(39,88,66,25).length};
       const firstBounds = viewer.diagnostics.core.viewBounds({targets:'note'});
       await update([
-        {objectId:'panel', elements:{update: [{id:"label",text:'12345678'}]}},
+        {objectId:'tile', elements:{update: [{id:"label",text:'12345678'}]}},
         {objectId:'offscreen', elements:{update: [{id:"label",text:'1234567890'.repeat(2)}]}},
         {objectId:'note', elements:{update: [{id:"content",text:'ABC DEF GHI'}]}},
       ]);
       return {before, firstBounds, after:{offscreen:inkRows(330,20,110,40).length,
         note:inkRows(195,88,60,70)}, lastBounds:viewer.diagnostics.core.viewBounds({targets:'note'}),
-        owner:viewer.structure.get('panel').bounds};
+        owner:viewer.structure.get('tile').bounds};
     });
     await page.mouse.click(63, 33);
-    await page.evaluate(() => window.autoTextFrames.update([{objectId:'panel', elements:{update: [{id:"label",text:null}]}}]));
+    await page.evaluate(() => window.autoTextFrames.update([{objectId:'tile', elements:{update: [{id:"label",text:null}]}}]));
     await page.mouse.click(63, 33);
     const picks = await page.evaluate(() => window.autoTextFrames.picks);
-    assert.deepEqual(picks, [null, 'panel', null]);
+    assert.deepEqual(picks, [null, 'tile', null]);
     assert.deepEqual(result.owner, {width:15,height:10});
     assert.ok(result.before.title > 0);
     assert.equal(result.before.offscreen, 0);
@@ -311,6 +311,76 @@ export async function verifyAutoTextFrames(page) {
       delete window.autoTextFrames;
     });
   }
+}
+
+export async function verifyTextSpacing(page) {
+  const result = await page.evaluate(async () => {
+    const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
+    const host = document.body.appendChild(document.createElement('div'));
+    host.style.cssText = 'position:fixed;left:0;top:0;width:240px;height:160px;z-index:50000';
+    const viewer = createDiagnosticViewer(host, {
+      backend: window.patchmapBackend, capture: true, pixelRatio: 1,
+      initialCamera:{pan:{x:0,y:0}, zoom:1},
+      structure:[{kind:'object', id:'note', placement:{x:30,y:30}}],
+      appearance:{layoutView:{scene:[{ref:'note', elements:[
+        {kind:'text', id:'label', text:'123\n123', align:'left-top', font:{size:16}, fill:'#123456'},
+      ]}]}},
+    });
+    const readback = document.createElement('canvas');
+    readback.width = 240;
+    readback.height = 160;
+    const context = readback.getContext('2d', {willReadFrequently:true});
+    function inspect() {
+      context.drawImage(viewer.diagnostics.frameCanvas, 0, 0);
+      const {data} = context.getImageData(0, 0, 240, 160);
+      const rows = [];
+      let left = 240, right = -1;
+      for (let y = 0; y < 160; y++) {
+        let ink = false;
+        for (let x = 0; x < 240; x++) {
+          const offset = 4 * (y * 240 + x);
+          if (data[offset] > 70 || data[offset + 1] > 110 || data[offset + 2] > 135) continue;
+          ink = true;
+          left = Math.min(left, x);
+          right = Math.max(right, x);
+        }
+        if (ink && !rows.some(start => y - start < 14)) rows.push(y);
+      }
+      return {rows, width: right - left + 1, bounds: viewer.diagnostics.core.viewBounds({targets:'note'}),
+        glyphLabels: viewer.diagnostics.stats.glyphLabels};
+    }
+    async function change(patch) {
+      const before = viewer.diagnostics.stats.frames;
+      viewer.objects.update('note', {elements:{update:[{id:'label', ...patch}]}});
+      while (viewer.diagnostics.stats.frames === before) await new Promise(requestAnimationFrame);
+      return inspect();
+    }
+    try {
+      await viewer.ready;
+      const original = inspect();
+      const atlas = await change({lineHeight:31, letterSpacing:6});
+      const canvas = await change({fill:'rgb(18,52,86)'});
+      const reset = await change({fill:null, lineHeight:null, letterSpacing:null});
+      const korean = await change({text:'한e\u0301글\n한e\u0301글', font:{weight:400}});
+      const trackedKorean = await change({lineHeight:31, letterSpacing:6});
+      return {original, atlas, canvas, reset, korean, trackedKorean};
+    } finally {viewer.dispose(); host.remove();}
+  });
+  const {original, atlas, canvas, reset} = result;
+  assert.deepEqual(reset, original);
+  assert.equal(original.rows[1] - original.rows[0], 20);
+  assert.equal(atlas.glyphLabels, 1);
+  assert.equal(canvas.glyphLabels, 0);
+  for (const observed of [atlas, canvas]) {
+    assert.equal(observed.bounds.bottom, 92);
+    assert.ok(Math.abs(observed.bounds.right - original.bounds.right - 12) < .2, JSON.stringify(result));
+    assert.ok(Math.abs(observed.rows[1] - observed.rows[0] - 31) <= 1, JSON.stringify(result));
+    assert.ok(Math.abs(observed.width - original.width - 12) <= 2, JSON.stringify(result));
+  }
+  assert.equal(result.trackedKorean.glyphLabels, 0);
+  assert.ok(Math.abs(result.trackedKorean.bounds.right - result.korean.bounds.right - 12) < .2, JSON.stringify(result));
+  assert.ok(Math.abs(result.trackedKorean.rows[1] - result.trackedKorean.rows[0] - 31) <= 1, JSON.stringify(result));
+  return result;
 }
 
 export async function verifyTextPolicyCache(page) {

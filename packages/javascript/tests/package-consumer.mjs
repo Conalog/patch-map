@@ -8,7 +8,6 @@ import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {chromium} from 'playwright-core';
-import {resolveBlueprintImage} from '../src/blueprint-images.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const tsc = join(root, 'node_modules/typescript/bin/tsc');
@@ -45,7 +44,7 @@ test('installed tarball resolves declarations and runs in Node and Chromium', as
   assert.deepEqual(await readFile(join(installed, 'FiraCode-OFL.txt')), await readFile(new URL('LICENSE.txt', fontSource)));
   const manifest = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'));
   const source = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
-  assert.deepEqual(Object.keys(manifest.exports).sort(), ['.', './convert', './diagnostics', './headless']);
+  assert.deepEqual(Object.keys(manifest.exports).sort(), ['.', './diagnostics', './headless']);
   assert.equal(manifest.name, source.name);
   assert.equal(manifest.version, source.version);
   assert.equal(manifest.license, 'MIT');
@@ -92,8 +91,8 @@ test('installed tarball resolves declarations and runs in Node and Chromium', as
       await page.route(browserUrl + '/', route => route.fulfill({contentType: 'text/html', body:
         '<!doctype html><div id="map" style="width:320px;height:200px"></div><script type="module" src="/app.js"></script>'}));
       await page.route(browserUrl + '/app.js', route => route.fulfill({contentType: 'text/javascript', body: bundle.text}));
-      const expectedIcons = ['device','loading','object','warning','wifi','cloud_alert','inverter_frame'].map(resolveBlueprintImage);
-      await page.route('https://file.conalog.com/files/patch-map/**', route => route.fulfill({
+      const expectedIcons = ['circle', 'square', 'triangle'].map(name => 'https://images.example/' + name + '.svg');
+      await page.route('https://images.example/**', route => route.fulfill({
         contentType: 'image/svg+xml', headers: {'Access-Control-Allow-Origin': '*'},
         body: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="orange"/></svg>',
       }));

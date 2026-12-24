@@ -5,16 +5,13 @@ and native-font provenance. JavaScript and Flutter publication artifacts include
 their packaged resources and run without the repository or its preparation tools.
 
 The Three.js tarball bundles the WOFF2 bytes and their SIL Open Font
-License. The JavaScript converter maps standard PlantMap image aliases to
-file-service URLs. The original cloud alert and inverter frame SVGs are kept
-in the shared source directory.
+License. Diagram images are supplied by the host.
 
 ## Sources and outputs
 
 | Input | JavaScript | Flutter |
 | --- | --- | --- |
 | `shared/assets/icons/{device,loading,object,warning,wifi}.svg` | unused | generated `assets/icons/` |
-| `shared/assets/icons/{cloud-alert,inverter-frame}.svg` | unused | unused |
 | `shared/assets/fonts/FiraCode-VF.woff2` | lazy binary module in the Three.js tarball | generated `assets/fonts/FiraCode-VF.woff2` |
 | `shared/assets/fonts/FiraCode-VF.ttf` | unused | generated native font |
 | `shared/assets/fonts/LICENSE.txt` | `FiraCode-OFL.txt` in the Three.js tarball | generated font license |

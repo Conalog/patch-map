@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import {convertBlueprint} from '../src/convert.mjs';
 
 async function verifyHeightActions(page) {
   const result = await page.evaluate(async () => {
@@ -176,8 +175,8 @@ async function verifyLongLivedHeightClock(page) {
     const viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, pixelRatio: 1, capture: true,
       onFrame: frame => frames.push(frame), initialCamera: {pan: {x: 0, y: 0}, zoom: 1},
       structure: [
-        {kind: 'object', id: 'panel', placement: {x: 10, y: 10}, bounds: {width: 30, height: 40}},
-      ], appearance: {layoutView: {scene: [{ref: 'panel', elements: [
+        {kind: 'object', id: 'tile', placement: {x: 10, y: 10}, bounds: {width: 30, height: 40}},
+      ], appearance: {layoutView: {scene: [{ref: 'tile', elements: [
         {id: 'bar', kind: 'rect', fill: '#00ff00', frame: {heightFraction: 0, anchor: 'bottom'}},
       ]}]}}});
     viewer.on('objectschange', change => changes.push(change));
@@ -195,7 +194,7 @@ async function verifyLongLivedHeightClock(page) {
       await viewer.ready;
       window.requestAnimationFrame = callback => { callbacks.set(++id, callback); return id; };
       window.cancelAnimationFrame = id => callbacks.delete(id);
-      viewer.objects.update('panel', {elements: {update: [{id: 'bar', frame: {heightFraction: .2}}]}});
+      viewer.objects.update('tile', {elements: {update: [{id: 'bar', frame: {heightFraction: .2}}]}});
       // A Float32 timestamp at 2 ** 32 cannot distinguish the start from the end.
       const first = step(2 ** 32), final = step(2 ** 32 + 200);
       return {first, final, changes, applied: frames[1].applied, effects: frames[2].effects, pending: callbacks.size};
@@ -206,8 +205,8 @@ async function verifyLongLivedHeightClock(page) {
       window.cancelAnimationFrame = cancel;
     }
   });
-  assert.deepEqual(result, {first: {height: 0, pixel: [237, 241, 247, 255]}, final: {height: 8, pixel: [0, 255, 0, 255]},
-    changes: [{revision: 1, ids: ['panel']}], applied: [['panel', 1, ['bar']]], effects: [['panel', 1, 'bar']], pending: 0});
+  assert.deepEqual(result, {first: {height: 0, pixel: [250, 250, 250, 255]}, final: {height: 8, pixel: [0, 255, 0, 255]},
+    changes: [{revision: 1, ids: ['tile']}], applied: [['tile', 1, ['bar']]], effects: [['tile', 1, 'bar']], pending: 0});
 }
 
 async function verifyQuantizedHeightClock(page) {
@@ -219,8 +218,8 @@ async function verifyQuantizedHeightClock(page) {
     const viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, pixelRatio: 1, capture: true,
       onFrame: frame => frames.push(frame), initialCamera: {pan: {x: 0, y: 0}, zoom: 1},
       structure: [
-        {kind: 'object', id: 'panel', placement: {x: 10, y: 10}, bounds: {width: 30, height: 40}},
-      ], appearance: {layoutView: {scene: [{ref: 'panel', elements: [
+        {kind: 'object', id: 'tile', placement: {x: 10, y: 10}, bounds: {width: 30, height: 40}},
+      ], appearance: {layoutView: {scene: [{ref: 'tile', elements: [
         {id: 'bar', kind: 'rect', fill: '#00ff00', extendHitArea: true, frame: {x: 34, width: 10, heightFraction: 0, anchor: 'left-bottom'}},
       ]}]}}});
     viewer.on('click', event => picks.push(event.objectId));
@@ -234,7 +233,7 @@ async function verifyQuantizedHeightClock(page) {
     window.cancelAnimationFrame = id => callbacks.delete(id);
     window.quantizedHeight = {picks, revisions,
       step(elapsed, heightFraction) {
-        if (heightFraction !== undefined) viewer.objects.update('panel', {elements: {update: [{id: 'bar', frame: {heightFraction}}]}});
+        if (heightFraction !== undefined) viewer.objects.update('tile', {elements: {update: [{id: 'bar', frame: {heightFraction}}]}});
         const before = frames.length;
         // Float32 timestamps here advance in 128 ms increments.
         for (const [id, callback] of [...callbacks]) if (callbacks.delete(id)) callback(2 ** 30 + elapsed);
@@ -254,7 +253,7 @@ async function verifyQuantizedHeightClock(page) {
     };
   });
   try {
-    const background = [237, 241, 247, 255], green = [0, 255, 0, 255];
+    const background = [250, 250, 250, 255], green = [0, 255, 0, 255];
     const unchanged = {height: 0, fraction: 0, effects: [], pixel: background};
     assert.deepEqual(await page.evaluate(() => quantizedHeight.step(0, .5)), unchanged);
     assert.deepEqual(await page.evaluate(() => quantizedHeight.step(63)), unchanged);
@@ -264,11 +263,11 @@ async function verifyQuantizedHeightClock(page) {
     const middle = await page.evaluate(() => quantizedHeight.step(129));
     assert.equal(middle.height, 24);
     assert.ok(Math.abs(middle.fraction - .6) < 1e-12);
-    assert.deepEqual(middle.effects, [['panel', 2, 'bar']]);
+    assert.deepEqual(middle.effects, [['tile', 2, 'bar']]);
     assert.deepEqual(middle.pixel, green);
     await page.mouse.click(49, 44);
     assert.deepEqual(await page.evaluate(() => quantizedHeight.step(264)), {height: 32, fraction: .8, effects: [], pixel: green});
-    assert.deepEqual(await page.evaluate(() => [quantizedHeight.picks, quantizedHeight.revisions]), [[null, null, 'panel'], [1, 2]]);
+    assert.deepEqual(await page.evaluate(() => [quantizedHeight.picks, quantizedHeight.revisions]), [[null, null, 'tile'], [1, 2]]);
   } finally { await page.evaluate(() => quantizedHeight.dispose()); }
 }
 
@@ -310,8 +309,8 @@ async function verifyReadableRectangleHeight(page) {
     host.style.cssText = 'position:fixed;left:0;top:0;width:100px;height:80px;z-index:60000';
     const viewer = createDiagnosticViewer(host, {backend: window.patchmapBackend, pixelRatio: 1, capture: true,
       initialCamera: {pan: {x: 0, y: 0}, zoom: 1}, structure: [
-        {kind: 'object', id: 'panel', placement: {x: 60, y: 50, angle: 180}, bounds: {width: 30, height: 30}},
-      ], appearance: {layoutView: {scene: [{ref: 'panel', elements: [
+        {kind: 'object', id: 'tile', placement: {x: 60, y: 50, angle: 180}, bounds: {width: 30, height: 30}},
+      ], appearance: {layoutView: {scene: [{ref: 'tile', elements: [
         {id: 'rect', kind: 'rect', fill: '#00ff00', orientation: 'readable', extendHitArea: true,
           frame: {anchor: 'left-top', x: -25, width: 10, height: 25}},
       ]}]}}});
@@ -337,7 +336,7 @@ async function verifyReadableRectangleHeight(page) {
           height: viewer.diagnostics.snapshot().objects[0].elements[0].height};
       },
       step(ms, fraction) {
-        if (fraction !== undefined) viewer.objects.update('panel', {elements: {update: [{id: 'rect', frame: {heightFraction: fraction}}]}});
+        if (fraction !== undefined) viewer.objects.update('tile', {elements: {update: [{id: 'rect', frame: {heightFraction: fraction}}]}});
         time += ms;
         const before = viewer.diagnostics.stats.frames;
         for (const [id, callback] of [...callbacks]) if (callbacks.delete(id)) callback(time);
@@ -354,8 +353,8 @@ async function verifyReadableRectangleHeight(page) {
     };
   }, points);
   try {
-    const fullHits = ['panel', 'panel', null], halfHits = ['panel', null, null];
-    const green = [0, 255, 0, 255], background = [237, 241, 247, 255];
+    const fullHits = ['tile', 'tile', null], halfHits = ['tile', null, null];
+    const green = [0, 255, 0, 255], background = [250, 250, 250, 255];
     const fullPixels = [green, green, background], halfPixels = [green, background, background];
     async function assertPicks(expected) {
       for (const [x, y] of points) await page.mouse.click(x, y);
@@ -391,17 +390,17 @@ export async function verifyDirectElements(page) {
     host.style.cssText = 'position:fixed;left:0;top:0;width:300px;height:180px;z-index:60000';
     const viewer = createDiagnosticViewer(host, {backend:window.patchmapBackend, capture:true, pixelRatio:1,
       initialCamera:{pan:{x:20,y:20},zoom:1}, structure:[
-        {kind:'grid',id:'roof',placement:{x:0,y:0},rows:1,columns:2,cellBounds:{width:40,height:60},gap:{x:20,y:0}},
-      ],appearance:{definitions:{panel:{elements:[
+        {kind:'grid',id:'matrix',placement:{x:0,y:0},rows:1,columns:2,cellBounds:{width:40,height:60},gap:{x:20,y:0}},
+      ],appearance:{definitions:{tile:{elements:[
         {id:'body',kind:'rect',fill:'#ffffff'},
         {id:'bar',kind:'rect',fill:'#00ff00',frame:{heightFraction:.2,anchor:'bottom'}},
         {id:'label',kind:'text',text:'20%'},
-      ]}},layoutView:{scene:[{ref:'roof',definition:'panel'}]}}});
+      ]}},layoutView:{scene:[{ref:'matrix',definition:'tile'}]}}});
     const picks=[];
     viewer.on('click',e=>picks.push(e.objectId));
     const submit=async patch=>{
       const frame=viewer.diagnostics.stats.frames;
-      viewer.objects.update('roof.0.0',patch);
+      viewer.objects.update('matrix.0.0',patch);
       const deadline=performance.now()+5000;
       while(viewer.diagnostics.stats.frames===frame){
         if(performance.now()>deadline)throw Error('Direct element patch did not submit');
@@ -417,7 +416,7 @@ export async function verifyDirectElements(page) {
     return viewer.diagnostics.snapshot().objects.map(node=>({id:node.id,height:node.elements[1].height,text:node.elements[2].text}));
   });
   try {
-    assert.deepEqual(initial,[{id:'roof.0.0',height:41.6,text:'80%'},{id:'roof.0.1',height:12,text:'20%'}]);
+    assert.deepEqual(initial,[{id:'matrix.0.0',height:41.6,text:'80%'},{id:'matrix.0.1',height:12,text:'20%'}]);
     await page.mouse.click(40,110);
     await page.evaluate(()=>directElements.submit({elements:{update: [{id:'label',extendHitArea:true}]}}));
     await page.mouse.click(40,110);
@@ -438,20 +437,23 @@ export async function verifyDirectElements(page) {
       const {viewer,picks,submit}=directElements;
       await submit({animate:false,elements:{update: [{id:'bar',fill:null,frame:null},{id:'label',text:null,frame:null}]}});
       return {picks,height:viewer.diagnostics.snapshot().objects[0].elements[1].height,
-        frame:viewer.objects.get('roof.0.0').appearance.elements[1].frame};
+        frame:viewer.objects.get('matrix.0.0').appearance.elements[1].frame};
     });
-    assert.deepEqual(reset,{picks:[null,'roof.0.0',null],height:12,frame:{heightFraction:.2,anchor:'bottom'}});
+    assert.deepEqual(reset,{picks:[null,'matrix.0.0',null],height:12,frame:{heightFraction:.2,anchor:'bottom'}});
     return reset;
   } finally {
     await page.evaluate(()=>{directElements.viewer.dispose();directElements.host.remove();delete window.directElements;});
   }
 }
 
-export async function verifyConvertedDefaults(page) {
-  const doc=convertBlueprint([{id:'converted',type:'item',size:{width:40,height:60},components:[
-    {type:'background',source:{type:'rect',fill:'#ff0000'}},
-    {type:'bar',source:{type:'rect',fill:'#00ff00'}},
-  ]}]);
+export async function verifyStoredDefaults(page) {
+  const doc = {
+    structure:[{kind:'object',id:'meter',placement:{x:0,y:0},bounds:{width:40,height:60}}],
+    appearance:{layoutView:{scene:[{ref:'meter',elements:[
+      {id:'base',kind:'rect',fill:'#ff0000'},
+      {id:'bar',kind:'rect',fill:'#00ff00',frame:{anchor:'bottom',heightFraction:1}},
+    ]}]}},
+  };
   const result=await page.evaluate(async doc=>{
     const {createDiagnosticViewer}=await import('/src/diagnostics.mjs');
     const host=document.body.appendChild(document.createElement('div'));
@@ -468,10 +470,10 @@ export async function verifyConvertedDefaults(page) {
       };
       const submit=async value=>{
         const frame=viewer.diagnostics.stats.frames;
-        viewer.objects.update('converted',{animate:false,elements:{update: [{id:'bar',frame:{heightFraction:value}}]}});
+        viewer.objects.update('meter',{animate:false,elements:{update: [{id:'bar',frame:{heightFraction:value}}]}});
         const deadline=performance.now()+5000;
         while(viewer.diagnostics.stats.frames===frame){
-          if(performance.now()>deadline)throw Error('Converted defaults did not submit');
+          if(performance.now()>deadline)throw Error('Stored defaults did not submit');
           await new Promise(requestAnimationFrame);
         }
       };
@@ -484,13 +486,20 @@ export async function verifyConvertedDefaults(page) {
   return result;
 }
 
-export async function verifyConvertedStructureObjects(page) {
+export async function verifyStoredStructureObjects(page) {
   const source='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="#0000ff"/></svg>');
-  const doc=convertBlueprint([
-    {id:'box',type:'rect',attrs:{x:10.12345,y:10},size:{width:40,height:40},fill:'#ff0000'},
-    {id:'image',type:'image',attrs:{x:80,y:10},size:20,source},
-    {id:'title',type:'text',attrs:{x:10,y:70},text:'AA',style:{fontSize:16,fill:'#000000'}},
-  ]);
+  const doc = {
+    structure:[
+      {kind:'object',id:'box',placement:{x:10.12,y:10},bounds:{width:40,height:40}},
+      {kind:'object',id:'image',placement:{x:80,y:10},bounds:{width:20,height:20}},
+      {kind:'object',id:'title',placement:{x:10,y:70}},
+    ],
+    appearance:{layoutView:{scene:[
+      {ref:'box',elements:[{id:'rect',kind:'rect',fill:'#ff0000'}]},
+      {ref:'image',elements:[{id:'image',kind:'image',asset:source}]},
+      {ref:'title',elements:[{id:'text',kind:'text',text:'AA',font:{size:16},fill:'#000000'}]},
+    ]}},
+  };
   const elementIds={box:'rect',image:'image',title:'text'};
   return page.evaluate(async ({doc,elementIds})=>{
     const {createDiagnosticViewer}=await import('/src/diagnostics.mjs');
@@ -517,20 +526,24 @@ export async function verifyConvertedStructureObjects(page) {
       await wait(()=>pixel(65,20)[0]===255&&pixel(65,20)[1]===0&&pixel(103,20)[2]===255);
       for(const id of ['box','image','title'])assert(viewer.objects.get(id).structure?.kind==='object',id+' structure identity');
       assert(viewer.objects.get('title').appearance.elements[0].text==='Changed','title update');
-      assert(viewer.structure.get('box').placement.x===10.12,'converted decimal precision');
+      assert(viewer.structure.get('box').placement.x===10.12,'stored decimal precision');
       return {before,after:viewer.structure.get('title'),boxPixel:pixel(65,20),imagePixel:pixel(103,20)};
     }finally{viewer.dispose();host.remove();}
   },{doc,elementIds});
 }
 
-export async function verifyConvertedVariants(page) {
+export async function verifyStoredVariants(page) {
   const svg=color=>'data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="${color}"/></svg>`);
-  const source=id=>svg(id==='edge'?'#ff0000':'#00ff00');
-  const doc=convertBlueprint(['edge','combiner','combiner'].map((display,i)=>({id:String(i),type:'item',attrs:{display,x:10+i*60,y:10},size:40,components:[
-    {type:'background',source:{type:'rect',fill:i===0?'#ff0000':'#00ff00'}},
-    {type:'icon',source:source(display),size:20},
-  ]})));
-  assert.equal(Object.keys(doc.appearance.definitions).length,1);
+  const colors = ['#ff0000','#00ff00','#00ff00'];
+  const doc = {
+    structure:colors.map((_,i)=>({kind:'object',id:String(i),placement:{x:10+i*60,y:10},bounds:{width:40,height:40}})),
+    appearance:{
+      definitions:{card:{elements:[{id:'background',kind:'rect'},{id:'icon',kind:'image',frame:{width:20,height:20}}]}},
+      layoutView:{scene:colors.map((fill,i)=>({ref:String(i),definition:'card',overrides:{elements:[
+        {id:'background',fill},{id:'icon',asset:svg(fill)},
+      ]}}))},
+    },
+  };
   const replacement=svg('#0000ff');
   const result=await page.evaluate(async({doc,replacement})=>{
     const {createDiagnosticViewer}=await import('/src/diagnostics.mjs');
@@ -539,7 +552,7 @@ export async function verifyConvertedVariants(page) {
     const viewer=createDiagnosticViewer(host,{...doc,backend:window.patchmapBackend,capture:true,pixelRatio:1,initialCamera:{pan:{x:0,y:0},zoom:1}});
     const canvas=document.createElement('canvas');canvas.width=200;canvas.height=80;const ctx=canvas.getContext('2d');
     const sample=()=>{ctx.drawImage(viewer.diagnostics.frameCanvas,0,0);return [30,90,150].map(x=>Array.from(ctx.getImageData(x,30,1,1).data).slice(0,3));};
-    const wait=async check=>{const deadline=performance.now()+5000;do{await new Promise(requestAnimationFrame);if(check())return;}while(performance.now()<deadline);throw Error('Converted variant pixels did not publish');};
+    const wait=async check=>{const deadline=performance.now()+5000;do{await new Promise(requestAnimationFrame);if(check())return;}while(performance.now()<deadline);throw Error('Stored variant pixels did not publish');};
     try{
       await viewer.ready;await wait(()=>sample()[0][0]===255&&sample()[1][1]===255&&sample()[2][1]===255);
       const initial=sample();

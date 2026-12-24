@@ -1,31 +1,73 @@
+import {readLayoutIndex} from './layout-bindings.mjs';
+import {resolveColorToken} from './color-palette.mjs';
+import {createEditorPreview} from './editor-preview.mjs';
 import {createViewport} from './viewport.mjs';
 import {createViewerListenerBoundary, createViewerSignal} from './viewer-signal.mjs';
-import {intersectsLabelWindow, labelWindow} from './camera-geometry.mjs';
-import {readElementMembership, readElementValues, readObjectGeometry} from './geometry-reader.mjs';
+import {intersectsLabelWindow, labelWindow, screenToWorld} from './camera-geometry.mjs';
+import {readElementMembership, readElementValues, readObjectBinding, readObjectGeometry, readPaintEntries} from './geometry-reader.mjs';
 import * as THREE from 'three';
-import {createDocumentCore} from './core.mjs';
-import {snapshotDocument} from './snapshot.mjs';
-import {transformPoint} from './structure.mjs';
-import {frameAnchors, layout, needsReadableHalfTurn, projectElement} from './element-geometry.mjs';
+import {createDocumentCore, compileEditorDelta} from './core.mjs';
+import {validateStoredDocument} from './snapshot.mjs';
+import {createEditorSession, projectGridVacancyRecords} from './editor.mjs';
+import {boundsInFrame, frameCorners} from './editor-transform.mjs';
+import {createEditorTransformControls} from './editor-transform-controls.mjs';
+import {admitStoredStructure, transformPoint} from './structure.mjs';
+import {autoFrameAxis, frameAnchors, rectangleBorderOutset, layout, needsReadableHalfTurn, projectElement} from './element-geometry.mjs';
 import {createOrderedBatches, meshBounds} from './rect-batch.mjs';
-import {createGlyphAtlas} from './glyph-atlas.mjs';
+import {createLabelResources} from './label-resources.mjs';
 import {createImageAtlas} from './image-atlas.mjs';
-import {defaultTextWeight, loadDefaultFont, textFont} from './default-font.mjs';
-import {layoutTextFrame, resolveTextPolicy, textLayout, usesAutoTextFrame} from './text-layout.mjs';
+import {loadDefaultFont, textFont} from './default-font.mjs';
+import {layoutTextFrame, resolveTextPolicy, usesAutoTextFrame} from './text-layout.mjs';
+import {trackedGlyphs} from './canvas-text-spacing.mjs';
 import {isSvgSource} from './image-source.mjs';
 import {drawBackend, openBackend, uploadAtlasTexture} from './three-backend.mjs';
 import {createSelectionModel} from './selection-model.mjs';
+import {connectionFootprints, pickConnectionBox, pickConnectionPoint} from './connection-picking.mjs';
 import {createSelectionPicker} from './selection-picking.mjs';
 import {createSelectionPointer, selectionInteraction} from './selection-pointer.mjs';
 import {createViewHighlight} from './view-highlight.mjs';
 import {appendLineStroke, connectionStrokePaths} from './line-stroke.mjs';
+import {normalizeStoredLine, sameStoredAppearance} from './stored-appearance.mjs';
 import {canInterpolateHeightOnGpu, gpuHeightProgress, heightAnimationMs, heightProgress} from './height-motion.mjs';
+import {liveStyleFields} from './element-patch.mjs';
+import {compileZoomRules, resolveZoomStyle} from './zoom-rules.mjs';
+import {applyRectangleFill} from './rectangle-style.mjs';
 
 const layer = {side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false};
-const baseLabelTexels = 256;
-const minTexelsPerEm = 32;
 const bulkValueUpdateCount = 1024;
 const opaqueHex = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+
+function samePlacement(before, after) {
+  return before.x === after.x && before.y === after.y && before.angle === after.angle &&
+    before.width === after.width && before.height === after.height &&
+    (before.placement === null) === (after.placement === null);
+}
+
+function changedStructureIds(previous, next) {
+  const changed = new Set();
+  const commonLength = Math.min(previous.length, next.length);
+  let index = 0;
+  // Common case: placement edits and append/remove preserve the row order up
+  // to the first insertion or deletion. Only index the remaining rows.
+  for (; index < commonLength; index++) {
+    if (previous[index].id !== next[index].id) break;
+    if (!sameStoredAppearance(previous[index], next[index])) changed.add(next[index].id);
+  }
+  if (index === commonLength) {
+    const longer = previous.length > next.length ? previous : next;
+    for (; index < longer.length; index++) changed.add(longer[index].id);
+  } else {
+    const remaining = new Map();
+    for (let i = index; i < previous.length; i++) remaining.set(previous[i].id, previous[i]);
+    for (; index < next.length; index++) {
+      const row = next[index];
+      if (!sameStoredAppearance(remaining.get(row.id), row)) changed.add(row.id);
+      remaining.delete(row.id);
+    }
+    for (const id of remaining.keys()) changed.add(id);
+  }
+  return changed;
+}
 
 function intersectsUpdateWindow(node, window) {
   if (!node.visible) return false;
@@ -62,8 +104,10 @@ function normalized(value) {
 function rectMaterial(color = '#ffffff', radius = 0, opacity = 1, selectionStrokeCssPx = 0, border = {}) {
   const material = new THREE.MeshBasicMaterial(layer);
   material.opacity = opacity;
-  material.userData.rectangle = {radius, color: new THREE.Color(color), selectionStrokeCssPx,
+  const style = {radius, color: new THREE.Color(), fillOpacity: 1, selectionStrokeCssPx,
     borderColor: new THREE.Color(border.color ?? '#ffffff'), borderWidth: border.width ?? 0};
+  applyRectangleFill(style, color);
+  material.userData.rectangle = style;
   return material;
 }
 
@@ -78,62 +122,139 @@ function readableTextTurn(angle, view) {
   return needsReadableHalfTurn(cos * view.cos - sin * view.sin, sin * view.cos + cos * view.sin) ? Math.PI : 0;
 }
 
-function drawLabel(color, width, height, positioned, frameWidth, frameHeight, weight) {
-  const canvas = document.createElement('canvas');
-  // Width/height describe the sampling grid, not an allocation. Large frames
-  // only need a texture for the ink intersecting them, plus a filtering gutter.
-  let left = 0, top = 0, right = width, bottom = height;
-  if (width > baseLabelTexels || height > baseLabelTexels) {
-    left = Math.max(0, Math.floor(positioned.inkLeft / frameWidth * width) - 2);
-    top = Math.max(0, Math.floor(positioned.inkTop / frameHeight * height) - 2);
-    right = Math.min(width, Math.ceil((positioned.inkLeft + positioned.inkWidth) / frameWidth * width) + 2);
-    bottom = Math.min(height, Math.ceil((positioned.inkTop + positioned.inkHeight) / frameHeight * height) + 2);
-  }
-  const spanX = right - left, spanY = bottom - top;
-  // Bound genuinely long or multiline ink as well as empty padding.
-  const cappedWidth = Math.min(4096, spanX), cappedHeight = Math.min(4096, spanY);
-  const reduction = Math.min(1, Math.sqrt(1024 ** 2 / (cappedWidth * cappedHeight)));
-  canvas.width = Math.max(1, Math.floor(cappedWidth * reduction));
-  canvas.height = Math.max(1, Math.floor(cappedHeight * reduction));
-  const context = canvas.getContext('2d');
-  const scale = positioned.fontSize / 64;
-  context.fillStyle = color;
-  context.textAlign = 'center';
-  context.font = textFont(weight);
-  context.textBaseline = 'alphabetic';
-  const originX = left / width * frameWidth, originY = top / height * frameHeight;
-  context.scale(canvas.width / spanX * (width / frameWidth) * scale,
-    canvas.height / spanY * (height / frameHeight) * scale);
-  for (const line of positioned.lines) context.fillText(line.text, (line.x - originX) / scale, (line.y - originY) / scale);
-  const texture = new THREE.CanvasTexture(canvas);
-  if (spanX !== width || spanY !== height) {
-    texture.userData.labelRegion = {x: (left + spanX / 2) / width, y: (top + spanY / 2) / height,
-      width: spanX / width, height: spanY / height};
-  }
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
 export function createViewer(container, options) {
   return mountViewer(container, options);
 }
 
-export function mountViewer(container, options = {}, diagnostics) {
+export function createEditor(container, mapData, options) {
+  return mountViewer(container, options, undefined, undefined, {mapData});
+}
+
+export function mountViewer(container, options = {}, diagnostics, editor, input) {
+  let initialCore;
+  if (input) {
+    if (options && Object.hasOwn(options, 'history')) throw new Error('EDITOR_INVALID_HISTORY_OPTION');
+    if (options?.pointerSelectionHistory !== undefined && typeof options.pointerSelectionHistory !== 'function') {
+      throw new TypeError('EDITOR_INVALID_POINTER_HISTORY');
+    }
+    editor = createEditorSession(input.mapData, options?.palette === undefined
+      ? (document, index) => { initialCore = createDocumentCore(document, 'layoutView', measureText, undefined, index); }
+      : undefined);
+  }
   const {
     structure, appearance, metadata,
-    ariaLabel, selectionOutlineColor = '#ef6c00',
+  } = editor?.document ?? options;
+  const transformOptions = editor ? options.transformControls : undefined;
+  const {canSelectNonInteractive} = options;
+  const {
+    ariaLabel, selectionOutlineColor = transformOptions ? '#1099ff' : '#ef6c00',
     pixelRatio = Math.min(devicePixelRatio, 2), backend = 'auto',
   } = options;
-  const {capture = false, onFrame, initialCamera, imageAtlas: useImageAtlas = true} = diagnostics ?? {};
+  const {capture = false, onFrame, initialCamera, imageAtlas: useImageAtlas = true, depthOcclusion = true} = diagnostics ?? {};
   if ((ariaLabel !== undefined && typeof ariaLabel !== 'string') || !container?.appendChild ||
       !Number.isFinite(pixelRatio) || pixelRatio <= 0 || !['auto', 'webgpu', 'webgl2'].includes(backend)) {
     throw new Error('INVALID_VIEWER_OPTIONS');
   }
-  const interaction = selectionInteraction(options.interaction);
-  const core = createDocumentCore({
+  const edgePan = editor ? options.edgePan : undefined;
+  if (edgePan !== undefined && ![edgePan?.distance, edgePan?.speed].every(value => Number.isFinite(value) && value > 0)) {
+    throw new Error('INVALID_EDITOR_EDGE_PAN');
+  }
+  if ((canSelectNonInteractive !== undefined && typeof canSelectNonInteractive !== 'function') ||
+      (options.useAppearanceForHit !== undefined && typeof options.useAppearanceForHit !== 'function')) {
+    throw new Error('INVALID_EDITOR_SELECTION_POLICY');
+  }
+  if (transformOptions !== undefined && typeof transformOptions !== 'boolean' &&
+      (!transformOptions || typeof transformOptions !== 'object' || Array.isArray(transformOptions) ||
+        Object.keys(transformOptions).some(key => !['keepAspectRatio', 'canResize', 'canRotate'].includes(key) ||
+          typeof transformOptions[key] !== 'function'))) throw new Error('INVALID_EDITOR_TRANSFORM_CONTROLS');
+  const interaction = selectionInteraction(transformOptions ? {
+    resolveSelectionTarget: id => core.structure.get(id)?.gridId ?? id,
+    resolveGesture: ({objectId, modifiers, drag, operation}) => {
+      if (drag !== 'pan') return;
+      return modifiers.shift ? {drag: 'box', operation: 'add', clearOnBlankClick: 'never'} :
+        {drag: objectId ? 'pan' : 'box', operation};
+    },
+    resolvePointSelection: ({objectId, selected, modifiers}) => modifiers.shift
+      ? selected.includes(objectId) ? selected.filter(id => id !== objectId) : [...selected, objectId]
+      : undefined,
+    ...options.interaction,
+  } : options.interaction);
+  const viewName = editor ? 'layoutView' : options.view ?? 'layoutView';
+  function readZoomPolicy(rules) {
+    if (viewName !== 'layoutView') throw new Error('ZOOM_RULES_LAYOUT_REQUIRED');
+    return compileZoomRules(rules);
+  }
+  let zoomPolicy = options.zoomRules === undefined ? undefined : readZoomPolicy(options.zoomRules);
+  let zoomBand;
+  let zoomGestureChanges;
+  let core = initialCore ?? createDocumentCore({
     structure, appearance,
     ...(metadata === undefined ? {} : {metadata}),
-  }, options.view ?? 'layoutView', measureText, options.palette, true);
+  }, viewName, measureText, options.palette, editor?.prepareLayoutIndex(editor.document, options.palette));
+  initialCore = undefined;
+  let gridVacancyPreview;
+  const previewLayers = editor && createEditorPreview({
+    core: () => core,
+    alive() { if (stats.disposed) throw new Error('DISPOSED'); },
+    projectVacancies(ids) {
+      pointer.cancel();
+      transformControls?.cancel();
+      syncGridVacancies(ids, true);
+    },
+    vacancyRows(id, {opacity}, ids) {
+      if (ids && ![...ids].some(objectId => nodes.get(objectId)?.gridId === id)) return [];
+      return (gridNodes.get(id) ?? []).flatMap(node => {
+        if (ids && !ids.has(node.id)) return [];
+        const binding = readObjectBinding(core, node.id);
+        return binding?.visible === false ? [{objectId: node.id, visible: true,
+          elements: binding.authored.map(element => ({id: element.id, alpha: (element.alpha ?? 1) * opacity}))}] : [];
+      });
+    },
+  });
+  const projectedGrids = new Map();
+  function syncGridVacancies(changed, explicit = false) {
+    const active = previewLayers.gridIds();
+    if (gridVacancyPreview !== undefined) active.add(gridVacancyPreview);
+    const ids = changed ? [...changed].filter(id => id !== undefined &&
+      (explicit || active.has(id) || projectedGrids.has(id)))
+      : [...new Set([...active, ...projectedGrids.keys()])];
+    if (!ids.length) return new Set();
+    const changedIds = new Set();
+    const refreshed = new Set();
+    for (const id of ids) {
+      const authored = {row: editor.records.get('row', id), layer: editor.records.get('layer', id)};
+      const projected = active.has(id) ? projectGridVacancyRecords(editor.records, id) : authored;
+      const vacancies = !sameStoredAppearance(authored, projected);
+      if (!vacancies && !projectedGrids.has(id)) {
+        for (const node of gridNodes.get(id) ?? []) refreshed.add(node.id);
+        continue;
+      }
+      if (vacancies) projectedGrids.set(id, projected);
+      else projectedGrids.delete(id);
+      // Independent cell layers belong to the same grid projection. Retain
+      // their authored order and appearance when replacing its temporary cells.
+      const layers = editor.gridLayers(id).map(layer => layer.ref === id ? projected.layer : layer);
+      if (projected.layer && !authored.layer) layers.push(projected.layer);
+      const delta = compileEditorDelta(editor.document.appearance,
+        projected.row ? [projected.row] : [], layers, new Map(), undefined, options.palette);
+      delta.owners = new Set([id]);
+      // A grid with no authored layer appears at the end while its vacancies
+      // are projected. Keep every other active synthetic grid in that order.
+      const scene = editor.document.appearance.layoutView.scene;
+      const synthetic = [...projectedGrids.values()].filter(({layer}) => layer &&
+        !editor.records.get('layer', layer.ref)).map(({layer}) => layer);
+      delta.scene = synthetic.length ? [...scene, ...synthetic] : scene;
+      for (const objectId of applyLayoutDelta(delta)) changedIds.add(objectId);
+    }
+    if (changedIds.size) previewLayers.rebase(changedIds);
+    if (refreshed.size) previewLayers.refresh(refreshed);
+    // A host can recreate preview-only cells during the replay notification.
+    selection.restore(editor.replaySelection ?? selection.api.get());
+    if (changedIds.size || refreshed.size) request();
+    return changedIds;
+  }
+  const connectionPreviews = new Set();
+  let collecting;
   let viewDirty = true;
   let viewport, outlineColor;
   try {
@@ -144,7 +265,8 @@ export function mountViewer(container, options = {}, diagnostics) {
     outlineColor = new THREE.Color(NaN, NaN, NaN);
     if (typeof color === 'string') outlineColor.setStyle(color.trim());
     if (!Number.isFinite(outlineColor.r)) throw new Error('INVALID_SELECTION_OUTLINE_COLOR');
-    viewport = createViewport({initialCamera, camera: options.camera}, {bounds: core.viewBounds, geometryPending: true,
+    viewport = createViewport({initialCamera, camera: options.camera}, {
+      bounds: (...args) => core.viewBounds(...args), geometryPending: true,
       request() { viewDirty = true; request(); },
       alive() { if (stats.disposed) throw new Error('DISPOSED'); },
     });
@@ -153,7 +275,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     throw error;
   }
   // The standalone core owns its lifetime. A mounted core closes with its viewer.
-  const releaseCore = core.dispose;
+  let releaseCore = core.dispose;
   core.dispose = () => dispose();
   Object.freeze(core);
   const lifetime = new AbortController();
@@ -164,18 +286,17 @@ export function mountViewer(container, options = {}, diagnostics) {
     ? createImageAtlas(texture => uploadAtlasTexture(renderer, texture), request, pixelRatio, viewport.zoomRange)
     : undefined;
   const batches = createOrderedBatches(plane, imageAtlas, pixelRatio);
-  const assets = core.assets();
+  let assets = core.assets();
   const images = new Map();
   let lineColorContext;
   const unusedImages = new Set();
-  const labelTextures = new Map();
-  const glyphAtlas = createGlyphAtlas();
-  const glyphLayouts = new Map();
   let textMeasureContext;
   let textMeasureWeight;
+  let textMeasureSpacing = 0;
   const labels = new Set();
   const nodes = new Map();
   const pickOrder = [];
+  const selectableConnections = [];
   const dirty = new Set();
   const targetDirty = new Map();
   const immediateHeights = new Map();
@@ -184,41 +305,176 @@ export function mountViewer(container, options = {}, diagnostics) {
   const geometryDirty = new Set();
   const membershipDirty = new Set();
   const animations = new Set();
-  const stats = {frames: 0, objectRefreshes: 0, elementRefreshes: 0, textUploads: 0, glyphPages: 0, glyphLabels: 0, glyphInstances: 0, orderBuilds: 1, assetErrors: 0, backend: null, disposed: false};
+  const stats = {frames: 0, objectRefreshes: 0, elementRefreshes: 0, textUploads: 0, labelDetailBytes: 0,
+    glyphPages: 0, glyphLabels: 0, glyphInstances: 0, orderBuilds: 1, assetErrors: 0, backend: null, disposed: false};
   const pendingView = viewport.pending;
+  const labelResources = createLabelResources({batches, pixelRatio, pendingView, measureText, request, stats});
+  const {assignLabel, releaseLabel, glyphScaleOK, queueLabelDetail} = labelResources;
   let published;
+  let retainedCameraView;
   let publishedAt = 0;
   let renderer;
   let releaseBackend;
   let captured;
   let observer;
   let unsubscribe;
+  let unsubscribeObjects;
+  let editorObjectRevision = 0;
   let raf = null;
   let fontReady;
   let fontPending = false;
   let pendingSelectionOutlines;
   const aliases = new Map();
-  function setSelectionOutline(id, selected) {
+  const gridNodes = new Map();
+  let boxSelection;
+  const transformControls = transformOptions ? createEditorTransformControls({
+    document: container.ownerDocument,
+    color: () => '#' + outlineColor.getHexString(),
+    getSelection: () => boxSelection ? [...boxSelection] : selection.api.get(),
+    getTarget: transformTarget,
+    keepAspectRatio: transformOptions.keepAspectRatio,
+    preview: operations => core.previewEditorGeometry(editor.geometryRows(operations)),
+    reset: ids => core.previewEditorGeometry(editor.geometryRows(ids, true)),
+    commit: operations => editor.gesture(operations),
+    request,
+    edgePan,
+    pan: (x, y) => viewport.dragPanBy([x, y]),
+    canTransform: () => editorMoveEnabled,
+    canvasPressed: () => pointer.pressed,
+    cancelCanvasGesture: () => pointer.cancel(),
+  }) : undefined;
+  let editorMoveEnabled = interaction.moveObjects;
+
+  function visibleObjectFrame(node, outline) {
+    if (!node?.visible) return null;
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    for (const {definition, mesh, text, autoFrame, autoLabel, zoomStyle} of node.elements) {
+      if (zoomStyle?.visible === false) continue;
+      if (definition.kind === 'text' ? definition.visible === false || !text : !mesh.visible) continue;
+      const halfWidth = Math.abs(mesh.scale.x) / 2, halfHeight = Math.abs(mesh.scale.y) / 2;
+      if (!halfWidth || !halfHeight) continue;
+      let {x, y} = mesh.position;
+      if (node.hitByAppearance && node.elements.length === 1 && autoFrame && autoLabel) {
+        const {inkLeft, inkTop, inkWidth, inkHeight} = autoLabel.positioned;
+        const facing = definition.orientation === 'readable' && readableTextTurn(node.group.rotation.z, pendingView) ? -1 : 1;
+        // Retain the line box size for picking, with equal room around the visible text.
+        if (inkWidth > 0 && autoFrameAxis(definition.frame?.width, node.placement.width))
+          x += facing * (inkLeft + inkWidth / 2 - halfWidth);
+        if (inkHeight > 0 && autoFrameAxis(definition.frame?.height, node.placement.height))
+          y += facing * (inkTop + inkHeight / 2 - halfHeight);
+      }
+      left = Math.min(left, x - halfWidth);
+      top = Math.min(top, y - halfHeight);
+      right = Math.max(right, x + halfWidth);
+      bottom = Math.max(bottom, y + halfHeight);
+    }
+    if (left === Infinity) return null;
+    if (outline) {
+      placeMesh(outline, {x: left, y: top, width: right - left, height: bottom - top});
+      batches.invalidate(outline);
+    }
+    return {...transformPoint(node.placement, left, top), width: right - left, height: bottom - top,
+      angle: node.placement.angle ?? 0};
+  }
+
+  function objectFrame(node) {
+    if (!node?.visible) return null;
+    return node.hitByAppearance ? node.hitFrame : node.placement;
+  }
+
+  function transformFrame(row, node, cells) {
+    if (row?.kind === 'connection') {
+      if (node?.mesh?.visible && node.group.visible) {
+        const {position, scale, rotation} = node.mesh;
+        const c = Math.abs(Math.cos(rotation.z)), s = Math.abs(Math.sin(rotation.z));
+        const width = c * scale.x - s * scale.y, height = s * scale.x - c * scale.y;
+        return {x: position.x - width / 2, y: position.y - height / 2, angle: 0, width, height};
+      }
+      const vertices = node?.stroke?.userData.strokeQuads;
+      if (!node?.group.visible || !vertices?.length) return null;
+      let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+      for (let i = 0; i < vertices.length; i += 2) {
+        const x = vertices[i], y = vertices[i + 1];
+        left = Math.min(left, x);
+        top = Math.min(top, y);
+        right = Math.max(right, x);
+        bottom = Math.max(bottom, y);
+      }
+      return {x: left, y: top, angle: 0, width: right - left, height: bottom - top};
+    }
+    if (!row?.placement || !['object', 'grid', 'cell'].includes(row.kind)) return null;
+    return cells ? boundsInFrame(cells.flatMap(cell => {
+      const frame = objectFrame(cell);
+      return frame ? frameCorners(frame) : [];
+    }), row.placement) : objectFrame(node);
+  }
+
+  function transformTarget(id) {
+    const row = core.structure.get(id), node = nodes.get(id), cells = gridNodes.get(id);
+    const frame = transformFrame(row, node, cells);
+    if (!frame) return null;
+    if (row.kind === 'connection') return {id, kind: row.kind, frame, move: false, resize: false, rotate: false};
+    const elements = node?.elements;
+    const defaultResize = elements?.length === 1 && ['rect', 'image'].includes(elements[0].definition.kind);
+    const eligible = node?.interactive || cells?.some(cell => cell.interactive && cell.visible);
+    return {id, kind: row.kind, frame, placement: row.placement, bounds: row.bounds ?? frame,
+      move: eligible && row.kind !== 'cell',
+      resize: eligible && row.kind === 'object' && (transformOptions.canResize?.(row) ?? defaultResize),
+      rotate: eligible && row.kind !== 'cell' && (transformOptions.canRotate?.(row) ?? true)};
+  }
+
+  function getTransformBounds(id) {
+    if (stats.disposed) throw new Error('DISPOSED');
+    if (!published || viewName !== 'layoutView') return undefined;
+    const frame = transformFrame(core.structure.get(id), nodes.get(id), gridNodes.get(id));
+    if (!frame) return undefined;
+    const {x, y, width, height} = frame.angle ? boundsInFrame(frameCorners(frame), {x: 0, y: 0}) : frame;
+    return {x, y, width, height};
+  }
+
+  function isNodeSelected(node) {
+    return !transformControls && (node.interactive || !!canSelectNonInteractive) && (selection.has(node.selectionId) ||
+      (node.gridId !== undefined && selection.has(node.gridId)));
+  }
+  function setSelectionOutline(id) {
     const node = nodes.get(id);
-    if (node?.interactive && node.selectionId === id) batches.setSelectionOutlineVisible(node.selectionOutline, selected);
+    if (node?.pickFootprints) dirty.add(id);
+    if (node?.selectionOutline && node.selectionId === id) {
+      batches.setSelectionOutlineVisible(node.selectionOutline, isNodeSelected(node));
+    }
     const others = aliases.get(id);
     if (others) for (const alias of others) {
-      if (alias.interactive) batches.setSelectionOutlineVisible(alias.selectionOutline, selected);
+      if (alias.interactive) batches.setSelectionOutlineVisible(alias.selectionOutline, isNodeSelected(alias));
+    }
+    const cells = gridNodes.get(id);
+    if (cells) for (const cell of cells) {
+      batches.setSelectionOutlineVisible(cell.selectionOutline, isNodeSelected(cell));
     }
   }
   function applyPendingSelectionOutlines() {
     if (!pendingSelectionOutlines) return;
     const {added, removed} = pendingSelectionOutlines;
     pendingSelectionOutlines = undefined;
-    for (const id of added) setSelectionOutline(id, true);
-    for (const id of removed) setSelectionOutline(id, false);
+    for (const id of added) setSelectionOutline(id);
+    for (const id of removed) setSelectionOutline(id);
+  }
+  function isInteractiveSelection(id) {
+    const node = nodes.get(id);
+    return Boolean(node?.pickFootprints) || (node?.interactive && node.selectionId === id) ||
+      aliases.get(id)?.some(alias => alias.interactive) || gridNodes.get(id)?.some(cell => cell.interactive);
   }
   const selection = createSelectionModel({
+    pointerHistory: editor && options.pointerSelectionHistory,
+    recordPointer: editor?.pointerSelection,
     isSelectableId(id) {
-      const node = nodes.get(id);
-      return (node?.interactive && node.selectionId === id) || aliases.get(id)?.some(alias => alias.interactive);
+      if (isInteractiveSelection(id)) return true;
+      if (!canSelectNonInteractive) return false;
+      const row = core.structure.get(id);
+      return Boolean(row?.placement && canSelectNonInteractive(row) === true);
     },
     invalidate(added, removed) {
+      transformControls?.cancel();
+      transformControls?.invalidate();
       // Keep one delta until the draw. If callers edit selection again before
       // then, fold the previous delta into the CPU instance buffer first.
       applyPendingSelectionOutlines();
@@ -230,7 +486,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     node.highlighted = highlighted;
     for (const element of node.elements) batches.setHighlightTarget(element.mesh, highlighted);
   }
-  const highlight = createViewHighlight({request, setDimMultiplier: batches.setDimMultiplier,
+  const highlight = createViewHighlight({request, setDimMultiplier: value => batches.setDimMultiplier(value),
     setTarget(id, highlighted) {
       const node = nodes.get(id);
       if (node?.selectionId === id) setNodeHighlight(node, highlighted);
@@ -241,11 +497,94 @@ export function mountViewer(container, options = {}, diagnostics) {
   const picker = createSelectionPicker(pickOrder, () => publishedAt, heightAnimationMs);
   const clicks = createViewerSignal();
   const errors = createViewerSignal();
+  const editorObjects = editor && createViewerSignal();
   const publicListeners = createViewerListenerBoundary();
-  const pointer = createSelectionPointer({interaction, selection, view: () => published, picker,
+  function beginMove(id) {
+    const ids = selection.has(id) ? selection.api.get() : [id];
+    const origins = [];
+    for (const objectId of ids) {
+      const target = core.structure.get(objectId);
+      if (!target || !['object', 'grid'].includes(target.kind) || !target.placement ||
+          !isInteractiveSelection(objectId)) return null;
+      origins.push(target);
+    }
+    const singlePlacement = origins.length === 1 ? origins[0].placement : undefined;
+    const origin = singlePlacement && options.resolveMoveOrigin?.({x: singlePlacement.x, y: singlePlacement.y});
+    if (origin !== undefined && (!Number.isFinite(origin?.x) || !Number.isFinite(origin?.y))) {
+      throw new Error('EDITOR_INVALID_MOVE_ORIGIN');
+    }
+    let positions = origins, before;
+    return {
+      targets: ids,
+      captureSelection() {
+        if (options.pointerSelectionHistory?.('point')) before = selection.api.get();
+      },
+      preview(dx, dy, modifiers) {
+        const delta = options.resolveMoveDelta?.({x: dx, y: dy, modifiers});
+        if (delta !== undefined) {
+          if (!Number.isFinite(delta?.x) || !Number.isFinite(delta?.y)) throw new Error('EDITOR_INVALID_MOVE_DELTA');
+          dx = delta.x;
+          dy = delta.y;
+        } else if (!options.resolveMoveDelta && transformControls && modifiers.shift) {
+          if (Math.abs(dx) > Math.abs(dy)) dy = 0;
+          else dx = 0;
+        }
+        positions = origins.map(row => {
+          const {x, y} = origin ?? row.placement;
+          return {...row, placement: {...row.placement, x: x + dx, y: y + dy}};
+        });
+        core.previewEditorGeometry(positions);
+      },
+      cancel() {
+        if (!stats.disposed) {
+          core.previewEditorGeometry(origins);
+          if (before) selection.restore(before);
+        }
+      },
+      commit() {
+        try {
+          const moved = editor.gesture(positions.map(({id, kind, placement: {x, y}}) =>
+            ({type: kind === 'grid' ? 'transform-grid' : 'transform-object', id, placement: {x, y}})), before);
+          if (!moved && before) selection.api.set(before);
+        } catch (error) {
+          core.previewEditorGeometry(origins);
+          if (before) selection.api.set(before);
+          throw error;
+        }
+      },
+    };
+  }
+  const pointerPicker = {
+    point(point, pickConnections, view, filter, purpose) {
+      const hit = picker.point(point, filter, purpose);
+      return hit ?? (pickConnections
+        ? pickConnectionPoint(selectableConnections, point, view.zoom, filter, purpose) : null);
+    },
+    box(a, b, partial, filter, view, pickConnections) {
+      const ids = picker.box(a, b, partial, filter, view);
+      if (pickConnections) ids.push(...pickConnectionBox(selectableConnections, a, b, partial, filter, view));
+      return ids;
+    },
+    stroke: picker.stroke,
+  };
+  const pointer = createSelectionPointer({interaction, selection, view: () => published,
+    picker: pointerPicker,
+    ...(editor ? {beginMove, edgePan} : {}),
+    ...(transformControls && {
+      selectionFrameTarget: transformControls.selectionAt,
+      canStart: () => !transformControls.active,
+    }),
     onClick(event) { if (clicks.observed) clicks.emit(Object.freeze(event)); },
     pan(dx, dy) { viewport.dragPanBy([dx, dy]); },
   });
+  if (transformControls) {
+    pointer.api.onGesture(({gesture, phase, selected}) => {
+      if (gesture !== 'box') return;
+      boxSelection = phase === 'update' ? new Set(selected) : undefined;
+      transformControls.invalidate();
+      request();
+    });
+  }
   let order = 0;
   let labelViewport;
   let labelProbe;
@@ -270,57 +609,39 @@ export function mountViewer(container, options = {}, diagnostics) {
     fontReady.catch(dispose);
   }
 
-  function dispose(error) {
-    if (stats.disposed) return;
-    rejectReady(error ?? new Error('DISPOSED'));
-    viewport.dispose(error ? 'failed' : 'cancelled');
-    stats.disposed = true;
-    published = undefined;
-    pointer.dispose();
+  function releaseImage(image) {
+    image.cancel?.();
+    imageAtlas?.release(image.texture);
+    image.texture.dispose();
+    images.delete(image.key);
+  }
+
+  function releaseProjection() {
+    retainedCameraView = undefined;
+    connectionPreviews.clear();
     picker.dispose();
-    selection.dispose();
-    highlight.dispose();
     aliases.clear();
+    gridNodes.clear();
     pendingSelectionOutlines = undefined;
-    if (raf !== null) cancelAnimationFrame(raf);
-    raf = null;
     unsubscribe?.();
     unsubscribe = undefined;
-    observer?.disconnect();
-    observer = undefined;
-    const canvas = renderer?.domElement;
-    for (const [name, listener] of Object.entries(listeners)) canvas?.removeEventListener(name, listener);
+    unsubscribeObjects?.();
+    unsubscribeObjects = undefined;
     scene.traverse(node => node.material?.dispose());
-    for (const image of images.values()) {
-      image.cancel?.();
-      image.texture.dispose();
-    }
-    for (const label of labelTextures.values()) label.texture.dispose();
-    labelTextures.clear();
+    labelResources.dispose();
     labels.clear();
     batches.dispose();
     imageAtlas?.dispose();
-    glyphAtlas.dispose();
-    glyphLayouts.clear();
+    for (const image of images.values()) releaseImage(image);
     if (textMeasureContext) textMeasureContext.canvas.width = textMeasureContext.canvas.height = 0;
     textMeasureContext = undefined;
-    lineColorContext = undefined;
-    stats.glyphPages = stats.glyphLabels = stats.glyphInstances = 0;
-    plane.dispose();
-    lifetime.abort();
-    releaseBackend?.().catch(() => {});
-    releaseBackend = undefined;
-    renderer = undefined;
-    canvas?.remove();
-    container = null;
-    if (captured) captured.width = captured.height = 0;
-    captured = undefined;
+    textMeasureWeight = undefined;
     releaseCore();
     scene.clear();
-    images.clear();
     unusedImages.clear();
     nodes.clear();
     pickOrder.length = 0;
+    selectableConnections.length = 0;
     animations.clear();
     targetDirty.clear();
     immediateHeights.clear();
@@ -330,7 +651,39 @@ export function mountViewer(container, options = {}, diagnostics) {
     membershipDirty.clear();
     logicalChanges?.clear();
     dirty.clear();
+  }
+
+  function dispose(error) {
+    if (stats.disposed) return;
+    rejectReady(error ?? new Error('DISPOSED'));
+    viewport.dispose(error ? 'failed' : 'cancelled');
+    stats.disposed = true;
+    previewLayers?.clear();
+    published = undefined;
+    zoomPolicy = zoomBand = zoomGestureChanges = undefined;
+    transformControls?.dispose();
+    pointer.dispose();
+    selection.dispose();
+    highlight.dispose();
+    if (raf !== null) cancelAnimationFrame(raf);
+    raf = null;
+    editor?.close();
+    observer?.disconnect();
+    observer = undefined;
+    const canvas = renderer?.domElement;
+    releaseProjection();
+    lineColorContext = undefined;
+    plane.dispose();
+    lifetime.abort();
+    releaseBackend?.().catch(() => {});
+    releaseBackend = undefined;
+    renderer = undefined;
+    canvas?.remove();
+    container = null;
+    if (captured) captured.width = captured.height = 0;
+    captured = undefined;
     clicks.clear();
+    editorObjects?.clear();
     try {
       if (error && stats.frames > 0) errors.emit(error);
     } finally {
@@ -388,7 +741,10 @@ export function mountViewer(container, options = {}, diagnostics) {
         owners: new Map(), ready: false, failed: false, texture, cancel: null};
       images.set(key, image);
     }
-    if (authored && !image.named) image.initialElements++;
+    if (authored && !image.named) {
+      image.initialElements++;
+      image.temporary = false;
+    }
     image.owners.set(objectId, (image.owners.get(objectId) ?? 0) + 1);
     unusedImages.delete(image);
     if (!image.ready && !image.failed && !image.cancel) requestImage(image);
@@ -418,20 +774,24 @@ export function mountViewer(container, options = {}, diagnostics) {
     mesh.visible &&= element.image?.ready === true;
   }
 
-  function createElement(node, authored, definition, object, index, before) {
+  function createElement(node, authored, definition, object, index, before, initial = false) {
     const {kind} = definition;
     const opacity = definition.alpha ?? 1;
     const material = kind === 'rect'
       ? rectMaterial(typeof definition.fill === 'string' ? definition.fill : '#ffffff', definition.radius, opacity, 0, definition.border)
       : new THREE.MeshBasicMaterial({...layer, opacity});
     const mesh = meshFor(material, node.group, kind, !node.highlighted, before);
-    const image = !before && kind === 'image' && definition.asset ? loadImage(definition.asset, node.id, true) : null;
+    const image = initial && kind === 'image' && definition.asset ? loadImage(definition.asset, node.id, true) : null;
     if (image) material.map = image.texture;
     const element = {authored, definition, mesh, image,
       autoFrame: kind === 'text' && usesAutoTextFrame(definition.frame, object),
       textPolicy: kind === 'text' ? resolveTextPolicy(definition) : null,
       alignY: frameAnchors[definition.frame?.anchor ?? 'center'][1],
       text: undefined, textColor: undefined};
+    if (zoomBand) {
+      element.zoomStyle = resolveZoomStyle(zoomBand, kind, node.id, definition.id);
+      if (element.zoomStyle) element.zoomLive = core.styleOverrides(node.id, definition.id);
+    }
     if (image?.named === false) element.initialImage = image;
     if (kind === 'text') {
       element.owner = node;
@@ -441,8 +801,8 @@ export function mountViewer(container, options = {}, diagnostics) {
     return element;
   }
 
-  function removeElement(node, element) {
-    releaseLabel(element);
+  function removeElement(node, element, preserveDetail = false) {
+    releaseLabel(element, preserveDetail);
     labels.delete(element);
     setImage(node, element, undefined);
     // A direct source is kept for its original elements' reset/visibility
@@ -502,52 +862,113 @@ export function mountViewer(container, options = {}, diagnostics) {
     visibilityDirty.add(node.id);
   }
 
-  function buildScene() {
-    const {sequence, bindings} = core.paintPlan();
-    for (const entry of sequence) {
-      const group = new THREE.Group();
-      scene.add(group);
-      if (entry.type === 'object') {
-        const binding = bindings.get(entry.id);
-        const object = readObjectGeometry(core, entry.id);
-        const values = readElementValues(core, entry.id);
-        const node = {...entry, group, interactive: binding.interactive !== false,
-          selectionId: core.selectionId?.(entry.id) ?? entry.id,
-          elementIndex: binding.elementIndex, visible: false, placement: null, updateBounds: undefined,
-          display: {...values}, target: values, tweens: new Map(), dirtyElements: new Set()};
-        node.elements = readElementMembership(core, entry.id).map((authored, index) =>
-          createElement(node, authored, values[authored.id], object, index));
-        node.selectionOutline = meshFor(rectMaterial(outlineColor, 0, 1, 3), group);
-        node.selectionOutline.visible = false;
-        nodes.set(entry.id, node);
-        if (node.selectionId !== node.id) {
-          if (!aliases.has(node.selectionId)) aliases.set(node.selectionId, []);
-          aliases.get(node.selectionId).push(node);
-        }
-        pickOrder.push(node);
-        for (const element of node.elements) {
-          if (element.definition.extendHitArea) (node.hitElements ??= []).push(element);
-        }
-      } else {
-        const links = entry.type === 'relation' ? core.structure.get(entry.id).links : null;
-        const points = entry.style.points;
-        const node = {...entry, group, lineGeometryDirty: true, lineColor: undefined};
-        if (links ? links.length > 1 : points.length > 2) {
-          const material = new THREE.MeshBasicMaterial({...layer,
-            opacity: entry.style.alpha ?? 1});
-          const stroke = meshFor(material, group, 'stroke');
-          stroke.userData.strokeQuads = [];
-          node.stroke = stroke;
-          node.paths = links ? connectionStrokePaths(links) : null;
-        } else {
-          node.line = links ? links[0] : {a: points[0], b: points[1]};
-          const radius = entry.style.cap === 'round' ? (entry.style.width ?? 1) / 2 : 0;
-          node.mesh = meshFor(rectMaterial(undefined, radius, entry.style.alpha ?? 1), group);
-        }
-        nodes.set(entry.id, node);
+  function usesAppearanceForHit(runtime, id, object) {
+    return viewName === 'layoutView' && object.group === undefined &&
+      (!object.width || !object.height || options.useAppearanceForHit?.(runtime.structure.get(id)) === true);
+  }
+
+  function isObjectInteractive(runtime, id, binding) {
+    return binding.interactive !== false || Boolean(editor && options.canSelectDecoration?.(runtime.structure.get(id)) === true);
+  }
+
+  // A single segment needs only one instance. Keep its batch position when a
+  // preview changes between a segment and a path, including an empty path.
+  function configureLine(node, links, before) {
+    const {style, group} = node;
+    const segment = links ? links.length === 1 && links[0].source !== links[0].target : style.points.length === 2;
+    const previous = node.mesh ?? node.stroke;
+    if (segment) {
+      node.line = links ? links[0] : {a: style.points[0], b: style.points[1]};
+      const radius = style.cap === 'round' ? (style.width ?? 1) / 2 : 0;
+      if (node.mesh) {
+        node.mesh.material.userData.rectangle.radius = radius;
+        return;
       }
-      dirty.add(entry.id);
+      node.mesh = meshFor(rectMaterial(undefined, radius, style.alpha ?? 1), group, 'rect', false, previous ?? before);
+      node.stroke = node.paths = undefined;
+    } else {
+      node.paths = links ? connectionStrokePaths(links) : null;
+      if (node.stroke) return;
+      node.stroke = meshFor(new THREE.MeshBasicMaterial({...layer, opacity: style.alpha ?? 1}),
+        group, 'stroke', false, previous ?? before);
+      node.stroke.userData.strokeQuads = [];
+      node.mesh = node.line = undefined;
     }
+    if (previous) {
+      batches.untrack(previous);
+      previous.material.dispose();
+      previous.removeFromParent();
+      node.lineColor = undefined;
+    }
+  }
+
+  function buildNode(entry, before) {
+    const group = new THREE.Group();
+    scene.add(group);
+    let node;
+    if (entry.type === 'object') {
+      const binding = readObjectBinding(core, entry.id);
+      const object = readObjectGeometry(core, entry.id);
+      const standalone = usesAppearanceForHit(core, entry.id, object);
+      const interactive = isObjectInteractive(core, entry.id, binding);
+      const selectionId = core.selectionId(entry.id);
+      const values = binding.values;
+      node = {...entry, group, interactive, selectionId, hitByAppearance: standalone,
+        highlighted: highlight.hasSubmitted(selectionId),
+        gridId: object.group,
+        elementIndex: binding.elementIndex, visible: false, placement: null, updateBounds: undefined,
+        display: {...values}, target: values, tweens: new Map(), dirtyElements: new Set()};
+      node.elements = binding.authored.map((authored, index) =>
+        createElement(node, authored, values[authored.id], object, index, before, true));
+      node.selectionOutline = meshFor(rectMaterial(outlineColor, 0, 1, 3), group, 'rect', false, before);
+      node.selectionOutline.visible = false;
+      for (const element of node.elements) {
+        if (element.definition.extendHitArea) (node.hitElements ??= []).push(element);
+      }
+    } else {
+      const relation = entry.type === 'relation' ? core.structure.get(entry.id) : null;
+      const links = relation?.links;
+      node = {...entry, style: structuredClone(entry.style), group, lineGeometryDirty: true, lineColor: undefined};
+      if (zoomBand) node.zoomStyle = resolveZoomStyle(zoomBand, 'line', node.id);
+      if (relation) node.pickFootprints = [];
+      configureLine(node, links, before);
+    }
+    nodes.set(entry.id, node);
+    dirty.add(entry.id);
+  }
+
+  function indexScene(sequence) {
+    aliases.clear();
+    gridNodes.clear();
+    pickOrder.length = selectableConnections.length = 0;
+    for (let index = 0; index < sequence.length; index++) {
+      const {id} = sequence[index];
+      const node = nodes.get(id);
+      node.paintIndex = index;
+      if (node.type !== 'object') {
+        if (node.pickFootprints) {
+          node.pickIndex = selectableConnections.length;
+          selectableConnections.push(node);
+        }
+        continue;
+      }
+      pickOrder.push(node);
+      if (node.selectionId !== id) {
+        if (!aliases.has(node.selectionId)) aliases.set(node.selectionId, []);
+        aliases.get(node.selectionId).push(node);
+      }
+      if (node.gridId !== undefined) {
+        if (!gridNodes.has(node.gridId)) gridNodes.set(node.gridId, []);
+        gridNodes.get(node.gridId).push(node);
+      }
+    }
+    picker.orderChanged();
+  }
+
+  function buildScene() {
+    const sequence = readPaintEntries(core);
+    for (const entry of sequence) buildNode(entry);
+    indexScene(sequence);
   }
 
   function markElements(node, key) {
@@ -558,6 +979,78 @@ export function mountViewer(container, options = {}, diagnostics) {
   function markElement(node, index) {
     if (!node.dirtyElements.size) elementDirty.add(node);
     node.dirtyElements.add(index);
+  }
+
+  function updateElementZoom(node, element, index) {
+    const {definition, zoomStyle: previous} = element;
+    const next = resolveZoomStyle(zoomBand, definition.kind, node.id, definition.id);
+    if (next === previous) return;
+    element.zoomStyle = next;
+    if (next) element.zoomLive = core.styleOverrides(node.id, definition.id);
+    const visibilityChanged = (previous?.visible === false) !== (next?.visible === false);
+    if (visibilityChanged) {
+      zoomGestureChanges?.add(node.gridId ?? node.id);
+      zoomGestureChanges?.add(node.id);
+    }
+    if (!node.visible) return;
+    // The camera already visits labels once for visibility. Appearance-only targets
+    // still need to publish their bounds even when the label is outside the viewport.
+    if (definition.kind === 'text' && !node.hitByAppearance && viewDirty &&
+        previous?.fill === next?.fill && previous?.alpha === next?.alpha) return;
+    markElement(node, index);
+    // A newly exposed element must use the latest accepted values in this frame.
+    if (targetDirty.has(node.id)) visibilityDirty.add(node.id);
+  }
+
+  function updateLineZoom(node) {
+    const style = resolveZoomStyle(zoomBand, 'line', node.id);
+    if (style === node.zoomStyle) return;
+    node.zoomStyle = style;
+    dirty.add(node.id);
+  }
+
+  function updateZoomBand() {
+    const next = zoomPolicy.at(pendingView.zoom);
+    if (next === zoomBand) return;
+    if (editor && (pointer.pressed || transformControls?.active)) zoomGestureChanges = new Set();
+    const previous = zoomBand;
+    zoomBand = next;
+    const owners = new Set();
+    const broad = new Map();
+    function record({target: {kind, objectId, elementId}}) {
+      if (objectId !== undefined) owners.add(objectId);
+      else {
+        let keys = broad.get(kind);
+        if (!keys) broad.set(kind, keys = new Set());
+        keys.add(elementId);
+      }
+    }
+    for (const rule of next.rules) if (!previous?.rules.has(rule)) record(rule);
+    if (previous) for (const rule of previous.rules) if (!next.rules.has(rule)) record(rule);
+    for (const id of owners) {
+      const node = nodes.get(id);
+      if (node?.type === 'object') {
+        for (const [index, element] of node.elements.entries()) updateElementZoom(node, element, index);
+      } else if (node) updateLineZoom(node);
+    }
+    const text = broad.get('text');
+    if (text) for (const element of labels) {
+      if (!owners.has(element.owner.id) && (text.has(undefined) || text.has(element.definition.id))) {
+        updateElementZoom(element.owner, element, element.index);
+      }
+    }
+    if (broad.has('rect') || broad.has('image')) for (const node of pickOrder) {
+      if (owners.has(node.id)) continue;
+      for (let index = 0; index < node.elements.length; index++) {
+        const element = node.elements[index];
+        if (element.definition.kind === 'text') continue;
+        const keys = broad.get(element.definition.kind);
+        if (keys && (keys.has(undefined) || keys.has(element.definition.id))) updateElementZoom(node, element, index);
+      }
+    }
+    if (broad.has('line')) for (const node of nodes.values()) {
+      if (node.type !== 'object' && !owners.has(node.id)) updateLineZoom(node);
+    }
   }
 
   function acceptTarget(node, now, visible, keys, revision, immediate, gpuTiming) {
@@ -580,7 +1073,12 @@ export function mountViewer(container, options = {}, diagnostics) {
             gpu: gpuTiming && from >= 0 && from <= 1 && height >= 0 && height <= 1});
         } else node.tweens.delete(key);
       }
-      markElements(node, key);
+      const index = node.elementIndex.get(key);
+      if (index !== undefined) {
+        const element = node.elements[index];
+        if (element.zoomStyle) element.zoomLive = core.styleOverrides(node.id, key);
+        markElement(node, index);
+      }
     }
     if (!visible || !node.visible) {
       node.tweens.clear();
@@ -638,6 +1136,7 @@ export function mountViewer(container, options = {}, diagnostics) {
   }
 
   function nextLabelInView(node, element) {
+    if (element.zoomStyle?.visible === false) return false;
     // If the submitted geometry would enter the viewport, also apply a queued
     // shrink or deletion now so the former label cannot flash for one frame.
     const submittedInView = labelInView(element.labelBounds);
@@ -660,54 +1159,7 @@ export function mountViewer(container, options = {}, diagnostics) {
     return labelInView(bounds);
   }
 
-  function releaseLabel(element) {
-    if (!element.labelKey) return;
-    const glyph = element.mesh.userData.glyphLabel;
-    if (glyph) {
-      stats.glyphLabels--;
-      stats.glyphInstances -= glyph.glyphs.length;
-      batches.reserveGlyphs(element.mesh, 0);
-      if (!--glyph.references) glyphLayouts.delete(element.labelKey);
-      element.mesh.userData.glyphLabel = null;
-    } else {
-      const label = labelTextures.get(element.labelKey);
-      if (!--label.references) {
-        label.texture.dispose();
-        label.texture.image = null;
-        labelTextures.delete(element.labelKey);
-      }
-    }
-    element.mesh.material.map = null;
-    element.mesh.material.needsUpdate = true;
-    element.labelKey = null;
-  }
-
-  function glyphLayout(key, color, width, height, positioned, frameWidth, frameHeight) {
-    let layout = glyphLayouts.get(key);
-    if (layout) return layout;
-    // Other CSS color syntaxes use the browser's existing Canvas color parser.
-    if (typeof color !== 'string' || !/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(color)) return null;
-    layout = glyphAtlas.layout(positioned, frameWidth, frameHeight, width, height);
-    if (glyphAtlas.texture && !stats.glyphPages) {
-      glyphAtlas.texture.userData.glyphAtlas = true;
-      stats.glyphPages = 1;
-      stats.textUploads++;
-    }
-    if (!layout?.glyphs.length) return null;
-    let hex = color.slice(1);
-    if (hex.length < 5) hex = Array.from(hex, digit => digit + digit).join('');
-    layout.color = new THREE.Color(Number.parseInt(hex.slice(0, 6), 16));
-    layout.opacity = hex.length === 8 ? Number.parseInt(hex.slice(6), 16) / 255 : 1;
-    layout.references = 0;
-    layout.textLayout = positioned;
-    return layout;
-  }
-
-  function glyphScaleOK(element, zoom) {
-    return zoom >= element.glyphMinZoom && zoom <= element.glyphMaxZoom;
-  }
-
-  function measureText(text, weight) {
+  function measureText(text, weight, spacing = 0) {
     if (!textMeasureContext) {
       const canvas = document.createElement('canvas');
       canvas.width = canvas.height = 1;
@@ -719,60 +1171,18 @@ export function mountViewer(container, options = {}, diagnostics) {
       textMeasureContext.font = textFont(weight);
       textMeasureWeight = weight;
     }
-    return textMeasureContext.measureText(text);
-  }
-
-  function assignLabel(element, text, color, frameWidth, frameHeight, measured) {
-    const policy = element.textPolicy;
-    const box = element.mesh.scale;
-    const longest = Math.max(Math.abs(box.x), Math.abs(box.y));
-    const baseWidth = Math.max(1, Math.round(Math.abs(box.x) / longest * baseLabelTexels));
-    const baseHeight = Math.max(1, Math.round(Math.abs(box.y) / longest * baseLabelTexels));
-    const key = JSON.stringify([color, text, baseWidth, baseHeight, frameWidth, frameHeight, policy.key]);
-    const positioned = (glyphLayouts.get(key) ?? labelTextures.get(key))?.textLayout
-      ?? measured ?? textLayout(text, element.definition, frameWidth, frameHeight, measureText, policy);
-    // Choose density from the fitted font as well as the frame. The sampling
-    // grid stays fixed during a zoom gesture and does not allocate blank space.
-    const width = Math.max(baseWidth, Math.min(Number.MAX_SAFE_INTEGER, Math.ceil(frameWidth / positioned.fontSize * minTexelsPerEm)));
-    const height = Math.max(baseHeight, Math.min(Number.MAX_SAFE_INTEGER, Math.ceil(frameHeight / positioned.fontSize * minTexelsPerEm)));
-    // Both the camera and the element's current size affect glyph magnification.
-    // Use Canvas when glyph texels or its whole-frame raster would be magnified.
-    // Small fixed fonts must not stretch the atlas beyond that raster's resolution.
-    const sx = pixelRatio * Math.abs(element.mesh.scale.x) / width;
-    const sy = pixelRatio * Math.abs(element.mesh.scale.y) / height;
-    const small = Math.min(sx, sy);
-    const large = Math.max(sx, sy);
-    if (element.labelKey === key) {
-      element.glyphMaxZoom = 1 / (large * Math.max(1, element.glyphRasterScale));
-      element.glyphMinZoom = 1 / (32 * small * element.glyphRasterScale);
-      if (element.glyphScaleOK === glyphScaleOK(element, pendingView.zoom)) return;
+    if (spacing !== textMeasureSpacing) {
+      if (!('letterSpacing' in textMeasureContext)) return trackedGlyphs(textMeasureContext, text, spacing);
+      textMeasureContext.letterSpacing = `${spacing}px`;
+      textMeasureSpacing = spacing;
     }
-    releaseLabel(element);
-    const glyph = policy.weight === defaultTextWeight ? glyphLayout(key, color, width, height, positioned, frameWidth, frameHeight) : null;
-    element.glyphRasterScale = glyph?.rasterScale ?? Infinity;
-    element.glyphMaxZoom = 1 / (large * Math.max(1, element.glyphRasterScale));
-    element.glyphMinZoom = 1 / (32 * small * element.glyphRasterScale);
-    element.glyphScaleOK = glyphScaleOK(element, pendingView.zoom);
-    if (glyph && element.glyphScaleOK && batches.reserveGlyphs(element.mesh, glyph.glyphs.length)) {
-      if (!glyph.references) glyphLayouts.set(key, glyph);
-      glyph.references++;
-      element.mesh.userData.glyphLabel = glyph;
-      element.mesh.material.map = glyphAtlas.texture;
-      element.labelKey = key;
-      stats.glyphLabels++;
-      stats.glyphInstances += glyph.glyphs.length;
-      return;
-    }
-    if (!labelTextures.has(key)) {
-      labelTextures.set(key, {texture: drawLabel(color, width, height, positioned, frameWidth, frameHeight, policy.weight),
-        textLayout: positioned, references: 0});
-      stats.textUploads++;
-    }
-    const label = labelTextures.get(key);
-    label.references++;
-    element.labelKey = key;
-    element.mesh.material.map = label.texture;
-    element.mesh.material.needsUpdate = true;
+    const metrics = textMeasureContext.measureText(text);
+    if (!spacing || !text) return metrics;
+    // Canvas includes tracking after the last glyph in advance, but its ink
+    // bounds and centered drawing position still use the Canvas origin.
+    return {width: Math.max(0, metrics.width - spacing), advanceWidth: metrics.width, actualBoundingBoxLeft: metrics.actualBoundingBoxLeft,
+      actualBoundingBoxRight: metrics.actualBoundingBoxRight, actualBoundingBoxAscent: metrics.actualBoundingBoxAscent,
+      actualBoundingBoxDescent: metrics.actualBoundingBoxDescent};
   }
 
   function orientMesh(mesh, object, definition) {
@@ -811,25 +1221,31 @@ export function mountViewer(container, options = {}, diagnostics) {
             definition.wrap !== previous.wrap))) picker.invalidate(node);
     }
     const isText = definition.kind === 'text';
-    mesh.material.opacity = definition.alpha ?? 1;
+    const zoom = element.zoomStyle;
+    const live = zoom && element.zoomLive;
+    const visible = definition.visible !== false && zoom?.visible !== false;
+    const fill = (live & liveStyleFields.fill ? undefined : zoom?.fill) ?? definition.fill;
+    const alpha = (live & liveStyleFields.alpha ? undefined : zoom?.alpha) ?? definition.alpha;
+    mesh.material.opacity = alpha ?? 1;
     if (definition.kind === 'rect') {
       const style = mesh.material.userData.rectangle;
       style.radius = definition.radius ?? 0;
       style.borderWidth = definition.border?.width ?? 0;
-      style.borderColor.set(definition.border?.color ?? '#ffffff');
+      const borderColor = (live & liveStyleFields.borderColor ? undefined : zoom?.borderColor) ?? definition.border?.color;
+      style.borderColor.set(borderColor ?? '#ffffff');
     }
     if (isText) {
       const text = String(definition.text ?? '');
       const autoLabel = element.autoFrame ? prepareAutoLabel(element, node.placement, text) : undefined;
       element.textPolicy = autoLabel?.policy ?? resolveTextPolicy(definition, element.textPolicy);
       const rect = autoLabel?.rect ?? (element.rect ??= layout(definition.frame, node.placement));
-      const color = definition.fill ?? '#10243b';
+      const color = fill ?? '#10243b';
       placeMesh(mesh, rect);
       // A half-turn about the frame center preserves its world extent and hit area.
       mesh.rotation.z = definition.orientation === 'readable' ? readableTextTurn(node.group.rotation.z, pendingView) : 0;
       element.labelBounds = meshBounds(mesh);
-      element.inView = Boolean(labelInView(element.labelBounds));
-      mesh.visible = definition.visible !== false && rect.width > 0 && rect.height > 0 && element.inView && text.length > 0;
+      element.inView = zoom?.visible !== false && Boolean(labelInView(element.labelBounds));
+      mesh.visible = visible && rect.width > 0 && rect.height > 0 && element.inView && text.length > 0;
       if (mesh.visible) assignLabel(element, text, color, rect.width, rect.height, autoLabel?.positioned);
       else releaseLabel(element);
       element.text = text;
@@ -837,34 +1253,36 @@ export function mountViewer(container, options = {}, diagnostics) {
       const rect = element.rect ??= layout(definition.frame, node.placement);
       placeMesh(mesh, rect);
       orientMesh(mesh, node.placement, definition);
-      mesh.visible = definition.visible !== false && rect.width > 0 && rect.height > 0;
-      if (definition.tint !== element.tintValue) {
-        element.tintValue = definition.tint;
-        mesh.material.color.set(definition.tint ?? 0xffffff);
+      mesh.visible = visible && rect.width > 0 && rect.height > 0;
+      const tint = (live & liveStyleFields.tint ? undefined : zoom?.tint) ?? definition.tint;
+      if (tint !== element.tintValue) {
+        element.tintValue = tint;
+        mesh.material.color.set(tint ?? 0xffffff);
       }
-      refreshImage(node, element);
+      if (definition.visible === false || zoom?.visible !== false) refreshImage(node, element);
     } else {
       const fractionSource = definition.frame?.heightFraction;
       const rect = element.rect ??= layout(fractionSource === undefined ? definition.frame :
         {...definition.frame, heightFraction: 1}, node.placement);
+      mesh.material.userData.rectangle.borderOutset = rectangleBorderOutset(viewName, node.placement, definition, rect);
       const motion = node.tweens.get(definition.id);
       const gpuMotion = motion?.gpu ? motion : null;
       const fraction = gpuMotion?.from ?? fractionSource;
       const height = fractionSource === undefined ? rect.height : rect.height * normalized(fraction);
       const y = rect.y + element.alignY * (rect.height - height);
       const targetHeight = gpuMotion ? rect.height * normalized(gpuMotion.to) : height;
-      mesh.visible = definition.visible !== false && rect.width > 0 && (height > 0 || targetHeight > 0);
+      mesh.visible = visible && rect.width > 0 && (height > 0 || targetHeight > 0);
       mesh.position.set(rect.x + rect.width / 2, y + height / 2, 0);
       mesh.scale.set(rect.width, -height, 1);
       orientMesh(mesh, node.placement, definition);
       const alignment = .5 - element.alignY;
       mesh.userData.heightMotion = gpuMotion ? {height: targetHeight, shiftY: (targetHeight - height) * alignment,
         start: gpuMotion.start, end: gpuMotion.start + heightAnimationMs} : null;
-      const value = definition.fill;
+      const value = fill;
       const color = typeof value === 'string' ? value : '#ffffff';
       if (color !== element.color) {
         element.color = color;
-        mesh.material.userData.rectangle.color.set(color);
+        applyRectangleFill(mesh.material.userData.rectangle, color);
       }
     }
     batches.invalidate(mesh);
@@ -881,9 +1299,15 @@ export function mountViewer(container, options = {}, diagnostics) {
 
   function refreshObject(node, partial = false) {
     stats.objectRefreshes++;
+    if (transformControls && (selection.has(node.selectionId) ||
+        (node.gridId !== undefined && selection.has(node.gridId)) ||
+        boxSelection?.has(node.gridId ?? node.selectionId))) {
+      transformControls.invalidate();
+    }
     if (partial) {
       if (node.visible) {
         for (const index of node.dirtyElements) refreshElement(node, node.elements[index]);
+        if (node.hitByAppearance) refreshHitFrame(node);
       }
       return;
     }
@@ -902,10 +1326,22 @@ export function mountViewer(container, options = {}, diagnostics) {
     } else {
       for (const element of node.elements) refreshElement(node, element);
     }
-    placeMesh(node.selectionOutline, {x: 0, y: 0, width: object.width ?? 0, height: object.height ?? 0});
+    if (node.hitByAppearance) refreshHitFrame(node);
+    else placeMesh(node.selectionOutline, {x: 0, y: 0, width: object.width ?? 0, height: object.height ?? 0});
     orientMesh(node.selectionOutline, object, {});
-    node.selectionOutline.visible = node.interactive && selection.has(node.selectionId);
+    node.selectionOutline.visible = isNodeSelected(node);
     batches.invalidate(node.selectionOutline);
+  }
+
+  function refreshHitFrame(node) {
+    const outline = !transformControls && node.selectionOutline;
+    const frame = visibleObjectFrame(node, outline);
+    if (!frame && outline) {
+      outline.scale.set(0, 0, 1);
+      batches.invalidate(outline);
+    }
+    node.hitFrame = frame ? {...frame, placement: frame} : null;
+    picker.invalidate(node);
   }
 
   function updateOffscreenLabels(node, keys, revision, next) {
@@ -937,11 +1373,11 @@ export function mountViewer(container, options = {}, diagnostics) {
   }
 
   function refreshLineGeometry(node) {
-    node.group.visible = node.style.visible !== false;
+    if (node.pickFootprints) node.pickFootprints.length = 0;
     if (node.stroke) {
       const quads = node.stroke.userData.strokeQuads;
       quads.length = 0;
-      if (node.group.visible) {
+      if (node.style.visible !== false) {
         if (node.paths) {
           for (const {ids, closed} of node.paths) {
             const points = ids.map(id => {
@@ -949,6 +1385,10 @@ export function mountViewer(container, options = {}, diagnostics) {
               return point ? [point.x, point.y] : null;
             });
             appendLineStroke(quads, points, node.style, closed);
+            if (node.pickFootprints) {
+              if (closed && points.length) points.push(points[0]);
+              connectionFootprints(points, node.style.width ?? 1, node.pickFootprints);
+            }
           }
         } else {
           appendLineStroke(quads, node.style.points, node.style);
@@ -965,6 +1405,7 @@ export function mountViewer(container, options = {}, diagnostics) {
       const dy = b.y - a.y;
       const length = Math.hypot(dx, dy);
       const width = node.style.width ?? 1;
+      if (node.pickFootprints) connectionFootprints([[a.x, a.y], [b.x, b.y]], width, node.pickFootprints);
       const renderedLength = node.style.cap === 'round' || node.style.cap === 'square' ? length + width : length;
       mesh.position.set((a.x + b.x) / 2, (a.y + b.y) / 2, 0);
       mesh.rotation.z = Math.atan2(dy, dx);
@@ -1006,12 +1447,22 @@ export function mountViewer(container, options = {}, diagnostics) {
 
   function refreshLines(node) {
     const mesh = node.stroke ?? node.mesh;
-    const color = node.style.color;
+    const zoom = node.zoomStyle;
+    const visible = node.style.visible !== false && zoom?.visible !== false;
+    const visibilityChanged = node.group.visible !== visible;
+    node.group.visible = visible;
+    const zoomColor = zoom?.color !== undefined && !(core.styleOverrides(node.id) & liveStyleFields.color)
+      ? zoom.color : undefined;
+    const color = node.pickFootprints && selection.has(node.id) ? '#' + outlineColor.getHexString()
+      : zoomColor ?? node.style.color;
     if (color !== node.lineColor) {
       const materialColor = mesh.material.userData.rectangle?.color ?? mesh.material.color;
       applyLineColor(materialColor, color);
       node.lineColor = color;
     }
+    mesh.material.opacity = visible ? (zoom?.alpha ?? node.style.alpha ?? 1) : 0;
+    if ((node.lineGeometryDirty || visibilityChanged) && node.pickFootprints &&
+        (selection.has(node.id) || boxSelection?.has(node.id))) transformControls?.invalidate();
     if (node.lineGeometryDirty) {
       refreshLineGeometry(node);
       node.lineGeometryDirty = false;
@@ -1021,34 +1472,89 @@ export function mountViewer(container, options = {}, diagnostics) {
 
   function applyCamera() {
     const {x, y, zoom, width, height, cos, sin} = pendingView;
-    if (published?.width !== width || published?.height !== height) renderer.setSize(width, height, false);
+    const previousView = published ?? retainedCameraView;
+    if (previousView?.width !== width || previousView?.height !== height) renderer.setSize(width, height, false);
     camera.left = -x / zoom;
     camera.right = (width - x) / zoom;
     camera.top = -y / zoom;
     camera.bottom = (height - y) / zoom;
     camera.rotation.z = -Math.atan2(sin, cos);
     camera.updateProjectionMatrix();
-    labelViewport = zoom >= .4 ? labelWindow(pendingView) : null;
-    if (published && (zoom >= .4 || published.zoom >= .4)) {
-      const turned = cos !== published.cos || sin !== published.sin;
+    const previousWindow = labelViewport;
+    labelViewport = zoomPolicy || zoom >= .4 ? labelWindow(pendingView) : null;
+    if (previousView && (labelViewport || previousWindow)) {
+      const turned = cos !== previousView.cos || sin !== previousView.sin;
       for (const element of labels) {
         const node = element.owner;
         if (!node.visible) continue;
         const inView = Boolean(nextLabelInView(node, element));
+        if (inView && element.detailLabel) queueLabelDetail(element, zoom);
         if (inView !== element.inView || (inView && element.labelKey &&
             element.glyphScaleOK !== glyphScaleOK(element, zoom))) {
           markElement(node, element.index);
           if (inView && targetDirty.has(node.id)) visibilityDirty.add(node.id);
-        } else if (turned && element.mesh.visible && element.definition.orientation === 'readable') {
+        } else if (turned && element.definition.orientation === 'readable') {
           const turn = readableTextTurn(node.group.rotation.z, pendingView);
-          if (turn !== element.mesh.rotation.z) {
+          if (turn !== element.mesh.rotation.z && (element.mesh.visible || (node.hitByAppearance && element.autoFrame))) {
             element.mesh.rotation.z = turn;
-            batches.invalidate(element.mesh);
+            if (element.mesh.visible) batches.invalidate(element.mesh);
+            if (node.hitByAppearance && element.autoFrame) {
+              refreshHitFrame(node);
+              if (selection.has(node.selectionId) || boxSelection?.has(node.selectionId)) transformControls?.invalidate();
+            }
           }
         }
       }
     }
     viewDirty = false;
+  }
+
+  function applyPendingGeometry() {
+    for (const node of geometryDirty) {
+      const previous = node.placement;
+      applyPlacement(node);
+      if (previous && (previous.width !== node.placement.width || previous.height !== node.placement.height)) {
+        for (const element of node.elements) {
+          element.rect = undefined;
+          if (element.definition.kind === 'text') {
+            element.autoFrame = usesAutoTextFrame(element.definition.frame, node.placement);
+            element.autoLabel = undefined;
+          }
+        }
+        // Resizing can bring a pending label into view even with a stationary camera.
+        if (node.visible && targetDirty.has(node.id)) visibilityDirty.add(node.id);
+        continue;
+      }
+      if (!node.visible || !targetDirty.has(node.id)) continue;
+      for (const element of node.elements) {
+        if (element.definition.kind !== 'text' || element.inView) continue;
+        element.labelBounds = meshBounds(element.mesh);
+        // A simultaneous camera change checks these bounds against the new viewport below.
+        if (!viewDirty && nextLabelInView(node, element)) {
+          visibilityDirty.add(node.id);
+          break;
+        }
+      }
+    }
+    geometryDirty.clear();
+  }
+
+  function refreshDirty() {
+    for (const id of dirty) {
+      const node = nodes.get(id);
+      if (node.type === 'object') refreshObject(node);
+      else refreshLines(node);
+    }
+    for (const node of elementDirty) {
+      if (!dirty.has(node.id)) refreshObject(node, true);
+      node.dirtyElements.clear();
+    }
+    elementDirty.clear();
+    dirty.clear();
+  }
+
+  function lostZoomTarget(id) {
+    return zoomGestureChanges.has(id) && !transformFrame(core.structure.get(id), nodes.get(id), gridNodes.get(id));
   }
 
   function frame(now) {
@@ -1076,29 +1582,11 @@ export function mountViewer(container, options = {}, diagnostics) {
     try {
       if (viewport.animating && viewport.advance(now)) viewDirty = true;
       const cameraChanged = viewDirty;
+      if (cameraChanged) labelResources.deferLabelDetails();
       for (const node of membershipDirty) reconcileElements(node);
       membershipDirty.clear();
-      for (const node of geometryDirty) {
-        const previous = node.placement;
-        applyPlacement(node);
-        if (previous && (previous.width !== node.placement.width || previous.height !== node.placement.height)) {
-          for (const element of node.elements) element.rect = undefined;
-          // Resizing can bring a pending label into view even with a stationary camera.
-          if (node.visible && targetDirty.has(node.id)) visibilityDirty.add(node.id);
-          continue;
-        }
-        if (!node.visible || !targetDirty.has(node.id)) continue;
-        for (const element of node.elements) {
-          if (element.definition.kind !== 'text' || element.inView) continue;
-          element.labelBounds = meshBounds(element.mesh);
-          // A simultaneous camera change checks these bounds against the new viewport below.
-          if (!viewDirty && nextLabelInView(node, element)) {
-            visibilityDirty.add(node.id);
-            break;
-          }
-        }
-      }
-      geometryDirty.clear();
+      if (zoomPolicy) updateZoomBand();
+      applyPendingGeometry();
       if (viewDirty) applyCamera();
       const cameraEnd = onFrame ? performance.now() : 0;
       for (const id of visibilityDirty) {
@@ -1132,19 +1620,20 @@ export function mountViewer(container, options = {}, diagnostics) {
       }
       sampleAnimations(now, effects);
       const valuesEnd = onFrame ? performance.now() : 0;
-      for (const id of dirty) {
-        const node = nodes.get(id);
-        if (node.type === 'object') refreshObject(node);
-        else refreshLines(node);
-      }
-      for (const node of elementDirty) {
-        if (!dirty.has(node.id)) refreshObject(node, true);
-        node.dirtyElements.clear();
-      }
-      elementDirty.clear();
       applyPendingSelectionOutlines();
+      refreshDirty();
+      if (zoomGestureChanges?.size) {
+        const cancelled = pointer.cancelMoveIf(lostZoomTarget) || transformControls?.cancelIfTarget(lostZoomTarget);
+        if (stats.disposed) return;
+        if (cancelled) {
+          // Roll back all participants before submitting, including visible members of a mixed selection.
+          applyPendingGeometry();
+          refreshDirty();
+        }
+      }
+      zoomGestureChanges = undefined;
       highlight.apply();
-      dirty.clear();
+      const labelDetailsPending = labelResources.prepareLabelDetails();
       const refreshEnd = onFrame ? performance.now() : 0;
       batches.prepare(now, pendingView.zoom);
       for (const image of unusedImages) {
@@ -1156,7 +1645,7 @@ export function mountViewer(container, options = {}, diagnostics) {
       }
       unusedImages.clear();
       const drawStart = onFrame ? performance.now() : 0;
-      const draws = drawBackend(renderer, batches.scene, camera);
+      const draws = drawBackend(renderer, batches.scene, camera, depthOcclusion ? pendingView : null);
       if (stats.disposed) return;
       if (captured) {
         const canvas = renderer.domElement;
@@ -1167,11 +1656,14 @@ export function mountViewer(container, options = {}, diagnostics) {
         captured.getContext('2d').drawImage(canvas, 0, 0);
       }
       published = {...pendingView};
+      retainedCameraView = undefined;
       publishedAt = now;
       if (cameraChanged || viewport.animating) viewport.published(published);
+      transformControls?.publish(published, now);
+      if (stats.disposed) return;
       stats.frames++;
       if (stats.frames === 1) resolveReady();
-      if (animations.size || targetDirty.size || viewport.animating || imageAtlas?.pending) request();
+      if (labelDetailsPending || animations.size || targetDirty.size || visibilityDirty.size || viewport.animating || imageAtlas?.pending) request();
       if (onFrame) {
         const submitted = performance.now();
         const logical = Array.from(logicalChanges);
@@ -1205,18 +1697,37 @@ export function mountViewer(container, options = {}, diagnostics) {
 
   const listeners = {
     wheel(event) {
-      if (!pointer.wheelEnabled() || (viewport.wheelActivationModifier === 'control' && !event.ctrlKey && !event.metaKey)) return;
+      if (!pointer.wheelEnabled()) return;
+      const {activationModifier, sensitivity, lineHeight} = viewport.wheelSettings;
+      if (activationModifier === 'control' && !event.ctrlKey && !event.metaKey) return;
       const p = point(event, pendingView);
       if (!p || !Number.isFinite(event.deltaY)) return;
-      const factor = Math.exp(Math.max(-700, Math.min(700, -event.deltaY * .001)));
+      const delta = event.deltaY * (event.deltaMode ? lineHeight : 1);
+      const factor = Math.exp(Math.max(-700, Math.min(700, -delta * sensitivity)));
       if (viewport.wheelZoomBy(factor, [p.x, p.y])) event.preventDefault();
     },
   };
 
-  try {
-    buildScene();
-    if (labels.size) prepareFont();
+  let projectedIds;
+  function publishEditorObjects(ids) {
+    const event = Object.freeze({revision: ++editorObjectRevision, ids: Object.freeze([...ids])});
+    projectedIds = event.ids;
+    editorObjects.emit(event);
+  }
+
+  function subscribeProjection() {
     unsubscribe = core.subscribe(change => {
+      if (change.reason === 'interactivity') {
+        for (const id of change.ids) {
+          const node = nodes.get(id);
+          node.interactive = isObjectInteractive(core, id, readObjectBinding(core, id));
+          batches.setSelectionOutlineVisible(node.selectionOutline, isNodeSelected(node));
+        }
+        transformControls?.invalidate();
+        selection.restore(selection.api.get());
+        request();
+        return;
+      }
       // A repeated animated height write can supersede an immediate write even
       // when the accepted target is already the same and no value changed.
       if (change.heightActions && immediateHeights.size) {
@@ -1239,6 +1750,7 @@ export function mountViewer(container, options = {}, diagnostics) {
           : change.reason === 'visibility';
         if (geometryChanged || visibilityChanged) dirty.add(id);
         if (node.type !== 'object') {
+          if (change.relationIds?.has(id)) node.paths = connectionStrokePaths(core.structure.get(id)?.links ?? []);
           if (geometryChanged) node.lineGeometryDirty = true;
           if (change.lineColors?.has(id)) {
             node.style.color = change.lineColors.get(id);
@@ -1299,7 +1811,386 @@ export function mountViewer(container, options = {}, diagnostics) {
           if (geometryChanged && pending) visibilityDirty.add(id);
         }
       }
-      if (dirty.size || targetDirty.size) request();
+      if (zoomBand && change.styleOverrides) {
+        for (const [id, keys] of change.styleOverrides) {
+          const node = nodes.get(id);
+          if (!node) continue;
+          if (node.type !== 'object') {
+            if (node.zoomStyle?.color !== undefined) dirty.add(id);
+            continue;
+          }
+          const pending = targetDirty.get(id)?.keys;
+          for (const key of keys) {
+            const index = node.elementIndex.get(key);
+            if (index === undefined || pending?.includes(key)) continue;
+            const element = node.elements[index];
+            if (!element.zoomStyle) continue;
+            element.zoomLive = core.styleOverrides(id, key);
+            if (node.visible) markElement(node, index);
+          }
+        }
+      }
+      if (dirty.size || elementDirty.size || targetDirty.size) request();
+    });
+    if (editorObjects) {
+      unsubscribeObjects = core.onObjectsChange(({ids}) => {
+        if (collecting) for (const id of ids) collecting.add(id);
+        else publishEditorObjects(ids);
+      });
+    }
+  }
+
+  function removeNode(node) {
+    if (node.type === 'object') {
+      for (const element of node.elements) removeElement(node, element, true);
+      animations.delete(node);
+      elementDirty.delete(node);
+      geometryDirty.delete(node);
+      membershipDirty.delete(node);
+      visibilityDirty.delete(node.id);
+      targetDirty.delete(node.id);
+      immediateHeights.delete(node.id);
+    }
+    const mesh = node.selectionOutline ?? node.stroke ?? node.mesh;
+    batches.untrack(mesh);
+    mesh.material.dispose();
+    node.group.removeFromParent();
+    nodes.delete(node.id);
+    dirty.delete(node.id);
+    logicalChanges?.delete(node.id);
+  }
+
+  function retainObject(node, replacement, changedImages, comparisons, changedIds, overrides) {
+    const {id} = node;
+    const before = readObjectBinding(core, id);
+    const after = readObjectBinding(replacement, id);
+    const object = readObjectGeometry(replacement, id);
+    const standalone = usesAppearanceForHit(replacement, id, object);
+    const interactive = isObjectInteractive(replacement, id, after);
+    if (node.hitByAppearance !== standalone || node.interactive !== interactive ||
+        node.selectionId !== replacement.selectionId(id) || node.gridId !== object.group ||
+        membershipDirty.has(node) || targetDirty.has(id) || node.tweens.size ||
+        ((overrides || changedImages.size) && node.elements.some(element => element.zoomLive ||
+          (changedImages.size && [element.definition.asset, element.image?.key, element.initialImage?.key]
+            .some(key => changedImages.has(key)))))) return false;
+    // Most objects in a large drawing share an admitted definition.
+    let comparison = comparisons.get(before.elements);
+    if (comparison?.elements !== after.elements) {
+      comparison = {elements: after.elements, equal: sameStoredAppearance(before.elements, after.elements)};
+      comparisons.set(before.elements, comparison);
+    }
+    if (!comparison.equal) return false;
+
+    const moved = !samePlacement(readObjectGeometry(core, id), object);
+    if (moved || core.visible(id) !== replacement.visible(id)) {
+      if (moved) geometryDirty.add(node);
+      dirty.add(id);
+      changedIds.add(id);
+    }
+    for (let i = 0; i < node.elements.length; i++) node.elements[i].authored = after.authored[i];
+    node.elementIndex = after.elementIndex;
+    node.target = after.values;
+    return true;
+  }
+
+  function retainLine(node, entry, replacement, changedIds) {
+    if (connectionPreviews.has(node.id) || !sameStoredAppearance(node.style, entry.style) ||
+        (node.zoomStyle?.color !== undefined && core.styleOverrides(node.id))) return false;
+    if (node.type !== 'relation') return true;
+
+    const before = core.structure.get(node.id);
+    const after = replacement.structure.get(node.id);
+    if (!sameStoredAppearance(before.links, after.links)) return false;
+    const moved = id => !samePlacement(readObjectGeometry(core, id), readObjectGeometry(replacement, id));
+    if (after.links.some(({source, target}) => moved(source) || moved(target))) {
+      node.lineGeometryDirty = true;
+      dirty.add(node.id);
+      changedIds.add(node.id);
+    }
+    return true;
+  }
+
+  function firstMesh(node) {
+    return node.elements?.[0]?.mesh ?? node.selectionOutline ?? node.stroke ?? node.mesh;
+  }
+
+  function insertScene(sequence, firstNew) {
+    let start = firstNew;
+    let inserted = false;
+    for (let index = firstNew; index < sequence.length; index++) {
+      const node = nodes.get(sequence[index].id);
+      if (!node) continue;
+      const before = firstMesh(node);
+      for (let i = start; i < index; i++) buildNode(sequence[i], before);
+      inserted ||= start < index;
+      start = index + 1;
+    }
+    for (let i = start; i < sequence.length; i++) buildNode(sequence[i]);
+    if (inserted) order = batches.updateOrder();
+  }
+
+  function reorderScene(sequence) {
+    const sources = [];
+    for (const entry of sequence) {
+      if (!nodes.has(entry.id)) buildNode(entry);
+      const node = nodes.get(entry.id);
+      if (node.type === 'object') {
+        for (const element of node.elements) sources.push(element.mesh);
+        sources.push(node.selectionOutline);
+      } else sources.push(firstMesh(node));
+    }
+    order = batches.updateOrder(sources);
+  }
+
+  function refreshOutlineColor(retained) {
+    if (typeof selectionOutlineColor === 'object') {
+      const nextColor = outlineColor.clone().setStyle(core.resolveColorToken(selectionOutlineColor, 'options.selectionOutlineColor'));
+      if (!outlineColor.equals(nextColor)) {
+        outlineColor.copy(nextColor);
+        for (const node of retained) {
+          const outline = node.selectionOutline;
+          if (outline) {
+            outline.material.userData.rectangle.color.copy(outlineColor);
+            batches.invalidate(outline);
+          } else if (node.pickFootprints && selection.has(node.id)) dirty.add(node.id);
+        }
+      }
+    }
+  }
+
+  function applyLayoutDelta(delta) {
+    applyPendingSelectionOutlines();
+    const {ids, orderChanged} = core.applyLayoutDelta(delta);
+    const sequence = readPaintEntries(core);
+    const updates = new Map();
+    let reindex = orderChanged;
+    if (delta.paletteChanged) refreshOutlineColor(nodes.values());
+    if (delta.changedAssets?.length) {
+      assets = core.assets();
+      for (const key of delta.changedAssets) {
+        const image = images.get(key);
+        if (!image) continue;
+        for (const id of [...image.owners.keys()]) {
+          const node = nodes.get(id);
+          if (node) removeNode(node);
+          reindex = true;
+        }
+        releaseImage(image);
+        unusedImages.delete(image);
+      }
+    }
+    for (const id of ids) {
+      const node = nodes.get(id);
+      if (!node) continue;
+      const binding = delta.bindings.get(id);
+      if (!binding || node.type !== 'object') {
+        if (!orderChanged && delta.lines.has(id)) {
+          const entry = delta.lines.get(id).entry;
+          const before = firstMesh(node);
+          const index = node.paintIndex;
+          const pickIndex = node.pickIndex;
+          nodes.delete(id);
+          buildNode(entry, before);
+          const replacement = nodes.get(id);
+          removeNode(node);
+          nodes.set(id, replacement);
+          replacement.paintIndex = index;
+          if (pickIndex !== undefined) {
+            replacement.pickIndex = pickIndex;
+            selectableConnections[pickIndex] = replacement;
+          }
+          dirty.add(id);
+        } else {
+          removeNode(node);
+          reindex = true;
+        }
+        connectionPreviews.delete(id);
+        continue;
+      }
+      const object = readObjectGeometry(core, id);
+      node.hitByAppearance = usesAppearanceForHit(core, id, object);
+      node.interactive = isObjectInteractive(core, id, binding);
+      updates.set(id, binding);
+    }
+    if (reindex) {
+      let firstNew = sequence.length;
+      let last = -1;
+      let reordered = false;
+      for (let i = 0; i < sequence.length; i++) {
+        const node = nodes.get(sequence[i].id);
+        if (!node) firstNew = Math.min(firstNew, i);
+        else if (node.paintIndex < last) { reordered = true; break; }
+        else last = node.paintIndex;
+      }
+      if (reordered) reorderScene(sequence);
+      else insertScene(sequence, firstNew);
+      indexScene(sequence);
+      retainedCameraView = published ?? retainedCameraView;
+      published = undefined;
+    }
+    for (const image of unusedImages) releaseImage(image);
+    unusedImages.clear();
+    if (labels.size) prepareFont();
+    if (updates.size) core.applyEditorBindings(updates);
+    for (const id of ids) {
+      for (const ref of core.structure.connectionsOf(id)) {
+        const line = nodes.get(ref);
+        if (line) {
+          line.lineGeometryDirty = true;
+          dirty.add(ref);
+          ids.add(ref);
+        }
+      }
+    }
+    transformControls?.invalidate();
+    request();
+    return ids;
+  }
+
+  function reconcileScene(replacement, changedIds) {
+    const previousView = published ?? retainedCameraView;
+    const sequence = readPaintEntries(replacement);
+    const nextAssets = replacement.assets();
+    const changedImages = new Set();
+    for (const image of images.values()) {
+      const asset = Object.hasOwn(nextAssets, image.key) ? nextAssets[image.key] : undefined;
+      if (image.failed || image.named !== Boolean(asset) || image.source !== (asset?.source ?? image.key)) {
+        changedImages.add(image.key);
+      }
+    }
+    const retained = new Set();
+    const comparisons = new WeakMap();
+    const overrides = core.revision !== 0;
+    let firstNew = sequence.length;
+    let last = -1;
+    let reordered = false;
+    for (let index = 0; index < sequence.length; index++) {
+      const entry = sequence[index];
+      const node = nodes.get(entry.id);
+      const keep = node?.type === entry.type && !node.draftConnection && (node.type === 'object'
+        ? retainObject(node, replacement, changedImages, comparisons, changedIds, overrides)
+        : retainLine(node, entry, replacement, changedIds));
+      if (!keep) {
+        firstNew = Math.min(firstNew, index);
+        changedIds.add(entry.id);
+        continue;
+      }
+      retained.add(node);
+      reordered ||= node.paintIndex < last;
+      last = node.paintIndex;
+    }
+
+    applyPendingSelectionOutlines();
+    const membershipChanged = nodes.size !== retained.size || sequence.length !== retained.size;
+    if (nodes.size !== retained.size) {
+      for (const node of nodes.values()) {
+        if (!retained.has(node)) {
+          changedIds.add(node.id);
+          removeNode(node);
+        }
+      }
+    }
+    for (const key of changedImages) {
+      const image = images.get(key);
+      releaseImage(image);
+      unusedImages.delete(image);
+    }
+    connectionPreviews.clear();
+    unsubscribe?.();
+    unsubscribeObjects?.();
+    releaseCore();
+    core = replacement;
+    releaseCore = core.dispose;
+    core.dispose = () => dispose();
+    Object.freeze(core);
+    assets = nextAssets;
+
+    refreshOutlineColor(retained);
+
+    if (reordered) {
+      reorderScene(sequence);
+    } else if (membershipChanged) {
+      insertScene(sequence, firstNew);
+    }
+    for (const image of unusedImages) releaseImage(image);
+    unusedImages.clear();
+    if (membershipChanged || reordered) indexScene(sequence);
+    // Selection uses the newly submitted order. Camera culling still needs
+    // the previous view if the camera moves before this frame is published.
+    retainedCameraView = previousView;
+    published = undefined;
+  }
+
+  function prepareProjection(next) {
+    const index = options.palette === undefined ? new Map() : undefined;
+    validateStoredDocument(next, index && 'layoutView');
+    const replacement = createDocumentCore(next, 'layoutView', measureText, options.palette, index);
+    try {
+      if (typeof selectionOutlineColor === 'object') {
+        replacement.resolveColorToken(selectionOutlineColor, 'options.selectionOutlineColor');
+      }
+      return {replacement, index: index ?? readLayoutIndex(next.appearance, admitStoredStructure(next.structure))};
+    } catch (error) {
+      replacement.dispose();
+      throw error;
+    }
+  }
+
+  function replaceProjection(previous, next, prepared) {
+    const replacement = prepared?.replacement ?? createDocumentCore(next, 'layoutView', measureText, options.palette,
+      editor.prepareLayoutIndex(next, options.palette));
+    const selected = selection.api.get();
+    const changedIds = changedStructureIds(previous.structure, next.structure);
+    reconcileScene(replacement, changedIds);
+    transformControls?.invalidate();
+    if (labels.size) prepareFont();
+    subscribeProjection();
+    previewLayers.rebase();
+    selection.restore(selected);
+    publishEditorObjects(changedIds);
+    request();
+  }
+
+  try {
+    buildScene();
+    if (labels.size) prepareFont();
+    subscribeProjection();
+    editor?.bindSelection({get: () => selection.api.get(), set: selection.restore});
+    editor?.projectWith((previous, next, replace, changedRows, geometryOnly, {delta, interactivity, prepared}) => {
+      try {
+        pointer.cancel();
+        transformControls?.cancel();
+        projectedIds = undefined;
+        if (replace) {
+          replaceProjection(previous, next, prepared);
+          syncGridVacancies();
+        } else if (interactivity) core.applyEditorInteractivity(interactivity);
+        else if (delta) {
+          collecting = new Set();
+          if (delta.owners.size || delta.shared) {
+            const changed = applyLayoutDelta(delta);
+            for (const id of changed) collecting.add(id);
+            previewLayers.rebase(changed);
+            syncGridVacancies(delta.owners);
+            selection.restore(selection.api.get());
+          }
+          const ids = collecting;
+          collecting = undefined;
+          if (ids.size) publishEditorObjects(ids);
+        } else core.applyEditorDocument(previous, next, changedRows, geometryOnly);
+        return projectedIds;
+      } catch (error) {
+        dispose(error);
+      } finally {
+        collecting = undefined;
+        projectedIds = undefined;
+      }
+    }, prepareProjection, input => {
+      const plan = core.prepareDelta(input);
+      if (plan?.delta.paletteChanged && typeof selectionOutlineColor === 'object') {
+        resolveColorToken(plan.delta.colors, selectionOutlineColor, 'options.selectionOutlineColor');
+      }
+      return plan;
     });
   } catch (error) {
     dispose(error);
@@ -1324,12 +2215,13 @@ export function mountViewer(container, options = {}, diagnostics) {
     }
     renderer.domElement.style.cssText = 'width:100%;height:100%;display:block;touch-action:none';
     if (ariaLabel !== undefined) renderer.domElement.setAttribute('aria-label', ariaLabel);
-    container.appendChild(renderer.domElement);
+    const inputSurface = transformControls ? transformControls.mount(container, renderer.domElement) :
+      container.appendChild(renderer.domElement);
     observer = new ResizeObserver(resize);
     observer.observe(container);
     pointer.mount(renderer.domElement);
     for (const [name, listener] of Object.entries(listeners)) {
-      renderer.domElement.addEventListener(name, listener, {passive: name !== 'wheel'});
+      inputSurface.addEventListener(name, listener, {passive: name !== 'wheel', signal: lifetime.signal});
     }
     resize();
   }).catch(dispose);
@@ -1337,7 +2229,7 @@ export function mountViewer(container, options = {}, diagnostics) {
   const subscriptions = {
     click: clicks.subscribe,
     selectionchange: selection.subscribe,
-    objectschange: core.onObjectsChange,
+    objectschange: editorObjects?.subscribe ?? core.onObjectsChange,
     gesture: pointer.api.onGesture,
     hover: pointer.api.onHover,
     tooltip: pointer.api.onTooltip,
@@ -1345,16 +2237,64 @@ export function mountViewer(container, options = {}, diagnostics) {
     error: errors.subscribe,
     listenererror: publicListeners.subscribe,
   };
+  // Only editor writes cross the command boundary. Queries share the same published scene.
+  const selectionApi = {...selection.api, getBounds: getTransformBounds};
+  if (editor) {
+    for (const key of ['set', 'add', 'remove', 'toggle', 'clear']) {
+      selectionApi[key] = (...args) => {
+        editor.guardWrite();
+        const changed = selection.api[key](...args);
+        if (changed) editor.sealHistory();
+        return changed;
+      };
+    }
+  }
   const handle = {
-    objects: core.objects,
-    structure: core.structure,
-    camera: viewport.camera,
-    selection: selection.api,
-    interaction: Object.freeze({configure: pointer.setInteraction, cancelGesture: pointer.cancel}),
-    highlight: highlight.api,
-    snapshot({compactAppearance = false} = {}) {
-      return snapshotDocument(core.readStoredDocument(compactAppearance === true), {compactAppearance});
+    structure: editor ? Object.freeze(Object.fromEntries(Object.keys(core.structure).map(method =>
+      [method, (...args) => core.structure[method](...args)]))) : core.structure,
+    camera: Object.freeze({
+      ...viewport.camera,
+      toWorld(position) {
+        if (stats.disposed) throw new Error('DISPOSED');
+        if (!Array.isArray(position) || position.length !== 2 || !position.every(Number.isFinite)) throw new Error('INVALID_COORDINATE');
+        if (!published) return undefined;
+        const point = screenToWorld(published, ...position);
+        return [point.x, point.y];
+      },
+      toScreen(position) {
+        if (stats.disposed) throw new Error('DISPOSED');
+        if (!Array.isArray(position) || position.length !== 2 || !position.every(Number.isFinite)) throw new Error('INVALID_COORDINATE');
+        if (!published) return undefined;
+        const [x, y] = position;
+        return [published.x + published.zoom * (published.cos * x - published.sin * y),
+          published.y + published.zoom * (published.sin * x + published.cos * y)];
+      },
+    }),
+    setZoomRules(rules) {
+      if (stats.disposed) throw new Error('DISPOSED');
+      const replacement = readZoomPolicy(rules);
+      if (!zoomPolicy && pendingView.zoom < .4) viewDirty = true;
+      zoomPolicy = replacement;
+      request();
     },
+    selection: Object.freeze(selectionApi),
+    interaction: Object.freeze({
+      getTargetAt: pointer.getTargetAt,
+      configure(patch) {
+        pointer.setInteraction(patch);
+        if (transformControls && patch?.moveObjects !== undefined) {
+          editorMoveEnabled = patch.moveObjects;
+          if (!editorMoveEnabled) transformControls.cancel();
+          transformControls.invalidate();
+          request();
+        }
+      },
+      cancelGesture() {
+        const pointerCancelled = pointer.cancel();
+        return transformControls?.cancel() || pointerCancelled;
+      },
+    }),
+    highlight: highlight.api,
     /**
      * @template {keyof import('../types/index.mjs').ViewerEvents} E
      * @param {E} type
@@ -1367,9 +2307,89 @@ export function mountViewer(container, options = {}, diagnostics) {
       return subscriptions[type](publicListeners.wrap(type, listener));
     },
     ready,
-    dispose() { dispose(); },
+    dispose() {
+      editor?.assertIdle();
+      dispose();
+      editor?.dispose();
+    },
   };
-  if (!diagnostics) return Object.freeze(handle);
+  if (editor) {
+    return Object.freeze({
+      ...handle,
+      objects: editor.objects,
+      records: editor.records,
+      fragments: editor.fragments,
+      get stateId() { return editor.stateId; },
+      transaction: editor.transaction,
+      onHistoryChange: editor.onHistoryChange,
+      undo: editor.undo,
+      redo: editor.redo,
+      appearance: editor.appearance,
+      export: editor.export,
+      onChange: editor.onChange,
+      ...(transformControls && {transformControls: Object.freeze({
+        getBounds: getTransformBounds,
+        setEnabled: transformControls.setEnabled,
+        setBoundsMode: transformControls.setBoundsMode,
+      })}),
+      preview: Object.freeze({
+        create: previewLayers.create,
+        get: id => core.objects.get(id),
+        setGridVacancies(id) {
+          if (stats.disposed) throw new Error('DISPOSED');
+          if (id === gridVacancyPreview) return;
+          const previous = gridVacancyPreview;
+          gridVacancyPreview = id;
+          pointer.cancel();
+          transformControls?.cancel();
+          syncGridVacancies(new Set([previous, id]), true);
+        },
+        transform(operations) { core.previewEditorGeometry(editor.geometryRows(operations)); },
+        resetTransforms(ids) { core.previewEditorGeometry(editor.geometryRows(ids, true)); },
+        setConnectionLinks(id, links, draftStyle) {
+          const relation = core.structure.get(id);
+          const unplaced = relation?.kind === 'object' && relation.placement === null;
+          if (!unplaced && relation?.kind !== 'connection') {
+            throw new Error('EDITOR_CONNECTION_REQUIRED');
+          }
+          let node = nodes.get(id);
+          if (links === undefined && node?.draftConnection) {
+            removeNode(node);
+            connectionPreviews.delete(id);
+            request();
+            return;
+          }
+          const next = links ?? relation.links ?? [];
+          if (!Array.isArray(next) || next.some(link => [link?.source, link?.target].some(endpoint =>
+            typeof endpoint !== 'string' || !core.objects.get(endpoint)))) {
+            throw new Error('EDITOR_INVALID_CONNECTION_LINKS');
+          }
+          if (unplaced && next.length && (!node || (node.draftConnection && draftStyle !== undefined))) {
+            const style = {...draftStyle, kind: 'line'};
+            normalizeStoredLine(style, color => core.resolveColorToken(color, 'preview.setConnectionLinks.color'));
+            if (!node) {
+              const group = new THREE.Group();
+              scene.add(group);
+              node = {id, type: 'relation', draftConnection: true, group};
+              if (zoomBand) node.zoomStyle = resolveZoomStyle(zoomBand, 'line', id);
+              nodes.set(id, node);
+            }
+            node.style = style;
+          }
+          if (!node) return;
+          if (links === undefined) connectionPreviews.delete(id);
+          else connectionPreviews.add(id);
+          configureLine(node, next);
+          node.lineGeometryDirty = true;
+          dirty.add(id);
+          request();
+        },
+        updateMany: previewLayers.updateMany,
+      }),
+    });
+  }
+  const viewer = {...handle, objects: core.objects, appearance: core.appearance};
+  if (!diagnostics) return Object.freeze(viewer);
 
   const publicStats = {};
   for (const key of Object.keys(stats)) {
@@ -1406,5 +2426,5 @@ export function mountViewer(container, options = {}, diagnostics) {
       };
     },
   });
-  return Object.freeze({...handle, diagnostics: inspection});
+  return Object.freeze({...viewer, diagnostics: inspection});
 }

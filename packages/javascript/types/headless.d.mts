@@ -1,3 +1,5 @@
+import type {ElementDefinition, LineStyle, StoredAppearance} from './document.mjs';
+
 export interface Point {
   x: number;
   y: number;
@@ -75,8 +77,31 @@ export interface StructureDocument {
   metadata?: Record<string, unknown>;
 }
 
-/** The structure reader ignores appearance when given a complete document. */
-export function createStructure(document: StructureDocument & {appearance?: unknown}): StructureQueries;
+export type ObjectAppearance =
+  | {kind: 'elements'; visible: boolean; interactive?: boolean; active?: boolean; elements: ElementDefinition<string>[]}
+  | {kind: 'grid'; visible: boolean; interactive: boolean}
+  | {kind: 'line'; visible: boolean; style: LineStyle<string>}
+  | {kind: 'polyline'; visible: boolean; style: LineStyle<string>};
+
+export type ReaderAppearance =
+  | (Extract<ObjectAppearance, {kind: 'elements'}> & {
+      interactive: boolean;
+      /** Cell visibility before the group visibility mask. Only present for cells. */
+      active?: boolean;
+    })
+  | Exclude<ObjectAppearance, {kind: 'elements'}>;
+
+export interface Reader {
+  readonly fragments: import('./fragment.mjs').Fragments;
+  readonly structure: StructureQueries;
+  readonly appearance: {get(id: string): ReaderAppearance | undefined};
+  readonly objects: {
+    get(id: string): {structure: Structure; appearance: ReaderAppearance | undefined} | undefined;
+  };
+}
+
+/** Structure is admitted immediately. Keep the input immutable for the lifetime of the reader. */
+export function createReader(document: StructureDocument & {appearance?: StoredAppearance}): Reader;
 
 export type ResolvedPlacement = Placement & {angle: number};
 

@@ -96,6 +96,11 @@ export function createSelectionPicker(order, frameTime, duration) {
   let groups;
   let memberships;
   let indexedLength = 0;
+  function orderChanged() {
+    if (groups) groups.length = 0;
+    groups = memberships = undefined;
+    indexedLength = 0;
+  }
   function regionGroups() {
     if (order.length <= indexThreshold) return null;
     // Painter order is fixed by the viewer. Rebuild on a length change too so
@@ -124,7 +129,7 @@ export function createSelectionPicker(order, frameTime, duration) {
       // Mesh geometry/visibility and GPU height interpolation stay live. A node
       // with extensions always gets its exact test, outside the static bounds too.
       if (node.hitElements) group.extensions.push(i);
-      else if (!includeBody(group, node.placement)) group.missingBodies = true;
+      else if (!includeBody(group, node.hitByAppearance ? node.hitFrame : node.placement)) group.missingBodies = true;
     }
     group.dirty = false;
   }
@@ -139,7 +144,8 @@ export function createSelectionPicker(order, frameTime, duration) {
   function body(node, camera) {
     // The renderer replaces the placement on publication. Only region queries
     // need this cache, and retired placements can be collected immediately.
-    const placement = node.placement;
+    const placement = node.hitByAppearance ? node.hitFrame : node.placement;
+    if (!placement) return null;
     let bounds = bodyBounds.get(placement);
     if (bounds === undefined) {
       bounds = worldRectangle(placement);
@@ -167,20 +173,20 @@ export function createSelectionPicker(order, frameTime, duration) {
         group.version++;
       }
     },
+    orderChanged,
     dispose() {
-      if (groups) groups.length = 0;
-      groups = memberships = undefined;
-      indexedLength = 0;
+      orderChanged();
       bodyBounds = new WeakMap();
       cameraBounds = new WeakMap();
     },
-    point({x, y}) {
+    point({x, y}, filter, purpose) {
       for (let i = order.length - 1; i >= 0; i--) {
         const node = order[i];
         if (!node.visible || !node.interactive) continue;
-        const hit = contains(node.placement, x, y) || (node.hitElements &&
+        const placement = node.hitByAppearance ? node.hitFrame : node.placement;
+        const hit = (placement && contains(placement, x, y)) || (node.hitElements &&
           extensions(node, pose => containsProjection(node.placement, pose, x, y)));
-        if (hit) return node.selectionId;
+        if (hit && (!filter || filter(node.selectionId, purpose))) return node.selectionId;
       }
       return null;
     },

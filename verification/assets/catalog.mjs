@@ -9,7 +9,6 @@ export const ASSET_CATALOG = Object.freeze([
     name: `icons/${name}.svg`,
     targets: { flutter: `${ASSET_PACKAGES.flutter}/assets/icons/${name}.svg` },
   })),
-  ...['cloud-alert', 'inverter-frame'].map((name) => ({ name: `icons/${name}.svg`, targets: {} })),
   { name: 'fonts/FiraCode-VF.woff2', targets: { javascript: null, flutter: `${ASSET_PACKAGES.flutter}/assets/fonts/FiraCode-VF.woff2` } },
   { name: 'fonts/LICENSE.txt', targets: {
     javascript: null,

@@ -3,19 +3,24 @@ import {compactSnapshotAppearance} from './snapshot-appearance.mjs';
 import {cloneSnapshotJSON, detachSharedSnapshotValues} from './snapshot-json.mjs';
 import {preserveUndefinedOverrides} from './snapshot-overrides.mjs';
 
-function validateStoredDocument(document) {
+export function validateStoredDocument(document, admittedView) {
   const views = ['layoutView', 'treeView'].filter(view => Object.hasOwn(document?.appearance ?? {}, view));
   if (!views.length) throw new TypeError('SNAPSHOT_VIEW_REQUIRED');
-  for (const view of views) createDocumentCore(document, view);
+  for (const view of views) if (view !== admittedView) createDocumentCore(document, view).dispose();
 }
 
-export function snapshotDocument(document, {compactAppearance = false} = {}) {
+export function copyStoredDocument(document) {
   const undefinedOverrides = [];
   const snapshot = cloneSnapshotJSON(document, {forExport: true, undefinedOverrides});
   if (undefinedOverrides.length) {
     preserveUndefinedOverrides(snapshot);
     for (const [record, field] of undefinedOverrides) delete record[field];
   }
+  return snapshot;
+}
+
+export function snapshotDocument(document, {compactAppearance = false} = {}) {
+  const snapshot = copyStoredDocument(document);
   validateStoredDocument(snapshot);
   if (compactAppearance !== true) return snapshot;
   const compacted = compactSnapshotAppearance(snapshot);

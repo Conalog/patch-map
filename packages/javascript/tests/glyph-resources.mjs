@@ -44,9 +44,9 @@ export async function verifyGlyphResources(page) {
       viewer = createDiagnosticViewer(host, {
         backend: window.patchmapBackend, pixelRatio: 1, onFrame: f => { pending = f.pending; },
         structure: ids.map(id => ({kind: 'object', id, placement: {x: 0, y: 0}, bounds: {width: 420, height: 100}})),
-        appearance: {definitions: {panel: {elements: [
+        appearance: {definitions: {tile: {elements: [
           {id: 'text', kind: 'text', font: {size: {min: 1, max: 128}}, text: "", fill: '#10243b'},
-        ]}}, layoutView: {scene: ids.map(ref => ({ref, definition: 'panel'}))}},
+        ]}}, layoutView: {scene: ids.map(ref => ({ref, definition: 'tile'}))}},
         initialCamera: {pan: {x: 20, y: 20}, zoom: 1},
       });
       const camera = zoom => viewer.diagnostics.setCamera({animation: false, zoom, pan: {x: 10, y: 10}});

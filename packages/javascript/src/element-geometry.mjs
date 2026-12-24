@@ -7,6 +7,17 @@ export const frameAnchors = Object.freeze({
   'left-top': [0, 0], 'right-top': [1, 0], 'left-bottom': [0, 1], 'right-bottom': [1, 1],
   none: [0, 0],
 });
+
+export function rectangleBorderOutset(view, object, element, rect) {
+  const {border} = element;
+  if (!border?.width || border.align === 'inside') return 0;
+  if (border.align === 'center') return border.width / 2;
+  // Full-cell frames share the cell boundary. Partial and animated fills stay inside.
+  return view === 'layoutView' && object.group !== undefined && element.frame?.heightFraction === undefined &&
+    rect.x === 0 && rect.y === 0 && rect.width === object.width && rect.height === object.height
+    ? border.width / 2 : 0;
+}
+
 export function needsReadableHalfTurn(cosine, sine) {
   // A vertical label has one stable reading direction: -90°.
   return cosine < -1e-7 || (Math.abs(cosine) <= 1e-7 && sine >= 0);
