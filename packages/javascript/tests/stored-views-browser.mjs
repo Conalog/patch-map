@@ -1,3 +1,4 @@
+import {crossGridCase} from './cross-grid-fixture.mjs';
 import assert from 'node:assert/strict';
 import {mkdir, realpath, writeFile} from 'node:fs/promises';
 import {chromium} from 'playwright-core';
@@ -8,9 +9,13 @@ const origin = process.env.PATCHMAP_TEST_URL ?? 'http://127.0.0.1:' + (process.e
 const identity = await (await fetch(new URL('/__patchmap_test_identity', origin))).json();
 assert.equal(identity.root, await realpath(new URL('..', import.meta.url)));
 const backend = process.env.PATCHMAP_TEST_BACKEND ?? 'webgl2';
-const cases = [{name:'synthetic', path:'/tests/fixtures/storage-v1.json', panel:'roof.0.2', connection:'string'}];
-if (process.env.PATCHMAP_TEST_FULL_V1) cases.push({name:'kuchinashi', path:process.env.PATCHMAP_TEST_FULL_V1,
-  panel:'HXuYYJMgaZG2xy9.0.5', connection:'C29ZwIFD7KB7VO9'});
+const cases = [{name:'synthetic', path:'/tests/fixtures/storage-v1.json', cell:'roof.0.2', connection:'string'}];
+if (process.env.PATCHMAP_TEST_FULL_V1) {
+  const path = process.env.PATCHMAP_TEST_FULL_V1;
+  const response = await fetch(new URL(path, origin));
+  assert.ok(response.ok, 'Missing fixture ' + path);
+  cases.push({name:'external', path, ...crossGridCase(await response.json())});
+}
 const browser = await chromium.launch({channel:'chrome', headless:true, args:['--use-gl=angle','--use-angle=metal']});
 const results = [];
 const artifactDir = process.env.PATCHMAP_TEST_ARTIFACT_DIR ?? 'artifacts/storage-v1';
@@ -100,9 +105,9 @@ async function verifyLayoutGestures() {
     await page.mouse.click(left - 3, firstY);
     assert.deepEqual(await selected(), both, 'a blank Shift press below drag threshold preserves selection');
     await page.mouse.click(centerX, firstY);
-    assert.deepEqual(await selected(), ['roof.1.2'], 'Shift click removes the selected panel');
+    assert.deepEqual(await selected(), ['roof.1.2'], 'Shift click removes the selected cell');
     await page.mouse.click(centerX, firstY);
-    assert.deepEqual(await selected(), ['roof.1.2', 'roof.0.2'], 'Shift click adds the unselected panel');
+    assert.deepEqual(await selected(), ['roof.1.2', 'roof.0.2'], 'Shift click adds the unselected cell');
     await page.keyboard.up('Shift');
     await page.mouse.click(left - 3, firstY);
     assert.deepEqual(await selected(), []);
@@ -146,18 +151,18 @@ async function verifyEditorRoundTrip() {
       const {createEditor} = await import('/src/index.mjs');
       const host = document.getElementById('map');
       host.style.height = '150px';
-      const equipment = ['inverter', 'panel-1', 'panel-2'];
+      const nodes = ['start', 'middle', 'end'];
       const options = {backend, pixelRatio: 1, camera: {initial: {center: [130, 75], zoom: 1, rotation: 0}}};
       const editor = createEditor(host, {
         structure: [
-          ...equipment.map((id, index) => ({kind: 'object', id,
+          ...nodes.map((id, index) => ({kind: 'object', id,
             placement: {x: 27 + index * 100, y: 57}, bounds: {width: 6, height: 6}})),
           {id: 'string', kind: 'connection', attributes: {display: 'string'}, links: [
-            {source: 'inverter', target: 'panel-1'}, {source: 'panel-1', target: 'panel-2'},
+            {source: 'start', target: 'middle'}, {source: 'middle', target: 'end'},
           ]},
         ],
         appearance: {layoutView: {scene: [
-          ...equipment.map(ref => ({ref, elements: [{id: 'body', kind: 'rect', fill: '#000000'}]})),
+          ...nodes.map(ref => ({ref, elements: [{id: 'body', kind: 'rect', fill: '#000000'}]})),
           {ref: 'string', kind: 'line', width: 8, color: '#ff0000'},
         ]}},
       }, options);
@@ -192,7 +197,7 @@ async function verifyEditorRoundTrip() {
     assert.deepEqual(await page.evaluate(() => {
       const {editor, changes} = editing;
       return {authored: editor.export().structure[0].placement.y,
-        preview: editor.structure.get('inverter').placement.y, edits: changes.length};
+        preview: editor.structure.get('start').placement.y, edits: changes.length};
     }), {authored: 57, preview: 117, edits: 0});
 
     await page.mouse.up();
@@ -205,7 +210,7 @@ async function verifyEditorRoundTrip() {
 
     const initial = await page.evaluate(() => {
       const {editor, changes} = editing;
-      window.stringInFit = () => {
+      window.pathInFit = () => {
         let found = false;
         editor.camera.fit(undefined, {filter: candidate => {
           if (candidate.id === 'string') found = true;
@@ -215,22 +220,22 @@ async function verifyEditorRoundTrip() {
       };
       const state = {edits: [...changes], camera: editor.camera.getState(),
         movedY: editor.export().structure[0].placement.y};
-      editor.transaction([{type: 'set-string-members', id: 'string', memberIds: ['panel-1', 'panel-2']}]);
+      editor.transaction([{type: 'set-string-members', id: 'string', memberIds: ['middle', 'end']}]);
       return state;
     });
     assert.equal(initial.edits.length, 1);
     assert.deepEqual(initial.edits[0], {...initial.edits[0], revision: 1, canUndo: true, canRedo: false, origin: 'gesture'});
     assert.equal(initial.movedY, 117);
     assert.deepEqual(await sampleFrame(), shortened);
-    assert.deepEqual(await page.evaluate(() => editing.editor.structure.connectionsOf('inverter')), []);
+    assert.deepEqual(await page.evaluate(() => editing.editor.structure.connectionsOf('start')), []);
 
-    await page.evaluate(() => editing.editor.transaction([{type: 'set-string-members', id: 'string', memberIds: ['panel-1']}]));
+    await page.evaluate(() => editing.editor.transaction([{type: 'set-string-members', id: 'string', memberIds: ['middle']}]));
     assert.deepEqual(await sampleFrame(), removed);
-    assert.equal(await page.evaluate(() => stringInFit()), false);
+    assert.equal(await page.evaluate(() => pathInFit()), false);
     assert.equal(await page.evaluate(() => editing.editor.structure.get('string')), undefined);
     assert.equal(await page.evaluate(() => editing.editor.undo()), true);
     assert.deepEqual(await sampleFrame(), shortened);
-    assert.equal(await page.evaluate(() => stringInFit()), true);
+    assert.equal(await page.evaluate(() => pathInFit()), true);
     assert.equal(await page.evaluate(() => editing.editor.redo()), true);
     assert.deepEqual(await sampleFrame(), removed);
 
@@ -248,7 +253,7 @@ async function verifyEditorRoundTrip() {
     });
     assert.equal(final.sameCanvas, true);
     assert.deepEqual(final.camera, initial.camera);
-    assert.deepEqual(final.selection, ['inverter']);
+    assert.deepEqual(final.selection, ['start']);
     assert.deepEqual(await sampleFrame(), removed);
     await page.evaluate(() => reopened.dispose());
   } finally {
@@ -570,10 +575,10 @@ async function verifyEditorFailure() {
       const originalContext = HTMLCanvasElement.prototype.getContext;
       const host = document.getElementById('map');
       const drawing = {
-        structure: [{kind: 'object', id: 'panel', placement: {x: 0, y: 0}, bounds: {width: 20, height: 20}}],
-        appearance: {layoutView: {scene: [{ref: 'panel', elements: [{id: 'body', kind: 'rect'}]}]}},
+        structure: [{kind: 'object', id: 'tile', placement: {x: 0, y: 0}, bounds: {width: 20, height: 20}}],
+        appearance: {layoutView: {scene: [{ref: 'tile', elements: [{id: 'body', kind: 'rect'}]}]}},
       };
-      const move = {type: 'move', id: 'panel', x: 42, y: 10};
+      const move = {type: 'move', id: 'tile', x: 42, y: 10};
       const message = call => {
         try { call(); return null; } catch (error) { return error.message; }
       };
@@ -658,8 +663,8 @@ try {
         const picks = [];
         const v = createDiagnosticViewer(document.getElementById('host'),{...doc,view,backend,capture:true,pixelRatio:1});
         v.on('click', event=>picks.push(event.objectId));
-        const source = v.structure.get(specimen.panel);
-        const shape = v.diagnostics.core.object(specimen.panel);
+        const source = v.structure.get(specimen.cell);
+        const shape = v.diagnostics.core.object(specimen.cell);
         const members = v.structure.serialMembersOf(specimen.connection);
         // Connection values can arrive before mount and after the first published frame.
         if (view === 'treeView') v.objects.update(specimen.connection, {elements:{update: [{id:v.objects.get(specimen.connection).appearance.elements.find(e=>e.kind==='text').id,text:'initial'}]}});
@@ -689,7 +694,7 @@ try {
           clientX:300,clientY:200,deltaY:-20,cancelable:true})));
         const afterWheel=v.diagnostics.snapshot().camera.zoom;
         // Independently project authored corners for this serial connection.
-        // In the layout the link endpoints are panels. In the tree the target is the string's box.
+        // Fit the endpoint cells in layout view and the connection node in tree view.
         const corners = (view === 'layoutView' ? members : [specimen.connection]).flatMap(id => {
           const obj = v.diagnostics.core.object(id), angle = obj.angle * Math.PI / 180;
           const c = Math.cos(angle), s = Math.sin(angle);
@@ -701,7 +706,7 @@ try {
         const expectedFit = {centerWorld:[(left+right)/2,(top+bottom)/2],scale:Math.min(562/(right-left),378/(bottom-top))};
         await navigate(() => v.camera.fit(specimen.connection,{padding:[19,11]}));
         const fitted = v.camera.getState();
-        await navigate(() => v.camera.focus(specimen.panel));
+        await navigate(() => v.camera.focus(specimen.cell));
         const focused = v.camera.getState();
         const zoom=2, angle=shape.angle*Math.PI/180;
         const u=shape.width*.18, w=shape.height*.33;
@@ -725,14 +730,14 @@ try {
         const {v,picks,pixel,nextFrame}=window.observed;
         await nextFrame(() => v.objects.updateMany([
           ...(v.objects.get(specimen.connection).appearance.kind === 'elements' ? [{objectId:specimen.connection,elements:{update: [{id:v.objects.get(specimen.connection).appearance.elements.find(e=>e.kind==='text').id,text:'next'}]}}] : []),
-          {objectId: specimen.panel, visible: false},
+          {objectId: specimen.cell, visible: false},
         ]));
         const hidden=pixel(), camera=v.diagnostics.snapshot().camera;
         if (JSON.stringify(v.appearance.get(specimen.connection)) !== JSON.stringify(v.objects.get(specimen.connection).appearance))
           throw Error('Viewer appearance mismatch');
         return {picks,hidden,camera,connectionValue:v.objects.get(specimen.connection).appearance.elements?.find(e=>e.kind==='text')?.text};
       },specimen);
-      assert.deepEqual(published.picks,[specimen.panel]);
+      assert.deepEqual(published.picks,[specimen.cell]);
       assert.notDeepEqual(mount.pixel,published.hidden,'owner must contribute visible pixels at the picked location');
       assert.deepEqual(published.camera,mount.camera);
       assert.ok(mount.firstCamera.zoom>0 && mount.firstCamera.zoom!==1);
@@ -747,17 +752,16 @@ try {
       }
       assert.equal(published.connectionValue,view==='treeView'?'next':undefined);
       assert.equal(mount.backend,backend);
-      assert.ok(mount.members.includes(specimen.panel));
-      if (specimen.name==='kuchinashi') {
-        assert.equal(mount.parent,'ib4yQzD9I1HYrVN');
-        assert.equal(mount.members.length,24);
-        assert.deepEqual([...new Set(mount.members.map(id=>id.split('.')[0]))],['HXuYYJMgaZG2xy9','qGCkIFIKXX9z4wW']);
+      assert.ok(mount.members.includes(specimen.cell));
+      if (specimen.members) {
+        assert.equal(mount.parent, specimen.parent);
+        assert.deepEqual(mount.members, specimen.members);
       }
       assert.deepEqual(errors,[]);
-      await page.evaluate(async panel=>{
+      await page.evaluate(async cell=>{
         const {v,nextFrame}=window.observed;
-        await nextFrame(() => v.objects.update(panel, {visible: true}));
-      },specimen.panel);
+        await nextFrame(() => v.objects.update(cell, {visible: true}));
+      },specimen.cell);
       await page.screenshot({path:artifactDir+'/'+specimen.name+'-'+view+'.png'});
       const result={scene:specimen.name,view,selected:published.picks[0],source:mount.source,
         viewPosition:mount.shape,backend,visiblePixel:mount.pixel,hiddenPixel:published.hidden,serialMembers:mount.members.length};

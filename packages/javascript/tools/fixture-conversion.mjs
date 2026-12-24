@@ -78,7 +78,7 @@ function authoredOrder(values) {
 }
 
 /** Converts the reference drawing for browser regression tests. Defaults are stored as literals. */
-export function convertKuchinashiV1(records, resources = {}, {only = null, assetPrefix = '/artifacts/kuchinashi/assets/'} = {}) {
+export function convertFixture(records, resources = {}, {only = null, assetPrefix = '/artifacts/fixture/assets/'} = {}) {
   if (!Array.isArray(records)) throw new Error('Expected a legacy record array');
   const subset = only === null ? null : new Set(only);
   const source = records.filter(record => !subset || subset.has(record.id));
@@ -133,10 +133,10 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
     const bounds = {width: number(item.size?.width, id, 'size.width', Number.MIN_VALUE), height: number(item.size?.height, id, 'size.height', Number.MIN_VALUE)};
     const padding = spacing(item.padding, id, 'padding');
     const components = authoredOrder(item.components ?? []);
-    const hasPanelBar = record.type === 'grid' && components.some(component => component.type === 'bar');
+    const hasCellBar = record.type === 'grid' && components.some(component => component.type === 'bar');
     let displacedId = 'bar';
-    if (hasPanelBar) {
-      // The panel workload addresses the operational bar by its canonical ID.
+    if (hasCellBar) {
+      // Browser tests update the grid bar by its canonical ID.
       const authoredIds = new Set();
       for (const [index, component] of components.entries()) {
         if (component.type === 'bar' && component.id === 'bar') continue;
@@ -151,7 +151,7 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
     const elements = components.map((component, index) => {
       const field = `components.${index}`;
       const bar = component.type === 'bar';
-      const elementId = hasPanelBar && bar ? 'bar' : component.id === 'bar' ? displacedId : component.id;
+      const elementId = hasCellBar && bar ? 'bar' : component.id === 'bar' ? displacedId : component.id;
       const attrs = component.attrs ?? {};
       const placement = component.placement ?? (component.type === 'bar' ? 'bottom' : 'center');
       if (!Object.hasOwn(frameAnchors,placement)) fail(id, `${field}.placement`, 'unsupported anchor');
@@ -204,7 +204,7 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
           color:cssColor(source.borderColor,colors,id,`${field}.source.borderColor`)};
       }
       if (bar) {
-        if (hasBar) fail(id,field,'expected at most one operational bar per panel');
+        if (hasBar) fail(id,field,'expected at most one bar per cell');
         hasBar = true;
         element.frame.heightFraction = 1;
       }
@@ -227,7 +227,7 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
       for (let r = 0; r < record.cells.length; r++) {
         for (let c = 0; c < columns; c++) {
           const value = record.cells[r][c];
-          if (![undefined,null,0,1].includes(value)) fail(id,`cells.${r}.${c}`,'legacy string cell data requires explicit service mapping');
+          if (![undefined,null,0,1].includes(value)) fail(id,`cells.${r}.${c}`,'legacy string cell data requires explicit mapping');
           const present = value === 1 || (value === 0 && record.inactiveCellStrategy === 'hide');
           (present ? filledCells : emptyCells).push([r,c]);
           if (present) {
@@ -256,7 +256,7 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
     const authoredLinks = blueprintLinks(record.links ?? []);
     if (isLegacySingletonString(authoredLinks, attributes, ref => cellsById.has(ref))) {
       excludedConnections.add(id);
-      loss(id,'links','Removed the legacy single-panel self-connected string and its hierarchy reference; panel retained');
+      loss(id,'links','Removed a single-cell self-loop and its hierarchy reference; cell retained');
       continue;
     }
     const links = [];
@@ -268,7 +268,7 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
       links.push(link);
     }
     if (links.length === 0) {
-      if (!subset) fail(id,'links','empty connection requires explicit service mapping');
+      if (!subset) fail(id,'links','empty connection requires explicit mapping');
       excludedConnections.add(id);
       loss(id,'links','No retained links in the selected sample');
       continue;
@@ -310,7 +310,7 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
   appearance.treeView.defaultNode.definition = treeDefinition;
   appearance.definitions[treeDefinition] = {elements:[
     {id:'body',kind:'rect',fill:'#e6edf5',radius:5},
-    {id:'label',kind:'text',text:'Panel',fill:'#1f2937',font:{size:{min:8,max:32}},frame:{inset:5}},
+    {id:'label',kind:'text',text:'Node',fill:'#1f2937',font:{size:{min:8,max:32}},frame:{inset:5}},
   ]};
   const treeRefs = new Set();
   for (const row of document.structure.filter(row=>row.kind === 'hierarchy')) treeRefs.add(row.source);
@@ -324,7 +324,7 @@ export function convertKuchinashiV1(records, resources = {}, {only = null, asset
   for (const view of ['layoutView','treeView']) createDocumentCore(document,view).dispose();
   return {document,initial:roundConversionNumbers(initial),resources:urls,losses,inventory:{
     grids:document.structure.filter(row=>row.kind === 'grid').length,objects:document.structure.filter(row=>row.kind === 'object').length,
-    panels:cellsById.size,connections:document.structure.filter(row=>row.kind === 'connection').length,
+    cells:cellsById.size,connections:document.structure.filter(row=>row.kind === 'connection').length,
     hierarchy:document.structure.filter(row=>row.kind === 'hierarchy').length,
     parents:new Set(document.structure.filter(row=>row.kind === 'hierarchy').map(row=>row.source)).size,
     links:linksReport.reduce((sum,row)=>sum+row.included,0),linksReport,

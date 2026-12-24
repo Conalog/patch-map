@@ -2,24 +2,24 @@ import {createHash} from 'node:crypto';
 import {copyFile, mkdir, readFile, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {convertKuchinashiV1} from './kuchinashi-v1.mjs';
-
-const sampleIds = ['HXuYYJMgaZG2xy9', 'ib4yQzD9I1HYrVN', 'C29ZwIFD7KB7VO9'];
+import {convertFixture} from './fixture-conversion.mjs';
 
 async function main([sourceFlag, sourcePath, resourceFlag, resourcePath, outFlag, output, ...extra]) {
   if (sourceFlag !== '--source' || resourceFlag !== '--resources' || outFlag !== '--out' || !output || extra.length) {
-    throw new Error('Usage: node tools/kuchinashi.mjs --source FILE --resources FILE --out DIRECTORY');
+    throw new Error('Usage: node tools/convert-fixture.mjs --source FILE --resources FILE --out DIRECTORY');
   }
   const input = await readFile(sourcePath);
   const records = JSON.parse(input);
   const resources = JSON.parse(await readFile(resourcePath, 'utf8'));
-  if (!sampleIds.every(id => records.some(record => record.id === id))) {
-    throw new Error('Representative records are missing');
+  const {sampleIds} = resources;
+  const ids = new Set(records.map(record => record.id));
+  if (!Array.isArray(sampleIds) || !sampleIds.length || !sampleIds.every(id => ids.has(id))) {
+    throw new Error('Expected sampleIds with one or more source record IDs');
   }
   const outputAssets = path.join(output, 'assets');
   const assetPrefix = `/${path.relative(process.cwd(), outputAssets).split(path.sep).join('/')}/`;
-  const fullV1 = convertKuchinashiV1(records, resources, {assetPrefix});
-  const sampleV1 = convertKuchinashiV1(records, resources, {only: sampleIds, assetPrefix});
+  const fullV1 = convertFixture(records, resources, {assetPrefix});
+  const sampleV1 = convertFixture(records, resources, {only: sampleIds, assetPrefix});
   const assets = [];
   for (const [url, asset] of fullV1.resources) {
     const file = path.resolve(path.dirname(resourcePath), resources.images[url]);
@@ -43,7 +43,7 @@ async function main([sourceFlag, sourcePath, resourceFlag, resourcePath, outFlag
     await writeFile(path.join(output, `${name}.json`), JSON.stringify(data));
   }
   console.log(JSON.stringify({source: manifestV1.sha256, ...fullV1.inventory,
-    assets: assets.length, samplePanels: sampleV1.inventory.panels, sampleLinks: sampleV1.inventory.links}));
+    assets: assets.length, sampleCells: sampleV1.inventory.cells, sampleLinks: sampleV1.inventory.links}));
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

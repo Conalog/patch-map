@@ -44,6 +44,6 @@
 | 선과 결선의 모서리 | `src/line-stroke.mjs`, `src/rect-batch.mjs` | `tests/line-stroke.test.mjs`, `npm run test:browser` |
 | blueprint 변환 | `src/convert.mjs`, `src/conversion-precision.mjs`, `src/conversion-definitions.mjs`, `src/conversion-assets.mjs` | `tests/convert.test.mjs`, `npm run test:package` |
 | 패키지 진입점과 타입 | `package.json`, `types/`, `tools/pack-local.mjs` | `npm run test:package` |
-| 기준 도면 fixture | `tools/kuchinashi.mjs`, `tools/kuchinashi-v1.mjs` | `tests/kuchinashi.test.mjs`, `tests/kuchinashi-v1.test.mjs`, [실제 도면 브라우저 검사](../../packages/javascript/docs/README.md#real-map-checks) |
+| 기준 도면 fixture | `tools/convert-fixture.mjs`, `tools/fixture-conversion.mjs` | `tests/convert-fixture.test.mjs`, `tests/fixture-conversion.test.mjs`, [실제 도면 브라우저 검사](../../packages/javascript/docs/README.md#real-map-checks) |
 
 성능 측정은 [검증 정책](verification.md#performance)을 따른다.

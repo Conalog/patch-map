@@ -1154,7 +1154,7 @@ npm run test:storage-browser
 npm run test:browser   # server running; installed Google Chrome required
 node tests/camera-readiness-browser.mjs
 node tests/backend-assets-browser.mjs
-# Both highlight backends; optionally set PATCHMAP_TEST_FULL_V1=/artifacts/kuchinashi/full-v1.json.
+# Both highlight backends; optionally set PATCHMAP_TEST_FULL_V1=/artifacts/fixture/full-v1.json.
 node tests/view-highlight-browser.mjs
 ```
 
@@ -1199,31 +1199,34 @@ to qualify other rendering paths and performance scenarios.
 
 Supply the original JSON and a resources JSON with `colors` (token to CSS
 color) and `images` (legacy URL to local SVG path relative to that resources
-JSON). The converter validates references, reports conversion losses and writes
+JSON), plus a nonempty `sampleIds` array of source record IDs. The converter
+validates references, reports conversion losses and writes
 `full-v1.json`, `sample-v1.json`, their `*-v1-initial.json` update arrays and
 `manifest-v1.json` under the output directory.
 
 ```sh
-node tools/kuchinashi.mjs --source "$PATCHMAP_KUCHINASHI_SOURCE" \
-  --resources "$PATCHMAP_KUCHINASHI_RESOURCES" --out artifacts/kuchinashi
+node tools/convert-fixture.mjs --source "$PATCHMAP_FIXTURE_SOURCE" \
+  --resources "$PATCHMAP_FIXTURE_RESOURCES" --out artifacts/fixture
 ```
 
 To check the converted sample and its sidecar, run
-`PATCHMAP_TEST_SCENE=/artifacts/kuchinashi/sample-v1.json npm run test:browser`.
+`PATCHMAP_TEST_SCENE=/artifacts/fixture/sample-v1.json npm run test:browser`.
 To check both views of the full map, run the following with the local server
 started.
 
 ```sh
-PATCHMAP_TEST_FULL_V1=/artifacts/kuchinashi/full-v1.json npm run test:storage-browser
+PATCHMAP_TEST_FULL_V1=/artifacts/fixture/full-v1.json npm run test:storage-browser
 ```
 
-The sample, customer assets, private resource mappings and captures belong in
+The full fixture must contain a parented path spanning multiple grids. The
+sample check expects a grid with a bar and an object with a visible image.
+The sample, source assets, private resource mappings and captures belong in
 the ignored local artifacts directory.
 
 ## Evidence
 
 - `tests/storage-structure.test.mjs`, `stored-views.test.mjs` and `schema-geometry.test.mjs` cover stored graph, view projection and transforms.
-- `tests/stored-views-browser.mjs` compares actual panel clicks, camera and pixels in both views. `tests/schema-geometry-browser.mjs` covers rotated placement, unplaced segments and extended hit on a submitted frame.
+- `tests/stored-views-browser.mjs` compares actual cell clicks, camera and pixels in both views. `tests/schema-geometry-browser.mjs` covers rotated placement, unplaced segments and extended hit on a submitted frame.
 - `tests/core.test.mjs`: focused state/ID/element/order/change/disposal assertions.
 - `tests/element-updates.test.mjs` and `tests/element-updates-browser.mjs`: atomic element patches, shared-definition isolation, nested resets and runtime geometry/picking.
 - `tests/browser.mjs`: headless installed Chrome WebGPU and WebGL2, interaction,
