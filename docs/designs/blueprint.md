@@ -207,6 +207,26 @@ Inheritance reduced raw bytes by about 22%. Gzip grew for the rotated grid. With
 
 Keep legacy data for existing consumers. Backfill in dry-run mode first, including historical and empty drawings. Record failures by revision, preserve originals and verify idempotence. Rehearse restore and rollback before enabling writes. Ship the new clients only after compatible storage, permissions, conversion and read paths exist.
 
+### 12.1. Historical drawing import
+
+**Decision.** The patch-api converter owns classification of existing drawings for migration and any accepted legacy input. Keep equipment names and conversion rules outside the SDK. Inspect the original element type, effective display metadata, registry references and graph roles before normalization. A generic object record or its visual bounds alone cannot establish a physical footprint. Apply this mapping only to historical sources. Never reclassify an explicitly authored entity or annotation by looking at its artwork.
+
+| Historical source | Blueprint result | Placement and meaning |
+|---|---|---|
+| Placed equipment icon, including storage and monitoring devices | entity with point geometry | The equipment position is the rotated icon centre. Keep the displayed dimensions and angle in a centred box. |
+| Panel group | grid with generated rectangular cells | Preserve origin, rotation, row and column indices, cell dimensions, gaps, occupancy and per-cell settings. Keep empty slots distinct from hidden cells. |
+| Standalone drawing rectangle | annotation with rect geometry | Preserve visual extent and paint. Old reception-range rectangles become ordinary artwork without restoring their former semantic role. |
+| Standalone image | annotation with rect geometry | Preserve top-left placement, angle, dimensions and asset. A background image supplies no survey geometry. |
+| Standalone text | annotation with point geometry | Preserve content and text style. Keep automatic axes unmeasured and attach fully automatic text at its top left. |
+| Connected string, including a single valid self-link | connection | Preserve link order and cell identity. |
+| Empty string or unplaced logical equipment | entity with null geometry | Keep the graph and identity without inventing a geographic position. |
+
+Preserve source IDs, authored labels, hierarchy, visibility, lock state and layer order where applicable. Resolve nested transforms first. Convert legacy lengths to metres once at 40 design units per metre. For a point with both dimensions authored, compute its position as (world top-left + clockwise rotation of [width/2, height/2]) / 40. For an automatic text axis use zero offset and start alignment on that axis. Apply the same scale to the box. Rectangles and grids retain the transformed local top-left corner. This placement rule keeps connector endpoints stable. Site registration still needs independent verification.
+
+No standalone physical rectangle was established by the reviewed historical records. Reserve entity with rect geometry for explicit physical footprints. Do not infer them from the shape, label, icon size or fill. Flag ambiguous inputs, unexpected graph participants or invalid references for review before publishing a converted revision. An annotation cannot replace a required connection endpoint or hierarchy node. Preserve existing account and equipment access rules independently of the new kind.
+
+Migration checks must cover rotated equipment, auto-sized text, images, sparse and hidden cells, shared groups, self-links, empty strings and empty drawings. Compare world positions, artwork, IDs, graph membership and account-specific scope with the original. These rules classify incoming data only. The policy for exporting new geometry to older clients remains open.
+
 ## 13. EGM decision register
 
 The IDs refer to the original independent review. The review assessed a combined upload. This register records subsequent decisions and separates policy from implementation work.
@@ -215,7 +235,8 @@ The IDs refer to the original independent review. The review assessed a combined
 |---|---|---|
 | A1 | Combined upload removed. Revisit trusted publication and caching only if a server endpoint is requested. | Deferred |
 | A4 | Decided in §§3, 8 and 9. WGS84 ellipsoidal AEQD, 5 km radius, ±85° latitude, explicit antimeridian error, Float64, eight decimal places on export. | Verify numerical and display targets during implementation |
-| A3, A8 | Define historical Point versus Rect mapping, ambiguous sites, unsupported legacy shapes, missing versus cleared registration and legacy writer behavior. Specify branch, cycle and disconnected tree examples. | Before schema and conversion cutover |
+| A3 | Historical input classification decided in §12.1. Confirm legacy output behavior for unsupported shapes and define branch, cycle and disconnected tree examples. | Before enabling new shapes |
+| A8 | Decide missing versus cleared registration and legacy writer behavior across save and restore. | Before storage cutover |
 | A5 | Define mixed resize behavior for Grid plus Rect and anchored Point plus Rect. Separately decide how retries identify a committed save, how duplicate writes are prevented and how stale edits conflict. | Before gesture and persistence changes respectively |
 | A2 | Choose source request and SDK expansion limits independently using representative data and peak memory. | Before enabling each path |
 | A7 | Decide inline artwork encoding, compaction criteria and where to apply the requested regular weight (400). The current SDK default is 600. | Before publishing the appearance contract |
