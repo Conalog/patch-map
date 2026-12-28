@@ -166,9 +166,19 @@ Target at most 0.25 CSS pixels of overlay displacement relative to projecting th
     Restore  Historical source and its registration → new revision through the same write contract
     Export   Authorized Blueprint snapshot → PatchMap SDK → GeoJSON object
 
-For a structured save, patch-service submits date, structure, appearance, metadata and the revision's optional georeference. Capture editor.stateId and a detached source before asynchronous image uploads. Substitute uploaded references only on that copy. Later edits stay dirty. Keep editor history and camera position. The local state ID tracks dirty state and cannot identify a server commit.
+For a structured save, patch-service submits date, structure, appearance, metadata and the revision's georeference object or explicit null. Capture editor.stateId and a detached source before asynchronous image uploads. Substitute uploaded references only on that copy. Later edits stay dirty. Keep editor history and camera position. The local state ID tracks dirty state and cannot identify a server commit.
 
-patch-api validates the source, applies existing permissions and legacy conversion, and persists the revision atomically. Return the registration through current and historical reads under the same access rules. Preserve the distinction between a registered drawing and an unregistered one during restore. Define missing versus explicit null for older writers before enabling changes. Avoid silent loss of registration or unsupported shapes.
+patch-api validates the source, applies existing permissions and legacy conversion, and persists the revision atomically. Return the registration through current and historical reads under the same access rules. Store `blueprints.georeference` as nullable JSON on each revision alongside structure and appearance. Keep it out of legacy data and host metadata.
+
+**Decision.** Preserve registration through Flutter edits. Moving, aligning or deleting objects, even clearing the drawing, leaves origin and bearing unchanged. The artwork may drift from the map. Do not infer a new calibration from bounds or reject an edit solely because alignment may have changed.
+
+| Write | Registration on the new revision |
+|---|---|
+| Structured save | Send the complete object or explicit `null` for an unregistered drawing. Only an explicit registration edit changes or clears an existing value. |
+| Legacy edit omitting the field | patch-api carries forward the source revision's value, including null. For existing clients without a base ID, use the same plant's effective revision at the write time, resolved atomically with the write. A first drawing starts unregistered. |
+| Restore | Copy the selected historical revision's exact value, including null, regardless of the current registration. |
+
+A direct Flutter reader must retain the full registration through import, editing, undo, redo and export without requiring a calibration UI. A legacy write without a base ID cannot identify a stale client. Handle revision conflicts separately under A5. Registration preservation does not recover geometry lost in the legacy rendering (§12.2).
 
 Export failure leaves saving, restore and local editing available. Hosts provide a snapshot filtered for the caller's plant, revision and equipment scope. Check labels, attributes, definitions and reachable assets as well as geometry. Visibility is a display preference, never an authorization rule.
 
@@ -246,7 +256,7 @@ The IDs refer to the original independent review. The review assessed a combined
 | A1 | Combined upload removed. Revisit trusted publication and caching only if a server endpoint is requested. | Deferred |
 | A4 | Decided in §§3, 8 and 9. WGS84 ellipsoidal AEQD, 5 km radius, ±85° latitude, explicit antimeridian error, Float64, eight decimal places on export. | Verify numerical and display targets during implementation |
 | A3 | Historical import and legacy rendering decided in §§12.1–12.2. Define branch, cycle and disconnected tree examples. | Before enabling new shapes |
-| A8 | Decide missing versus cleared registration and legacy writer behavior across save and restore. | Before storage cutover |
+| A8 | Decided in §10. Preserve registration across Flutter edits and legacy writes. Restore the selected revision’s value. | Verify before storage cutover |
 | A5 | Define mixed resize behavior for Grid plus Rect and anchored Point plus Rect. Separately decide how retries identify a committed save, how duplicate writes are prevented and how stale edits conflict. | Before gesture and persistence changes respectively |
 | A2 | Choose source request and SDK expansion limits independently using representative data and peak memory. | Before enabling each path |
 | A7 | Decide inline artwork encoding, compaction criteria and where to apply the requested regular weight (400). The current SDK default is 600. | Before publishing the appearance contract |
@@ -277,5 +287,7 @@ Review internal/server/route_v3.go for the record operation. Exercise both sides
 ### E. Integrate clients and migrate
 
 In patch-service, cover the editor query and save flow in src/lib/editor/plantmap/blueprint.js and editor-save-session.js. Update historical reads, the restore body assembled in src/lib/features/blueprint/history.server.js and the command in history.resources.js. Save A, change registration in B, restore A as C and reopen C. Repeat with cleared registration and narrower access. Test dirty edits during uploads, image substitutions, timeout recovery, camera and undo state. Verify the editor, viewer, dashboard and map.
+
+Save a registered drawing from Flutter after movement, wiring edits and deletion of all objects. Reopen each revision in the web editor and compare origin and bearing at stored precision. Repeat after explicit clearing and ensure an older registration never reappears. Run against legacy omission and direct structured export.
 
 Keep Flutter on the legacy path until the portable corpus and [platform checks](../engineering/flutter-package.md) pass for a direct reader. Rehearse conversion on copies of historical revisions. Compare IDs, cell links, registration, artwork and permissions. Require zero changes on a second run. Keep uncalibrated drawings local. Stage storage, API and clients in order. On failure, stop new writes and retain original and converted revisions for recovery.
