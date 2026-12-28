@@ -86,9 +86,17 @@ Keep createReader, createViewer and createEditor. Reader provides renderer-free 
 | Path or Polygon | no editable layout | Change points or rings. Gestures transform vertices. |
 | Connection or unplaced entity | none | Links or structural transaction as appropriate. |
 
-Apply absolute values separately per object in inspector edits. Resize Rect about its local top left, rotate about its resulting centre by recalculating x/y, then apply explicit final coordinates per axis. Keep a Point's anchor fixed, including bottom anchors. Mixed values appear as mixed. No automatic width or height handle on an unresolved text axis.
+### 6.1. Mixed selections and resizing
 
-For handle gestures, resize a single Rect about the opposite handle and a Point about its anchor. Translate every movable member by the same delta. Rotate a group around the selection centre, moving real positions. Scale group positions and sizes about the opposite handle. Swap axes at quarter turns. Require uniform scaling for oblique rectangles to prevent shear. Retain Shift axis constraints and 15-degree rotation snapping. The policy for mixed selections with non-resizable members is open (§13). Explicit writes with an unsupported field reject the entire batch. Process repeated IDs in order. Publish once and record one undo step per gesture or transaction. Escape or failure restores the prior selection, geometry and external commands. Keep historyId grouping and redo on no-op.
+**Decision.** Keep the full selection outline for movement and rotation. Translate every movable member by the same delta. Rotate the group around the selection centre, moving real positions. Retain Shift axis constraints and 15-degree rotation snapping.
+
+- Draw resize handles around the eligible subset only. Exclude grids, cells, paths, polygons, connections and unplaced entities. Keep excluded positions and sizes unchanged during resize. A grid's cell dimensions and gaps require explicit edits. Hide handles when no eligible object remains. An automatic text axis cannot be resized or converted to an explicit measurement by a gesture. Offer only handles that can preserve that constraint.
+- For one eligible object, resize a Rect about the opposite handle or a Point box about its fixed physical anchor. With multiple eligible objects, scale positions and sizes about the opposite handle of their shared frame. Transform each Rect's top left and each Point's actual coordinates. Preserve the Point's anchor setting and write size changes to local box overrides. Never edit a shared definition through a selection gesture.
+- With Grid, Rect and Point selected, resizing affects only Rect and Point. For example, doubling their frame about (0, 0) moves a Point from (10, 20) to (20, 40) and doubles its box. The grid stays put. With Grid and Point alone, the Point stays at (10, 20) while its box changes.
+- Resolve rotations relative to the resize frame. Swap axes at odd quarter turns. Require uniform scaling for oblique Rects or Point boxes to prevent shear. Shift also requests uniform scaling.
+- The inspector enables a dimension only if every selected member supports it. Disable common width and height when a grid participates. Show differing values as mixed. Apply absolute values separately per object. Setting width to 2 on a Rect and Point gives both a width of 2 m while keeping the Rect's local top left and the Point's physical position fixed. For combined Rect edits resize first, rotate about the resulting centre by recalculating x/y, then apply explicit final coordinates per axis.
+
+Explicit writes with an unsupported field reject the entire batch. Process repeated IDs in order. Publish once and record one undo step per gesture or transaction. Escape or failure restores the prior selection, geometry and external commands. Keep historyId grouping and redo on no-op.
 
 ## 7. Blueprint example
 
@@ -257,7 +265,7 @@ The IDs refer to the original independent review. The review assessed a combined
 | A4 | Decided in §§3, 8 and 9. WGS84 ellipsoidal AEQD, 5 km radius, ±85° latitude, explicit antimeridian error, Float64, eight decimal places on export. | Verify numerical and display targets during implementation |
 | A3 | Historical import and legacy rendering decided in §§12.1–12.2. Define branch, cycle and disconnected tree examples. | Before enabling new shapes |
 | A8 | Decided in §10. Preserve registration across Flutter edits and legacy writes. Restore the selected revision’s value. | Verify before storage cutover |
-| A5 | Define mixed resize behavior for Grid plus Rect and anchored Point plus Rect. Separately decide how retries identify a committed save, how duplicate writes are prevented and how stale edits conflict. | Before gesture and persistence changes respectively |
+| A5 | Mixed resizing decided in §6.1. Decide how retries identify a committed save, how duplicate writes are prevented and how stale edits conflict. | Before persistence changes |
 | A2 | Choose source request and SDK expansion limits independently using representative data and peak memory. | Before enabling each path |
 | A7 | Decide inline artwork encoding, compaction criteria and where to apply the requested regular weight (400). The current SDK default is 600. | Before publishing the appearance contract |
 | A6, A9 | Inventory exact files, owners, tests and rollout checkpoints. Keep the reader internal until all public consumers agree. | Implementation planning |
