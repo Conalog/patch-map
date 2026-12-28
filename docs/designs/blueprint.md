@@ -58,7 +58,26 @@ A grid owns geometry {x,y,angle?,cellBounds:{width,height},gap:{x,y}} without an
 
 Cell IDs use gridId.row.column. Derive each local offset from column or row times size plus the corresponding gaps, then rotate around the grid origin. Logical width is columns × width + (columns − 1) × gap.x. Height follows rows. Removing even an outer cell preserves the grid origin and logical envelope. Expansion to right or bottom preserves existing cell positions. An empty slot has no structure references. Hiding a cell preserves links. Clearing occupancy removes its layer and hierarchy references and requires valid link repairs in the same transaction. Editor vacancy previews never enter storage.
 
-Connections use Point positions and Rect or Cell centres. Changing icon size leaves endpoints fixed. Unplaced endpoints yield no displayed segment. Exclude paths and polygons as endpoints until a connection-point convention exists. Keep single-member self-links. A hierarchy may include connection nodes. Derive tree children for serial paths only. Keep the source ID across both views. The host owns the existing unconnected-equipment convention.
+Connections use Point positions and Rect or Cell centres. Changing icon size leaves endpoints fixed. Unplaced endpoints yield no displayed segment. Exclude paths and polygons as endpoints until a connection-point convention exists.
+
+### 4.1. Connections and hierarchy in the tree
+
+**Decision.** A connection records directed links. A hierarchy records explicit parentage and may include a connection node. Preserve link order and source IDs across views. Deriving tree children must never modify links, create hierarchy records or change the result of `childrenOf`.
+
+Use the existing `serialMembersOf` query for automatic tree children. Follow direction from the unique start and require one path covering every link exactly once with no repeated member. A single self-link is the sole exception. A missing connection returns undefined. A non-serial connection returns null.
+
+| Stored links | Ordered members and automatic children |
+|---|---|
+| B → C, A → B | A, B, C |
+| A → A alone | A once |
+| A → B, A → C (branch) or A → C, B → C (merge) | None |
+| A → B, B → A (cycle) | None |
+| A → B, C → D (disconnected) | None |
+| A → B, C → D, D → C (path plus cycle) | None |
+
+Keep non-serial connections visible as nodes when included in the tree. Show their explicit hierarchy children and retain all drawable links in the layout. For serial connections, show each member once under that connection, including when an existing explicit edge names the same child. Keep the child's explicit subtree. Use the same rule for initial reads, edits, undo and redo.
+
+For PATCH, keep an empty string as an unplaced entity with null geometry and preserve its ID when it gains links. A one-panel string uses one self-link. The importer need not synthesize a parent edge solely for this case. The host enforces allowed equipment parents, exclusive panel membership and serial string wiring. These restrictions do not limit general SDK connections.
 
 ## 5. Appearance and editing regions
 
@@ -267,7 +286,7 @@ The IDs refer to the original independent review. The review assessed a combined
 |---|---|---|
 | A1 | Combined upload removed. Revisit trusted publication and caching only if a server endpoint is requested. | Deferred |
 | A4 | Decided in §§3, 8 and 9. WGS84 ellipsoidal AEQD, 5 km radius, ±85° latitude, explicit antimeridian error, Float64, eight decimal places on export. | Verify numerical and display targets during implementation |
-| A3 | Historical import and legacy rendering decided in §§12.1–12.2. Define branch, cycle and disconnected tree examples. | Before enabling new shapes |
+| A3 | Connections, historical import and legacy rendering decided in §§4.1 and 12.1–12.2. | Verify tree membership and conversion in both directions |
 | A8 | Decided in §10. Preserve registration across Flutter edits and legacy writes. Restore the selected revision’s value. | Verify before storage cutover |
 | A5 | Mixed resizing decided in §6.1. Decide how retries identify a committed save, how duplicate writes are prevented and how stale edits conflict. | Before persistence changes |
 | A2 | Choose source request and SDK expansion limits independently using representative data and peak memory. | Before enabling each path |
