@@ -24,7 +24,14 @@ Local coordinates use metres, x right, y down, clockwise degrees. Absolute geome
 
 ## 3. Registration and spatial operations
 
-`georeference: {origin: [longitude, latitude], bearing: 15}` places local (0,0) on WGS84. Bearing is the clockwise direction of local up from true north. Use the WGS84 ellipsoidal azimuthal equidistant projection centered at origin. For bearing b in radians, east = x cos b − y sin b and north = −x sin b − y cos b. Apply the inverse projection to obtain longitude and latitude. Reverse both steps on import of a position. At bearing 90 local up points east. Use site-scale drawings. Validate longitude and latitude ranges. Bound the supported geographic extent before release.
+**Decision.** Use one WGS84 ellipsoidal azimuthal equidistant projection (AEQD) per registered Blueprint. The only registration fields are origin and bearing. The SDK fixes the projection, ellipsoid, units and precision. A map provider's projection is a display concern.
+
+`georeference: {origin: [longitude, latitude], bearing: 15}` places local (0,0) at the given longitude and latitude in degrees. Bearing is the clockwise direction of local up from true north. With b in radians, east = x cos b − y sin b and north = −x sin b − y cos b. At bearing 90 local up points east. Apply entity, group and cell transforms before registration.
+
+- Local to geographic. Solve the WGS84 direct geodesic from the origin with distance hypot(east, north) in metres and initial azimuth atan2(east, north). At zero distance return the origin.
+- Geographic to local. Solve the inverse geodesic for distance and initial azimuth. Recover east and north from distance times sine and cosine respectively, then apply the inverse axis transform. The origin maps to (0,0).
+- Initial coverage. Support radial distances up to and including 5,000 m from local zero. Require longitude in [−180°, 180°] and latitude in [−85°, 85°] for origin and geographic positions. Check actual geometry including rotated corners and occupied cells. Return an explicit geographic error for unsupported extent or antimeridian crossings. Never clamp coordinates or silently omit features. Local editing remains available.
+- Precision. Use Float64 throughout CPU calculations. Preserve authored precision in storage. Require at most 1 mm horizontal error against independent reference points and at most 1 mm round-trip error before export rounding. These are numerical targets. Ground survey uncertainty, anchor placement and imagery alignment require separate checks.
 
 Reader, Viewer and Editor expose `spatial.toLngLat({x,y})`, `fromLngLat([lon,lat])`, `getBounds(id)` and `toGeoJSON(options?)`. Spatial bounds are local axis-aligned physical extents, independent of paint. A Point has zero extent. A grid aggregates occupied cells. Return undefined for absent spatial geometry. Without registration, local operations work and geographic operations report missing registration. Only Editor exposes `spatial.setGeoreference(value | null)` as an undoable operation. Moving the registration leaves local coordinates intact.
 
@@ -112,6 +119,8 @@ This small source places two generated cells and a marker, with a label that bel
 
 ## 8. GeoJSON exchange
 
+Round longitude and latitude to eight decimal places only at the GeoJSON output boundary. Check ring closure, winding and validity after rounding. Long edges may require intermediate points because GeoJSON interpolates in longitude and latitude. The point accuracy target in §3 does not guarantee accuracy between vertices.
+
 Use RFC 7946 FeatureCollection. Export one Feature per placed entity and occupied cell, including hidden items. Keep source ID as Feature.id. Point stays Point, Rect and each Cell become a rotated Polygon, path becomes LineString, and polygon becomes Polygon with holes. Close rings and normalize geographic winding to counterclockwise exterior and clockwise holes. Exclude annotations, empty cells, unplaced entities, connections, hierarchy and separate grid envelopes. Registered empty drawings yield an empty collection.
 
 Use the cells representation exclusively for grids. Keep the compact grid in the Blueprint. In GeoJSON, each occupied cell carries its own id and properties.gridId, row and column (zero-based), plus a copy of applicable attributes under properties.attributes. Keep authored labels and entity attributes. A single Feature must retain its identity and classification when detached. No grids lookup table, ID parsing, inferred equipment IDs, live values or local coordinates. The SDK exports the supplied scope. Hosts must filter data and asset references before sharing it.
@@ -146,6 +155,10 @@ RFC 7946 §6.1 permits extra members. In a three-cell round trip using Google Ma
 ## 9. Rendering on maps
 
 For fidelity, use a transparent Three.js overlay synchronized with map projection, pan, rotation and zoom. Reuse selection, artwork and live updates without passing through GeoJSON. The host supplies map integration. The SDK owns camera and drawing calculations. An independent canvas and a shared WebGL custom layer remain candidates. Test pointer ownership, camera jitter, tilt limitations and renderer disposal before choosing. Keep external map dependencies optional.
+
+Project WGS84 positions into the host map's coordinate system and cache projected geometry. Invalidate changed objects and dependent geometry on edits. Changing registration invalidates the entire projection. Reuse coordinates and update the camera during pan and zoom. Feed camera-relative or origin-relative coordinates to the GPU. Start with AEQD as the single reference and reserve approximations for measured bottlenecks.
+
+Target at most 0.25 CSS pixels of overlay displacement relative to projecting the same geographic points through the map camera. Test across zoom, rotation and supported tilt. A numerical comparison at 37° N and zoom 21 found up to 12.98 px displacement at 250 m for a single scale, versus 0.062 px for local per-axis scaling. The latter reached 1.43 px at 1,200 m. Verify in a browser before qualifying an overlay.
 
 ## 10. Revision storage and access
 
@@ -201,7 +214,7 @@ The IDs refer to the original independent review. The review assessed a combined
 | Review | Remaining choice | When needed |
 |---|---|---|
 | A1 | Combined upload removed. Revisit trusted publication and caching only if a server endpoint is requested. | Deferred |
-| A4 | Confirm projection, site radius, acceptable horizontal error, coordinate precision and treatment of polar or antimeridian cases. | Before geographic conversion |
+| A4 | Decided in §§3, 8 and 9. WGS84 ellipsoidal AEQD, 5 km radius, ±85° latitude, explicit antimeridian error, Float64, eight decimal places on export. | Verify numerical and display targets during implementation |
 | A3, A8 | Define historical Point versus Rect mapping, ambiguous sites, unsupported legacy shapes, missing versus cleared registration and legacy writer behavior. Specify branch, cycle and disconnected tree examples. | Before schema and conversion cutover |
 | A5 | Define mixed resize behavior for Grid plus Rect and anchored Point plus Rect. Separately decide how retries identify a committed save, how duplicate writes are prevented and how stale edits conflict. | Before gesture and persistence changes respectively |
 | A2 | Choose source request and SDK expansion limits independently using representative data and peak memory. | Before enabling each path |
@@ -214,11 +227,11 @@ Map canvas versus shared WebGL integration (§9) can wait for map-specific trial
 
 ### A. Lock a portable contract
 
-Record units, geometry, appearance, null semantics, errors and expansion bounds in the storage contract and SDK guide when implemented. Define accuracy gates for geographic operations. Pair the §7 input with independent expected features. Include rotated and sparse cells, point markers, repeated labels, holes, an empty drawing, a single self-link, missing registration, invalid references, namespace collisions and huge declared dimensions. Reject excessive expansion before allocation. Keep host equipment fields in service fixtures.
+Record units, geometry, appearance, null semantics, errors and expansion bounds in the storage contract and SDK guide when implemented. Use the accuracy gates in §§3 and 9. Pair the §7 input with independent expected features. Include rotated and sparse cells, point markers, repeated labels, holes, an empty drawing, a single self-link, missing registration, invalid references, namespace collisions and huge declared dimensions. Reject excessive expansion before allocation. Keep host equipment fields in service fixtures.
 
 ### B. Implement the shared reader and projection
 
-In packages/javascript/src, adapt structure.mjs, stored-appearance.mjs and geometry-reader.mjs together. Resolve ID indexes, occupancy, physical extents, effective artwork and editable layout from one snapshot. Add spatial.mjs for forward and inverse position conversion and feature generation. Keep the reader internal through this step. Preserve lazy layout-bindings.mjs access and renderer-free use. Check north, east, all quarter turns, surveyed distances, winding and round trips against independent geographic fixtures. Define tolerance and extent before accepting the projection. Remove the styled output’s appearance table and compare IDs, coordinates and classification with the plain output. Round-trip the nested extension through GIS readers and report dropped fields.
+In packages/javascript/src, adapt structure.mjs, stored-appearance.mjs and geometry-reader.mjs together. Resolve ID indexes, occupancy, physical extents, effective artwork and editable layout from one snapshot. Add spatial.mjs for forward and inverse position conversion and feature generation. Keep the reader internal through this step. Preserve lazy layout-bindings.mjs access and renderer-free use. Check north, east, all quarter turns, surveyed distances, winding and round trips against independent geographic fixtures. Test the origin, limits and just-outside cases, antimeridian errors, high latitudes and long segments. Benchmark 96,000 panel vertices separately from rounding and serialization. Remove the styled output’s appearance table and compare IDs, coordinates and classification with the plain output. Round-trip the nested extension through GIS readers and report dropped fields.
 
 ### C. Integrate rendering and editing
 
