@@ -1,4 +1,4 @@
-# Blueprint spatial model and GeoJSON delivery
+# Blueprint spatial model and GeoJSON export
 
 **Status** Local proposal for independent review. No runtime change or release approval.
 
@@ -6,7 +6,7 @@
 
 **Scope** JavaScript and Flutter SDKs, service, API and storage. The proposal supersedes earlier design sketches. Current behavior remains documented in the [SDK guide](../../packages/javascript/docs/README.md) and [storage contract](../../packages/javascript/docs/storage-v1.md).
 
-**Decision status** The agreed direction includes metre storage, 40 design pixels per metre, top-left Rect and Grid origins, entity and annotation, path, separate box and frame, rect heightFraction, objects.update and updateMany without transform, and shared appearance references. The detailed projection, API signatures, edge cases, client submission and rollout below are review candidates. A review candidate does not authorize a change.
+**Decision status** The agreed direction includes metre storage, 40 design pixels per metre, top-left Rect and Grid origins, entity and annotation, path, separate box and frame, rect heightFraction, objects.update and updateMany without transform, and shared appearance references. GeoJSON is an on-demand SDK export with one Feature per occupied cell. Saving a Blueprint never requires a GeoJSON export. See §13 for remaining decisions. Detailed signatures and the implementation plan remain proposals.
 
 ## 1. Problem and goals
 
@@ -18,7 +18,7 @@ Keep one editable source, one spatial interpretation, and stable object IDs acro
 
 ## 2. Source of truth and units
 
-A Blueprint has required `structure: StructureItem[]` and `appearance: Appearance`, optional `georeference` and optional host `metadata`. An empty structure and empty scene are valid. The database also holds revision identity, date, plant, legacy data and optionally materialized GeoJSON. Neither export is an editable field in the SDK. Keep computed layout, generated cells, geographic coordinate copies, zoom rules and transient states out of the source.
+A Blueprint has required `structure: StructureItem[]` and `appearance: Appearance`, optional `georeference` and optional host `metadata`. An empty structure and empty scene are valid. The database also holds revision identity, date, plant and legacy data. Keep the existing legacy data field and both conversion directions. Defer the proposed blueprints.geojson field. Keep computed layout, generated cells, geographic coordinate copies, zoom rules and transient states out of the source.
 
 Local coordinates use metres, x right, y down, clockwise degrees. Absolute geometric and visual lengths are finite numbers in metres. Positive authored sizes, nonnegative gaps, and finite coordinates are required. One metre is 40 design pixels at zoom 1. At zoom 2 the same length occupies 80 logical screen pixels. Device pixel ratio affects rasterization only. Apply the factor once at projection and invert it for input. The inspector converts design values in both directions. A host may snap drag input to 0.025 m. Preserve precise programmatic writes. Ratios, zoom thresholds, selection handles and screen hit tolerance retain their own units. Tree layout is schematic and has no geographic location.
 
@@ -59,7 +59,7 @@ Share assets, palette and definitions across views. The layoutView.scene array s
 
 - A Point box has width, height, angle (default 0) and anchor (default center). The anchor attaches to the physical point. Only placed Points use box. Shared definitions may supply it and overrides may change it. Element-only definitions can serve a Point with a local box or a Rect with intrinsic size.
 - Rect, Grid and Cell derive display size from geometry. Elements are ordered rect, text or image records with local IDs. A frame sets x, y, width, height, inset and anchor. Missing frame fills the parent where size is known. Numeric lengths use metres. Percent inset uses the original parent axis, then percent sizes and offsets use the remaining axis. Side overrides axis, which overrides common inset. Align inside the region before applying offsets.
-- A single text Point can omit either box dimension independently. Measure missing axes from content. Allow auto on text frame axes. Reject percentage dependencies on an unresolved parent axis. Keep regular weight, line spacing, letter spacing, wrapping, alignment and readable orientation. Headless reads omit unmeasured axes. Never persist measured size as authored size.
+- A single text Point can omit either box dimension independently. Measure missing axes from content. Allow auto on text frame axes. Reject percentage dependencies on an unresolved parent axis. Support regular weight (400), line spacing, letter spacing, wrapping, alignment and readable orientation. Headless reads omit unmeasured axes. Never persist measured size as authored size.
 - Move heightFraction from frame to rect. Range 0 through 1 scales the displayed bar in its frame without changing handles. Preserve animation, transparent fill, corner-specific radii and border alignment. Path uses line paint with width, join and cap. Polygon uses fill and border. No nested element layout for these two geometries.
 
 Select a Point by box, a Rect by oriented rectangle, and a grid in edit mode by logical extent. A visible element can extend hit area without enlarging handles. Camera fit accounts for visible overflow. Select paths by stroke with a screen tolerance, polygons by surface and boundary, and pass through holes. Preserve connection selection behavior. Use the presented frame for hit testing.
@@ -81,7 +81,7 @@ Keep createReader, createViewer and createEditor. Reader provides renderer-free 
 
 Apply absolute values separately per object in inspector edits. Resize Rect about its local top left, rotate about its resulting centre by recalculating x/y, then apply explicit final coordinates per axis. Keep a Point's anchor fixed, including bottom anchors. Mixed values appear as mixed. No automatic width or height handle on an unresolved text axis.
 
-For handle gestures, resize a single Rect about the opposite handle and a Point about its anchor. Translate every movable member by the same delta. Rotate a group around the selection centre, moving real positions. Scale group positions and sizes about the opposite handle. Swap axes at quarter turns. Require uniform scaling for oblique rectangles to prevent shear. Retain Shift axis constraints and 15-degree rotation snapping. Preserve the existing resizable subset for handles. Explicit writes with an unsupported field reject the entire batch. Process repeated IDs in order. Publish once and record one undo step per gesture or transaction. Escape or failure restores the prior selection, geometry and external commands. Keep historyId grouping and redo on no-op.
+For handle gestures, resize a single Rect about the opposite handle and a Point about its anchor. Translate every movable member by the same delta. Rotate a group around the selection centre, moving real positions. Scale group positions and sizes about the opposite handle. Swap axes at quarter turns. Require uniform scaling for oblique rectangles to prevent shear. Retain Shift axis constraints and 15-degree rotation snapping. The policy for mixed selections with non-resizable members is open (§13). Explicit writes with an unsupported field reject the entire batch. Process repeated IDs in order. Publish once and record one undo step per gesture or transaction. Escape or failure restores the prior selection, geometry and external commands. Keep historyId grouping and redo on no-op.
 
 ## 7. Blueprint example
 
@@ -114,11 +114,19 @@ This small source places two generated cells and a marker, with a label that bel
 
 Use RFC 7946 FeatureCollection. Export one Feature per placed entity and occupied cell, including hidden items. Keep source ID as Feature.id. Point stays Point, Rect and each Cell become a rotated Polygon, path becomes LineString, and polygon becomes Polygon with holes. Close rings and normalize geographic winding to counterclockwise exterior and clockwise holes. Exclude annotations, empty cells, unplaced entities, connections, hierarchy and separate grid envelopes. Registered empty drawings yield an empty collection.
 
-Keep label when authored and copy attributes under properties.attributes. A cell carries gridId, row, column and inherited grid attributes. Keep business-specific interpretation out of the SDK. No extra equipment IDs inferred. Omit local coordinates, view state and live measurements.
+Use the cells representation exclusively for grids. Keep the compact grid in the Blueprint. In GeoJSON, each occupied cell carries its own id and properties.gridId, row and column (zero-based), plus a copy of applicable attributes under properties.attributes. Keep authored labels and entity attributes. A single Feature must retain its identity and classification when detached. No grids lookup table, ID parsing, inferred equipment IDs, live values or local coordinates. The SDK exports the supplied scope. Hosts must filter data and asset references before sharing it.
 
-Default export is plain. With `toGeoJSON({includeAppearance:true})`, place shared definitions, palette and assets in optional top-level appearance. Feature properties.appearance holds definition and optional overrides. Preserve only reachable static layout assets. Apply existing compaction where profitable. An unshared binding can use inline appearance rather than creating a unique definition for every object. This inline fallback is proposed for review. No product namespace, SimpleStyle or mandatory external style parser.
+The proposed call returns a normal GeoJSON object without a renderer, network call or compression step.
 
-A standalone example of the extension follows.
+```js
+const reader = createReader(blueprint)
+const plain = reader.spatial.toGeoJSON()
+const styled = reader.spatial.toGeoJSON({includeAppearance: true})
+```
+
+Both calls produce the same IDs, geometry and non-style properties. In the styled export, put reachable static layout definitions, palette and assets in top-level appearance. Put the definition reference and optional overrides in properties.appearance on each Feature. Keep the reference independent of the grid. The representation of unshared inline artwork is still open. Map tools need an adapter to apply these styles.
+
+This standalone styled FeatureCollection illustrates the extension. The §7 input instead yields exactly three Features with IDs a, g.0.0 and g.0.1.
 
 ```json
 {
@@ -133,71 +141,97 @@ A standalone example of the extension follows.
 }
 ```
 
-RFC 7946 sections 6 and 7 allow extra members without changing standard semantics. Consumers can drop appearance and still read coordinates. Earlier trials with a flat reference showed OpenLayers 10.6.1 dropped the shared table on rewrite and GDAL 3.12.4 preserved it with native data enabled. Retest the nested format. A missing table must leave geometry usable. Neither rotation metadata nor all view details can be recovered from GeoJSON.
+RFC 7946 §6.1 permits extra members. In a three-cell round trip using Google Maps JavaScript API 3.67.5c and OpenLayers 10.6.1, both tools preserved cell IDs and nested Feature properties and dropped the shared appearance table. A definition reference can therefore survive without its style. Treat it as unresolved and keep the geometry usable. Moving common attributes and style references into a collection-level grids table lost both on rewrite. Preservation of nested properties does not imply automatic flattening into GIS columns.
 
 ## 9. Rendering on maps
 
 For fidelity, use a transparent Three.js overlay synchronized with map projection, pan, rotation and zoom. Reuse selection, artwork and live updates without passing through GeoJSON. The host supplies map integration. The SDK owns camera and drawing calculations. An independent canvas and a shared WebGL custom layer remain candidates. Test pointer ownership, camera jitter, tilt limitations and renderer disposal before choosing. Keep external map dependencies optional.
 
-## 10. Revision storage, delivery and access
+## 10. Revision storage and access
 
-The selected proposal uses the JavaScript SDK as the single GeoJSON generator. patch-service finishes image substitution, captures one final detached source revision and runs createReader(snapshot).spatial.toGeoJSON on that snapshot. It sends date, structure, appearance, metadata, georeference and geojson together. Keep an edit made during the request dirty. Never regenerate from a later live scene. Clear geographic data with null when unregistered. Stored appearance inclusion and placement in a field versus a related collection remain open.
+    Save     Editor snapshot → patch-service image finalization → patch-api → patch-data
+    Restore  Historical source and its registration → new revision through the same write contract
+    Export   Authorized Blueprint snapshot → PatchMap SDK → GeoJSON object
 
-    Editor export → finalized source → headless projection → one service request
-    API → validate and authorize → derive legacy data → persist revision → notify
-    External reader → scope by plant and revision → GeoJSON only
+For a structured save, patch-service submits date, structure, appearance, metadata and the revision's optional georeference. Capture editor.stateId and a detached source before asynchronous image uploads. Substitute uploaded references only on that copy. Later edits stay dirty. Keep editor history and camera position. The local state ID tracks dirty state and cannot identify a server commit.
 
-patch-api owns validation, existing Pixi conversion in both directions and revision persistence. A failed write must leave no partial revision. Read back the exact revision on an ambiguous result. Preserve history position, camera and undo state. Restore by writing the selected historical source into a new revision with its own registration and matching projection.
+patch-api validates the source, applies existing permissions and legacy conversion, and persists the revision atomically. Return the registration through current and historical reads under the same access rules. Preserve the distinction between a registered drawing and an unregistered one during restore. Define missing versus explicit null for older writers before enabling changes. Avoid silent loss of registration or unsupported shapes.
 
-Keep ordinary reads free of the GeoJSON body. Serve the derivative separately under existing plant, time, account and equipment rules. Derive authority from server records and source structure. Filter properties, cell references and reachable assets to the allowed scope. Never use submitted GeoJSON to grant equipment access. Unfiltered stored JSON must stay inaccessible when a caller has a narrower scope.
+Export failure leaves saving, restore and local editing available. Hosts provide a snapshot filtered for the caller's plant, revision and equipment scope. Check labels, attributes, definitions and reachable assets as well as geometry. Visibility is a display preference, never an authorization rule.
 
-Open gates include how to establish that client-submitted geometry and attributes match the saved source, whether raw host attributes are safe to redistribute, and how to serve legacy writers lacking a projection. A valid JSON shape and matching IDs alone cannot prove geographic equality. Older Pixi writers cannot express all shapes and registration. Do not silently retain a stale projection or lose nonrepresentable source data. Decide rejection versus source-preserving migration before enabling such writes.
+Defer persistent GeoJSON, a dedicated HTTP endpoint, server generation, caching and precomputation. They are outside the current integration plan. A future delivery layer may negotiate gzip or Brotli. The SDK returns an uncompressed object.
 
 ## 11. Capacity and failure boundaries
 
-The service posts to /api/v3/plants/{plant_id}/blueprints/record. The current API registers that operation without MaxBodyBytes. Huma v2.39.1 sets 1,048,576 bytes for a typed body and rejects a read reaching the limit with HTTP 413. Source inspection establishes a blocker for the proposed uncompressed request, pending an end-to-end boundary test. An unrelated route's 21 MiB setting does not apply.
+### Source saves
 
-Synthetic sample, 120 × 200 cells, 1 × 2 m, 0.1 m gaps, eight-decimal illustrative coordinates, short IDs, inherited attributes and a three-element tile. UTF-8 compact JSON bytes include date and source. Gzip level 6 is a comparison only. These figures measure serialization, not a running upload, storage or coordinate accuracy.
+The v3 plant blueprint record operation in patch-api fed7be6 has no body limit override. An isolated Huma v2.39.1 typed-body test accepted 1,048,575 bytes and returned HTTP 413 at 1,048,576 and 1,048,577 bytes. A compact synthetic request with one 120 × 200 grid used 681 bytes. A source-only request with 24,000 separate rectangles used 3,145,809 bytes. Removing GeoJSON from the save path leaves a source capacity problem. Proxy, full application and deployed database limits remain unverified.
 
-| Request | Raw bytes | Gzip bytes |
-|---|---:|---:|
-| Source alone | 681 | 398 |
-| Plain GeoJSON and source | 7,282,493 | 503,754 |
-| Nested shared appearance and source | 8,122,828 | 500,761 |
-| Inline appearance and source | 14,722,493 | 539,623 |
+The Go legacy converter budgets 250,000 logical grid positions and 16 MiB of estimated cell IDs per drawing. The patch-data-extend snapshot at f4ddb8a declares 2,000,000 bytes for legacy data. Check generated legacy size independently of structure and appearance. Size limits for a future API change require memory measurements under concurrency.
 
-The browser must expand 24,000 cells into 120,000 coordinate pairs and serialize them. Repeated attributes, asset URLs, individual overrides and history versions can dominate costs. Check main-thread stalls, worker copy costs, client timeout, proxy limits, decoded size, API memory under concurrency, storage field limits and historical growth. Avoid unbounded request sizes. A compressed byte count cannot stand in for the decoded limit.
+### SDK export
+
+A separate synthetic test used 24,000 occupied cells, short IDs, 1 × 2 m cells, 0.1 m gaps, eight decimal places, one shared three-element definition and a repeated display attribute. Each row measures only the serialized styled FeatureCollection in bytes. Compression was lossless. The coordinate calculation estimates payload size and provides no accuracy evidence.
+
+| Grid angle | Properties | Compact UTF-8 | Gzip 6 | Brotli 5 |
+|---|---|---:|---:|---:|
+| 0° | Per cell | 8,122,136 | 500,503 | 412,717 |
+| 0° | Grid inheritance | 6,370,225 | 494,512 | 396,121 |
+| 17° | Per cell | 8,135,252 | 953,190 | 887,795 |
+| 17° | Grid inheritance | 6,383,341 | 969,581 | 862,926 |
+
+Inheritance reduced raw bytes by about 22%. Gzip grew for the rotated grid. With a larger synthetic set of common attributes at 0°, Brotli fell from 433,081 to 396,008 bytes. Keep independent cell properties for interoperability. Budget the expanded feature count, coordinates and repeated properties before allocation. Measure peak memory, parse time and main-thread stalls separately from compressed transfer size.
 
 ## 12. Alternatives and rollout boundaries
 
-- GeoJSON as the editable source loses compact grid topology, graph operations and authoring semantics. Keep a rebuildable derivative.
-- Independent Go and JavaScript generators reduce upload size but can diverge in projection and appearance. The client proposal avoids duplicate conversion. A trusted process using the same SDK at save or on demand could remove client consistency and upload risks at the cost of extra infrastructure or first-read delay.
-- Per-feature style duplication increases storage. Shared definitions reduce repeated bytes while optional styling keeps geographic readers independent.
+- GeoJSON as the editable source loses compact grid topology, graph operations and authoring semantics. Generate it on demand from the Blueprint.
+- A combined save would upload redundant coordinates and require server verification of the submitted geometry. A second Go generator could drift from the SDK. Revisit server execution only if a shared delivery API becomes necessary.
+- Extent includes gaps and vacant slots. A single MultiPolygon loses per-cell Feature identity. Both alternatives stay outside the SDK options for this release.
+- Keep the shared style table optional. Cell identity and classification survive when a tool drops the table.
+
 - A uniform layout writer for every shape cannot invert zero-width paths or infer grid gap policy. Use type-specific vertex and grid edits.
 - Per-object registration increases edit and migration complexity. Calibrate at the drawing level. Dividing historical units by 40 preserves design scale only. Validate against measured control points before enabling geographic delivery.
 
 Keep legacy data for existing consumers. Backfill in dry-run mode first, including historical and empty drawings. Record failures by revision, preserve originals and verify idempotence. Rehearse restore and rollback before enabling writes. Ship the new clients only after compatible storage, permissions, conversion and read paths exist.
 
+## 13. EGM decision register
+
+The IDs refer to the original independent review. The review assessed a combined upload. This register records subsequent decisions and separates policy from implementation work.
+
+| Review | Remaining choice | When needed |
+|---|---|---|
+| A1 | Combined upload removed. Revisit trusted publication and caching only if a server endpoint is requested. | Deferred |
+| A4 | Confirm projection, site radius, acceptable horizontal error, coordinate precision and treatment of polar or antimeridian cases. | Before geographic conversion |
+| A3, A8 | Define historical Point versus Rect mapping, ambiguous sites, unsupported legacy shapes, missing versus cleared registration and legacy writer behavior. Specify branch, cycle and disconnected tree examples. | Before schema and conversion cutover |
+| A5 | Define mixed resize behavior for Grid plus Rect and anchored Point plus Rect. Separately decide how retries identify a committed save, how duplicate writes are prevented and how stale edits conflict. | Before gesture and persistence changes respectively |
+| A2 | Choose source request and SDK expansion limits independently using representative data and peak memory. | Before enabling each path |
+| A7 | Decide inline artwork encoding, compaction criteria and where to apply the requested regular weight (400). The current SDK default is 600. | Before publishing the appearance contract |
+| A6, A9 | Inventory exact files, owners, tests and rollout checkpoints. Keep the reader internal until all public consumers agree. | Implementation planning |
+
+Map canvas versus shared WebGL integration (§9) can wait for map-specific trials. It does not block the portable reader. The first release still needs host-level export permission rules for attributes and assets before sharing data externally.
+
 ## Detailed Implementation Plan
 
 ### A. Lock a portable contract
 
-Before changing runtime code, finish the decision gates in sections 3, 8, 9, 10 and 11. Record the wire schema, allowable combinations, null semantics, error cases and maximum expansion in packages/javascript/docs/storage-v1.md. Attach a corpus of paired source and expected features to verification. Include the sample above, rotated and sparse cells, point markers, repeated labels, holes, an empty drawing, a single self-link, missing registration, invalid references, namespace collisions and huge declared dimensions. Require consistent rejection before large allocations. Distinguish fixtures for physical positions from examples of artwork. Keep host equipment fields in service fixtures.
+Record units, geometry, appearance, null semantics, errors and expansion bounds in the storage contract and SDK guide when implemented. Define accuracy gates for geographic operations. Pair the §7 input with independent expected features. Include rotated and sparse cells, point markers, repeated labels, holes, an empty drawing, a single self-link, missing registration, invalid references, namespace collisions and huge declared dimensions. Reject excessive expansion before allocation. Keep host equipment fields in service fixtures.
 
 ### B. Implement the shared reader and projection
 
-In packages/javascript/src, adapt structure.mjs, stored-appearance.mjs and geometry-reader.mjs together. Resolve ID indexes, occupancy, physical extents, effective artwork and editable layout from one snapshot. Add spatial.mjs for forward and inverse position conversion and feature generation. Wire the same reader through headless.mjs and index.mjs, public types and SDK guide. Check north, east, all quarter turns, surveyed distances, winding and round trips against independent geographic fixtures. Define tolerance and extent before accepting the projection. Ensure plain output works after deleting the appearance table. Round-trip the nested extension through GIS readers and report dropped fields.
+In packages/javascript/src, adapt structure.mjs, stored-appearance.mjs and geometry-reader.mjs together. Resolve ID indexes, occupancy, physical extents, effective artwork and editable layout from one snapshot. Add spatial.mjs for forward and inverse position conversion and feature generation. Keep the reader internal through this step. Preserve lazy layout-bindings.mjs access and renderer-free use. Check north, east, all quarter turns, surveyed distances, winding and round trips against independent geographic fixtures. Define tolerance and extent before accepting the projection. Remove the styled output’s appearance table and compare IDs, coordinates and classification with the plain output. Round-trip the nested extension through GIS readers and report dropped fields.
 
 ### C. Integrate rendering and editing
 
-Use camera-geometry.mjs and viewport.mjs to apply the unit conversion exactly once. Connect element-geometry.mjs, text-layout.mjs, selection-picking.mjs and view-bounds.mjs to common layout. Update editor-patch.mjs, editor-transform.mjs, editor-records.mjs and editor-history.mjs for transactional layout and registration edits. Retain incremental invalidation by affected IDs and incident links. Keep export and projection off pointer and frame paths. Verify WebGL2 and WebGPU selection, mixed gestures, cancellation, copy, deletion, undo and redo. Compare prior and proposed 24,000-object scenes with 12,000 selected using identical hardware, viewport and trajectories. Record frame tails, release lag, memory and export separately under the repository performance policy.
+Switch headless.mjs, index.mjs, public types, editor.mjs and three-viewer.mjs together using the same corpus. Move heightFraction handling in core.mjs, element-patch.mjs and the renderer together. Verify holes, cell overrides and animation. Use camera-geometry.mjs and viewport.mjs to apply the unit conversion exactly once. Connect element-geometry.mjs, text-layout.mjs, selection-picking.mjs and view-bounds.mjs to common layout. Update editor-patch.mjs, editor-transform.mjs, editor-records.mjs and editor-history.mjs for transactional layout and registration edits. Retain incremental invalidation by affected IDs and incident links. Keep export and projection off pointer and frame paths. Verify WebGL2 and WebGPU selection, mixed gestures, cancellation, copy, deletion, undo and redo. Compare prior and proposed 24,000-object scenes with 12,000 selected using identical hardware, viewport and trajectories. Record frame tails, release lag, memory and export separately under the [repository performance policy](../engineering/verification.md).
 
 ### D. Prepare persistence before enabling clients
 
-In patch-data-extend, introduce revision-bound registration and the selected derivative storage, restrict raw access and test each account with parent and child plants. In patch-api, extend internal/blueprint/handler_model.go and write.go, then review internal/server/route_v3.go for the record operation. Keep existing legacy responses and scope checks. Validate source, derivative association and decoded budgets before committing. On a disposable local database, post bodies of 1,048,575, 1,048,576 and 1,048,577 bytes using a valid fixture padded with whitespace. Repeat around the chosen new limit through the proxy. Check 413, validation failures, transaction rollback, concurrent memory and exact saved bytes. Include partial permissions, stale export, duplicate retry, restore, legacy-only writes and forbidden properties. Block launch if a narrow reader can obtain excluded data through any field or asset.
+In patch-data-extend, add revision registration and expose it through the authorized blueprints_v2 view. In patch-api, update internal/blueprint/handler_model.go, handler.go, write.go, document.go, structure_scope.go and conversion together. Include registration in read projections and change detection. Check legacy responses, account and equipment scope, and both conversion directions.
+
+Review internal/server/route_v3.go for the record operation. Exercise both sides of the current and proposed source limits through the proxy and a disposable database. Verify 413, rollback, generated legacy bytes, memory under concurrency, retries after a lost response and conflicting saves. Keep export out of these requests.
 
 ### E. Integrate clients and migrate
 
-In patch-service, share one finalization path between src/lib/editor/plantmap/blueprint.js, editor-save-session.js in the same folder and src/lib/features/blueprint/history.resources.js. Capture revision identity before asynchronous uploads. Test dirty edits, image substitutions, ambiguous timeouts, unregistered writes and restore in the browser. Verify consumers on editor, viewer, dashboard and map. Keep Flutter on the legacy path until the portable corpus and Android and iOS checks pass for a direct reader. Inventory losses before enabling new shape writes.
+In patch-service, cover the editor query and save flow in src/lib/editor/plantmap/blueprint.js and editor-save-session.js. Update historical reads, the restore body assembled in src/lib/features/blueprint/history.server.js and the command in history.resources.js. Save A, change registration in B, restore A as C and reopen C. Repeat with cleared registration and narrower access. Test dirty edits during uploads, image substitutions, timeout recovery, camera and undo state. Verify the editor, viewer, dashboard and map.
 
-Run the host converter against copies of historical revisions. Compare IDs, counts, cell links, artwork and permissions, then repeat and require zero changes. Keep uncalibrated drawings local. Stage storage, API, client and export access in order. If verification fails, stop new writes, disable derivative delivery and retain both original and converted revisions for recovery. This document does not execute a migration.
+Keep Flutter on the legacy path until the portable corpus and [platform checks](../engineering/flutter-package.md) pass for a direct reader. Rehearse conversion on copies of historical revisions. Compare IDs, cell links, registration, artwork and permissions. Require zero changes on a second run. Keep uncalibrated drawings local. Stage storage, API and clients in order. On failure, stop new writes and retain original and converted revisions for recovery.
