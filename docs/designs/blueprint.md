@@ -225,7 +225,17 @@ Preserve source IDs, authored labels, hierarchy, visibility, lock state and laye
 
 No standalone physical rectangle was established by the reviewed historical records. Reserve entity with rect geometry for explicit physical footprints. Do not infer them from the shape, label, icon size or fill. Flag ambiguous inputs, unexpected graph participants or invalid references for review before publishing a converted revision. An annotation cannot replace a required connection endpoint or hierarchy node. Preserve existing account and equipment access rules independently of the new kind.
 
-Migration checks must cover rotated equipment, auto-sized text, images, sparse and hidden cells, shared groups, self-links, empty strings and empty drawings. Compare world positions, artwork, IDs, graph membership and account-specific scope with the original. These rules classify incoming data only. The policy for exporting new geometry to older clients remains open.
+Migration checks must cover rotated equipment, auto-sized text, images, sparse and hidden cells, shared groups, self-links, empty strings and empty drawings. Compare world positions, artwork, IDs, graph membership and account-specific scope with the original. These rules classify incoming data only.
+
+### 12.2. Legacy output for existing readers
+
+**Decision.** On each structured save or restore, patch-api generates `blueprints.data` from that revision and writes both representations atomically. If conversion fails, reject the write. Never reuse stale artwork or rebuild a structured revision from its legacy rendering. Legacy input still follows §12.1. A round trip through a Pixi editor cannot recover polygon topology.
+
+- Convert Point artwork using its rotated box and anchor. Keep the existing legacy representations for rectangles, images, text, grids and connections. Preserve visibility, layer order, equipment identity and access scope.
+- Render a Path using the existing legacy polyline converter. Group locked, rotated rectangle segments under the source ID. Generated segment IDs must be unique and carry no equipment identity.
+- Render only the exterior outline of a Polygon in `data`. Pass the first ring through the same Path converter, drawing the closing edge once and skipping zero-length segments. Use the border style where available. For a visible fill-only polygon, use the converter's default line style. Omit fill and interior rings from this rendering. Keep all rings and paint in the Blueprint. GeoJSON export uses the original geometry under §8.
+
+Check open paths, concave polygons, holes, fill-only and hidden shapes, rotated artwork, ID collisions and empty drawings. Compare both readers on the same revision and verify that restoring it retains the original geometry.
 
 ## 13. EGM decision register
 
@@ -235,7 +245,7 @@ The IDs refer to the original independent review. The review assessed a combined
 |---|---|---|
 | A1 | Combined upload removed. Revisit trusted publication and caching only if a server endpoint is requested. | Deferred |
 | A4 | Decided in §§3, 8 and 9. WGS84 ellipsoidal AEQD, 5 km radius, ±85° latitude, explicit antimeridian error, Float64, eight decimal places on export. | Verify numerical and display targets during implementation |
-| A3 | Historical input classification decided in §12.1. Confirm legacy output behavior for unsupported shapes and define branch, cycle and disconnected tree examples. | Before enabling new shapes |
+| A3 | Historical import and legacy rendering decided in §§12.1–12.2. Define branch, cycle and disconnected tree examples. | Before enabling new shapes |
 | A8 | Decide missing versus cleared registration and legacy writer behavior across save and restore. | Before storage cutover |
 | A5 | Define mixed resize behavior for Grid plus Rect and anchored Point plus Rect. Separately decide how retries identify a committed save, how duplicate writes are prevented and how stale edits conflict. | Before gesture and persistence changes respectively |
 | A2 | Choose source request and SDK expansion limits independently using representative data and peak memory. | Before enabling each path |
