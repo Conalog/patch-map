@@ -1,13 +1,10 @@
-import type {Bounds, Coordinate, ObjectAppearance, Point, Structure, StructureQueries} from './headless.mjs';
+import type {Bounds, Coordinate, Layout, ObjectAppearance, Point, Spatial, Structure, StructureQueries} from './headless.mjs';
 import type {ColorPalette, ObjectPatch, ObjectUpdate, StoredColor, PatchMapData} from './document.mjs';
 
 export type * from './document.mjs';
 export {createEditor} from './editor.mjs';
 export type {AuthoredPatch, Edit, EditorObjects, EditorRecords, HistoryCommand, HistoryChange, TransactionOptions, CommandTransaction, ObjectEdit, StateId, Editor, EditorAppearance, EditorChange, EditorOperation, EditorOptions, ExportOptions} from './editor.mjs';
-export type {
-  Bounds, CellCoordinate, Coordinate, ObjectAppearance, Placement, Point, StoredPolyline, StoredStructure,
-  Structure, StructureDocument, StructureQueries,
-} from './headless.mjs';
+export type * from './headless.mjs';
 
 export type Backend = 'auto' | 'webgl2' | 'webgpu';
 export type View = 'layoutView' | 'treeView';
@@ -44,6 +41,7 @@ export interface ViewerOptions extends PatchMapData {
 export function createViewer(host: HTMLElement, options: ViewerOptions): Viewer;
 
 export interface Viewer {
+  readonly spatial: Spatial;
   readonly objects: ViewerObjects;
   readonly appearance: {get(id: string): ObjectAppearance | undefined};
   readonly structure: StructureQueries;
@@ -59,6 +57,7 @@ export interface Viewer {
 }
 
 export interface ViewerObject {
+  layout?: Layout;
   structure: Structure;
   appearance: ObjectAppearance | undefined;
 }

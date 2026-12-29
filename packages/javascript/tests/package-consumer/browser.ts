@@ -1,22 +1,23 @@
 import {createEditor, createViewer} from '@conalog/patch-map';
-import type {EditorOperation, HistoryCommand, CommandTransaction, HistoryChange, ElementDefinition, PatchMapData, ViewerEvents} from '@conalog/patch-map';
+import type {Edit, HistoryCommand, CommandTransaction, HistoryChange, ElementDefinition, PatchMapData, ViewerEvents} from '@conalog/patch-map';
 const iconNames = ['circle', 'square', 'triangle'];
 const imageUrl = (name: string) => 'https://images.example/' + name + '.svg';
 
 const document = {
+  georeference: {origin: [127,37], bearing: 0},
   structure: [
-    {kind: 'object', id: 'tile', placement: {x: 0, y: 0}, bounds: {width: 12, height: 24}},
-    {kind: 'polyline', id: 'guide', points: [[0, 2], [12, 2]]},
+    {kind: 'entity', id: 'tile', geometry: {kind: 'rect', x: 0, y: 0, width: 0.5, height: 1}},
+    {kind: 'annotation', id: 'guide', geometry: {kind:'path',points:[[0, 0.05], [0.5, 0.05]]}},
   ],
   appearance: {
     palette: {primary: {base: '#bbbbbb'}},
     layoutView: {scene: [{ref: 'tile', elements: [
-      {kind: 'rect', id: 'body', fill: {token:'primary.base'}},
+      {kind: 'rect', id: 'body', heightFraction:0.75, fill: {token:'primary.base'}},
       ...iconNames.map(name =>
         ({kind: 'image' as const, id: name, asset: imageUrl(name)})),
       {kind: 'image', id: 'dynamic', asset: imageUrl('circle'), tint: {token:'primary.base'}},
       {kind: 'text', id: 'label', text: '', alpha: 1, align: 'left-top', font: {weight: 400},
-        frame: {width: '75%', height: 'auto', inset: {x: 1, y: 2}}, wrap: 'word'},
+        frame: {width: '75%', height: 'auto', inset: {x: 0.025, y: 0.05}}, wrap: 'word'},
     ]}, {ref: 'guide', kind: 'line', color: '#112233'}]},
   },
 } as const satisfies PatchMapData;
@@ -51,28 +52,28 @@ async function verifyHistoryContract(host: HTMLElement) {
 }
 
 async function verifyExportRoundTrip(host: HTMLElement) {
-  const tiles = Array.from({length: 12}, (_, index) => ({kind: 'object' as const, id: 'board-' + index,
-    placement: {x: index * 66, y: 0}, bounds: {width: 60, height: 52}}));
+  const tiles = Array.from({length: 12}, (_, index) => ({kind: 'entity' as const, id: 'board-' + index,
+    geometry: {kind: 'rect' as const, x: index * 1.65, y: 0, width: 1.5, height: 1.3}}));
   const elements = (index: number): ElementDefinition[] => [
-    {id: 'card', kind: 'rect', fill: {token: 'accent'}, radius: 4, border: {width: 2, color: '#3355aa'}},
-    {id: 'caption', kind: 'text', text: 'Board ' + index, font: {size: 18 + (index % 2) * 4},
-      frame: {width: '100%', height: 22, inset: {top: 3, left: 4}}},
-    {id: 'icon', kind: 'image', asset: index % 2 ? 'circle' : 'square', frame: {width: 20, height: 24, y: 24}},
+    {id: 'card', kind: 'rect', fill: {token: 'accent'}, radius: 0.1, border: {width: 0.05, color: '#3355aa'}},
+    {id: 'caption', kind: 'text', text: 'Board ' + index, font: {size: 0.45 + (index % 2) * 0.1},
+      frame: {width: '100%', height: 0.55, inset: {top: 0.075, left: 0.1}}},
+    {id: 'icon', kind: 'image', asset: index % 2 ? 'circle' : 'square', frame: {width: 0.5, height: 0.6, y: 0.6}},
   ];
   const source: PatchMapData = {
     structure: [...tiles, {kind: 'connection', id: 'wire', links: [{source: tiles[0].id, target: tiles[1].id}]}],
     appearance: {
       palette: {accent: '#dbdfff'}, assets: {circle: {source: imageUrl('circle')}, square: {source: imageUrl('square')}},
       layoutView: {scene: [...tiles.map(({id}, index) => ({ref: id, elements: elements(index)})),
-        {ref: 'wire', kind: 'line', width: 2, color: '#223366'}]},
-      treeView: {roots: tiles.map(({id}) => id), defaultNode: {size: {width: 60, height: 52}, elements: elements(0)}},
+        {ref: 'wire', kind: 'line', width: 0.05, color: '#223366'}]},
+      treeView: {roots: tiles.map(({id}) => id), defaultNode: {size: {width: 1.5, height: 1.3}, elements: elements(0)}},
     },
   };
   const editor = createEditor(host, source, {backend: 'webgl2'});
   let stored: PatchMapData;
   try {
     await editor.ready;
-    editor.transaction([{type: 'move', id: 'board-0', x: 45, y: 5}]);
+    editor.objects.update('board-0', {layout: {x: 1.125, y: 0.125}});
     const appearance = editor.appearance.get('board-0');
     if (appearance?.kind !== 'elements' || !appearance.interactive ||
         !appearance.elements.some(element => element.id === 'caption')) {
@@ -93,7 +94,7 @@ async function verifyExportRoundTrip(host: HTMLElement) {
     await reopened.ready;
     const first = reopened.objects.get('board-0');
     const second = reopened.objects.get('board-1');
-    if (first?.structure.kind !== 'object' || first.structure.placement?.x !== 45 ||
+    if (first?.structure.kind !== 'entity' || first.layout?.x !== 1.125 ||
         second?.appearance?.kind !== 'elements' ||
         second.appearance.elements.find(element => element.id === 'caption')?.kind !== 'text') {
       throw new Error('Viewer did not reopen the compact editor export');
@@ -126,16 +127,34 @@ async function verifyEditor(host: HTMLElement) {
         documentValue(editor.export()) !== documentValue(initial)) {
       throw Error('Invalid structural edit leaked into editor state or history');
     }
-    const move: EditorOperation = {type: 'move', id: 'tile', x: 31, y: 15};
+    const original = documentValue(editor.spatial.toGeoJSON());
+    editor.preview.transform([{objectId:'tile',layout:{x:2}}]);
+    if (documentValue(editor.spatial.toGeoJSON()) !== original) {
+      throw Error('Preview changed the committed spatial snapshot');
+    }
+    editor.preview.resetTransforms(['tile']);
+    const move: Edit = {type: 'update', id: 'tile', patch: {layout: {x: 0.75, y: 0.5}}};
     if (!editor.transaction([move]) || !editor.undo() || !editor.redo()) {
       throw new Error('Unexpected history behavior from installed editor');
     }
     const latest = editor.export().structure.find(row => row.id === 'tile');
     const displayed = editor.structure.get('tile');
-    if (latest?.kind !== 'object' || latest.placement?.x !== 31 ||
-        displayed?.kind !== 'object' || displayed.placement?.x !== 31) {
+    if (latest?.kind !== 'entity' || latest.geometry?.kind !== 'rect' || latest.geometry.x !== 0.75 ||
+        displayed?.kind !== 'entity' || displayed.geometry?.kind !== 'rect' || displayed.geometry.x !== 0.75 ||
+        original === documentValue(editor.spatial.toGeoJSON())) {
       throw new Error('Installed editor did not display and export its changes');
     }
+    const updates: string[] = [];
+    const unsubscribe = editor.onChange(change => {
+      for (const record of change.records) updates.push(record.at);
+    });
+    if (!editor.spatial.setGeoreference(null) || editor.export().georeference !== null ||
+        !editor.undo() || editor.export().georeference?.origin[0] !== 127 ||
+        !editor.redo() || editor.export().georeference !== null ||
+        updates.join() !== 'georeference,georeference,georeference') {
+      throw new Error('Registration change missing from history');
+    }
+    unsubscribe();
   } finally {
     editor.dispose();
   }
@@ -177,6 +196,7 @@ async function run() {
   const viewer = createViewer(host, {...document, palette: {primary:{base:'#228833'}}, backend: 'webgl2',
     selectionOutlineColor: {token: 'primary.base'}, camera: {animate: false}, ariaLabel: 'Test map'});
   try {
+    const initialGeoJSON = documentValue(viewer.spatial.toGeoJSON({includeAppearance:true}));
     let revision = 0;
     let selected: readonly string[] = [];
     const stop = viewer.on('objectschange', event => { revision = event.revision; });
@@ -184,23 +204,24 @@ async function run() {
     viewer.objects.update('tile', {elements: {update: [
       {id:'body',fill:'#228833'},
       {id:'label',text:'ON',alpha:.5,align:'right-bottom',font:{weight:700},fill:{token:'primary.base'},
-        frame:{inset:{x:null, y:3, bottom:2}}},
+        frame:{inset:{x:null, y:0.075, bottom:0.05}}},
       {id:'dynamic',asset:imageUrl('square'),tint:{token:'primary.base'}},
     ]}});
     viewer.objects.updateMany(['tile'], {elements:{update: [{id:'label',alpha:0}]}});
     viewer.objects.updateMany([
-      {objectId:'tile',placement:{x: 200},elements:{update: [{id:'label',alpha:null,font:{weight:null}}]}},
+      {objectId:'tile',layout:{x: 5},elements:{update: [{id:'label',alpha:null,font:{weight:null}}]}},
       {objectId:'guide',style:{color:{token:'primary.base'}}},
     ]);
     const accepted = viewer.objects.get('tile');
     if (JSON.stringify(viewer.appearance.get('tile')) !== JSON.stringify(accepted?.appearance))
       throw Error('Viewer appearance does not reflect the current object');
-    if ('snapshot' in viewer || accepted?.structure.kind !== 'object' || accepted.structure.placement?.x !== 200) {
+    if ('snapshot' in viewer || accepted?.structure.kind !== 'entity' || accepted.layout?.x !== 5 ||
+        documentValue(viewer.spatial.toGeoJSON({includeAppearance:true})) !== initialGeoJSON) {
       throw new Error('Unexpected Viewer API or missing accepted geometry before the first frame');
     }
     stop();
     await viewer.ready;
-    const [font] = await window.document.fonts.load('600 64px "PatchMap Fira Code"', 'ON');
+    const [font] = await window.document.fonts.load('400 64px "PatchMap Fira Code"', 'ON');
     if (font?.status !== 'loaded') throw new Error('Default font must be loaded on the first frame');
     const pose = viewer.camera.getState();
     const appearance = viewer.objects.get('tile')?.appearance;
@@ -208,10 +229,10 @@ async function run() {
     const label = appearance?.kind === 'elements' ? appearance.elements.find(element => element.id === 'label') : undefined;
     const guide = viewer.objects.get('guide')?.appearance;
     if (!pose || !host.querySelector('canvas[aria-label="Test map"]') ||
-        revision !== 3 || body?.kind !== 'rect' || body.fill !== '#228833' ||
+        revision !== 3 || body?.kind !== 'rect' || body.fill !== '#228833' || body.heightFraction !== 0.75 ||
         label?.kind !== 'text' || label.align !== 'right-bottom' || label.font?.weight !== 400 || label.fill !== '#228833' ||
-        guide?.kind !== 'polyline' || guide.style.color !== '#228833') {
-      throw new Error('Unexpected state from installed viewer');
+        guide?.kind !== 'line' || guide.style.color !== '#228833') {
+      throw new Error('Unexpected state from installed viewer ' + JSON.stringify({pose,body,label,guide,revision}));
     }
 
     viewer.objects.update('tile', {elements: {add: [{id: 'runtime-note', kind: 'text', text: 'Inspect'}]}});

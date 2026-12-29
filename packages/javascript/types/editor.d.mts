@@ -8,34 +8,23 @@ import type {
   LineStyle,
   PatchMapData,
 } from './document.mjs';
-import type {Bounds, Placement, Point, Structure, StoredStructure, CellCoordinate} from './headless.mjs';
+import type {Bounds, Georeference, Layout, Point, Spatial, Structure, StoredStructure, CellCoordinate} from './headless.mjs';
 import type {Viewer, ViewerObject, ViewerOptions} from './index.mjs';
 
-export type EditorOperation =
-  | {type: 'move'; id: string; x: number; y: number}
-  | {type: 'transform-object'; id: string; placement?: Partial<Placement>; bounds?: Partial<Bounds>}
-  | {
-      type: 'transform-grid';
-      id: string;
-      placement?: Partial<Placement>;
-      cellBounds?: Partial<Bounds>;
-      gap?: Partial<Point>;
-    }
-  | {
-      type: 'set-connection-links';
-      id: string;
-      /** Empty links keep the record as an unplaced object. */
-      links: readonly {source: string; target: string}[];
-      /** Applied when the draft first receives links. Existing lines keep their appearance. */
-      draftStyle?: LineStyle;
-    };
+export interface EditorOperation {
+  type: 'set-connection-links';
+  id: string;
+  /** Empty links keep the record as an unplaced entity. */
+  links: readonly {source: string; target: string}[];
+  /** Applied when the draft first receives links. Existing lines keep their appearance. */
+  draftStyle?: LineStyle;
+}
 
 type Reset<T> = {[K in keyof T]?: T[K] | null};
 export interface AuthoredPatch {
   label?: string | null;
   attributes?: Record<string, unknown> | null;
-  placement?: Partial<Placement>;
-  bounds?: Reset<Bounds> | null;
+  layout?: Partial<Layout>;
   cellBounds?: Partial<Bounds>;
   gap?: Reset<Point> | null;
   visible?: boolean | null;
@@ -46,7 +35,7 @@ export interface AuthoredPatch {
 }
 export type ObjectEdit = {objectId: string} & AuthoredPatch;
 export interface EditorObjects {
-  get(id: string): {structure: Structure; appearance: EditorAppearance | undefined} | undefined;
+  get(id: string): {layout?: Layout; structure: Structure; appearance: EditorAppearance | undefined} | undefined;
   update(id: string, patch: AuthoredPatch): boolean;
   updateMany(ids: readonly string[], patch: AuthoredPatch): boolean;
   updateMany(rows: readonly ObjectEdit[]): boolean;
@@ -87,7 +76,7 @@ interface CommitDetails {
   readonly stateId: StateId;
   origin: 'gesture' | 'api' | 'undo' | 'redo';
   affectedIds: readonly string[];
-  records: readonly (Delta | {at: 'treeOptions' | 'containers'})[];
+  records: readonly (Delta | {at: 'treeOptions' | 'containers' | 'georeference'})[];
 }
 /** Synchronous private host-state mutation; no SDK reentry or observable publication. */
 export interface HistoryCommand {
@@ -154,6 +143,10 @@ export interface Editor extends Pick<
   Viewer,
   'structure' | 'camera' | 'selection' | 'interaction' | 'highlight' | 'setZoomRules' | 'on' | 'ready' | 'dispose'
 > {
+  readonly spatial: Spatial & {
+    /** Re-register or clear the drawing without changing local coordinates. Undoable. */
+    setGeoreference(value: Georeference | null): boolean;
+  };
   /** Detached, resolved layout values at the latest commit, excluding runtime overrides. */
   readonly appearance: {
     get(id: string): EditorAppearance | undefined;
@@ -178,7 +171,7 @@ export interface Editor extends Pick<
     get(id: string): ViewerObject | undefined;
     /** Make a grid's vacant slots available to preview updates and picking. Omit the ID to clear it. */
     setGridVacancies(gridId?: string): void;
-    transform(operations: readonly Extract<EditorOperation, {type: 'transform-object' | 'transform-grid'}>[]): void;
+    transform(operations: readonly {objectId: string; layout: Partial<Layout>}[]): void;
     resetTransforms(ids: readonly string[]): void;
     /** Preview connection links. Supply a stroke style for an unplaced object. */
     setConnectionLinks(id: string, links?: readonly {source: string; target: string}[], draftStyle?: LineStyle): void;

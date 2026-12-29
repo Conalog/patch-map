@@ -26,7 +26,7 @@ createViewer(host, {editor: createEditor(host, document)});
 // @ts-expect-error The viewer exposes runtime state through its query APIs.
 viewer.snapshot();
 const editor = createEditor(host, document);
-editor.objects.update('p', {placement: {x: 12}});
+editor.objects.update('p', {layout: {x: 12}});
 // @ts-expect-error Replacing the whole drawing is not an edit.
 editor.replace(document);
 // @ts-expect-error Animation policy is a runtime patch option.
@@ -59,7 +59,7 @@ createEditor(host, document, {pointerSelectionHistory: () => 12});
 // @ts-expect-error Change events no longer expose replay handles.
 editor.onChange(change => change.handle);
 // @ts-expect-error Layer entries are keyed by ref.
-editor.transaction([{type: 'insert', at: 'layer', key: 'p', value: {kind: 'object', id: 'p', placement: null}}]);
+editor.transaction([{type: 'insert', at: 'layer', key: 'p', value: {kind: 'entity', id: 'p', geometry: null}}]);
 
 // @ts-expect-error The viewer uses a fixed height animation duration.
 createViewer(host, {...document, animationMs: 100});
@@ -102,9 +102,9 @@ const tintedImage: ImageElement = {id: 'icon', kind: 'image', asset: '/images/wa
 const tintedRectangle: RectangleElement = {id: 'bar', kind: 'rect', tint: '#336699'};
 
 // @ts-expect-error Height fractions belong to rectangles.
-const croppedImage: ImageElement = {id: 'icon', kind: 'image', asset: '/images/warning.svg', frame: {heightFraction: .5}};
+const croppedImage: ImageElement = {id: 'icon', kind: 'image', asset: '/images/warning.svg', heightFraction: .5};
 // @ts-expect-error Height fractions belong to rectangles.
-const croppedText: TextElement = {id: 'label', kind: 'text', frame: {heightFraction: .5}};
+const croppedText: TextElement = {id: 'label', kind: 'text', heightFraction: .5};
 // @ts-expect-error Only rectangles have authored height animation policies.
 const animatedImage: ImageElement = {id: 'icon', kind: 'image', asset: '/images/warning.svg', animate: true};
 
@@ -115,7 +115,7 @@ const misplaced: PatchMapData = {structure:[],appearance:{layoutView:{scene:[{id
 const misplacedPolyline: PatchMapData = {structure:[],appearance:{layoutView:{scene:[{id:'guide',kind:'polyline',points:[[0,0],[10,10]]}]}}};
 
 // @ts-expect-error Structural labels are optional strings.
-const invalidLabel: PatchMapData = {structure:[{id:'p',kind:'object',placement:null,label:42}],appearance:{layoutView:{scene:[]}}};
+const invalidLabel: PatchMapData = {structure:[{id:'p',kind:'entity',geometry:null,label:42}],appearance:{layoutView:{scene:[]}}};
 
 // @ts-expect-error Overrides change values; definition kinds are immutable.
 const objectKind: PatchMapData = {structure:[],appearance:{layoutView:{scene:[{ref:'p',definition:'d',overrides:{kind:'object'}}]}}};
@@ -123,3 +123,30 @@ const objectKind: PatchMapData = {structure:[],appearance:{layoutView:{scene:[{r
 const elementKind: PatchMapData = {structure:[],appearance:{layoutView:{scene:[{ref:'p',definition:'d',overrides:{elements:[{id:'body',kind:'rect'}]}}]}}};
 // @ts-expect-error Line kinds are also immutable in overrides.
 const lineKind: PatchMapData = {structure:[],appearance:{layoutView:{scene:[{ref:'p',definition:'d',overrides:{kind:'line'}}]}}};
+
+// @ts-expect-error Registration is editable only through the Editor.
+viewer.spatial.setGeoreference(null);
+// @ts-expect-error Registration includes the local up direction.
+editor.spatial.setGeoreference({origin:[127,37]});
+// @ts-expect-error Entity geometry uses a discriminated shape.
+const noShape: PatchMapData = {structure:[{kind:'entity',id:'x',geometry:{x:0,y:1}}],appearance:{}};
+// @ts-expect-error An annotation must be placed.
+const detached: PatchMapData = {structure:[{kind:'annotation',id:'x',geometry:null}],appearance:{}};
+// @ts-expect-error Annotation structure does not carry host attributes.
+const tagged: PatchMapData = {structure:[{kind:'annotation',id:'x',geometry:{kind:'point',x:0,y:0},attributes:{}}],appearance:{}};
+// @ts-expect-error A point has no physical width.
+const widePoint: PatchMapData = {structure:[{kind:'entity',id:'x',geometry:{kind:'point',x:0,y:0,width:1}}],appearance:{}};
+// @ts-expect-error A rectangle owns heightFraction directly.
+const nested: RectangleElement = {kind:'rect',id:'r',frame:{heightFraction:0.5}};
+// @ts-expect-error Runtime changes use the same field location.
+viewer.objects.update('p', {elements:{update:[{id:'r',frame:{heightFraction:0.5}}]}});
+// @ts-expect-error Layout patches use metres.
+editor.objects.update('p', {layout:{width:'40px'}});
+// @ts-expect-error Partial geometry is not a layout patch.
+editor.objects.update('p', {geometry:{angle:90}});
+// @ts-expect-error Do not allow obsolete placement edits.
+viewer.objects.update('p', {placement:{x:2}});
+// @ts-expect-error Transactional geometry edits use update and layout.
+editor.transaction([{type:'move', id:'tile', x:2, y:3}]);
+// @ts-expect-error Referenced artwork changes its box through overrides.
+const mixedBox: PatchMapData = {structure:[],appearance:{layoutView:{scene:[{ref:'x',definition:'tile',box:{height:1}}]}}};
