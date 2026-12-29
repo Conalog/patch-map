@@ -1,6 +1,7 @@
 import {artwork, authored, layoutOf, layoutPatch} from './blueprint-layout.mjs';
 import {compileBlueprint, compileRow, compileLayer, sourceRow, sourceLayer, sourceDocument} from './blueprint.mjs';
 import {readAppearance} from './blueprint-reader.mjs';
+import {applyGeometryPatch} from './editor-patch.mjs';
 import {createSpatial, validateGeoreference} from './spatial.mjs';
 
 export function query(value) {
@@ -28,6 +29,13 @@ function update(input, id, rows, read) {
   if (fields.gap && Object.values(fields.gap).some((v) => v !== null && !(v >= 0))) throw Error('INVALID_GRID_GAP');
   if ('attributes' in fields && read(id)?.role === 'annotation') throw Error('INVALID_ANNOTATION');
   const patch = artwork(fields);
+  // A later rotation in this batch must use the resized grid's centre.
+  if (Object.hasOwn(patch, 'gap') || Object.hasOwn(patch, 'cellBounds')) {
+    const dimensions = {};
+    if (Object.hasOwn(patch, 'gap')) dimensions.gap = patch.gap;
+    if (Object.hasOwn(patch, 'cellBounds')) dimensions.cellBounds = patch.cellBounds;
+    rows.set(id, applyGeometryPatch(rows.get(id) ?? read(id), dimensions));
+  }
   if (layout !== undefined) {
     const row = rows.get(id) ?? read(id);
     const next = layoutPatch(row, layout);

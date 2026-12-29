@@ -143,3 +143,25 @@ test('styled geographic export follows committed box edits including compact sna
   session.redo();
   assert.deepEqual(geo, editor.spatial.toGeoJSON(options));
 });
+
+test('grid dimension edits precede rotation in one batch and undo together', () => {
+  for (const change of [{gap: {x: 1}}, {cellBounds: {height: 4}}, {gap: null}, {gap: {y: null}}]) {
+    const {editor, session} = open();
+    const sequential = open().editor;
+    const before = editor.export();
+    sequential.objects.update('grid', change);
+    sequential.objects.update('grid', {layout: {angle: 30}});
+    editor.objects.updateMany([
+      {objectId: 'grid', ...change},
+      {objectId: 'grid', layout: {angle: 30}},
+    ]);
+    assert.deepEqual(editor.export(), sequential.export());
+    session.undo();
+    assert.deepEqual(editor.export(), before);
+    session.redo();
+    assert.deepEqual(editor.export(), sequential.export());
+    session.undo();
+    editor.objects.update('grid', {...change, layout: {angle: 30}});
+    assert.deepEqual(editor.export(), sequential.export());
+  }
+});
