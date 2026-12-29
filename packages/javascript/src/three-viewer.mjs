@@ -730,6 +730,7 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
     const canvas = renderer?.domElement;
     releaseProjection();
     lineColorContext = undefined;
+    outlineMaterial?.dispose();
     plane.dispose();
     lifetime.abort();
     releaseBackend?.().catch(() => {});
@@ -747,6 +748,20 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
       errors.clear();
       publicListeners.clear();
     }
+  }
+
+  // Outlines are only instance data. Keep their painter-order slot and local
+  // transform without adding a second drawable to every object's group.
+  let outlineMaterial;
+  function createOutline(group, before) {
+    outlineMaterial ??= rectMaterial(outlineColor, 0, 1, 3);
+    const outline = {
+      parent: group, material: outlineMaterial, renderOrder: before ? before.renderOrder : order++,
+      position: new THREE.Vector3(), scale: new THREE.Vector3(), rotation: {z: 0},
+      visible: false, userData: {},
+    };
+    batches.track(outline, 'rect', false, before);
+    return outline;
   }
 
   function meshFor(material, group, kind = 'rect', dimsWithBackground = false, before) {
@@ -977,8 +992,7 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
         display: {...values}, target: values, tweens: new Map(), dirtyElements: new Set()};
       node.elements = binding.authored.map((authored, index) =>
         createElement(node, authored, values[authored.id], object, index, before, true));
-      node.selectionOutline = meshFor(rectMaterial(outlineColor, 0, 1, 3), group, 'rect', false, before);
-      node.selectionOutline.visible = false;
+      node.selectionOutline = createOutline(group, before);
       for (const element of node.elements) {
         if (element.definition.extendHitArea) (node.hitElements ??= []).push(element);
       }
@@ -1931,7 +1945,7 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
     }
     const mesh = node.selectionOutline ?? node.stroke ?? node.mesh;
     batches.untrack(mesh);
-    mesh.material.dispose();
+    if (!node.selectionOutline) mesh.material.dispose();
     node.group.removeFromParent();
     nodes.delete(node.id);
     dirty.delete(node.id);
@@ -2025,12 +2039,11 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
       const nextColor = outlineColor.clone().setStyle(core.resolveColorToken(selectionOutlineColor, 'options.selectionOutlineColor'));
       if (!outlineColor.equals(nextColor)) {
         outlineColor.copy(nextColor);
+        outlineMaterial?.userData.rectangle.color.copy(outlineColor);
         for (const node of retained) {
           const outline = node.selectionOutline;
-          if (outline) {
-            outline.material.userData.rectangle.color.copy(outlineColor);
-            batches.invalidate(outline);
-          } else if (node.pickFootprints && selection.has(node.id)) dirty.add(node.id);
+          if (outline) batches.invalidate(outline);
+          else if (node.pickFootprints && selection.has(node.id)) dirty.add(node.id);
         }
       }
     }
