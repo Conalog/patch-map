@@ -721,7 +721,9 @@ export function createOrderedBatches(plane, imageAtlas, pixelRatio = 1) {
     const separate = block.maps.size > (map ? 1 : 0) + raster.length;
     // Reserve positions only in blocks that actually use the mixed draw. Keep
     // those slots through zoom-out; a diverse visible block uses the plain runs.
-    const slots = map !== null || (!block.visibleLabels && block.labelSlots);
+    // Glyph labels already rebuild when their instance count changes. Reserving
+    // an extra quad for each offscreen label only adds work at viewport edges.
+    const slots = map ? !map.userData.glyphAtlas : !block.visibleLabels && block.labelSlots;
     if (slots !== block.labelSlots) block.rebuild = true;
     block.labelSlots = slots;
     if (block.separateLabels || separate || raster.length) {

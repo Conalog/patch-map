@@ -235,3 +235,42 @@ test('hidden or excessively minified atlas entries give their slots back to ordi
     for (const resource of [...materials, ...icons, ...pages, ...large, plane]) resource.dispose();
   }
 });
+
+test('offscreen glyph labels leave no placeholder quads and rejoin in paint order', () => {
+  const plane = new THREE.PlaneGeometry(1, 1);
+  const atlas = new THREE.Texture({width: 512, height: 1024});
+  atlas.userData.glyphAtlas = true;
+  const material = new THREE.MeshBasicMaterial({map: atlas});
+  const batches = createOrderedBatches(plane);
+  const group = new THREE.Group();
+  const glyph = {x: .5, y: .5, width: 1, height: 1, u: 0, v: 0, du: 1, dv: 1};
+  const label = {glyphs: [glyph], opacity: 1, color: material.color};
+  const labels = [1, 2, 3].map(x => {
+    const mesh = new THREE.Mesh(plane, material);
+    mesh.position.x = mesh.renderOrder = x;
+    group.add(mesh);
+    batches.track(mesh, 'text');
+    return mesh;
+  });
+  function positions(visible) {
+    for (const mesh of labels) {
+      mesh.visible = visible.includes(mesh.position.x);
+      mesh.userData.glyphLabel = mesh.visible ? label : null;
+      batches.reserveGlyphs(mesh, mesh.visible ? 1 : 0);
+      batches.invalidate(mesh);
+    }
+    batches.prepare(0, 1);
+    return batches.scene.children.filter(mesh => mesh.visible).flatMap(({geometry}) =>
+      Array.from({length: geometry.instanceCount}, (_, i) => geometry.getAttribute('rectBounds').getX(i)));
+  }
+  try {
+    for (const visible of [[1, 3], [1, 2, 3], [2, 3], [], [1, 2]]) {
+      assert.deepEqual(positions(visible), visible);
+    }
+  } finally {
+    batches.dispose();
+    material.dispose();
+    plane.dispose();
+    atlas.dispose();
+  }
+});
