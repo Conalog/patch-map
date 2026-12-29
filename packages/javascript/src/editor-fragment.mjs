@@ -19,6 +19,8 @@ export function appearanceReferences(appearance, visit) {
     if (!value) return;
     reference(value, 'definition', 'definitions');
     color(value.color);
+    color(value.fill);
+    color(value.border?.color);
     for (const item of value.elements ?? []) element(item);
     if (value.overrides) presentation(value.overrides);
   };

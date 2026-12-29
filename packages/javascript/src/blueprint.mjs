@@ -67,15 +67,10 @@ export function sourceRow(row) {
   return result;
 }
 
-export function compileLayer(layer,row,definitions) {
-  if (!row?.rings) return artwork(layer);
-  const paint = layer.definition ? {...definitions[layer.definition],...layer.overrides} : layer;
-  check(paint.kind==='polygon' && (paint.fill || paint.border),'INVALID_POLYGON_PAINT');
-  return {ref:layer.ref,kind:'line',rings:row.rings,polygonBorder:!!paint.border,
-    ...(paint.fill && {polygonFill:paint.fill}),polygonAlpha:paint.alpha??1,alpha:paint.alpha??1,
-    width:(paint.border?.width??0.025)*scale,color:paint.border?.color??'#000000',
-    visible:layer.visible??paint.visible??true,interactive:layer.interactive??true};
+export function compileLayer(layer) {
+  return artwork(layer);
 }
+
 export function compileBlueprint(input) {
   check(Array.isArray(input?.structure),'STRUCTURE_ARRAY_REQUIRED');
   validateGeoreference(input.georeference);
@@ -83,10 +78,41 @@ export function compileBlueprint(input) {
   const {layoutView,definitions,treeView}=appearance;
   const bindings = new Map(layoutView?.scene.map(e=>[e.ref,e]));
   const rows = structure.map(r=>compileRow(r,bindings.get(r.id),definitions));
-  const index = new Map(rows.map(r=>[r.id,r]));
   const visual = {...appearance};
-  if (definitions) visual.definitions=Object.fromEntries(Object.entries(definitions).filter(([,v])=>v.kind!=='polygon').map(([k,v])=>[k,artwork(v)]));
-  if (layoutView) visual.layoutView={...layoutView,scene:layoutView.scene.map(l=>compileLayer(l,index.get(l.ref),definitions))};
+  if (definitions) visual.definitions=Object.fromEntries(Object.entries(definitions).map(([k,v])=>[k,artwork(v)]));
+  if (layoutView) visual.layoutView={...layoutView,scene:layoutView.scene.map(compileLayer)};
   if (treeView) visual.treeView={...treeView,defaultNode:artwork(treeView.defaultNode),...(treeView.nodes && {nodes:artwork(treeView.nodes)})};
   return {structure:rows,appearance:visual,...(metadata!==undefined&&{metadata}),registration:{value:georeference??null}};
+}
+
+export function sourceLayer(layer,row,definitions) {
+  if (!layer) return;
+  const value=authored(layer);
+  if (!row?.pointAnchor) return value;
+  const base=boxFor(layer,definitions) ?? {};
+  const {x,y,...box}=layoutOf(row);
+  const delta={};
+  for (const [key,v] of Object.entries(box)) {
+    const fallback=key==='angle'?0:key==='anchor'?'center':undefined;
+    if (v!==(base[key]??fallback)) delta[key]=v;
+  }
+  if (Object.keys(delta).length) {
+    const target=layer.definition ? (value.overrides??={}) : value;
+    target.box={...target.box,...delta};
+  }
+  return value;
+}
+
+export function sourceDocument(doc) {
+  const {structure,appearance,metadata,registration}=doc;
+  const rows=new Map(structure.map(r=>[r.id,r]));
+  const visual={...appearance};
+  if (visual.definitions) visual.definitions=Object.fromEntries(Object.entries(visual.definitions).map(([k,v])=>[k,authored(v)]));
+  if (visual.layoutView) visual.layoutView={scene:visual.layoutView.scene.map(l=>sourceLayer(l,rows.get(l.ref),visual.definitions))};
+  if (visual.treeView) {
+    const t=visual.treeView;
+    visual.treeView={...t,defaultNode:authored(t.defaultNode),...(t.nodes && {nodes:authored(t.nodes)})};
+  }
+  return {structure:structure.map(sourceRow),appearance:visual,...(metadata!==undefined&&{metadata}),
+    ...(registration&&{georeference:registration.value})};
 }

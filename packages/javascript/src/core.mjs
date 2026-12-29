@@ -6,7 +6,7 @@ import {createViewBounds} from './view-bounds.mjs';
 import {isImageTint, resolveColorToken} from './color-palette.mjs';
 import {compileStoredAppearance, normalizeStoredElement, validateElementContext} from './stored-appearance.mjs';
 import {isRectangleRadius} from './rectangle-style.mjs';
-import {admitStoredStructure, prepareStoredChanges, contains, finite, gridCellPlacement, readBounds, structureQueries} from './structure.mjs';
+import {admitStoredStructure, prepareStoredChanges, contains, finite, gridCellPlacement, readBounds, storedObjectBounds, structureQueries} from './structure.mjs';
 import {frameAnchors, containsElement, rectangleBorderOutset, layout} from './element-geometry.mjs';
 import {layoutTextFrame, usesAutoTextFrame} from './text-layout.mjs';
 import {isTextWeight} from './default-font.mjs';
@@ -23,7 +23,7 @@ const elementFields = {
 };
 const frameFields = new Set(['x', 'y', 'width', 'height', 'heightFraction', 'inset', 'anchor']);
 const insetSides = new Set(['top', 'right', 'bottom', 'left']);
-const objectPatchFields = new Set(['elements', 'visible', 'placement', 'bounds', 'animate', 'style']);
+const objectPatchFields = new Set(['elements', 'visible', 'placement', 'bounds', 'animate', 'style', 'pointAnchor']);
 const elementOperations = new Set(['add', 'update', 'remove', 'move']);
 const scalarLiveStyles = Object.entries(liveStyleFields).filter(([key]) => key !== 'borderColor');
 
@@ -173,7 +173,7 @@ export function compileEditorDelta(appearance, rows, scene, index, graph, palett
 }
 
 export function createDocumentCore(document, view = 'layoutView', measureText, palette, layoutIndex) {
-  if (!record(document) || Object.keys(document).some(key => !['structure','appearance','metadata'].includes(key))) {
+  if (!record(document) || Object.keys(document).some(key => !['structure','appearance','metadata','registration'].includes(key))) {
     throw new Error('INVALID_STORED_DOCUMENT_FIELDS');
   }
   if (document.metadata !== undefined && !record(document.metadata)) throw new Error('INVALID_DOCUMENT_METADATA');
@@ -234,6 +234,12 @@ function runtimeCore(admitted, projection, view, measureText) {
       }
     } else if (gridAppearance?.has(id)) {
       appearance = {...gridAppearance.get(id)};
+    } else if (line?.rings) {
+      const style = {};
+      if (line.alpha !== undefined) style.alpha = line.alpha;
+      if (line.polygonFill !== undefined) style.fill = line.polygonFill;
+      if (line.polygonBorder) style.border = {width:line.width, color:line.color};
+      appearance = {kind:'polygon', visible:line.visible, interactive:line.interactive, style};
     } else if (line) {
       const style = {};
       for (const key of ['width', 'color', 'cap', 'join', 'alpha']) {
@@ -247,22 +253,32 @@ function runtimeCore(admitted, projection, view, measureText) {
   function prepareGeometry(current, patch, fields) {
     if (view === 'treeView' || current.placement === null) throw new Error('VIEW_PLACEMENT_UNSUPPORTED');
     if (current.group !== undefined) throw new Error('CELL_PLACEMENT_UNSUPPORTED');
-    fields ??= validateGeometryFields(patch);
+    fields ??= validateGeometryFields(patch, current.pointAnchor);
     const next = {...current};
+    if (fields.pointAnchor !== undefined) {
+      if (!current.pointAnchor) throw new Error('POINT_REQUIRED');
+      next.pointAnchor = fields.pointAnchor;
+    }
     if (fields.placement) {
       const placement = fields.placement;
       Object.assign(next, placement);
       if (current.placement) next.placement = {...current.placement, ...placement};
     }
     if (fields.bounds) {
+      if (!current.pointAnchor && (fields.bounds.width === undefined || fields.bounds.height === undefined))
+        throw new Error('INVALID_GEOMETRY_BOUNDS');
       Object.assign(next, fields.bounds);
       next.bounds = fields.bounds;
     }
     return next;
   }
 
-  function validateGeometryFields(patch) {
+  function validateGeometryFields(patch, pointAnchor) {
     const fields = {};
+    if (Object.hasOwn(patch, 'pointAnchor')) {
+      if (!Object.hasOwn(frameAnchors, patch.pointAnchor)) throw new Error('INVALID_POINT_ANCHOR');
+      fields.pointAnchor = patch.pointAnchor;
+    }
     if (Object.hasOwn(patch, 'placement')) {
       const placement = patch.placement;
       if (!record(placement) || Object.keys(placement).some(key => !['x', 'y', 'angle'].includes(key))) {
@@ -276,7 +292,7 @@ function runtimeCore(admitted, projection, view, measureText) {
       if (!record(size) || Object.keys(size).some(key => key !== 'width' && key !== 'height')) {
         throw new Error('INVALID_GEOMETRY_BOUNDS');
       }
-      fields.bounds = readBounds(size);
+      fields.bounds = pointAnchor ? storedObjectBounds(size) : readBounds(size);
     }
     return fields;
   }
@@ -578,7 +594,8 @@ function runtimeCore(admitted, projection, view, measureText) {
     let resized = false;
     for (const [id, next] of pendingGeometry ?? []) {
       const current = object(id);
-      const sizeChanged = next.width !== current.width || next.height !== current.height;
+      const sizeChanged = next.width !== current.width || next.height !== current.height ||
+        next.pointAnchor !== current.pointAnchor;
       if (!sizeChanged && next.x === current.x && next.y === current.y && next.angle === current.angle) continue;
       resized ||= sizeChanged;
       objects.set(id, next);
@@ -644,7 +661,7 @@ function runtimeCore(admitted, projection, view, measureText) {
         const {x, y, angle = 0} = row.placement;
         const {width, height} = row.bounds ?? {};
         geometry.set(row.id, {...object(row.id), x, y, angle, width, height,
-          placement: {x, y, angle}, bounds: row.bounds});
+          ...(row.pointAnchor && {pointAnchor: row.pointAnchor}), placement: {x, y, angle}, bounds: row.bounds});
       }
       if (row.kind === 'grid') {
         const grid = grids.get(row.id);
@@ -744,7 +761,7 @@ function runtimeCore(admitted, projection, view, measureText) {
     if (shared) {
       validateObjectPatch(patch);
       if (Object.hasOwn(patch, 'visible') && typeof patch.visible !== 'boolean') throw new Error('INVALID_VISIBILITY');
-      sharedGeometry = validateGeometryFields(patch);
+      sharedGeometry = validateGeometryFields(patch, patch.bounds && admitted.objects.get(updates[0])?.pointAnchor);
       if (Object.hasOwn(patch, 'elements')) sharedElements = readElementOperations(patch.elements);
     }
     const pendingElements = new Map();
@@ -784,7 +801,7 @@ function runtimeCore(admitted, projection, view, measureText) {
       const id = shared ? update : change.objectId;
       if (aliases?.has(id)) throw new Error(`UNKNOWN_OBJECT:${id}`);
       const owner = updateOwner(id);
-      if (Object.hasOwn(change, 'placement') || Object.hasOwn(change, 'bounds')) {
+      if (Object.hasOwn(change, 'placement') || Object.hasOwn(change, 'bounds') || Object.hasOwn(change, 'pointAnchor')) {
         const current = pendingGeometry?.get(id) ?? admitted.objects.get(id);
         if (!current) throw new Error(`UNKNOWN_OBJECT:${id}`);
         const next = prepareGeometry(current, change, sharedGeometry);

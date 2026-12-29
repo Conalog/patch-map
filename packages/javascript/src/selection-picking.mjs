@@ -1,4 +1,5 @@
 import {contains} from './structure.mjs';
+import {shapeStrokeEntry} from './connection-picking.mjs';
 import {containsProjection} from './element-geometry.mjs';
 import {gpuHeightProgress} from './height-motion.mjs';
 import {worldRectangle, cameraAngle, cameraRectangle, worldQueryBounds, rectangleContainedByBox, rectangleIntersectsBox, rectangleSegmentEntry} from './selection-region.mjs';
@@ -90,7 +91,7 @@ function projection(mesh, time, duration) {
   return pose;
 }
 
-export function createSelectionPicker(order, frameTime, duration) {
+export function createSelectionPicker(order, frameTime, duration, shapes) {
   let bodyBounds = new WeakMap();
   let cameraBounds = new WeakMap();
   let groups;
@@ -249,7 +250,7 @@ export function createSelectionPicker(order, frameTime, duration) {
           t = Math.min(t, rectangleSegmentEntry(cameraRectangle(worldRectangle(node.placement, pose), camera), a, b, radius, yScale));
           return t === 0;
         });
-        if (Number.isFinite(t) && (!filter || filter(node.selectionId))) hits.push({t, id: node.selectionId});
+        if (Number.isFinite(t) && (!filter || filter(node.selectionId))) hits.push({t, id: node.selectionId, index: node.paintIndex});
       }
       const indexable = safeBounds(a.x, a.y, b.x, b.y) &&
         Math.max(radius, yScale, 1 / yScale) <= broadPhaseLimit;
@@ -269,8 +270,13 @@ export function createSelectionPicker(order, frameTime, duration) {
           } else for (let i = group.end - 1; i >= group.start; i--) visit(order[i]);
         }
       }
+      if (shapes?.length) for (const node of shapes) {
+        if (!node.group.visible || visited.has(node.id)) continue;
+        const t = shapeStrokeEntry(node, a, b, radius, yScale, camera);
+        if (Number.isFinite(t) && (!filter || filter(node.id))) hits.push({t, id: node.id, index: node.paintIndex});
+      }
       const added = [];
-      for (const {id} of hits.sort((a, b) => a.t - b.t)) {
+      for (const {id} of hits.sort((a, b) => a.t - b.t || b.index - a.index)) {
         if (!visited.has(id)) { visited.add(id); added.push(id); }
       }
       return added;

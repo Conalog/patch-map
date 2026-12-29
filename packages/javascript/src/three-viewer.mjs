@@ -12,7 +12,7 @@ import {createEditorSession, projectGridVacancyRecords} from './editor.mjs';
 import {boundsInFrame, frameCorners} from './editor-transform.mjs';
 import {createEditorTransformControls} from './editor-transform-controls.mjs';
 import {admitStoredStructure, transformPoint} from './structure.mjs';
-import {autoFrameAxis, frameAnchors, rectangleBorderOutset, layout, needsReadableHalfTurn, projectElement} from './element-geometry.mjs';
+import {autoFrameAxis, connectionEndpoint, frameAnchors, rectangleBorderOutset, layout, needsReadableHalfTurn, projectElement} from './element-geometry.mjs';
 import {createOrderedBatches, meshBounds} from './rect-batch.mjs';
 import {createLabelResources} from './label-resources.mjs';
 import {createImageAtlas} from './image-atlas.mjs';
@@ -26,6 +26,8 @@ import {connectionFootprints, pickConnectionBox, pickConnectionPoint} from './co
 import {createSelectionPicker} from './selection-picking.mjs';
 import {createSelectionPointer, selectionInteraction} from './selection-pointer.mjs';
 import {createViewHighlight} from './view-highlight.mjs';
+import {pathEdits, transformPath} from './path-transform.mjs';
+import {appendPolygonFill} from './polygon-mesh.mjs';
 import {appendLineStroke, connectionStrokePaths} from './line-stroke.mjs';
 import {normalizeStoredLine, sameStoredAppearance} from './stored-appearance.mjs';
 import {canInterpolateHeightOnGpu, gpuHeightProgress, heightAnimationMs, heightProgress} from './height-motion.mjs';
@@ -39,7 +41,7 @@ const opaqueHex = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 
 function samePlacement(before, after) {
   return before.x === after.x && before.y === after.y && before.angle === after.angle &&
-    before.width === after.width && before.height === after.height &&
+    before.width === after.width && before.height === after.height && before.pointAnchor === after.pointAnchor &&
     (before.placement === null) === (after.placement === null);
 }
 
@@ -296,7 +298,7 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
   const labels = new Set();
   const nodes = new Map();
   const pickOrder = [];
-  const selectableConnections = [];
+  const selectableConnections = [], selectableShapes = [];
   const dirty = new Set();
   const targetDirty = new Map();
   const immediateHeights = new Map();
@@ -333,9 +335,9 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
     getSelection: () => boxSelection ? [...boxSelection] : selection.api.get(),
     getTarget: transformTarget,
     keepAspectRatio: transformOptions.keepAspectRatio,
-    preview: operations => core.previewEditorGeometry(editor.geometryRows(operations)),
-    reset: ids => core.previewEditorGeometry(editor.geometryRows(ids, true)),
-    commit: operations => editor.gesture(operations),
+    preview: operations => previewTransforms(operations),
+    reset: ids => previewTransforms(ids, true),
+    commit: operations => editor.gesture(pathEdits(editor.records, operations)),
     request,
     edgePan,
     pan: (x, y) => viewport.dragPanBy([x, y]),
@@ -383,7 +385,7 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
   }
 
   function transformFrame(row, node, cells) {
-    if (row?.kind === 'connection') {
+    if (row?.kind === 'connection' || row?.kind === 'polyline') {
       if (node?.mesh?.visible && node.group.visible) {
         const {position, scale, rotation} = node.mesh;
         const c = Math.abs(Math.cos(rotation.z)), s = Math.abs(Math.sin(rotation.z));
@@ -414,10 +416,19 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
     const frame = transformFrame(row, node, cells);
     if (!frame) return null;
     if (row.kind === 'connection') return {id, kind: row.kind, frame, move: false, resize: false, rotate: false};
+    if (row.kind === 'polyline') {
+      const enabled = node.style.interactive === true;
+      return {id, kind: row.kind, frame, points: row.points, rings: node.style.rings,
+        placement: {x: 0, y: 0}, move: enabled, resize: false,
+        rotate: enabled && (transformOptions.canRotate?.(row) ?? true)};
+    }
     const elements = node?.elements;
-    const defaultResize = elements?.length === 1 && ['rect', 'image'].includes(elements[0].definition.kind);
+    const autoX = !!row.pointAnchor && row.bounds?.width === undefined;
+    const autoY = !!row.pointAnchor && row.bounds?.height === undefined;
+    const defaultResize = row.pointAnchor ? !autoX || !autoY : !!row.role || elements?.length === 1 && ['rect', 'image'].includes(elements[0].definition.kind);
     const eligible = node?.interactive || cells?.some(cell => cell.interactive && cell.visible);
     return {id, kind: row.kind, frame, placement: row.placement, bounds: row.bounds ?? frame,
+      pointAnchor: row.pointAnchor, autoX, autoY,
       move: eligible && row.kind !== 'cell',
       resize: eligible && row.kind === 'object' && (transformOptions.canResize?.(row) ?? defaultResize),
       rotate: eligible && row.kind !== 'cell' && (transformOptions.canRotate?.(row) ?? true)};
@@ -470,7 +481,7 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
       if (isInteractiveSelection(id)) return true;
       if (!canSelectNonInteractive) return false;
       const row = core.structure.get(id);
-      return Boolean(row?.placement && canSelectNonInteractive(row) === true);
+      return Boolean((row?.placement || row?.kind === 'polyline') && canSelectNonInteractive(row) === true);
     },
     invalidate(added, removed) {
       transformControls?.cancel();
@@ -494,26 +505,59 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
       if (others) for (const alias of others) setNodeHighlight(alias, highlighted);
     },
   });
-  const picker = createSelectionPicker(pickOrder, () => publishedAt, heightAnimationMs);
+  const picker = createSelectionPicker(pickOrder, () => publishedAt, heightAnimationMs, selectableShapes);
   const clicks = createViewerSignal();
   const errors = createViewerSignal();
   const editorObjects = editor && createViewerSignal();
   const publicListeners = createViewerListenerBoundary();
+  function previewPath(id, placement) {
+    const node = nodes.get(id);
+    const row = editor.records.get('row', id);
+    const geometry = placement ? transformPath(row, placement) : row;
+    node.style.points = geometry.points;
+    if (geometry.rings) node.style.rings = geometry.rings;
+    if (node.line) {
+      node.line.a = geometry.points[0];
+      node.line.b = geometry.points[1];
+    }
+    node.lineGeometryDirty = true;
+    dirty.add(id);
+    request();
+  }
+
+  function previewTransforms(operations, restore = false) {
+    const objects = !selectableShapes.length ? operations : operations.filter(operation => {
+      const id = restore ? operation : operation.id;
+      if (nodes.get(id)?.type !== 'decoration') return true;
+      previewPath(id, restore ? undefined : operation.placement);
+      return false;
+    });
+    if (objects.length) core.previewEditorGeometry(editor.geometryRows(objects, restore));
+  }
+
   function beginMove(id) {
     const ids = selection.has(id) ? selection.api.get() : [id];
-    const origins = [];
+    const origins = [], paths = [];
     for (const objectId of ids) {
       const target = core.structure.get(objectId);
+      if (target?.kind === 'polyline' && isInteractiveSelection(objectId)) {
+        paths.push(objectId);
+        continue;
+      }
       if (!target || !['object', 'grid'].includes(target.kind) || !target.placement ||
           !isInteractiveSelection(objectId)) return null;
       origins.push(target);
     }
-    const singlePlacement = origins.length === 1 ? origins[0].placement : undefined;
+    const singlePlacement = ids.length === 1 && origins.length === 1 ? origins[0].placement : undefined;
     const origin = singlePlacement && options.resolveMoveOrigin?.({x: singlePlacement.x, y: singlePlacement.y});
     if (origin !== undefined && (!Number.isFinite(origin?.x) || !Number.isFinite(origin?.y))) {
       throw new Error('EDITOR_INVALID_MOVE_ORIGIN');
     }
-    let positions = origins, before;
+    let positions = origins, before, translations;
+    function restore() {
+      if (origins.length) core.previewEditorGeometry(origins);
+      for (const key of paths) previewPath(key);
+    }
     return {
       targets: ids,
       captureSelection() {
@@ -533,21 +577,29 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
           const {x, y} = origin ?? row.placement;
           return {...row, placement: {...row.placement, x: x + dx, y: y + dy}};
         });
-        core.previewEditorGeometry(positions);
+        if (positions.length) core.previewEditorGeometry(positions);
+        if (paths.length) translations = paths.map(key => {
+          const placement = {x: dx, y: dy};
+          previewPath(key, placement);
+          return {type: 'transform-path', id: key, placement};
+        });
       },
       cancel() {
         if (!stats.disposed) {
-          core.previewEditorGeometry(origins);
+          restore();
           if (before) selection.restore(before);
         }
       },
       commit() {
         try {
-          const moved = editor.gesture(positions.map(({id, kind, placement: {x, y}}) =>
-            ({type: kind === 'grid' ? 'transform-grid' : 'transform-object', id, placement: {x, y}})), before);
+          const edits = positions.map(({id, kind, placement: {x, y}}) =>
+            ({type: kind === 'grid' ? 'transform-grid' : 'transform-object', id, placement: {x, y}}));
+          if (translations) edits.push(...pathEdits(editor.records, translations));
+          const moved = editor.gesture(edits, before);
+          if (!moved && translations) restore();
           if (!moved && before) selection.api.set(before);
         } catch (error) {
-          core.previewEditorGeometry(origins);
+          restore();
           if (before) selection.api.set(before);
           throw error;
         }
@@ -557,11 +609,16 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
   const pointerPicker = {
     point(point, pickConnections, view, filter, purpose) {
       const hit = picker.point(point, filter, purpose);
+      if (selectableShapes.length) {
+        const shape = pickConnectionPoint(selectableShapes, point, view.zoom, filter, purpose);
+        if (shape && (!hit || nodes.get(shape).paintIndex > nodes.get(hit)?.paintIndex)) return shape;
+      }
       return hit ?? (pickConnections
         ? pickConnectionPoint(selectableConnections, point, view.zoom, filter, purpose) : null);
     },
     box(a, b, partial, filter, view, pickConnections) {
       const ids = picker.box(a, b, partial, filter, view);
+      if (selectableShapes.length) ids.push(...pickConnectionBox(selectableShapes, a, b, partial, filter, view));
       if (pickConnections) ids.push(...pickConnectionBox(selectableConnections, a, b, partial, filter, view));
       return ids;
     },
@@ -641,7 +698,7 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
     unusedImages.clear();
     nodes.clear();
     pickOrder.length = 0;
-    selectableConnections.length = 0;
+    selectableConnections.length = selectableShapes.length = 0;
     animations.clear();
     targetDirty.clear();
     immediateHeights.clear();
@@ -930,7 +987,7 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
       const links = relation?.links;
       node = {...entry, style: structuredClone(entry.style), group, lineGeometryDirty: true, lineColor: undefined};
       if (zoomBand) node.zoomStyle = resolveZoomStyle(zoomBand, 'line', node.id);
-      if (relation) node.pickFootprints = [];
+      if (relation || entry.style.interactive === true) node.pickFootprints = [];
       configureLine(node, links, before);
     }
     nodes.set(entry.id, node);
@@ -940,15 +997,16 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
   function indexScene(sequence) {
     aliases.clear();
     gridNodes.clear();
-    pickOrder.length = selectableConnections.length = 0;
+    pickOrder.length = selectableConnections.length = selectableShapes.length = 0;
     for (let index = 0; index < sequence.length; index++) {
       const {id} = sequence[index];
       const node = nodes.get(id);
       node.paintIndex = index;
       if (node.type !== 'object') {
         if (node.pickFootprints) {
-          node.pickIndex = selectableConnections.length;
-          selectableConnections.push(node);
+          const targets = node.type === 'decoration' ? selectableShapes : selectableConnections;
+          node.pickIndex = targets.length;
+          targets.push(node);
         }
         continue;
       }
@@ -1369,7 +1427,7 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
   function center(id) {
     const object = readObjectGeometry(core, id);
     if (object.placement === null) return null;
-    return transformPoint(object, (object.width ?? 0) / 2, (object.height ?? 0) / 2);
+    return connectionEndpoint(object);
   }
 
   function refreshLineGeometry(node) {
@@ -1391,7 +1449,18 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
             }
           }
         } else {
-          appendLineStroke(quads, node.style.points, node.style);
+          const {style} = node;
+          if (style.polygonFill !== undefined) {
+            appendPolygonFill(quads, style.rings);
+            const polygon = node.stroke.userData.polygon ??= {color: new THREE.Color()};
+            polygon.end = quads.length;
+            applyLineColor(polygon.color, style.polygonFill);
+          }
+          for (const path of style.rings ?? [style.points]) {
+            if (style.polygonBorder !== false) appendLineStroke(quads, path, style);
+            if (node.pickFootprints) connectionFootprints(path, style.polygonBorder === false ? 0 :
+              style.width ?? 1, node.pickFootprints);
+          }
         }
       }
       return;
@@ -1467,6 +1536,14 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
       refreshLineGeometry(node);
       node.lineGeometryDirty = false;
     }
+    const polygon = mesh.userData.polygon;
+    if (polygon) {
+      polygon.opacity = mesh.material.opacity;
+      if (!node.style.polygonBorder) {
+        if (selection.has(node.id)) polygon.color.copy(outlineColor);
+        else applyLineColor(polygon.color, node.style.polygonFill);
+      }
+    }
     batches.invalidate(mesh);
   }
 
@@ -1513,7 +1590,8 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
     for (const node of geometryDirty) {
       const previous = node.placement;
       applyPlacement(node);
-      if (previous && (previous.width !== node.placement.width || previous.height !== node.placement.height)) {
+      if (previous && (previous.width !== node.placement.width || previous.height !== node.placement.height ||
+          previous.pointAnchor !== node.placement.pointAnchor)) {
         for (const element of node.elements) {
           element.rect = undefined;
           if (element.definition.kind === 'text') {
@@ -1995,9 +2073,11 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
           removeNode(node);
           nodes.set(id, replacement);
           replacement.paintIndex = index;
-          if (pickIndex !== undefined) {
+          if (Boolean(node.pickFootprints) !== Boolean(replacement.pickFootprints)) reindex = true;
+          else if (pickIndex !== undefined) {
             replacement.pickIndex = pickIndex;
-            selectableConnections[pickIndex] = replacement;
+            const targets = replacement.type === 'decoration' ? selectableShapes : selectableConnections;
+            targets[pickIndex] = replacement;
           }
           dirty.add(id);
         } else {

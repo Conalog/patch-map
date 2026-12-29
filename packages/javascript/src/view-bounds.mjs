@@ -1,5 +1,5 @@
 import {finite, transformPoint} from './structure.mjs';
-import {projectElement} from './element-geometry.mjs';
+import {connectionEndpoint, projectElement} from './element-geometry.mjs';
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -95,7 +95,7 @@ export function createViewBounds({sequence, objects, graph, bindings, isVisible,
           const a = objects.get(link.source), b = objects.get(link.target);
           if (!a || !b || a.placement === null || b.placement === null) continue;
           for (const object of [a, b]) {
-            const point = transformPoint(object, (object.width ?? 0) / 2, (object.height ?? 0) / 2);
+            const point = connectionEndpoint(object);
             include(point.x, point.y);
           }
         }

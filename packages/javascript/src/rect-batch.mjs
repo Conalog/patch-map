@@ -139,11 +139,13 @@ function makeRun(plane, material, rectStyles) {
     return index;
   }
 
-  function writeStroke(index, {material, userData: {strokeQuads}}) {
+  function writeStroke(index, {material, userData: {strokeQuads, polygon}}) {
     const values = buffer.array;
-    const {color, opacity} = material;
+    let {color, opacity} = polygon ?? material;
+    const borderStart = polygon?.end;
     let offset = index * stride;
     for (let point = 0; point < strokeQuads.length; point += 8, offset += stride) {
+      if (point === borderStart) ({color, opacity} = material);
       // A negative radius marks four explicit corners encoded in the existing
       // bounds, shape and timing attributes.
       for (let i = 0; i < 6; i++) values[offset + i] = strokeQuads[point + i];

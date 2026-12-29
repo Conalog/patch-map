@@ -3,6 +3,7 @@ import {isImageSource} from './image-source.mjs';
 import {readColorPalette, resolveColorToken} from './color-palette.mjs';
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const polygonFields = ['fill', 'border', 'alpha'];
 const lineFields = ['color','width','cap','join','alpha'];
 function check(condition, message) { if (!condition) throw new Error(message); }
 function array(value, message) { check(Array.isArray(value), message); return value; }
@@ -155,6 +156,22 @@ export function normalizeStoredLine(line, resolveColor) {
     (line.join === undefined || ['round', 'miter', 'bevel'].includes(line.join)), 'INVALID_LINE_DEFINITION');
 }
 
+function normalizePolygon(paint, colors, path) {
+  checkViewFlags(paint);
+  allowed(paint, ['kind', 'visible', 'interactive', ...polygonFields], 'INVALID_POLYGON_DEFINITION');
+  check(paint.fill !== undefined || paint.border !== undefined, 'POLYGON_PAINT_REQUIRED');
+  if (record(paint.fill)) paint.fill = resolveColorToken(colors, paint.fill, path + '.fill');
+  check(paint.fill === undefined || typeof paint.fill === 'string', 'INVALID_POLYGON_FILL');
+  if (paint.border !== undefined) {
+    const {border} = paint;
+    allowed(border, ['width', 'color'], 'INVALID_POLYGON_BORDER');
+    if (record(border.color)) border.color = resolveColorToken(colors, border.color, path + '.border.color');
+    check(typeof border.color === 'string' && Number.isFinite(border.width) && border.width > 0, 'INVALID_POLYGON_BORDER');
+  }
+  check(paint.alpha === undefined || (Number.isFinite(paint.alpha) && paint.alpha >= 0 &&
+    paint.alpha <= 1), 'INVALID_POLYGON_ALPHA');
+}
+
 function checkViewFlags(style) {
   check(style.visible === undefined || typeof style.visible === 'boolean', 'INVALID_VIEW_VISIBILITY');
   check(style.interactive === undefined || typeof style.interactive === 'boolean', 'INVALID_VIEW_INTERACTIVITY');
@@ -193,12 +210,13 @@ export function resolveBindings(input, graph, paletteOverrides, layoutIndex, lay
   let generated = 0;
   function register(def, name, path) {
     check(record(def), 'INVALID_DEFINITION');
+    if (def.kind === 'polygon') return normalizePolygon(def, colors, path);
     if (def.kind === 'line') {
       normalizeStoredLine(def, color => resolveColorToken(colors, color, `${path}.color`));
       return;
     }
     checkViewFlags(def);
-    allowed(def, ['elements','visible','interactive','kind'], 'INVALID_OBJECT_DEFINITION');
+    allowed(def, ['elements','visible','interactive','kind','box'], 'INVALID_OBJECT_DEFINITION');
     check(def.kind === undefined || def.kind === 'object', 'INVALID_OBJECT_DEFINITION');
     check(Array.isArray(def.elements), 'INVALID_OBJECT_DEFINITION');
     if (byValue.has(def)) return byValue.get(def);
@@ -233,7 +251,7 @@ export function resolveBindings(input, graph, paletteOverrides, layoutIndex, lay
         }
       }
     }
-    check((def.kind === 'line') === line, 'INCOMPATIBLE_DEFINITION');
+    check((def.kind === 'polygon' ? 'polygon' : def.kind === 'line') === line, 'INCOMPATIBLE_DEFINITION');
     register(def, undefined, path);
     return def;
   }
@@ -250,6 +268,21 @@ export function resolveBindings(input, graph, paletteOverrides, layoutIndex, lay
     return style;
   }
   function requireAssets(style) { check(!missingAssets.has(style.definition), 'IMAGE_ASSET_REQUIRED'); }
+  function polygonBinding(entry, path, polyline) {
+    const {ref, definition: name, overrides, visible, interactive, ...inline} = entry;
+    checkViewFlags(entry);
+    if (name !== undefined) check(id(name) && !Object.keys(inline).length, 'MIXED_INLINE_APPEARANCE');
+    else check(!overrides && inline.kind === 'polygon', 'INVALID_POLYGON_BINDING');
+    const paint = definition(name ?? inline, overrides, 'polygon', path);
+    const flags = {visible: visible ?? paint.visible ?? true, interactive: interactive ?? paint.interactive ?? true};
+    if (layoutIndex) {
+      const {kind, visible: _, interactive: __, ...style} = paint;
+      layoutIndex.set(ref, {kind, ...flags, style});
+    }
+    layoutScene?.push({kind: 'polyline', id: ref, points: polyline.points, rings: polyline.rings, ...flags,
+      polygonBorder: Boolean(paint.border), polygonFill: paint.fill, alpha: paint.alpha,
+      width: paint.border?.width ?? 0, color: paint.border?.color});
+  }
   function lineBinding(entry, path) {
     const referenced = Object.hasOwn(entry, 'definition');
     check(!referenced || id(entry.definition), 'INVALID_DEFINITION_REFERENCE');
@@ -289,7 +322,7 @@ export function resolveBindings(input, graph, paletteOverrides, layoutIndex, lay
         ...(object.width === undefined || object.height === undefined ? {contentSized:true} : {})});
     }
   }
-  const cellStyleFields = ['definition','elements','overrides','visible','interactive'];
+  const cellStyleFields = ['definition','elements','overrides','visible','interactive','box'];
   const gridAppearance = layoutScene ? new Map() : undefined;
   function gridNode(entry, grid, path) {
     reserve(entry.ref);
@@ -339,8 +372,11 @@ export function resolveBindings(input, graph, paletteOverrides, layoutIndex, lay
       const path = `appearance.layoutView.scene[${ref}]`;
       if (graph.grids.has(ref)) { gridNode(entry, graph.grids.get(ref), path); continue; }
       const polyline = graph.polylines.get(ref);
-      if (polyline || graph.relations.has(ref)) {
-        allowed(entry, ['ref','definition','overrides','kind','visible',...lineFields], 'INVALID_SCENE_BINDING');
+      if (polyline?.rings) {
+        reserve(ref);
+        polygonBinding(entry, path, polyline);
+      } else if (polyline || graph.relations.has(ref)) {
+        allowed(entry, ['ref','definition','overrides','kind','visible',...lineFields, ...(polyline ? ['interactive'] : [])], 'INVALID_SCENE_BINDING');
         reserve(ref);
         const line = lineBinding(entry, path);
         checkViewFlags(entry);
@@ -348,7 +384,8 @@ export function resolveBindings(input, graph, paletteOverrides, layoutIndex, lay
           const {kind, visible, ...style} = line;
           layoutIndex.set(ref, {kind: polyline ? 'polyline' : kind, visible: entry.visible ?? visible ?? true, style});
         }
-        layoutScene?.push({...line, ...(polyline ? {kind:'polyline', id:ref, points:polyline.points} : {relationId:ref}), visible:entry.visible ?? line.visible});
+        layoutScene?.push({...line, ...(polyline ? {kind:'polyline', id:ref, points:polyline.points,
+          interactive:entry.interactive ?? true} : {relationId:ref}), visible:entry.visible ?? line.visible});
       } else {
         check(graph.objects.has(ref), 'UNKNOWN_SCENE_REF');
         allowed(entry, ['ref',...cellStyleFields], 'INVALID_SCENE_BINDING');
