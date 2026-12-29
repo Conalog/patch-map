@@ -1,0 +1,6 @@
+[
+  {"name":"polygon with hole","geometry":{"kind":"polygon","rings":[[[0,0],[5,0],[5,5],[0,5],[0,0]],[[1,1],[2,1],[2,2],[1,2],[1,1]]]},"rings":2},
+  {"name":"open exterior","geometry":{"kind":"polygon","rings":[[[0,0],[5,0],[5,5],[0,5]]]},"error":"INVALID_RING"},
+  {"name":"collapsed path","geometry":{"kind":"path","points":[[0,0],[0.000001,0]]},"error":"INVALID_ROUNDED_GEOMETRY"},
+  {"name":"collapsed hole","geometry":{"kind":"polygon","rings":[[[0,0],[5,0],[5,5],[0,5],[0,0]],[[1,1],[1.000001,1],[1,2],[1,1]]]},"error":"INVALID_ROUNDED_GEOMETRY"}
+]

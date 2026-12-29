@@ -34,3 +34,23 @@ test('reject annotation endpoints and oversized dense grids before allocation', 
   delete grid.filledCells;
   assert.throws(() => createReader(input), /GRID_EXPANSION_LIMIT/);
 });
+
+test('reader rejects non-JSON attributes before spatial export', () => {
+  for (const v of [1n, NaN, Infinity, undefined, new Date()]) {
+    const input = load('example');
+    input.structure[0].attributes = {nested: [v]};
+    assert.throws(() => createReader(input), /INVALID_SNAPSHOT_JSON/);
+  }
+});
+
+for (const {name, geometry, error, rings} of load('geometry-cases')) {
+  test('portable geometry: ' + name, () => {
+    const input = load('example');
+    input.structure.push({id: 'geometry', kind: 'entity', geometry});
+    for (const includeAppearance of [false, true]) {
+      const run = () => createReader(input).spatial.toGeoJSON({includeAppearance});
+      if (error) assert.throws(run, new RegExp(error));
+      else assert.equal(run().features.at(-1).geometry.coordinates.length, rings);
+    }
+  });
+}

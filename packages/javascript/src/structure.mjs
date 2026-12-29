@@ -1,3 +1,5 @@
+import {cloneSnapshotJSON} from './snapshot-json.mjs';
+
 export function finite(value, name) {
   if (!Number.isFinite(value)) throw new Error(`FINITE_REQUIRED:${name}`);
   return value;
@@ -153,7 +155,7 @@ export function storedObjectBounds(value) {
 
 function storedAttributes(value) {
   if (!record(value)) throw new Error('ATTRIBUTES_OBJECT_REQUIRED');
-  return structuredClone(value);
+  return cloneSnapshotJSON(value, {strict:true});
 }
 
 function gridOccupancy(input) {
@@ -380,6 +382,7 @@ export function admitStoredStructure(rows) {
 
   for (const input of rows) {
     if (input.kind === 'polyline') {
+      if (Object.hasOwn(input, 'attributes')) storedAttributes(input.attributes);
       polylines.set(input.id, {...structuredClone(input), points: readPolylinePoints(input.points),
         ...(input.label === undefined ? {} : {label: input.label})});
       continue;
