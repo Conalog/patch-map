@@ -1,12 +1,12 @@
 # Blueprint spatial model and GeoJSON export
 
-**Status** Local proposal for independent review. No runtime change or release approval.
+**Status** Local design with a proposed implementation sequence. No runtime change or release approval.
 
 **Owner** MinHo Lim · PatchMap · 2026-12-28
 
 **Scope** JavaScript and Flutter SDKs, service, API and storage. The proposal supersedes earlier design sketches. Current behavior remains documented in the [SDK guide](../../packages/javascript/docs/README.md) and [storage contract](../../packages/javascript/docs/storage-v1.md).
 
-**Decision status** The agreed direction includes metre storage, 40 design pixels per metre, top-left Rect and Grid origins, entity and annotation, path, separate box and frame, rect heightFraction, objects.update and updateMany without transform, and shared appearance references. GeoJSON is an on-demand SDK export with one Feature per occupied cell. Saving a Blueprint never requires a GeoJSON export. See §13 for remaining decisions. Detailed signatures and the implementation plan remain proposals.
+**Decision status** The agreed direction includes metre storage, 40 design pixels per metre, top-left Rect and Grid origins, entity and annotation, path, separate box and frame, rect heightFraction, objects.update and updateMany without transform, and shared appearance references. GeoJSON is an on-demand SDK export with one Feature per occupied cell. Saving a Blueprint never requires a GeoJSON export. See §13 for the decision register. Detailed signatures and the implementation plan remain proposals.
 
 ## 1. Problem and goals
 
@@ -311,36 +311,130 @@ The IDs refer to the original independent review. The review assessed a combined
 | A5 | Mixed resizing decided in §6.1. Save protocol changes excluded in §10. | Preserve existing host behavior |
 | A2 | Retain save and grid conversion limits under §11. Numeric GeoJSON limits remain deferred. | Verify capacity during implementation |
 | A7 | Decided in §§5 and 8. Preserve inline and shared artwork, opt in to compaction and default to 0.35 m at weight 400. | Verify both SDKs, hosts and converters |
-| A6, A9 | Inventory exact files, owners, tests and rollout checkpoints. Keep the reader internal until all public consumers agree. | Implementation planning |
+| A6, A9 | Implementation sequence below. Keep the reader internal until all public consumers agree. | Verify against the selected release commits |
 
 Map canvas versus shared WebGL integration (§9) can wait for map-specific trials. It does not block the portable reader. The first release still needs host-level export permission rules for attributes and assets before sharing data externally.
 
 ## Detailed Implementation Plan
 
-### A. Lock a portable contract
+### Sequence and ownership
+
+Start with P0. Then develop P1–P2 (SDK), P3 (database) and the pure conversion work in P4 (API) in parallel. Finish P4 against P3. P5 consumes the tested P2 package and P4 converter. P6 requires all three tracks and the existing mobile client. P7 is the coordinated cutover. P8 is a separate Flutter and mobile release. Phase numbers identify dependencies, not separate production deployments.
+
+Paths below are relative to the named repository or package. **Change** covers existing owners and their tests. **Add** identifies proposed files. **Remove** identifies behavior or artifacts retired in the same change. Recheck the following planning baselines at kickoff and record actual candidate SHAs, fixture version and artifact checksums in the verification report.
+
+| Repository | Inspected reference | Deliverable |
+|---|---|---|
+| patch-map | `853c7956` | Portable fixtures, JavaScript package, later Dart package |
+| patch-data-extend | `origin/main` at `f4ddb8a` | Additive migration on top of the shared view |
+| patch-api | `fed7be6` | Conversion, access, storage and matching migration converter |
+| patch-service | `b2175d446` plus local editor work | Web consumers and on-premises migration tools |
+| patch-mobile | `f3ee7bfd` | Current app compatibility, then structured editing |
+
+### P0. Freeze examples and collect a baseline — patch-map and host owners
+
+**Add** a new fixture directory at `patch-map/verification/fixtures/blueprint/` in patch-map with inputs, expected layouts, geographic positions, exports and named invalid cases. Generate reference positions with an independent ellipsoidal solver. Record the solver version, axes, normalization and tolerance. Select the runtime solver after checking accuracy, bundle impact and headless use. Share fixtures by pinned revision across runtimes. Add host-only conversion pairs in `internal/blueprint/convert/testdata/` in patch-api.
 
 Record units, geometry, appearance, null semantics, errors and expansion bounds in the storage contract and SDK guide when implemented. Use the accuracy gates in §§3 and 9. Pair the §7 input with independent expected features. Include rotated and sparse cells, point markers, repeated labels, holes, an empty drawing, a single self-link, missing registration, invalid references, namespace collisions and huge declared dimensions. Reject excessive expansion before allocation. Keep host equipment fields in service fixtures.
 
-### B. Implement the shared reader and projection
+**Exit.** Record baseline screenshots, saved payloads, selection results, frame distributions and memory for the same inputs used in P2 and P6. Include a conversion table for every length, angle, ratio and omitted default. Verify a 40 × 80 design-pixel object with gap 4 becomes 1 × 2 m with gap 0.1 m and renders at its original size. Stop if a fixture has two possible owners or incompatible expected outputs.
 
-In packages/javascript/src, adapt structure.mjs, stored-appearance.mjs and geometry-reader.mjs together. Resolve ID indexes, occupancy, physical extents, effective artwork and editable layout from one snapshot. Add spatial.mjs for forward and inverse position conversion and feature generation. Keep the reader internal through this step. Preserve lazy layout-bindings.mjs access and renderer-free use. Check north, east, all quarter turns, surveyed distances, winding and round trips against independent geographic fixtures. Test the origin, limits and just-outside cases, antimeridian errors, high latitudes and long segments. A long two-point path must export exactly two positions. Test a line whose endpoints coincide after rounding and a thin polygon whose ring collapses. In each case, include a valid sibling and assert that both plain and styled exports fail without partial output. Benchmark 96,000 panel vertices separately from rounding and serialization. Remove the styled output’s appearance table and compare IDs, coordinates and classification with the plain output. Round-trip the nested extension through GIS readers and report dropped fields.
+### P1. Build one internal model — patch-map, packages/javascript
 
-### C. Integrate rendering and editing
+**Change** `src/structure.mjs`, `stored-appearance.mjs`, `geometry-reader.mjs`, `layout-bindings.mjs` and `tree-view.mjs`. **Add** `spatial.mjs` under src and `spatial.test.mjs` under tests. Separate local physical bounds, paint layout and tree positions. Resolve serial leaves, one-member links, branches and cycles according to §4.1. Keep the internal work unreleased.
+
+Check north, east, all quarter turns, surveyed distances, winding and round trips against independent geographic fixtures. Test the origin, limits and just-outside cases, antimeridian errors, high latitudes and long segments. A long two-point path must export exactly two positions. Test a line whose endpoints coincide after rounding and a thin polygon whose ring collapses. In each case, include a valid sibling and assert that both plain and styled exports fail without partial output. Benchmark 96,000 panel vertices separately from rounding and serialization. Remove the styled output’s appearance table and compare IDs, coordinates and classification with the plain output. Round-trip the nested extension through GIS readers and report dropped fields.
+
+**Exit.** Run `node --test tests/storage-structure.test.mjs tests/stored-views.test.mjs tests/structure-incremental.test.mjs tests/spatial.test.mjs`. Require §3 accuracy, identical eligible features with and without styling and one feature per occupied cell. Test hidden entities and excluded annotations, missing registration and sparse grids. Count output before expansion. Measure 100,000 cells separately from ordinary saves.
+
+### P2. Switch all JavaScript consumers together — patch-map, packages/javascript
+
+**Change** the following owners under `src/` in dependency order.
+
+| Work unit | Files | Required result |
+|---|---|---|
+| Geometry and paint | `core.mjs`, `frame-inset.mjs`, `element-geometry.mjs`, `element-patch.mjs`, `height-motion.mjs`, `rect-batch.mjs`, `line-stroke.mjs`, `snapshot-appearance.mjs` | Share Point box and element frame resolution. Move heightFraction to rect. |
+| Camera and input | `camera-geometry.mjs`, `viewport.mjs`, `zoom-rules.mjs`, `view-bounds.mjs`, `view-highlight.mjs`, `selection-picking.mjs`, `selection-region.mjs`, `connection-picking.mjs` | Match fit, hits, highlights, pan and zoom at the same viewport. |
+| Text and backend | `default-font.mjs`, `text-layout.mjs`, `label-resources.mjs`, `glyph-atlas.mjs`, `three-backend.mjs`, `snapshot.mjs` | Keep text metrics, rendered pixels and snapshots consistent. |
+| Gestures and history | `editor-transform-controls.mjs`, `editor-transform.mjs`, `editor-patch.mjs`, `editor-records.mjs`, `editor-delta.mjs`, `editor-history.mjs`, `editor-fragment.mjs`, `editor-preview.mjs` | Dispatch layout by target. Preserve selection and undoable registration edits. |
+| Public release | `headless.mjs`, `index.mjs`, `editor.mjs`, `three-viewer.mjs`, `types/{document,editor,fragment,headless,index}.d.mts` under the package root | Expose §6 and §8 together. Update `packages/javascript/docs/README.md`, `packages/javascript/docs/storage-v1.md` and examples. |
+
+**Remove** obsolete stored layouts, frame heightFraction and redundant patch paths at the switch. Keep `objects` and the existing transaction owner. Do not expose a second transform API or transitional reader.
 
 Switch headless.mjs, index.mjs, public types, editor.mjs and three-viewer.mjs together using the same corpus. Move heightFraction handling in core.mjs, element-patch.mjs and the renderer together. Verify holes, cell overrides and animation. Use camera-geometry.mjs and viewport.mjs to apply the unit conversion exactly once. Connect element-geometry.mjs, text-layout.mjs, selection-picking.mjs and view-bounds.mjs to common layout. Update editor-patch.mjs, editor-transform.mjs, editor-records.mjs and editor-history.mjs for transactional layout and registration edits. Retain incremental invalidation by affected IDs and incident links. Keep export and projection off pointer and frame paths. Verify WebGL2 and WebGPU selection, mixed gestures, cancellation, copy, deletion, undo and redo. Compare prior and proposed 24,000-object scenes with 12,000 selected using identical hardware, viewport and trajectories. Record frame tails, release lag, memory and export separately under the [repository performance policy](../engineering/verification.md).
 
 Verify text defaults and atlas performance during implementation. Compare omitted size with explicit 0.35 m at zoom 1 and across zoom levels. Check that automatic text bounds, line wrapping and selection agree. In default-font.mjs and label-resources.mjs, check which weights use glyphs or whole-label textures. Compare the baseline and candidate on WebGL2 and WebGPU with the same live label updates, zoom and pan. Include default 400, explicit 600 from migrated drawings and a mix of both. Record first render time, frame-time p95, texture uploads and peak texture memory. Decide whether another atlas is warranted only after measuring regressions.
 
-### D. Prepare persistence before enabling clients
+**Exit.** Exercise the `editor-transform`, `editor-history`, `editor-patch`, `editor-cell`, `editor-fragment`, `text-layout`, `camera-geometry` and `schema-geometry` suites under `tests/*.test.mjs`. Check mixed resizing leaves Grid unchanged, individual Point resizing fixes its anchor, group operations move anchors, and automatic text axes remain automatic. Compare Reader, Viewer and Editor snapshots per §8, including preview and runtime overrides. Run `npm run test:browser`, `npm run test:storage-browser`, `npm run test:package` and `npm run pack:local` with Node 22. Deliver one tested tarball to P5. Hold release on a functional mismatch or material performance regression.
 
-In patch-data-extend, add revision registration and expose it through the authorized blueprints_v2 view. In patch-api, update internal/blueprint/handler_model.go, handler.go, write.go, document.go, structure_scope.go and conversion together. Include registration in read projections and change detection. Check legacy responses, account and equipment scope, and both conversion directions.
+### P3. Prepare revision storage — patch-data-extend
+
+**Add** `database/pb_migrations/<timestamp>_add_blueprint_georeference.js` after `1798120800_share_blueprints_v2.js`. Add nullable JSON to blueprints and include it in the SQL projection and field list of blueprints_v2. Preserve view IDs, archive semantics, existing rules and legacy views. **Change** `patch-data-extend/docs/reference/blueprint-v1-payload.md`, `test/migrations/blueprint-account-views.test.js` and `test/migrations/blueprints-v1-payload.test.js`. Leave applied migrations intact.
+
+Prove the storage boundary for §10 with P4 first. If the existing write primitive cannot read the effective revision and insert in one transaction, add a narrowly scoped transactional operation under `database/pb_hooks/` with the same authorization checks. Require a concurrency test before settling the transport. A separate HTTP read followed by a write cannot guarantee this property.
+
+**Exit.** Migrate a clean and a populated disposable database, test down/up before any live writes, and compare visible revision IDs before and after for manager, viewer, temporary and anonymous callers. Include parent and child plants, expired grants, unrelated plants and archived revisions. Check JSON object and null readback. From `test/` run `npm run test:run -- --config vitest.blueprint-views.config.js` and run the payload test separately if excluded. Require unchanged legacy results and no new access.
+
+### P4. Convert and persist — patch-api
+
+**Change** files under `internal/blueprint/` in three units.
+
+1. Update `convert/{convert,structure,elements,appearance,wiring,v1,v1_appearance,v1_validation,grid_budget,reverse,reverse_appearance}.go`. Apply §§12.1–12.2 once at the legacy boundary. Preserve explicit old font defaults, cell IDs, locks, connections and asset references. Test Polygon exterior-only legacy output as intentionally lossy. Keep structured validation independent of reverse conversion.
+2. Update `handler_model.go`, `handler.go`, `write.go`, `document.go`, `service.go` and `fetcher.go`. Distinguish omission, null and object through decoding, persistence, response, cache and change detection. Resolve legacy omission inside the P3 transaction. Test concurrent clear and legacy save in both commit orders, first save, cross-plant isolation and an injected failure before commit.
+3. Update `document_scope.go`, `structure_scope.go` and `equipment_scope.go`. Compare authorized IDs and linked equipment for both representations. Preserve v3 legacy responses and v4 structured reads. Rebuild `cmd/blueprint-convert/main.go` against the same conversion package. Prove command and server output agree.
 
 Review internal/server/route_v3.go for the record operation. Exercise both sides of the existing source limit through the proxy and a disposable database. Verify 413, rollback, generated legacy bytes, and memory under concurrency. Keep export out of these requests.
 
-### E. Integrate clients and migrate
+**Exit.** Extend `record_formats_test.go`, `handler_v4_test.go`, `structure_scope_test.go` and `cmd/blueprint-convert/main_test.go`. Run `go test ./internal/blueprint/... ./cmd/blueprint-convert` and exercise both input formats through the running API against P3. Verify exact registration on current and historical revisions, including registration-only edits. Test §11 request, generated data and grid limits independently. Block P5 artifact pinning on any mismatch.
 
-In patch-service, cover the editor query and save flow in src/lib/editor/plantmap/blueprint.js and editor-save-session.js. Update historical reads, the restore body assembled in src/lib/features/blueprint/history.server.js and the command in history.resources.js. Save A, change registration in B, restore A as C and reopen C. Repeat with cleared registration and narrower access. Test dirty edits during uploads, image substitutions, preservation of unsaved edits on failure, camera and undo state. Verify the editor, viewer, dashboard and map.
+### P5. Integrate web consumers — patch-service
 
-Save a registered drawing from Flutter after movement, wiring edits and deletion of all objects. Reopen each revision in the web editor and compare origin and bearing at stored precision. Repeat after explicit clearing and ensure an older registration never reappears. Run against legacy omission and direct structured export.
+**Change** the following units in order. Keep the candidate isolated until P7.
 
-Keep Flutter on the legacy path until the portable corpus and [platform checks](../engineering/flutter-package.md) pass for a direct reader. Rehearse conversion on copies of historical revisions. Compare IDs, cell links, registration, artwork and permissions. Require zero changes on a second run. Keep uncalibrated drawings local. Stage storage, API and clients in order. On failure, stop new writes and retain original and converted revisions for recovery.
+| Unit | Targets | Check before continuing |
+|---|---|---|
+| Pin inputs | `package.json`, `package-lock.json`, `vendor/`, `scripts/build-blueprint-converter.sh`, `scripts/blueprint-converter.mjs` | Replace the previous SDK tarball with P2. Pin the P4 commit and run `bash scripts/build-blueprint-converter.sh <api-checkout>`. Verify `vendor/blueprint-convert.wasm.gz`, license and fixture parity. Remove only the superseded tarball. |
+| Read, save and restore | `patch-service/src/lib/editor/plantmap/{blueprint.js,blueprint-equality.js,editor-save-session.js}`, `patch-service/src/lib/features/blueprint/history.{resources,server}.js`, `patch-service/src/lib/data-client/handlers/utils/browser-pb.server.js` | Include registration in queries, dirty comparisons, detached uploads and writes. Restore by revision ID. Distinguish restoring old content from applying the latest content from a chosen date. |
+| Authoring | `patch-service/src/lib/editor/plantmap/{layout.js,duplicate.js,editor.svelte.js,toolbar-element.js,ui/property-layout-section.svelte,ui/property-position-section.svelte}` | Convert design pixels at input and display boundaries. Keep camera zoom independent. Use SDK layout edits, common editable axes and existing history groups. Test create, paste, mixed edits, Escape and undo/redo. |
+| Read-only consumers | `patch-service/src/lib/features/plantmap/{topology.js,blueprint-query.js,runtime/session.js,runtime/snapshot.js,runtime/selection-hierarchy.js}`, `patch-service/src/lib/components/patch-map/{blueprint-runtime.js,session.svelte.js}`, `patch-service/src/lib/dashboard/widgets/plant-map/document-query.svelte.js`, `patch-service/src/lib/patch-map/relation-graph.js` | Remove duplicate geometry inference. Preserve host equipment policy, stable IDs, tree selection, runtime status icons and hit filters. Check both registered and local drawings. |
+| On-premises tools | `patch-service/src/routes/onpromise/migration/{blueprint-converter,panelmap-blueprint}.server.js`, `patch-service/src/lib/features/plantmap/blueprint-image-migration.server.js` | Migrate, transfer images, rerun both jobs. Require unchanged existing revisions, registration, asset references and record counts. |
+
+**Exit.** Extend adjacent unit tests. Run `npm run check`, `npm run test:unit:server -- src/lib/editor/plantmap src/lib/features/blueprint src/lib/features/plantmap src/routes/onpromise/migration` and the corresponding client suites. Keep host creation of physical Rect and Polygon disabled while legacy editors can lose their semantics. Do not add a GeoJSON upload to the save path.
+
+### P6. Qualify a release candidate — all owners
+
+Use localhost with the pinned web client, API and a disposable migrated database. Compare saved rows and both API representations with browser or device observations. Record the account class, revision ID and expected differences for each case.
+
+| Scenario | Pass condition |
+|---|---|
+| Record A with registration, change it in B, restore A as C, reopen C | A and B are unchanged. C matches A including artwork and registration. Repeat with A unregistered. Verify history tabs, camera, selection and return to the current draft. |
+| Upload an image, edit during upload, fail a save, fail a preview, undo and redo | Only confirmed captured state is acknowledged. New edits remain dirty. No leaked preview or substituted draft asset. Verify full rollback and `EDITOR_RELOAD_REQUIRED` on failed external compensation. |
+| Use the currently released Flutter app to move equipment, rewire, then clear all objects | Reopen every revision on web. Registration survives at stored precision. Clear registration explicitly on web and repeat. No older value returns. Test an empty first save too. |
+| Visit editor, viewer, dashboard and map under P3 accounts | Compare allowed IDs and equipment, click-through, live values, fit, snapshots and layout/tree switching. Denied data stays absent. No runtime changes leak into saved or exported artwork. |
+| Export from the same authorized snapshot before and after a committed edit | Reader and Viewer retain their source. Editor reflects committed edits, undo and redo. A collapsed rounded ring fails the whole export. Local save still succeeds. |
+| Replay the P0 workload | Compare WebGL2 and hardware WebGPU separately. Record cold and warm runs, p95 frame time, pointer release to next paint, retained memory, texture uploads, conversion latency and peak memory. Repeat with identical viewport, zoom, selection and trajectories. |
+
+**Exit.** Attach results to the candidate manifest. Apply the [verification policy](../engineering/verification.md) to repeated measurements. Treat missing device coverage as unverified. A failed account comparison, lost registration, unexpected data loss or material slowdown blocks cutover. Re-run affected checks after changing any pinned artifact.
+
+### P7. Rehearse migration and cut over — patch-data-extend → patch-api → patch-service
+
+1. **Local tooling only.** Run the pinned P4 converter in dry-run mode for every current, archived and empty revision. Record source ID, format, source fingerprint, expected output fingerprint and outcome outside the repositories. Migrate existing structured sources directly. Use §12.1 for legacy-only inputs. Stop on ambiguous input, a changed source or missing assets. Never divide coordinates twice or derive registration from bounds.
+2. **Rehearse on dev first.** Verify limits using actual serialized requests and generated legacy bytes. Reconcile revision counts, dates, IDs, metadata, layer order, cell occupancy, links, registration and account scopes. Preserve original data. Require zero unexplained differences, zero rejected revisions and zero changes on a second run. Repeat P6 after conversion and rehearse recovery.
+3. **Coordinated release only after approval.** Apply the additive P3 migration and check old readers. Pause all writers including old mobile clients and migration jobs. Recheck the manifest against live inputs. Stage P4 behind the gate, backfill and verify every revision before switching readers to the new contract. Activate P5, check P6 critical paths with controlled writes, then reopen traffic. Keep incompatible cached clients from writing the old structured format.
+4. **Failure boundary.** Before reopening, keep writes paused, restore affected source values from the retained originals, revert the API and web versions together and verify old readers. Leave the additive column in place. After reopening, first isolate any new revisions and reconcile them before reverting. Never overwrite post-cutover edits with an earlier snapshot.
+
+No production write, backup, deployment or publication is part of this plan's preparation. Keep backfill scripts and manifests local.
+
+### P8. Replace legacy mobile editing when ready — patch-map Flutter → patch-api → patch-mobile
+
+**Flutter SDK.** In `packages/flutter/`, change `lib/conalog_patch_map.dart` and under `lib/src/` change `dataset/{dataset_reader,dataset_styles}.dart`, `geometry/{item_layout,scene_geometry,relation_geometry}.dart`, `rendering/draw_compiler.dart`, `session/{map_session,edit_history}.dart` and `widget/patch_map_controller.dart`. Add P0 parity cases under `test/dataset/`. Preserve registration through import, editing, undo, redo and structured export without requiring a calibration UI. Check layout, hit testing and text against the same expected values as JS.
+
+**API prerequisite.** Confirm each mobile query, including historical ID lookup, can retrieve the structured revision with the required permissions. If only legacy detail exists, extend authorized v4 reads and test scope before switching that caller. Keep v3 available to installed clients.
+
+**Mobile app.** Update `pubspec.yaml` and `pubspec.lock`. Under `lib/features/blueprint/` change `domain/entity/{blueprint_data,blueprint_record}.dart`, `data/{blueprint_remote,blueprint_repository_impl}.dart` and `domain/service/{blueprint_edit_save,edge_reception_range_save_service}.dart`. Audit both writers. Under `lib/presentation/plants/detail/tabs/patch_map/` change `patch_map_coordinator.dart`, `projection/{native_map_scene,scene_topology}.dart` and `feature/{patch_map_edit_view,patch_map_edit_snapshot,patch_map_document_edit}.dart`. Remove legacy snapshot reconstruction only after all writers use the structured source. Keep runtime overlays out of persisted artwork.
+
+**Exit.** Follow the [Flutter qualification procedure](../engineering/flutter-package.md). Run `FLUTTER_TOOLCHAIN_ROLE=ci FLUTTER_BIN=<flutter-path> npm run flutter:verify` from the SDK root and repeat for the service toolchain. Run `flutter test --no-pub -d <device-id> integration_test/foundation_test.dart` from the example on Android and iOS. Run `flutter test test/features/blueprint` and map editing tests in patch-mobile. Repeat P6 with direct structured saves and web → mobile → web round trips, including holes, shared appearance and cleared registration. Review legacy writer exposure before enabling any formerly lossy authoring feature.
+
+### Independent follow-ups
+
+External sharing needs host allowlists for attributes, labels, definitions and reachable assets. Map overlays need the §9 camera trial, including the 0.25 CSS-pixel target, pointer ownership and disposal. Neither blocks local spatial queries. Persistent GeoJSON, a server export endpoint and provider-specific styling remain outside this release.
