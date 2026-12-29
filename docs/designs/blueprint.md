@@ -209,7 +209,9 @@ patch-api validates the source, applies existing permissions and legacy conversi
 | Legacy edit omitting the field | patch-api carries forward the source revision's value, including null. For existing clients without a base ID, use the same plant's effective revision at the write time, resolved atomically with the write. A first drawing starts unregistered. |
 | Restore | Copy the selected historical revision's exact value, including null, regardless of the current registration. |
 
-A direct Flutter reader must retain the full registration through import, editing, undo, redo and export without requiring a calibration UI. A legacy write without a base ID cannot identify a stale client. Handle revision conflicts separately under A5. Registration preservation does not recover geometry lost in the legacy rendering (§12.2).
+A direct Flutter reader must retain the full registration through import, editing, undo, redo and export without requiring a calibration UI. A legacy write without a base ID cannot identify a stale client. Keep the existing save protocol. Registration preservation does not recover geometry lost in the legacy rendering (§12.2).
+
+**Scope decision.** Keep existing host behavior for save failures and edits made during a save. Only acknowledge the captured editor state after a confirmed save. Preserve unsaved work on failure. The SDK does not manage server revisions. This change introduces no request IDs, base revision fields, retry service, deduplication guarantee or new conflict handling. An ambiguous response can still leave the client uncertain whether the write succeeded.
 
 Export failure leaves saving, restore and local editing available. Hosts provide a snapshot filtered for the caller's plant, revision and equipment scope. Check labels, attributes, definitions and reachable assets as well as geometry. Visibility is a display preference, never an authorization rule.
 
@@ -219,11 +221,15 @@ Defer persistent GeoJSON, a dedicated HTTP endpoint, server generation, caching 
 
 ### Source saves
 
-The v3 plant blueprint record operation in patch-api fed7be6 has no body limit override. An isolated Huma v2.39.1 typed-body test accepted 1,048,575 bytes and returned HTTP 413 at 1,048,576 and 1,048,577 bytes. A compact synthetic request with one 120 × 200 grid used 681 bytes. A source-only request with 24,000 separate rectangles used 3,145,809 bytes. Removing GeoJSON from the save path leaves a source capacity problem. Proxy, full application and deployed database limits remain unverified.
+**Decision.** Retain the current request, database and grid conversion limits. Keep GeoJSON out of the save request. The v3 record operation in patch-api fed7be6 uses the Huma v2.39.1 default. An isolated test accepted 1,048,575 bytes and rejected 1,048,576 bytes with HTTP 413. The production PocketBase legacy data field allows 2,000,000 bytes. Keep structure and appearance field settings unchanged. The Go converter limits the sum of logical grid positions to 250,000 and the estimated cell ID bytes to 16 MiB per drawing.
 
-The Go legacy converter budgets 250,000 logical grid positions and 16 MiB of estimated cell IDs per drawing. The patch-data-extend snapshot at f4ddb8a declares 2,000,000 bytes for legacy data. Check generated legacy size independently of structure and appearance. Size limits for a future API change require memory measurements under concurrency.
+A read-only production scan included all 6,873 revisions, including 1,573 archived rows. The current Go converter validated each legacy input. A local simulation applied the proposed geometry and appearance rules with null registration. The largest estimated structured request was 801,139 bytes. The largest original data field was 1,891,666 bytes. The current reverse converter produced at most 944,011 bytes. No simulated request or measured field exceeded its limit. These are separate maxima. The scan did not exercise the final converter, proxy or live writes. Repeat on the final implementation before rollout.
+
+A synthetic 24,000-rectangle request took 3,145,809 bytes. Keep this as an over-limit test. In the scan, the largest aggregate grid had 100,000 occupied cells. Count occupied cells for sparse SDK operations and budget the full rectangle only for operations that enumerate it, including legacy conversion and vacancy previews.
 
 ### SDK export
+
+**Deferred.** Set no new numeric GeoJSON limits in this decision. Measure the 100,000-cell case, coordinate count, repeated attributes, peak memory and responsiveness on target devices before choosing thresholds. Report export failure without truncating features or blocking ordinary saves.
 
 A separate synthetic test used 24,000 occupied cells, short IDs, 1 × 2 m cells, 0.1 m gaps, eight decimal places, one shared three-element definition and a repeated display attribute. Each row measures only the serialized styled FeatureCollection in bytes. Compression was lossless. The coordinate calculation estimates payload size and provides no accuracy evidence.
 
@@ -288,8 +294,8 @@ The IDs refer to the original independent review. The review assessed a combined
 | A4 | Decided in §§3, 8 and 9. WGS84 ellipsoidal AEQD, 5 km radius, ±85° latitude, explicit antimeridian error, Float64, eight decimal places on export. | Verify numerical and display targets during implementation |
 | A3 | Connections, historical import and legacy rendering decided in §§4.1 and 12.1–12.2. | Verify tree membership and conversion in both directions |
 | A8 | Decided in §10. Preserve registration across Flutter edits and legacy writes. Restore the selected revision’s value. | Verify before storage cutover |
-| A5 | Mixed resizing decided in §6.1. Decide how retries identify a committed save, how duplicate writes are prevented and how stale edits conflict. | Before persistence changes |
-| A2 | Choose source request and SDK expansion limits independently using representative data and peak memory. | Before enabling each path |
+| A5 | Mixed resizing decided in §6.1. Save protocol changes excluded in §10. | Preserve existing host behavior |
+| A2 | Retain save and grid conversion limits under §11. Numeric GeoJSON limits remain deferred. | Verify capacity during implementation |
 | A7 | Decided in §§5 and 8. Preserve inline and shared artwork, opt in to compaction and default to 400. | Verify both SDKs, hosts and converters |
 | A6, A9 | Inventory exact files, owners, tests and rollout checkpoints. Keep the reader internal until all public consumers agree. | Implementation planning |
 
@@ -313,11 +319,11 @@ Switch headless.mjs, index.mjs, public types, editor.mjs and three-viewer.mjs to
 
 In patch-data-extend, add revision registration and expose it through the authorized blueprints_v2 view. In patch-api, update internal/blueprint/handler_model.go, handler.go, write.go, document.go, structure_scope.go and conversion together. Include registration in read projections and change detection. Check legacy responses, account and equipment scope, and both conversion directions.
 
-Review internal/server/route_v3.go for the record operation. Exercise both sides of the current and proposed source limits through the proxy and a disposable database. Verify 413, rollback, generated legacy bytes, memory under concurrency, retries after a lost response and conflicting saves. Keep export out of these requests.
+Review internal/server/route_v3.go for the record operation. Exercise both sides of the existing source limit through the proxy and a disposable database. Verify 413, rollback, generated legacy bytes, and memory under concurrency. Keep export out of these requests.
 
 ### E. Integrate clients and migrate
 
-In patch-service, cover the editor query and save flow in src/lib/editor/plantmap/blueprint.js and editor-save-session.js. Update historical reads, the restore body assembled in src/lib/features/blueprint/history.server.js and the command in history.resources.js. Save A, change registration in B, restore A as C and reopen C. Repeat with cleared registration and narrower access. Test dirty edits during uploads, image substitutions, timeout recovery, camera and undo state. Verify the editor, viewer, dashboard and map.
+In patch-service, cover the editor query and save flow in src/lib/editor/plantmap/blueprint.js and editor-save-session.js. Update historical reads, the restore body assembled in src/lib/features/blueprint/history.server.js and the command in history.resources.js. Save A, change registration in B, restore A as C and reopen C. Repeat with cleared registration and narrower access. Test dirty edits during uploads, image substitutions, preservation of unsaved edits on failure, camera and undo state. Verify the editor, viewer, dashboard and map.
 
 Save a registered drawing from Flutter after movement, wiring edits and deletion of all objects. Reopen each revision in the web editor and compare origin and bearing at stored precision. Repeat after explicit clearing and ensure an older registration never reappears. Run against legacy omission and direct structured export.
 
