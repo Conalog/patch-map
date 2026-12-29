@@ -55,6 +55,8 @@ export function structureQueries({objects, grids, relations, reverseRelations, p
     const object = objects.get(id);
     if (object) {
       const value = {kind: object.group === undefined ? 'object' : 'cell', id};
+      if (object.role) value.role = object.role;
+      if (object.pointAnchor) value.pointAnchor = object.pointAnchor;
       if (object.group !== undefined) Object.assign(value, {gridId: object.group, row: object.row, column: object.column});
       value.placement = object.placement === null ? null : {x: object.x, y: object.y, angle: object.angle};
       if (object.width !== undefined || object.height !== undefined) value.bounds = {
@@ -114,10 +116,10 @@ function record(value) {
 }
 
 const storedFields = {
-  object: new Set(['kind', 'id', 'label', 'placement', 'bounds', 'attributes']),
+  object: new Set(['kind', 'id', 'label', 'placement', 'bounds', 'attributes','role','pointAnchor']),
   grid: new Set(['kind', 'id', 'label', 'placement', 'rows', 'columns', 'cellBounds', 'gap', 'emptyCells', 'filledCells', 'attributes']),
   connection: new Set(['kind', 'id', 'label', 'links', 'attributes']),
-  polyline: new Set(['kind', 'id', 'label', 'points']),
+  polyline: new Set(['kind', 'id', 'label', 'points','rings','attributes','role']),
   hierarchy: new Set(['kind', 'id', 'label', 'source', 'target']),
 };
 
@@ -173,6 +175,7 @@ function gridOccupancy(input) {
     if (indexes.has(index)) throw new Error('DUPLICATE_GRID_COORDINATE');
     indexes.add(index);
   }
+  if ((hasFilled ? indexes.size : rows * columns - indexes.size) > 250000) throw Error('GRID_EXPANSION_LIMIT');
   return {rows, columns, indexes, filled: hasFilled};
 }
 
@@ -186,7 +189,7 @@ function admitConnectionLinks(links, objects) {
       throw new Error('INVALID_CONNECTION_LINK');
     }
     const {source, target} = link;
-    if (!objects.has(source) || !objects.has(target)) throw new Error('UNKNOWN_ENDPOINT');
+    if (!objects.has(source) || !objects.has(target) || objects.get?.(source)?.role === 'annotation' || objects.get?.(target)?.role === 'annotation') throw new Error('UNKNOWN_ENDPOINT');
     copies.push({source, target});
     incoming.set(target, (incoming.get(target) ?? 0) + 1);
     if (!incoming.has(source)) incoming.set(source, 0);
@@ -194,7 +197,7 @@ function admitConnectionLinks(links, objects) {
     outgoing.get(source).push(target);
   }
   const starts = [...incoming].filter(([, degree]) => degree === 0).map(([id]) => id);
-  let serialMembers = null;
+  let serialMembers = copies.length === 1 && copies[0].source === copies[0].target ? [copies[0].source] : null;
   if (starts.length === 1 && [...incoming.values()].every(degree => degree <= 1) &&
       [...outgoing.values()].every(targets => targets.length === 1)) {
     const members = [];
@@ -369,7 +372,7 @@ export function admitStoredStructure(rows) {
 
   for (const input of rows) {
     if (input.kind === 'polyline') {
-      polylines.set(input.id, {kind: 'polyline', id: input.id, points: readPolylinePoints(input.points),
+      polylines.set(input.id, {...structuredClone(input), points: readPolylinePoints(input.points),
         ...(input.label === undefined ? {} : {label: input.label})});
       continue;
     }
@@ -380,6 +383,8 @@ export function admitStoredStructure(rows) {
       const object = {id: input.id, ...origin, ...size,
         placement: unplaced ? null : {...origin}, group: undefined};
       if (input.label !== undefined) object.label = input.label;
+      if (input.role) object.role = input.role;
+      if (input.pointAnchor) object.pointAnchor = input.pointAnchor;
       if (input.bounds !== undefined) object.bounds = {...size};
       if (Object.hasOwn(input, 'attributes')) object.attributes = storedAttributes(input.attributes);
       objects.set(input.id, object);
@@ -431,7 +436,7 @@ export function admitStoredStructure(rows) {
 
   for (const {kind, id, source, target, label} of rows) {
     if (kind !== 'hierarchy') continue;
-    const exists = ref => objects.has(ref) || grids.has(ref) || relations.has(ref);
+    const exists = ref => (objects.has(ref) && objects.get(ref).role !== 'annotation') || grids.has(ref) || relations.has(ref) || polylines.get(ref)?.role === 'entity';
     if (!exists(source) || !exists(target)) throw new Error('UNKNOWN_HIERARCHY_ENDPOINT');
     if (source === target) throw new Error('CYCLIC_HIERARCHY');
     if (parents.has(target)) throw new Error('MULTIPLE_HIERARCHY_PARENTS');

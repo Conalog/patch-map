@@ -147,7 +147,8 @@ test('connection links preserve distinct runs, branches and cycles without infer
   assert.deepEqual(map.serialMembersOf('serial'), ['A', 'B', 'C', 'D']);
   assert.deepEqual(map.get('serial').links, [{source: 'B', target: 'C'},
     {source: 'A', target: 'B'}, {source: 'C', target: 'D'}]);
-  for (const id of ['branch', 'merge', 'cycle', 'self', 'separate', 'path-and-cycle']) {
+  assert.deepEqual(map.serialMembersOf('self'), ['A']);
+  for (const id of ['branch', 'merge', 'cycle', 'separate', 'path-and-cycle']) {
     assert.equal(map.serialMembersOf(id), null);
   }
   assert.deepEqual(map.get('separate').links, [{source:'A',target:'B'}, {source:'C',target:'D'}]);
