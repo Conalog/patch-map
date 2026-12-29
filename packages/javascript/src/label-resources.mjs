@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {createGlyphAtlas} from './glyph-atlas.mjs';
-import {defaultTextWeight, textFont} from './default-font.mjs';
+import {textFont} from './default-font.mjs';
 import {textLayout} from './text-layout.mjs';
 import {trackedGlyphs} from './canvas-text-spacing.mjs';
 
@@ -119,12 +119,12 @@ export function createLabelResources({batches, pixelRatio, pendingView, measureT
     element.labelKey = null;
   }
 
-  function glyphLayout(key, color, width, height, positioned, frameWidth, frameHeight, letterSpacing) {
+  function glyphLayout(key, color, width, height, positioned, frameWidth, frameHeight, letterSpacing, weight) {
     let layout = glyphLayouts.get(key);
     if (layout) return layout;
     // Other CSS color syntaxes use the browser's existing Canvas color parser.
     if (typeof color !== 'string' || !/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(color)) return null;
-    layout = glyphAtlas.layout(positioned, frameWidth, frameHeight, width, height, letterSpacing);
+    layout = glyphAtlas.layout(positioned, frameWidth, frameHeight, width, height, letterSpacing, weight);
     if (glyphAtlas.texture && !stats.glyphPages) {
       glyphAtlas.texture.userData.glyphAtlas = true;
       stats.glyphPages = 1;
@@ -278,8 +278,8 @@ export function createLabelResources({batches, pixelRatio, pendingView, measureT
       }
     }
     releaseLabel(element);
-    const glyph = policy.weight === defaultTextWeight
-      ? glyphLayout(key, color, width, height, positioned, frameWidth, frameHeight, policy.letterSpacing) : null;
+    const glyph = glyphLayout(key, color, width, height, positioned, frameWidth, frameHeight,
+      policy.letterSpacing, policy.weight);
     element.glyphRasterScale = glyph?.rasterScale ?? Infinity;
     element.glyphMaxZoom = 1 / (large * Math.max(1, element.glyphRasterScale));
     element.glyphMinZoom = 1 / (32 * small * element.glyphRasterScale);

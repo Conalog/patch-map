@@ -56,6 +56,19 @@ export async function verifyGlyphResources(page) {
       await viewer.ready;
       const start = stats();
       const size = [pageTexture?.image.width, pageTexture?.image.height];
+      // Alternating weights must not turn each adjacent pair into a raster upload.
+      await settle(() => viewer.objects.updateMany(ids.map((objectId, i) => ({
+        objectId, elements: {update: [{id: 'text', font: {weight: i % 2 ? 600 : 400}}]},
+      }))));
+      const mixed = stats();
+      const context = pageTexture.image.getContext('2d');
+      const ink = y => {
+        const {data} = context.getImageData(0, y, 512, 512);
+        let alpha = 0;
+        for (let i = 3; i < data.length; i += 4) alpha += data[i];
+        return alpha;
+      };
+      const coverage = [ink(0), ink(512)];
       await settle(() => update('9876543210\nW', '#38539680'));
       const newValue = stats();
       await settle(() => camera(.3));
@@ -79,7 +92,7 @@ export async function verifyGlyphResources(page) {
         meshCounts.push(drawing.children.length);
       }
       viewer.dispose();
-      return {start, size, newValue, hidden, warm, atLimit, tooLong, ordinary, back,
+      return {start, size, mixed, coverage, newValue, hidden, warm, atLimit, tooLong, ordinary, back,
         disposed: stats(), meshCounts, released, cleared: pageTexture?.image?.width === 0 || pageTexture?.image === null};
     } finally {
       viewer?.dispose();
@@ -87,7 +100,10 @@ export async function verifyGlyphResources(page) {
       WebGPURenderer.prototype.render = render;
     }
   });
-  assert.deepEqual(result.size, [512, 512]);
+  assert.deepEqual(result.size, [512, 1024]);
+  assert.deepEqual(result.mixed, result.start);
+  assert.ok(result.coverage[0] > 0 && result.coverage[1] > result.coverage[0],
+    'the second weight must have its own heavier mask');
   assert.equal(result.start.glyphLabels, 100);
   assert.equal(result.start.glyphInstances, 1100);
   assert.deepEqual(result.newValue, result.start);

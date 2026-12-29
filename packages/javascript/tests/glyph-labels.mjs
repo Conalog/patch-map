@@ -13,12 +13,13 @@ export async function verifyGlyphLabels(page) {
   const configurations = [
     ...[1, 2].flatMap(pixelRatio => [false, true].map(fit => ({pixelRatio, fit}))),
     {pixelRatio: 1, fit: true, tiny: true},
+    {pixelRatio: 1, fit: true, weight: 600},
     ...['center', 'top', 'bottom', 'left', 'right', 'left-top', 'right-top', 'left-bottom', 'right-bottom']
       .map(align => ({pixelRatio: 1, fit: true, align})),
     ...['top', 'bottom'].map(frameAnchor => ({pixelRatio: 1, fit: true, frameAnchor})),
   ];
-  for (const {pixelRatio, fit, tiny = false, align, frameAnchor} of configurations) {
-    const result = await page.evaluate(async ({pixelRatio, fit, tiny, align, frameAnchor, denseNumber}) => {
+  for (const {pixelRatio, fit, tiny = false, align, frameAnchor, weight = 400} of configurations) {
+    const result = await page.evaluate(async ({pixelRatio, fit, tiny, align, frameAnchor, weight, denseNumber}) => {
       const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
       const request = window.requestAnimationFrame;
       const cancel = window.cancelAnimationFrame;
@@ -47,7 +48,7 @@ export async function verifyGlyphLabels(page) {
         const context = canvas.getContext('2d');
         context.fillStyle = color;
         context.textAlign = 'center';
-        context.font = '600 64px "Fira Code Reference", sans-serif';
+        context.font = `${weight} 64px "Fira Code Reference", sans-serif`;
         context.textBaseline = 'alphabetic';
         const lines = text.split('\n');
         const metrics = lines.map(line => context.measureText(line));
@@ -169,7 +170,7 @@ export async function verifyGlyphLabels(page) {
           initialCamera: {pan: {x: 20, y: 20}, zoom: 1}};
         viewer = createDiagnosticViewer(hosts[0], {...options,
           structure, appearance: {definitions: {label: {elements: [base,
-            {id: 'title', kind: 'text', text: "", fill: color, ...(fit ? {font: {size: {min: .25, max: 128}}} : {}),
+            {id: 'title', kind: 'text', text: "", fill: color, font: fit ? {weight, size: {min: .25, max: 128}} : {weight},
               ...(align ? {align} : {}), frame}, tail]}}, layoutView: {scene}}});
         viewer.on('click', event => picked.push(event.objectId));
         reference = createDiagnosticViewer(hosts[1], {...options, imageAtlas: false, structure, appearance: {assets,
@@ -242,12 +243,12 @@ export async function verifyGlyphLabels(page) {
         return {pixelRatio, fit: fit ? 'ranged' : 'default', align, frameAnchor, backend: viewer.diagnostics.stats.backend, cases,
           overlap: {actual: overlapPixel(viewer), expected: overlapPixel(reference)}, sheet: sheet.toDataURL()};
       } catch (error) { cleanup(); throw error; }
-    }, {pixelRatio, fit, tiny, align, frameAnchor, denseNumber});
+    }, {pixelRatio, fit, tiny, align, frameAnchor, weight, denseNumber});
     try {
       const artifactDir = process.env.PATCHMAP_TEST_ARTIFACT_DIR ?? 'artifacts';
       const directory = path.join(artifactDir, 'glyph-labels');
       await fs.mkdir(directory, {recursive: true});
-      const prefix = `${result.backend}-dpr${pixelRatio}-${result.fit}${align ? `-${align}` : ''}${frameAnchor ? `-frame-${frameAnchor}` : ''}`;
+      const prefix = `${result.backend}-dpr${pixelRatio}-${weight}-${result.fit}${align ? `-${align}` : ''}${frameAnchor ? `-frame-${frameAnchor}` : ''}`;
       await fs.writeFile(path.join(directory, `${prefix}.png`), Buffer.from(result.sheet.split(',')[1], 'base64'));
       delete result.sheet;
       await fs.writeFile(path.join(directory, `${prefix}.json`), JSON.stringify(result, null, 2));

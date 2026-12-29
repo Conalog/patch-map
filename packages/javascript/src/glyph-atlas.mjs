@@ -1,15 +1,18 @@
 import * as THREE from 'three';
-import {defaultTextFont} from './default-font.mjs';
+import {textFont} from './default-font.mjs';
 
 // A viewer owns one immutable page. New values only measure text and change quads.
+// Keep both weights on the same texture so interleaved labels share draw runs.
+const WEIGHTS = [400, 600];
 const PAGE_SIZE = 512;
+const PAGE_HEIGHT = PAGE_SIZE * WEIGHTS.length;
 const PADDING = 8;
 const CHARACTERS = '0123456789.+-% WkVAhm°C/';
 const SUPPORTED = new Set(CHARACTERS);
 const ADJACENT_PUNCTUATION = /[.+%/-]{2}/;
 
-function useFont(context) {
-  context.font = defaultTextFont;
+function useFont(context, weight) {
+  context.font = textFont(weight);
   context.textAlign = 'left';
   context.textBaseline = 'alphabetic';
 }
@@ -18,7 +21,7 @@ export function createGlyphAtlas() {
   let canvas = null;
   let context = null;
   let texture = null;
-  let font = null;
+  const fonts = new Map();
   let closed = false;
   let unavailable = false;
 
@@ -26,7 +29,8 @@ export function createGlyphAtlas() {
     if (texture) return true;
     if (closed || unavailable) return false;
     canvas = document.createElement('canvas');
-    canvas.width = canvas.height = PAGE_SIZE;
+    canvas.width = PAGE_SIZE;
+    canvas.height = PAGE_HEIGHT;
     context = canvas.getContext('2d');
     if (!context) {
       unavailable = true;
@@ -35,10 +39,25 @@ export function createGlyphAtlas() {
       return false;
     }
     context.fillStyle = '#ffffff';
+    for (const [index, weight] of WEIGHTS.entries()) {
+      const glyphs = drawWeight(weight, index * PAGE_SIZE);
+      if (!glyphs) {
+        unavailable = true;
+        release();
+        return false;
+      }
+      fonts.set(weight, glyphs);
+    }
+    texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return true;
+  }
+
+  function drawWeight(weight, offset) {
     let x = 0;
-    let y = 0;
+    let y = offset;
     let rowHeight = 0;
-    useFont(context);
+    useFont(context, weight);
     const density = 1.5;
     const glyphs = new Map();
     // Leave a guard beyond the sampled quad for trilinear mip footprints.
@@ -55,11 +74,7 @@ export function createGlyphAtlas() {
         y += rowHeight;
         rowHeight = 0;
       }
-      if (y + height > PAGE_SIZE || !Number.isFinite(width + height)) {
-        unavailable = true;
-        release();
-        return false;
-      }
+      if (y + height > offset + PAGE_SIZE || !Number.isFinite(width + height)) return null;
       const ink = character !== ' ';
       if (ink) {
         context.setTransform(density, 0, 0, density, 0, 0);
@@ -74,23 +89,20 @@ export function createGlyphAtlas() {
       x += width;
       rowHeight = Math.max(rowHeight, height);
     }
-    font = {glyphs, density, pairs: new Map()};
-    texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    return true;
+    return {glyphs, density, pairs: new Map()};
   }
 
   function release() {
     texture?.dispose();
     texture = null;
-    font = null;
+    fonts.clear();
     context = null;
     if (canvas) canvas.width = canvas.height = 0;
     canvas = null;
   }
 
-  function layout(positioned, frameWidth, frameHeight, width, height, letterSpacing) {
-    if (closed || positioned.clipped || !positioned.lines.length ||
+  function layout(positioned, frameWidth, frameHeight, width, height, letterSpacing, weight) {
+    if (closed || !WEIGHTS.includes(weight) || positioned.clipped || !positioned.lines.length ||
         !Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) return null;
     let characters = positioned.lines.length - 1;
     let numeric = false;
@@ -103,7 +115,8 @@ export function createGlyphAtlas() {
       }
     }
     if (!numeric || !prepare()) return null;
-    useFont(context);
+    const font = fonts.get(weight);
+    useFont(context, weight);
     context.textAlign = 'center';
     const spacing = letterSpacing ? letterSpacing / positioned.fontSize * 64 : 0;
     const scale = positioned.fontSize / 64 * width / frameWidth;
@@ -146,9 +159,9 @@ export function createGlyphAtlas() {
               width: (clippedRight - clippedLeft) / width,
               height: (clippedBottom - clippedTop) / height,
               u: (glyph.x + (clippedLeft - left) / scale * font.density) / PAGE_SIZE,
-              v: 1 - (glyph.y + (clippedBottom - top) / scaleY * font.density) / PAGE_SIZE,
+              v: 1 - (glyph.y + (clippedBottom - top) / scaleY * font.density) / PAGE_HEIGHT,
               du: (clippedRight - clippedLeft) / scale * font.density / PAGE_SIZE,
-              dv: (clippedBottom - clippedTop) / scaleY * font.density / PAGE_SIZE,
+              dv: (clippedBottom - clippedTop) / scaleY * font.density / PAGE_HEIGHT,
             });
           }
         }
