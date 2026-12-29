@@ -1,3 +1,4 @@
+import {verifyBlueprint} from './blueprint-browser.mjs';
 import {crossGridCase} from './cross-grid-fixture.mjs';
 import assert from 'node:assert/strict';
 import {mkdir, realpath, writeFile} from 'node:fs/promises';
@@ -27,7 +28,7 @@ async function verifyLayoutGestures() {
   try {
     await page.goto(new URL('/tests/fixtures/browser.html', origin).href);
     await page.evaluate(async ({backend, path}) => {
-      const {createViewer} = await import('/src/index.mjs');
+      const {createViewer} = await import('/src/three-viewer.mjs');
       const response = await fetch(path);
       if (!response.ok) throw new Error('Missing input ' + path);
       const host = document.getElementById('map');
@@ -148,7 +149,7 @@ async function verifyEditorRoundTrip() {
   try {
     await page.goto(new URL('/tests/fixtures/browser.html', origin).href);
     await page.evaluate(async backend => {
-      const {createEditor} = await import('/src/index.mjs');
+      const {createEditor} = await import('/src/three-viewer.mjs');
       const host = document.getElementById('map');
       host.style.height = '150px';
       const nodes = ['start', 'middle', 'end'];
@@ -240,7 +241,7 @@ async function verifyEditorRoundTrip() {
     assert.deepEqual(await sampleFrame(), removed);
 
     const final = await page.evaluate(async () => {
-      const {createViewer} = await import('/src/index.mjs');
+      const {createViewer} = await import('/src/three-viewer.mjs');
       const {editor, host, canvas, options} = editing;
       const state = {sameCanvas: canvas === host.querySelector('canvas') && canvas.isConnected,
         camera: editor.camera.getState(), selection: editor.selection.get()};
@@ -287,7 +288,7 @@ async function verifyEditorImageHistory(withCommands) {
     });
     await page.goto(new URL('/tests/fixtures/browser.html', origin).href);
     await page.evaluate(async ({backend}) => {
-      const {createEditor} = await import('/src/index.mjs');
+      const {createEditor} = await import('/src/three-viewer.mjs');
       const host = document.getElementById('map');
       host.style.height = '150px';
       const initial = {
@@ -363,7 +364,7 @@ async function verifyEditorSelectionTools() {
   try {
     await page.goto(new URL('/tests/fixtures/browser.html', origin).href);
     await page.evaluate(async backend => {
-      const {createEditor} = await import('/src/index.mjs');
+      const {createEditor} = await import('/src/three-viewer.mjs');
       const host = document.getElementById('map');
       host.style.height = '160px';
       const structure = [30, 100, 180].map((x, index) => ({
@@ -568,7 +569,7 @@ async function verifyEditorFailure() {
   try {
     await page.goto(new URL('/tests/fixtures/browser.html', origin).href);
     const result = await page.evaluate(async backend => {
-      const {createEditor} = await import('/src/index.mjs');
+      const {createEditor} = await import('/src/three-viewer.mjs');
       const {WebGPURenderer} = await import('three/webgpu');
       const prototype = WebGPURenderer.prototype;
       const originalRender = prototype.render;
@@ -778,6 +779,7 @@ try {
     assert.deepEqual(layout.source,tree.source);
     assert.notDeepEqual(layout.viewPosition,tree.viewPosition);
   }
+  await verifyBlueprint(browser,origin,backend);
   await writeFile(artifactDir+'/stored-views.json',JSON.stringify(results,null,2));
 } finally {
   await browser.close();

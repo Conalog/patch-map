@@ -1,3 +1,4 @@
+import {compileRow,sourceRow,sourceLayer} from './blueprint.mjs';
 import {appearanceReferences} from './editor-fragment.mjs';
 import {compileEditorBindings} from './core.mjs';
 import {sameStoredAppearance} from './stored-appearance.mjs';
@@ -5,7 +6,7 @@ import {validateStoredDocument} from './snapshot.mjs';
 import {admitStoredStructure, gridCellPlacement} from './structure.mjs';
 
 const fields = {row: 'id', layer: 'ref', treeNode: 'ref'};
-const dictionaries = {metadata: 'metadata', asset: 'assets', definition: 'definitions', palette: 'palette'};
+const dictionaries = {registration:'registration', metadata: 'metadata', asset: 'assets', definition: 'definitions', palette: 'palette'};
 
 // Only reuse already admitted layers when every other field is unchanged.
 // Reference equality covers nested fields retained by patches and history.
@@ -98,7 +99,7 @@ export function createEditorRecords(document, assertOpen) {
     ['layer', collection(appearance.layoutView.scene, 'ref')],
     ['treeNode', collection(appearance.treeView?.nodes, 'ref')],
     ...Object.entries(dictionaries).map(([at, name]) =>
-      [at, collection(at === 'metadata' ? metadata : appearance[name])]),
+      [at, collection(at === 'registration' ? document.registration : at === 'metadata' ? metadata : appearance[name])]),
   ]);
   let tree = optionsOf(appearance.treeView);
   function table(at) {
@@ -299,6 +300,34 @@ export function createEditorRecords(document, assertOpen) {
         const keys = touched.get(backward.at);
         if (!keys.has(backward.key)) keys.set(backward.key, backward);
       }
+      // Materialized Point boxes follow their definition unless a local
+      // resize changed that axis. Journal only the actual dependent rows.
+      if (touched.has('definition') || touched.has('layer')) {
+        const ids = new Set(touched.get('layer')?.keys());
+        for (const key of touched.get('definition')?.keys() ?? []) {
+          for (const id of dependencies.get('definitions/'+key) ?? []) ids.add(id);
+        }
+        for (const id of ids) {
+          const row = get('row',id);
+          if (!row?.pointAnchor || touched.get('row')?.has(id)) continue;
+          const layer = get('layer',id);
+          if (!layer) continue;
+          const previous = touched.get('layer')?.get(id)?.value ?? layer;
+          const ref = layer.definition;
+          const definition = ref && get('definition',ref);
+          const old = touched.get('definition')?.get(ref)?.value ?? definition;
+          const changed = previous.definition !== ref ||
+            !sameStoredAppearance(previous.box,layer.box) ||
+            !sameStoredAppearance(previous.overrides?.box,layer.overrides?.box);
+          if (!changed && sameStoredAppearance(old?.box,definition?.box)) continue;
+          const binding = changed ? layer : sourceLayer(layer,row,{[ref]:old});
+          const updated = compileRow(sourceRow(row),binding,{[ref]:definition});
+          if (sameStoredAppearance(row,updated)) continue;
+          set('row',id,updated);
+          if (!touched.has('row')) touched.set('row',new Map());
+          touched.get('row').set(id,journal.at(-1).backward);
+        }
+      }
       const rows = new Map();
       const reordered = new Set();
       let linksOnly = true;
@@ -331,12 +360,12 @@ export function createEditorRecords(document, assertOpen) {
               linksOnly = false;
             }
             if (!value || !updated || before !== entry?.next || value.kind !== updated.kind ||
-                !(value.kind === 'object' && value.placement && updated.placement &&
+                !(value.kind === 'object' && value.role === updated.role && value.placement && updated.placement &&
                    !['width','height'].some(axis => value.bounds?.[axis] && !updated.bounds?.[axis]) ||
                   value.kind === 'grid' && value.rows === updated.rows && value.columns === updated.columns &&
                   sameStoredAppearance(value.emptyCells, updated.emptyCells) &&
                   sameStoredAppearance(value.filledCells, updated.filledCells))) rebuild = true;
-          } else if (at !== 'metadata') rebuild = true;
+          } else if (at !== 'metadata' && at !== 'registration') rebuild = true;
         }
       }
       if (!records.length) return;
@@ -381,7 +410,7 @@ export function createEditorRecords(document, assertOpen) {
       if (changed('asset') || changed('definition') || changed('palette')) visual = next.appearance = {...visual};
       for (const [at, name] of Object.entries(dictionaries)) {
         if (!changed(at)) continue;
-        const host = at === 'metadata' ? next : visual;
+        const host = at === 'metadata' || at === 'registration' ? next : visual;
         if (table(at).present) host[name] = Object.fromEntries(Array.from(table(at).keys(), key => [key, get(at, key)]));
         else delete host[name];
       }

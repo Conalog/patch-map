@@ -1,0 +1,145 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {readFileSync} from 'node:fs';
+import {compileBlueprint} from '../src/blueprint.mjs';
+import {editorOperations} from '../src/blueprint-operations.mjs';
+import {createEditorSession} from '../src/editor.mjs';
+import {createReader} from '@conalog/patch-map/headless';
+import {admitStoredStructure, prepareStoredChanges} from '../src/structure.mjs';
+
+const fixture = () =>
+  JSON.parse(readFileSync(new URL('../../../verification/fixtures/blueprint/mixed.json', import.meta.url)));
+function open(input = fixture()) {
+  const session = createEditorSession(compileBlueprint(input));
+  const editor = editorOperations(session);
+  return {editor, session};
+}
+
+test('shared Point boxes reproject only inheriting axes and survive undo, redo and reopen', () => {
+  const {editor, session} = open();
+  const initial = editor.export();
+  const resize = (width, height) =>
+    editor.transaction([
+      {
+        type: 'set',
+        at: 'definition',
+        key: 'marker',
+        value: {...editor.records.get('definition', 'marker'), box: {width, height}},
+      },
+    ]);
+  resize(3, 4);
+  const after = editor.export();
+  assert.deepEqual(editor.objects.get('marker').layout, {
+    x: 10,
+    y: 20,
+    width: 3,
+    height: 4,
+    angle: 0,
+    anchor: 'center',
+  });
+  assert.deepEqual(after.appearance.layoutView.scene[0], initial.appearance.layoutView.scene[0]);
+  session.undo();
+  assert.deepEqual(editor.export(), initial);
+  session.redo();
+  assert.deepEqual(editor.export(), after);
+  editor.objects.update('marker', {layout: {width: 5}});
+  resize(8, 9);
+  const reopened = createReader(editor.export());
+  assert.deepEqual(reopened.objects.get('marker').layout, {
+    x: 10,
+    y: 20,
+    width: 5,
+    height: 9,
+    angle: 0,
+    anchor: 'center',
+  });
+  editor.transaction([
+    {
+      type: 'set',
+      at: 'layer',
+      key: 'marker',
+      value: {ref: 'marker', definition: 'marker', overrides: {box: {width: 7}}},
+    },
+  ]);
+  assert.equal(editor.objects.get('marker').layout.width, 7);
+});
+
+test('annotation graph membership and negative gaps fail before publication', () => {
+  const input = fixture(),
+    {editor} = open(input);
+  const graph = admitStoredStructure(compileBlueprint(input).structure);
+  for (const row of [
+    {kind: 'connection', id: 'link', links: [{source: 'area', target: 'title'}]},
+    {kind: 'hierarchy', id: 'edge', source: 'title', target: 'area'},
+  ]) {
+    assert.throws(() => prepareStoredChanges(graph, new Map([[row.id, row]])), /ENDPOINT/);
+    assert.throws(() => createReader({...input, structure: [...input.structure, row]}), /ENDPOINT/);
+  }
+  const before = editor.export();
+  input.structure[2].geometry.gap.x = -1;
+  assert.throws(() => createReader(input), /GAP/);
+  assert.throws(() => editor.objects.update('grid', {gap: {x: -1}}), /GAP/);
+  assert.deepEqual(editor.export(), before);
+});
+
+test('compound patches use current layout and preserve detached artwork and coordinates', () => {
+  const {editor, session} = open();
+  const before = editor.export();
+  editor.objects.updateMany([
+    {objectId: 'area', layout: {width: 4, height: 2}},
+    {objectId: 'area', layout: {angle: 90, y: 5}},
+  ]);
+  const next = editor.objects.get('area');
+  assert.deepEqual(next.layout, {x: 3, y: 5, width: 4, height: 2, angle: 90});
+  assert.equal(next.appearance.elements[0].heightFraction, 0.5);
+  session.undo();
+  assert.deepEqual(editor.export(), before);
+  assert.throws(() => editor.objects.updateMany(['marker', 'grid'], {layout: {width: 3}}));
+  assert.deepEqual(editor.export(), before);
+  assert.equal(session.redo(), true);
+  assert.deepEqual(editor.objects.get('area'), next);
+  editor.objects.update('area', {elements: {update: [{id: 'bar', heightFraction: 0.8}]}});
+  assert.equal(editor.export().appearance.layoutView.scene[1].elements[0].heightFraction, 0.8);
+  assert.throws(() => editor.objects.update('area', {elements: {update: [{id: 'bar', heightFraction: 2}]}}));
+});
+
+test('failed external command restores authored geometry, registration and history', () => {
+  const {editor, session} = open();
+  const before = editor.export();
+  assert.throws(
+    () =>
+      editor.transaction({
+        edits: [{type: 'update', id: 'area', patch: {layout: {x: 3}}}],
+        commands: [
+          {
+            execute() {
+              throw Error('failed');
+            },
+            undo() {},
+          },
+        ],
+      }),
+    /EDITOR_COMMAND_FAILED/
+  );
+  assert.deepEqual(editor.export(), before);
+  assert.equal(session.undo(), false);
+  assert.equal(editor.spatial.setGeoreference({origin: [127, 37], bearing: 20}), true);
+  assert.deepEqual(editor.spatial.toGeoJSON(), createReader(editor.export()).spatial.toGeoJSON());
+  assert.equal(session.undo(), true);
+  assert.deepEqual(editor.export(), before);
+});
+
+test('styled geographic export follows committed box edits including compact snapshots', () => {
+  const {editor, session} = open();
+  editor.spatial.setGeoreference({origin: [127, 37], bearing: 15});
+  editor.objects.update('marker', {layout: {width: 3, angle: 90}});
+  const options = {includeAppearance: true};
+  const geo = editor.spatial.toGeoJSON(options);
+  assert.deepEqual(geo, createReader(editor.export()).spatial.toGeoJSON(options));
+  const compact = createReader(editor.export({compactAppearance: true}));
+  assert.deepEqual(compact.objects.get('marker').layout, editor.objects.get('marker').layout);
+  session.undo();
+  assert.notDeepEqual(geo, editor.spatial.toGeoJSON(options));
+  session.redo();
+  assert.deepEqual(geo, editor.spatial.toGeoJSON(options));
+});

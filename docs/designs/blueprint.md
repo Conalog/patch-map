@@ -1,6 +1,6 @@
 # Blueprint spatial model and GeoJSON export
 
-**Status** Local design with a proposed implementation sequence. No runtime change or release approval.
+**Status** Local implementation of the JavaScript SDK stages P0–P2. Host integration and Flutter work remain planned. No release approval.
 
 **Owner** MinHo Lim · PatchMap · 2026-12-28
 

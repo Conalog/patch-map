@@ -757,7 +757,7 @@ function runtimeCore(admitted, projection, view, measureText) {
   function updateObjects(updates, patch, shared, preview = false) {
     alive();
     if (!Array.isArray(updates)) throw new Error('UPDATES_ARRAY_REQUIRED');
-    let sharedGeometry, sharedElements;
+    let sharedGeometry, sharedElements, pendingGrids;
     if (shared) {
       validateObjectPatch(patch);
       if (Object.hasOwn(patch, 'visible') && typeof patch.visible !== 'boolean') throw new Error('INVALID_VISIBILITY');
@@ -803,9 +803,16 @@ function runtimeCore(admitted, projection, view, measureText) {
       const owner = updateOwner(id);
       if (Object.hasOwn(change, 'placement') || Object.hasOwn(change, 'bounds') || Object.hasOwn(change, 'pointAnchor')) {
         const current = pendingGeometry?.get(id) ?? admitted.objects.get(id);
-        if (!current) throw new Error(`UNKNOWN_OBJECT:${id}`);
-        const next = prepareGeometry(current, change, sharedGeometry);
-        (pendingGeometry ??= new Map()).set(id, next);
+        if (!current && grids.has(id)) {
+          if (view !== 'layoutView' || change.bounds || change.pointAnchor) throw Error('VIEW_PLACEMENT_UNSUPPORTED');
+          const grid = pendingGrids?.get(id) ?? grids.get(id);
+          const fields = sharedGeometry ?? validateGeometryFields(change);
+          (pendingGrids ??= new Map()).set(id, {...grid, kind:'grid', placement:{...grid.placement,...fields.placement}});
+        } else {
+          if (!current) throw new Error(`UNKNOWN_OBJECT:${id}`);
+          const next = prepareGeometry(current, change, sharedGeometry);
+          (pendingGeometry ??= new Map()).set(id, next);
+        }
       }
       if (Object.hasOwn(change, 'elements')) {
         const operations = shared ? sharedElements : readElementOperations(change.elements);
@@ -834,6 +841,10 @@ function runtimeCore(admitted, projection, view, measureText) {
         (pendingLineColors ??= new Map()).set(owner, color);
         publishValues = true;
       }
+    }
+    if (pendingGrids) {
+      pendingGeometry ??= new Map();
+      for (const [id,row] of editorGeometry(pendingGrids.values())) pendingGeometry.set(id,row);
     }
     commitObjects(pendingElements, pendingGeometry, pendingVisibility, publishValues, heightActions, rewritten, pendingLineColors,
       pendingMembership, undefined, pendingStyleOverrides);

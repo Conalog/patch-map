@@ -5,7 +5,7 @@ export async function verifyEditorPreviews(browser, origin, backend) {
   try {
     await page.goto(new URL('/tests/fixtures/browser.html', origin).href);
     const result = await page.evaluate(async backend => {
-      const {createEditor} = await import('/src/index.mjs');
+      const {createEditor} = await import('/src/three-viewer.mjs');
       const doc = {
         structure: [
           {kind: 'object', id: 'text', placement: {x: 5, y: 5}, bounds: {width: 50, height: 30}},

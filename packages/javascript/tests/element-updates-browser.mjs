@@ -128,7 +128,7 @@ async function verifyFixedTextPlacement(page) {
       initialCamera: {pan: {x: 0, y: 0}, zoom: 1}, structure: [
         {kind: 'object', id: 'title', placement: {x: 20, y: 15}, bounds: {width: 40}},
       ], appearance: {layoutView: {scene: [{ref: 'title', elements: [
-        {kind: 'text', id: 'text', text: 'MMMM', fill: '#ff00ff', font: {size: 7}, extendHitArea: true,
+        {kind: 'text', id: 'text', text: 'MMMM', fill: '#ff00ff', font: {size: 7, weight: 600}, extendHitArea: true,
           frame: {height: 10, anchor: 'bottom', inset: {top: 3}, y: 2}},
       ]}]}}});
     const picks = [];

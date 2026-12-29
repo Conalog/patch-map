@@ -4,6 +4,9 @@
 
 ## 구조 해석과 변경 수락
 
+- 공개 입구인 `src/index.mjs`와 `src/headless.mjs`는 미터 단위 Blueprint를 받는다. `src/blueprint.mjs`와 `src/blueprint-layout.mjs`가 저장 기하와 외형을 렌더러의 로컬 좌표로 바꾼다. 1 m는 40 디자인 픽셀이다. 내부 placement, bounds와 프레임 높이 비율은 저장 필드로 노출하지 않는다.
+- `src/blueprint-operations.mjs`는 공개 layout 변경을 편집 세션의 기존 트랜잭션에 전달한다. `src/spatial.mjs`는 요청 시에만 Reader와 Viewer의 원본 또는 Editor의 확정본을 투영한다. 일반 내보내기는 외형을 읽지 않는다.
+
 - `src/structure.mjs`는 구조 ID, 격자 점유, 결선과 계층을 해석하고 객체에서 결선으로 이어지는 역참조를 만든다. `/headless`의 `createReader`도 이 경로를 사용하며 외형 조회 시에만 `src/layout-bindings.mjs`에서 배치 외형을 해석한다. DOM, Three.js, 트리 배치 모듈은 필요하지 않다.
 - `src/stored-appearance.mjs`는 공유 정의와 예외를 해석해 구조 ID에 표현을 연결한다. 같은 초기화에서 동일한 정의와 예외 조합은 해석 결과를 공유한다. `src/tree-view.mjs`의 트리 투영은 여러 화면 노드가 같은 논리 ID를 참조할 수 있으며 구조 조회·선택 이벤트는 원래 ID를 사용한다.
 - `src/core.mjs`는 뷰별 실행 상태를 소유한다. 전체 변경 배치를 검증한 뒤 한 리비전으로 반영한다. 잘못된 행이 있으면 값·리비전·변경 통지가 그대로다. 같은 ID의 행은 순서대로 적용하며 요소 변경은 해당 객체에만 저장한다. `null` 복원은 장면이나 셀의 예외까지 적용한 작성값을 사용한다.

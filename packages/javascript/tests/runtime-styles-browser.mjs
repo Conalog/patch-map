@@ -14,7 +14,7 @@ export async function verifyRuntimeStyles(page) {
     const icon = {id: 'icon', kind: 'image', asset: fallback,
       frame: {width: 40, height: 40}};
     const text = {id: 'text', kind: 'text', text: '88', fill: '#fff',
-      font: {size: 10}};
+      font: {size: 10, weight: 600}};
     const definitions = {icon: {elements: [icon]}, label: {elements: [text]}, swatch: {elements: [
       {id:'body',kind:'rect',fill:{token:'primary.default'},border:{width:4,color:{token:'primary.default'}}},
     ]}};

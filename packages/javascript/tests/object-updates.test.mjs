@@ -222,7 +222,11 @@ test('subscribers receive independent containers while nested writes retain FIFO
 test('stored geometry restrictions and disposal apply to single and batched objects updates', () => {
   const core = createDocumentCore(fixture('storage-v1'));
   const original = core.object('hub');
-  for (const id of ['matrix', 'matrix.0.0', 'branch', 'route']) {
+  const matrix = core.structure.get('matrix');
+  assert.throws(() => core.objects.update('matrix', {bounds: {width: 1, height: 1}}));
+  assert.throws(() => core.objects.updateMany(['matrix', 'matrix.0.0'], {placement: {x: 1}}));
+  assert.deepEqual(core.structure.get('matrix'), matrix);
+  for (const id of ['matrix.0.0', 'branch', 'route']) {
     assert.throws(() => core.objects.update(id, {placement: {x: 1}}));
     assert.throws(() => core.objects.updateMany(['hub', id], {placement: {x: 1}}));
     assert.deepEqual(core.object('hub'), original);

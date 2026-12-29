@@ -7,7 +7,7 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
   try {
     await page.goto(new URL('/tests/fixtures/browser.html', origin).href);
     await page.evaluate(async backend => {
-      const {createEditor} = await import('/src/index.mjs');
+      const {createEditor} = await import('/src/three-viewer.mjs');
       const host = document.getElementById('map');
       host.style.height = '250px';
       const rect = {kind: 'object', id: 'rect', attributes: {display: 'custom', editorLocked: true},
@@ -417,7 +417,7 @@ export async function verifyEditorTransforms(browser, origin, backend, artifactD
     assert.equal(await overlay.count(), 0);
     assert.equal(await page.locator('canvas').count(), 0);
     await page.evaluate(async ({backend, map}) => {
-      const {createEditor} = await import('/src/index.mjs');
+      const {createEditor} = await import('/src/three-viewer.mjs');
       map.appearance.palette = {brand: {base: '#112233'}};
       map.appearance.layoutView.scene[0].elements[0].fill = {token: 'brand.base'};
       window.editor = createEditor(document.getElementById('map'), map, {

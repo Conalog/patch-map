@@ -1,4 +1,4 @@
-import {createReader} from '@conalog/patch-map/headless';
+import {createReader} from './compiled-reader.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';

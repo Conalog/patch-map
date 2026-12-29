@@ -108,6 +108,7 @@ function editConnection(draft, row, {id, links, draftStyle}) {
     if (row.links.every(({source, target}, i) => source === links[i].source && target === links[i].target)) return;
   }
   const next = {...row, kind: 'connection', links: nextLinks};
+  delete next.role;
   delete next.placement;
   delete next.bounds;
   draft.set('row', id, next);
@@ -202,7 +203,7 @@ function apply(draft, edit) {
 
 function sameGeometry(a, b) {
   return a.placement.x === b.placement.x && a.placement.y === b.placement.y &&
-    a.placement.angle === b.placement.angle && a.bounds?.width === b.bounds?.width &&
+    (a.placement.angle ?? 0) === (b.placement.angle ?? 0) && a.bounds?.width === b.bounds?.width &&
     a.bounds?.height === b.bounds?.height && a.cellBounds?.width === b.cellBounds?.width &&
     a.cellBounds?.height === b.cellBounds?.height && a.gap?.x === b.gap?.x && a.gap?.y === b.gap?.y;
 }

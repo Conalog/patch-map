@@ -41,7 +41,7 @@ export async function verifyOrderedLabels(page) {
       const context = canvas.getContext('2d');
       context.fillStyle = fill;
       context.textAlign = 'center';
-      context.font = '600 64px "Fira Code Reference", sans-serif';
+      context.font = '400 64px "Fira Code Reference", sans-serif';
       context.textBaseline = 'alphabetic';
       const m = context.measureText(text);
       const scale = 14 / 64;

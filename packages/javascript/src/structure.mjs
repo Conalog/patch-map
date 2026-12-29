@@ -223,13 +223,21 @@ function validateStoredRow(row) {
 // this result only after appearance validation also succeeds.
 export function prepareStoredChanges(admitted, changedRows, getIndex = id => admitted.relationOrder.get(id), context = {}) {
   const {objects, grids, relations, reverseRelations, hierarchies, parents, children, parentEdges, relationOrder} = admitted;
-  const finalKind = id => changedRows.has(id) ? changedRows.get(id)?.kind : undefined;
-  const finalObjects = context.objects ?? {has(id) {
-    return changedRows.has(id) ? finalKind(id) === 'object' : objects.has(id);
+  const current = id => changedRows.has(id) ? changedRows.get(id) : objects.get(id) ?? admitted.polylines?.get(id);
+  const finalObjects = {has(id) {
+    const row = current(id);
+    if (row?.role === 'annotation') return false;
+    if (context.objects) return context.objects.has(id);
+    return changedRows.has(id) ? row?.kind === 'object' : objects.has(id);
   }};
-  const exists = context.exists ?? (id => changedRows.has(id)
-    ? ['object', 'grid', 'connection'].includes(finalKind(id))
-    : objects.has(id) || grids.has(id) || relations.has(id));
+  const exists = id => {
+    const row = current(id);
+    if (row?.role === 'annotation') return false;
+    if (row?.role === 'entity' && row.kind === 'polyline') return true;
+    if (context.exists) return context.exists(id);
+    return changedRows.has(id) ? ['object','grid','connection'].includes(row?.kind)
+      : objects.has(id) || grids.has(id) || relations.has(id);
+  };
   const connections = new Map();
   const edges = new Map();
   const draftParents = new Map();

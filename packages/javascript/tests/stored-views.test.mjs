@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createDocumentCore} from '../src/core.mjs';
-import {createReader} from '@conalog/patch-map/headless';
+import {createReader} from './compiled-reader.mjs';
 import {preserveUndefinedOverrides} from '../src/snapshot-overrides.mjs';
 
 test('grid lock masks all placed cells and preserves their individual hit behavior on export and unlock', () => {

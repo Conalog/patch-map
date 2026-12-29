@@ -20,6 +20,39 @@ for use in a Node project without DOM types.
 
 The default canvas background for viewers and editors is `#FAFAFA`.
 
+## Blueprint coordinates and geographic export
+
+Store geometry and absolute artwork lengths in metres. At zoom 1, 1 m spans 40 CSS pixels.
+The world axes point right and down. The camera, pointer world positions and layout API use metres.
+A Point has one physical position and a separate display box. Rect and Grid use top-left origins.
+See the [storage example](storage-v1.md) for a complete drawing.
+
+```js
+import {createReader} from '@conalog/patch-map/headless';
+
+const reader = createReader(blueprint);
+const extent = reader.spatial.getBounds('g');
+const position = reader.spatial.toLngLat({x: 1, y: 2});
+const local = reader.spatial.fromLngLat(position);
+const features = reader.spatial.toGeoJSON({includeAppearance: true});
+```
+
+Geographic operations require a WGS84 origin and clockwise bearing. The ellipsoidal
+AEQD projection supports a 5 km radius, latitudes within ±85° and no antimeridian crossing.
+Local bounds ignore paint and annotations. Each occupied cell and placed entity
+exports once, including hidden items. Coordinates round to eight decimal places.
+An invalid rounded shape fails the entire call. The optional appearance table
+needs a host renderer. Filter the source and reachable assets before sharing.
+Export is synchronous and can be expensive for large grids.
+GIS software may discard the shared appearance table, stringify nested styles or
+move Feature IDs into properties when rewriting a file. Keep the original Blueprint
+for editing.
+
+Viewer exports the loaded source. Editor exports committed edits, including undo
+and redo, excluding previews. Use `editor.spatial.setGeoreference({origin:[127,37],bearing:0})`
+or pass null to clear registration. This operation participates in history.
+Saving with `editor.export()` does not generate GeoJSON.
+
 ## Edit a map
 
 Mount a layout editor with `createEditor(host, mapData, options?)`. Its canvas
@@ -47,11 +80,11 @@ const editedMap = editor.export();
 const payload = JSON.stringify(editedMap);
 ```
 
-- `move` sets the absolute `x` and `y` of a placed object. Its angle, bounds
-  and ID are preserved. Link endpoints follow the resulting geometry.
-- `transform-object` edits a placed object's position, angle or bounds.
-  `transform-grid` edits a grid's placement, cell bounds or gap while preserving
-  cell IDs, occupied coordinates and links. Pass only the fields to change.
+- Use `objects.update(id, {layout:{x:1,y:2}})` or a transaction update.
+  A Rect resizes first, rotates about its resulting centre and then takes any
+  explicit final coordinates. Point size edits preserve the physical anchor.
+  Grid dimensions follow the cell size, gaps and counts. Mixed resize handles
+  exclude grids, connections, paths, polygons and automatic text axes.
 - `set-connection-links` replaces a connection's links or turns an unplaced
   object into a connection. Supply each directed link explicitly, including any
   self-link. Endpoints must be objects or grid cells. Pass `draftStyle` for
@@ -112,7 +145,7 @@ const payload = JSON.stringify(editedMap);
   use their authored stroke. Omit `links` to clear the preview.
   Hosts that draw their own controls can use `preview.transform()` and
   `preview.resetTransforms()` to manage a temporary resize or rotation.
-  To display live coordinates, read `editor.structure.get(id).placement`
+  To display live coordinates, read `editor.objects.get(id).layout`
   on `objectschange`. For grid transforms, the event can report the affected
   cell IDs. The authored coordinates returned by `editor.export()` update
   only after the transform commits.
@@ -169,7 +202,7 @@ if (style?.kind === 'elements') {
   makes its cells noninteractive without changing their stored settings.
 - A grid returns `kind: 'grid'` and its own `visible` and `interactive` flags.
   Read a cell ID for the cell's elements.
-- Connections and polylines return `kind: 'line'` or `'polyline'`, `visible`
+- Connections and polylines return `kind: 'line'`, `visible`
   and `style`. Optional drawing defaults can remain omitted.
 - An unplaced object with a layout binding still has an appearance. Unknown
   IDs, missing layout bindings and preview-only vacancies return `undefined`.
@@ -225,11 +258,11 @@ Viewer writes affect the running view. Editor writes change the draft returned b
 sends the export to storage. To open a different drawing, create a new session.
 
 ```js
-editor.objects.update('inv', {label: 'West', placement: {x: 120}});
+editor.objects.update('inv', {label: 'West', layout: {x: 3}});
 editor.objects.updateMany(['a', 'b'], {interactive: false});
 editor.objects.updateMany([
   {objectId: 'a', elements: {update: [{id: 'body', fill: '#00000000'}]}},
-  {objectId: 'b', bounds: {width: 70}},
+  {objectId: 'b', layout: {width: 1.75}},
 ]);
 ```
 
@@ -240,8 +273,8 @@ unknown ID. For the stored fields including tokens and overrides, use
 `records.treeOptions()` omits individual nodes. `records.hasContainer(at)`
 distinguishes a missing map or node array from an empty one.
 
-- Object and grid placements merge by axis. Angle uses the stored origin.
-  Placed objects accept partial bounds. Grid patches support gap and cellBounds.
+- Layout changes merge by axis.
+  Points and Rects accept partial sizes. Grid patches support gap and cellBounds.
   Label and attributes replace their respective values where the row permits.
 - Objects and occupied cells accept the viewer's element operations. Lines
   accept stored style fields. Apply visible to a layer and interactive to an
@@ -259,7 +292,7 @@ filtered against the resulting view.
 ```js
 editor.transaction([
   {type: 'insert', at: 'row', key: 'box', value: {
-    kind: 'object', id: 'box', placement: {x: 10, y: 20}, bounds: {width: 50, height: 30},
+    kind: 'entity', id: 'box', geometry: {kind: 'rect', x: 1, y: 2, width: 1.25, height: 0.75},
   }},
   {type: 'insert', at: 'layer', key: 'box', value: {
     ref: 'box', elements: [{id: 'body', kind: 'rect', fill: '#125faa'}],
@@ -351,7 +384,7 @@ Compare the opaque `editor.stateId` by identity with the last saved state.
 The drawing revision advances even when undo restores an earlier document.
 Change events include stateId, origin,
 changed records, affectedIds, orderChanged (row, layer or tree node order or membership) and geometryOnly. Use the last flag for batches of
-transform commands and numeric object patches limited to placement, bounds,
+gestures and numeric object patches limited to layout,
 cellBounds or gap. Field resets and mixed edits use the full draft. An edit
 failure during dispatch identifies its zero-based `operationIndex` and target
 ID or key in `target`. Input snapshot errors and final validation across records
@@ -551,7 +584,7 @@ An element patch with `asset: null` restores its authored image.
 ```js
 const powerLabel = {
   id: 'power', kind: 'text', text: '0 W', fill: '#fff',
-  frame: {inset: 4}, font: {size: {min: 8, max: 14}},
+  frame: {inset: 0.1}, font: {size: {min: 0.2, max: 0.35}},
   wrap: 'none', overflow: 'clip',
 };
 const objectName = {
@@ -564,7 +597,7 @@ const note = {
   wrap: 'word', align: 'left-top',
 };
 // Structure owns placement; the referenced scene owns the text element.
-const zoneObject = {kind:'object',id:'zone-a',placement:{x:20,y:16}};
+const zoneObject = {kind:'annotation',id:'zone-a',geometry:{kind:'point',x:0.5,y:0.4}};
 const zoneName = {ref:'zone-a',elements:[{id:'label',kind:'text',text:'A 구역'}]};
 ```
 
@@ -575,7 +608,7 @@ const zoneName = {ref:'zone-a',elements:[{id:'label',kind:'text',text:'A 구역'
 | `alpha` | A number from 0 to 1. The same field applies to rectangles and images. See [Element alpha](#element-alpha). |
 | `frame.width`, `frame.height` | Set each axis independently. Omit it to use the inset-adjusted outer size, or the content size if the outer size is absent. Use `'auto'` to size to content even inside an owner. A number sets a size in diagram units. A percentage requires an outer size on that axis. |
 | `font.size` | A positive number fixes the size in diagram units. `{min, max}` selects the largest size that fits both frame dimensions within the positive limits. Range fitting requires both frame dimensions to be resolved before measuring the text. Update `font.size` through an element patch. |
-| `font.weight` | `300`, `400`, `500`, `600`, or `700`. Defaults to `600`. An element patch with `font: {weight: null}` restores the authored weight. |
+| `font.weight` | `300`, `400`, `500`, `600`, or `700`. Defaults to `400`. An element patch with `font: {weight: null}` restores the authored weight. |
 | `wrap` | `'none'` (default) keeps authored lines. `'word'` adds breaks at breakable spaces and keeps unbroken tokens together. Both honor explicit line breaks. |
 | `overflow` | `'clip'` (default) crops excess ink at the frame. `'ellipsis'` shortens a line that exceeds its width and marks the last visible line when additional lines exceed the height. A frame narrower than the ellipsis leaves that line blank. |
 | `align` | Aligns each line horizontally within the inset frame and the whole block vertically. Defaults to `'center'` and accepts the same edges and corners as `frame.anchor`. With `'left-top'`, a long object name and a short status on the next line both start at the left edge, even if the name is clipped. |
@@ -596,7 +629,7 @@ positions the frame within them. Camera fit includes auto-sized text frames.
 
 Zoom scales text along with the drawing. Measurement and rasterization use
 the bundled Fira Code 6.2 Variable and a 1.25 em line advance. The shared glyph
-atlas is for weight 600. Other weights use the whole-label texture path.
+atlas supports weights 400 and 600. Other weights use the whole-label texture path.
 Large standalone labels on the whole-label texture path can gain detail after
 camera motion settles. The renderer keeps that detail as the camera zooms back
 out while the label remains in view. It shares matching textures and bounds the
@@ -604,7 +637,7 @@ extra texture memory per view.
 Matching visible copies can reuse an existing detail texture on their first frame,
 including when an editor replaces its layout after a paste.
 The browser uses its sans-serif fallback for glyphs such as Korean that Fira Code
-does not cover. Omitting `font.size` uses 14 diagram units. A label at its minimum
+does not cover. Omitting `font.size` uses 0.35 m. A label at its minimum
 size applies the selected overflow policy. The reader validates element and
 frame fields when admitting the document.
 
@@ -646,14 +679,14 @@ Every stored structure kind accepts an optional string `label`. Empty and duplic
 
 ```js
 const cell = viewer.objects.get('matrix.0.2');
-cell.structure;   // {kind: 'cell', id, gridId, row, column, placement, bounds}
+cell.structure;   // {kind: 'cell', id, gridId, row, column, geometry}
 cell.appearance;  // {kind: 'elements', visible, elements} in this view
 cell.appearance.elements; // Effective element values, including runtime patches
 const connections = viewer.structure.connectionsOf('matrix.0.2');
 const links = viewer.structure.get(connections[0]).links;
 ```
 
-- `objects.get(id)` reads detached copies of the latest accepted structure, effective appearance and element values. Optional element defaults can remain omitted in these records; for example, read visibility as `element.visible ?? true`. A hidden binding has `visible: false`. A structure with no representation in this view has `appearance: undefined`. Connections use `{kind: 'line', visible, style}` and polylines use `{kind: 'polyline', visible, style}` in layout appearance. Polyline points are available in `structure.points` and through `structure.get(id)`.
+- `objects.get(id)` reads detached copies of the latest accepted structure, effective appearance and element values. Optional element defaults can remain omitted in these records; for example, read visibility as `element.visible ?? true`. A hidden binding has `visible: false`. A structure with no representation in this view has `appearance: undefined`. Connections use `{kind: 'line', visible, style}` and polylines use `{kind: 'line', visible, style}` in layout appearance. Polyline points are available in `structure.geometry.points` and through `structure.get(id)`.
 - Standalone rectangles, images, text and polylines have structural IDs. An unknown ID or an empty grid cell returns `undefined` for the whole lookup. A repeated tree node identifies the original logical object.
 - `structure.get(id)` reads just the kind-tagged structure. Enumerate occupied cell IDs with `cellsOf(gridId)`, explicit hierarchy edges with `parentOf(id)` and `childrenOf(id)`, and incident connection IDs with `connectionsOf(id)`. `serialMembersOf(id)` returns endpoint order when all links form one directed path, `null` for other connections and `undefined` for any other ID. Empty list queries return `[]`. Headless `createReader(doc).structure` supports the same six methods.
 
@@ -707,7 +740,7 @@ A connection can store separate link paths under one ID. The layout draws each p
 with the connection's style, and the tree retains the connection and its explicit
 hierarchy. Automatic endpoint children require a single directed path.
 A standalone polyline has a structure row
-`{id: 'boundary', kind: 'polyline', points: [[0, 0], [120, 0], [120, 40]]}`.
+`{id: 'boundary', kind: 'entity', geometry: {kind:'path', points: [[0, 0], [3, 0], [3, 1]]}}`.
 Its scene entry uses the same inline or shared line style as a connection,
 for example `{ref: 'boundary', definition: 'line1'}`. Reference and inline
 style fields are mutually exclusive. Definitions resolve when opening a view;
@@ -747,9 +780,9 @@ Use `viewer.objects.update(objectId, patch)` for one logical ID,
 
 ```js
 viewer.objects.update('inv', {
-  bounds: {width: 60, height: 70},
+  layout: {width: 1.5, height: 1.75},
   elements: {update: [
-    {id: 'bar', fill: '#138476', frame: {heightFraction: 0.64}},
+    {id: 'bar', fill: '#138476', heightFraction: 0.64},
     {id: 'text', text: '640 W', fill: {token: 'white'}, font: {size: 12}},
     {id: 'icon', frame: {inset: {top: 8}}},
   ]},
@@ -766,8 +799,7 @@ viewer.objects.update('wire', {style: {color: {token: 'primary.dark'}}});
 | `elements.move` | Place a local element immediately `before` or `after` another element in the same object. |
 | `animate` | Overrides the supplied rectangles’ authored height animation policies for this row. `false` also snaps an active animation to its unchanged target. |
 | `visible` | The entire object's visibility in this viewer, including repeated tree occurrences. |
-| `placement` | Partial `{x, y, angle}` for placed layout objects. |
-| `bounds` | Positive finite `width` and `height` for placed layout objects. |
+| `layout` | Partial position, angle, supported sizes and Point anchor. Unsupported fields reject the batch. |
 | `style.color` | Color string, palette reference, or `null` for a connection or polyline in the layout view. `null` restores the authored color. |
 
 Element patches support the scalar and nested fields of the element's kind,
@@ -814,11 +846,11 @@ keeps that owner available. Additions preserve the object's scene order and the
 relative order of surviving elements. Removing an ID and adding it again creates
 a new element. Its reset baseline is the definition supplied in that addition.
 The previous element's pending image or animation work cannot change the new one.
-Stored definitions and unaffected objects retain their shared data. An omitted `font.size` uses 14; an omitted rectangle border width/color uses 0/white. Clearing an unauthored nested style restores those field defaults.
+Stored definitions and unaffected objects retain their shared data. An omitted `font.size` uses 0.35 m; an omitted rectangle border width/color uses 0/white. Clearing an unauthored nested style restores those field defaults.
 A patch only changes this viewer's runtime. The host owns persistence.
 
 Repeated rows merge in order by object ID, element ID and nested field.
-`frame.heightFraction` applies to rectangles. The last row supplying the fraction or resetting the rectangle's frame controls its animation. Style-only patches keep an active height animation running.
+`heightFraction` applies to rectangles. The last row supplying the fraction or resetting the rectangle's frame controls its animation. Style-only patches keep an active height animation running.
 Rectangles accept `animate: false` in `appearance` to apply height fraction changes on the update frame. The authored default is `true`, which uses a fixed 200 ms quadratic ease-out. A boolean `animate` on the update row takes precedence for that update. Use `frame.height` to resize an image or text frame on the update frame.
 Readable rectangles correct a half-turn around the owning object's center.
 Changing or resetting the height fraction uses the same center.

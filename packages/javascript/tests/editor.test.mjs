@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {createEditorSession} from '../src/editor.mjs';
 import {projectGridVacancies} from './project-vacancies.mjs';
-import {createReader} from '@conalog/patch-map/headless';
+import {createReader} from './compiled-reader.mjs';
 import {createDocumentCore} from '../src/core.mjs';
 
 function inputDocument() {

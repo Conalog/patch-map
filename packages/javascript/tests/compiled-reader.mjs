@@ -1,6 +1,7 @@
-import {createFragments} from './editor-fragment.mjs';
-import {admitStoredStructure, structureQueries} from './structure.mjs';
-import {readLayoutIndex} from './layout-bindings.mjs';
+// Isolated reader for renderer-level fixtures already in design pixels.
+import {createFragments} from '../src/editor-fragment.mjs';
+import {admitStoredStructure, structureQueries} from '../src/structure.mjs';
+import {readLayoutIndex} from '../src/layout-bindings.mjs';
 
 export function createReader(document) {
   if (!document || typeof document !== 'object' || Array.isArray(document)) throw new Error('STRUCTURE_OBJECT_REQUIRED');

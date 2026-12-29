@@ -77,7 +77,8 @@ function* authoredBindings({layoutView, treeView}) {
 
 function readBinding(row, definitions) {
   const {definition, overrides, elements, ...fields} = row;
-  // Polygon bindings keep their authored paint, sharing and local overrides.
+  // Keep box inheritance and polygon paint attached to their original definitions.
+  if (row.box || overrides?.box || definitions[definition]?.box) return;
   if (row.kind === 'polygon' || (definition !== undefined && definitions[definition]?.kind === 'polygon')) return;
   if (definition === undefined && elements === undefined && row.kind !== 'line') return;
   if (row.kind === 'line' || (definition !== undefined && definitions[definition].kind === 'line')) {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 export async function verifyViewerListenerFailures(page) {
   await page.evaluate(async () => {
-    const {createViewer} = await import('/src/index.mjs');
+    const {createViewer} = await import('/src/three-viewer.mjs');
     const host = document.body.appendChild(document.createElement('div'));
     host.id = 'listener-boundary';
     host.style.cssText = 'position:fixed;top:0;left:0;width:200px;height:100px;z-index:100';
@@ -78,7 +78,7 @@ export async function verifyViewerListenerFailures(page) {
 export async function verifyViewerInterface(page) {
   await verifyViewerListenerFailures(page);
   const parity = await page.evaluate(async () => {
-    const {createViewer, createEditor} = await import('/src/index.mjs');
+    const {createViewer, createEditor} = await import('/src/three-viewer.mjs');
     const host = document.body.appendChild(document.createElement('div'));
     host.style.cssText = 'position:fixed;left:0;top:0;width:300px;height:180px;z-index:10000';
     const blueprint = {
@@ -119,7 +119,7 @@ export async function verifyViewerInterface(page) {
   assert.deepEqual(parity[0].bounds.slice(0,2), [{x:30,y:70,width:20,height:20},{x:100,y:60,width:120,height:40}]);
 
   await page.evaluate(async () => {
-    const {createViewer} = await import('/src/index.mjs');
+    const {createViewer} = await import('/src/three-viewer.mjs');
     const host = document.body.appendChild(document.createElement('div'));
     host.style.cssText = 'position:fixed;left:0;top:0;width:300px;height:180px;z-index:10000';
     const viewer = createViewer(host, {backend: window.patchmapBackend,
@@ -166,7 +166,7 @@ export async function verifyViewerInterface(page) {
     await page.evaluate(() => {wireTest.viewer.dispose(); wireTest.host.remove(); delete window.wireTest;});
   }
   const mounted = await page.evaluate(async () => {
-    const {createViewer} = await import('/src/index.mjs');
+    const {createViewer} = await import('/src/three-viewer.mjs');
     const doc = await fetch('/tests/fixtures/storage-v1.json').then(r => r.json());
     const id = 'matrix.0.2', backend = window.patchmapBackend;
     const host = document.createElement('div');

@@ -144,7 +144,7 @@ function patchBinding(draft, binding, patch, inherited) {
   }
   if (patch.elements !== undefined) next = elements(draft, next, patch.elements, inherited);
   if (patch.style !== undefined) {
-    allowed(patch.style, ['color','width','cap','join','alpha']);
+    allowed(patch.style, ['color','width','cap','join','alpha','fill','border']);
     const shared = next.definition !== undefined;
     const style = {...(shared ? next.overrides : next)};
     for (const [key, value] of Object.entries(patch.style)) assignLocal(style, key, value);
@@ -197,11 +197,11 @@ function patchCell(draft, grid, cell, id, patch) {
 }
 
 const permitted = {
-  object:['label','attributes','placement','bounds','visible','interactive','elements'],
+  object:['label','attributes','placement','bounds','pointAnchor','visible','interactive','elements'],
   grid:['label','attributes','placement','cellBounds','gap','visible','interactive'],
   cell:['visible','interactive','elements'],
   connection:['label','attributes','visible','style'],
-  polyline:['label','visible','style'], hierarchy:['label'],
+  polyline:['label','attributes','interactive','visible','style'], hierarchy:['label'],
 };
 
 function validateKind(kind, patch) {
@@ -217,6 +217,7 @@ export function applyGeometryPatch(row, patch) {
 
 function patchGeometry(row, patch) {
   const nextRow = {...row};
+  if (patch.pointAnchor) nextRow.pointAnchor = patch.pointAnchor;
   if (Object.hasOwn(patch, 'placement')) {
     check(row.placement !== null, 'EDITOR_PLACED_OBJECT_REQUIRED');
     nextRow.placement = coordinates(row.placement, patch.placement, ['x','y','angle']);
@@ -237,7 +238,7 @@ function patchGeometry(row, patch) {
 
 export function applyAuthoredPatch(draft, id, input, detached = false) {
   const patch = detached ? input : cloneSnapshotJSON(input, {strict:true});
-  allowed(patch, ['label','attributes','placement','bounds','cellBounds','gap','visible','interactive','style','elements']);
+  allowed(patch, ['label','attributes','placement','bounds','pointAnchor','cellBounds','gap','visible','interactive','style','elements']);
   const row = draft.get('row', id);
   const cell = row ? undefined : draft.cell(id);
   check(row || cell, 'EDITOR_UNKNOWN_OBJECT');

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {createReader} from '@conalog/patch-map/headless';
+import {createReader} from './compiled-reader.mjs';
 import {createEditorSession} from '../src/editor.mjs';
 import {validateStoredDocument} from '../src/snapshot.mjs';
 

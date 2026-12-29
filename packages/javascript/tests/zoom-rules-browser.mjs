@@ -58,7 +58,7 @@ export async function verifyZoomRules(page) {
     assert.deepEqual((await read()).box,[0,0,255],'invalid replacement preserves previous rules');
     await change([]); assert.deepEqual((await read()).box,[255,0,0]);
     await page.evaluate(async()=>{
-      const {createEditor}=await import('/src/index.mjs');
+      const {createEditor}=await import('/src/three-viewer.mjs');
       const host=document.body.appendChild(document.createElement('div'));
       host.style.cssText='position:fixed;left:0;top:0;width:320px;height:180px;z-index:10001';
       const doc={structure:[

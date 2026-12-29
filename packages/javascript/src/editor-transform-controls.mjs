@@ -1,5 +1,6 @@
+import {frameAnchors} from './element-geometry.mjs';
 import {screenToWorld} from './camera-geometry.mjs';
-import {frameCorners, resizeSelection, rotateSelection, selectionFrame, transformHandles} from './editor-transform.mjs';
+import {frameCorners, resizeConstraints, resizeSelection, rotateSelection, selectionFrame, transformHandles} from './editor-transform.mjs';
 import {transformCursor} from './editor-transform-cursors.mjs';
 import {contains} from './structure.mjs';
 
@@ -122,6 +123,16 @@ export function createEditorTransformControls({document, color, getSelection, ge
     show(rotates, interactive && rotatable.length > 0);
 
     if (canResize) {
+      const {resizable} = context;
+      const anchor = resizable.length===1 && frameAnchors[resizable[0].pointAnchor];
+      const {autoX, autoY} = resizeConstraints(resizeFrame, resizable);
+      for (const [i,element] of [...corners,...edges].entries()) {
+        const [,x,y] = transformHandles[i];
+        const disabled = (x && (autoX || anchor && (x+1)/2===anchor[0])) ||
+          (y && (autoY || anchor && (y+1)/2===anchor[1]));
+        element.style.display = disabled ? 'none' : '';
+        if (i<4) squares[i].style.display=element.style.display;
+      }
       const points = screenCorners(view, resizeFrame);
       resizeWire.setAttribute('d', polygon(points));
       for (const [i, point] of points.entries()) {
@@ -258,7 +269,10 @@ export function createEditorTransformControls({document, color, getSelection, ge
   }
 
   function key(event) {
-    if (!active) return;
+    if (!active) {
+      if (event.type === 'keydown' && event.key === 'Escape' && canvasPressed()) cancelCanvasGesture();
+      return;
+    }
     if (event.key === 'Escape' && event.type === 'keydown') {
       event.preventDefault();
       event.stopPropagation();

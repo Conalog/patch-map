@@ -128,8 +128,8 @@ export function createViewer(container, options) {
   return mountViewer(container, options);
 }
 
-export function createEditor(container, mapData, options) {
-  return mountViewer(container, options, undefined, undefined, {mapData});
+export function createEditor(container, mapData, options, present) {
+  return mountViewer(container, options, undefined, undefined, {mapData, present});
 }
 
 export function mountViewer(container, options = {}, diagnostics, editor, input) {
@@ -2394,7 +2394,7 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
     },
   };
   if (editor) {
-    return Object.freeze({
+    const controls = Object.freeze({
       ...handle,
       objects: editor.objects,
       records: editor.records,
@@ -2467,6 +2467,7 @@ export function mountViewer(container, options = {}, diagnostics, editor, input)
         updateMany: previewLayers.updateMany,
       }),
     });
+    return input?.present ? input.present(controls, editor) : controls;
   }
   const viewer = {...handle, objects: core.objects, appearance: core.appearance};
   if (!diagnostics) return Object.freeze(viewer);

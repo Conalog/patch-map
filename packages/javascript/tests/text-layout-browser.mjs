@@ -47,7 +47,7 @@ export async function verifyTextLayout(page) {
           text: item.text, fill: '#10243b', ...(item.font ? {font: item.font} : {}),
           ...(item.wrap ? {wrap: item.wrap} : {}),
           ...(item.overflow ? {overflow: item.overflow} : {}), ...(item.align ? {align: item.align} : {})};
-        if (reference) assets[item.id] = {source: png(item, structure[index].bounds, weights?.[item.id] ?? item.font?.weight ?? 600)};
+        if (reference) assets[item.id] = {source: png(item, structure[index].bounds, weights?.[item.id] ?? item.font?.weight ?? 400)};
         return {ref: item.id, elements: [definition]};
       });
       return {structure, appearance: {...(reference ? {assets} : {}), layoutView: {scene}}};
@@ -360,10 +360,11 @@ export async function verifyTextSpacing(page) {
       const original = inspect();
       const atlas = await change({lineHeight:31, letterSpacing:6});
       const canvas = await change({fill:'rgb(18,52,86)'});
+      const canvasBase = await change({lineHeight:null,letterSpacing:null});
       const reset = await change({fill:null, lineHeight:null, letterSpacing:null});
       const korean = await change({text:'한e\u0301글\n한e\u0301글', font:{weight:400}});
       const trackedKorean = await change({lineHeight:31, letterSpacing:6});
-      return {original, atlas, canvas, reset, korean, trackedKorean};
+      return {original, atlas, canvas, canvasBase, reset, korean, trackedKorean};
     } finally {viewer.dispose(); host.remove();}
   });
   const {original, atlas, canvas, reset} = result;
@@ -375,7 +376,7 @@ export async function verifyTextSpacing(page) {
     assert.equal(observed.bounds.bottom, 92);
     assert.ok(Math.abs(observed.bounds.right - original.bounds.right - 12) < .2, JSON.stringify(result));
     assert.ok(Math.abs(observed.rows[1] - observed.rows[0] - 31) <= 1, JSON.stringify(result));
-    assert.ok(Math.abs(observed.width - original.width - 12) <= 2, JSON.stringify(result));
+    assert.ok(Math.abs(observed.width - (observed === canvas ? result.canvasBase.width : original.width) - 12) <= 2, JSON.stringify(result));
   }
   assert.equal(result.trackedKorean.glyphLabels, 0);
   assert.ok(Math.abs(result.trackedKorean.bounds.right - result.korean.bounds.right - 12) < .2, JSON.stringify(result));

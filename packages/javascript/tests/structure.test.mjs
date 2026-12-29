@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {createReader} from '@conalog/patch-map/headless';
+import {createReader} from './compiled-reader.mjs';
 import {createDocumentCore} from '../src/core.mjs';
 
 const fixture = () => JSON.parse(readFileSync(new URL('./fixtures/small.json', import.meta.url), 'utf8'));
@@ -97,13 +97,13 @@ test('headless reads structure without DOM, Three.js, a view runtime or appearan
     }});
     assert.equal(typeof document, 'undefined');
     const {createReader} = await import('@conalog/patch-map/headless');
-    const stored = {structure: [{kind: 'object', id: 'P',
-      placement: {x: 3, y: 4}, bounds: {width: 10, height: 20}}]};
-    assert.equal(createReader(stored).structure.get('P').placement.x, 3);
+    const stored = {structure: [{kind: 'entity', id: 'P',
+      geometry: {kind:'rect',x: 3, y: 4,width: 10, height: 20}}]};
+    assert.equal(createReader(stored).structure.get('P').geometry.x, 3);
     const structure = createReader({...stored, get appearance() { assert.fail('appearance was read'); }}).structure;
     assert.deepEqual(Object.keys(structure).sort(),
       ['cellsOf', 'childrenOf', 'connectionsOf', 'get', 'parentOf', 'serialMembersOf']);
-    assert.deepEqual(structure.get('P').bounds, {width: 10, height: 20});
+    assert.deepEqual(structure.get('P').geometry, {kind:'rect',x:3,y:4,width: 10, height: 20});
   `;
   const result = spawnSync(process.execPath, ['--input-type=module', '--eval', script], {
     cwd: new URL('..', import.meta.url),

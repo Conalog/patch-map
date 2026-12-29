@@ -66,7 +66,7 @@ function exportFeatures({structure, appearance, georeference}, {includeAppearanc
 
 // The owner chooses the source. Runtime visibility, transient edits and
 // measured artwork do not participate in physical geometry.
-export function createSpatial(getBlueprint, getRow) {
+export function createSpatial(getBlueprint, getRow, exportSource = getBlueprint) {
   return Object.freeze({
     getBounds(id) {
       if (getRow) return physicalBounds(id,getRow);
@@ -80,7 +80,7 @@ export function createSpatial(getBlueprint, getRow) {
       return projection(getBlueprint().georeference).inverse(position);
     },
     toGeoJSON(options) {
-      return exportFeatures(getBlueprint(),options);
+      return exportFeatures(exportSource(options), options);
     },
   });
 }

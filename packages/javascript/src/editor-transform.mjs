@@ -1,3 +1,5 @@
+import {pointOrigin,pointPosition} from './blueprint-layout.mjs';
+import {frameAnchors} from './element-geometry.mjs';
 import {transformPoint} from './structure.mjs';
 
 export const transformHandles = [
@@ -51,13 +53,33 @@ function snapSize(next, base) {
   return Math.max(1, Math.min(Math.floor(base), Math.ceil(next)));
 }
 
+export function resizeConstraints(frame, targets) {
+  let autoX = false, autoY = false, uniform = false;
+  for (const target of targets) {
+    const turns = ((target.placement.angle ?? 0) - frame.angle) / 90;
+    const swap = Math.abs(Math.round(turns)) % 2;
+    uniform ||= Math.abs(turns - Math.round(turns)) > 1e-9;
+    autoX ||= !!(swap ? target.autoY : target.autoX);
+    autoY ||= !!(swap ? target.autoX : target.autoY);
+  }
+  if (uniform && (autoX || autoY)) autoX = autoY = true;
+  return {autoX, autoY, uniform};
+}
+
 export function resizeSelection(frame, targets, handle, from, to, keepRatio) {
   if (to.x === from.x && to.y === from.y) return [];
   const [, axisX, axisY] = handle;
   const delta = transformPoint({x: 0, y: 0, angle: -frame.angle}, to.x - from.x, to.y - from.y);
   let width = Math.max(1, frame.width + axisX * delta.x);
   let height = Math.max(1, frame.height + axisY * delta.y);
-  if (keepRatio) {
+  const single = targets.length === 1 && targets[0].pointAnchor;
+  if (single) {
+    const [ax,ay] = frameAnchors[single];
+    if (axisX) width = Math.max(1,frame.width + delta.x / ((axisX > 0 ? 1 : 0) - ax));
+    if (axisY) height = Math.max(1,frame.height + delta.y / ((axisY > 0 ? 1 : 0) - ay));
+  }
+  const {uniform} = resizeConstraints(frame, targets);
+  if ((keepRatio || uniform) && !targets.some(t => t.autoX || t.autoY)) {
     const ratio = frame.width / frame.height;
     if (axisX) {
       if (axisY) width = Math.max(width, height * ratio);
@@ -70,18 +92,18 @@ export function resizeSelection(frame, targets, handle, from, to, keepRatio) {
   const originX = frame.width * (1 - axisX) / 2;
   const originY = frame.height * (1 - axisY) / 2;
   const next = transformPoint(frame, originX * (1 - scaleX), originY * (1 - scaleY));
-  if (targets.length === 1) {
-    const [target] = targets;
-    return [{type: 'transform-object', id: target.id, placement: next,
-      bounds: {width: snapSize(width, target.bounds.width), height: snapSize(height, target.bounds.height)}}];
-  }
-  return targets.map(({id, placement, bounds}) => ({
-    type: 'transform-object', id, placement: {
-      x: next.x + (placement.x - frame.x) * scaleX,
-      y: next.y + (placement.y - frame.y) * scaleY,
-    },
-    bounds: {width: snapSize(bounds.width * scaleX, bounds.width), height: snapSize(bounds.height * scaleY, bounds.height)},
-  }));
+  return targets.map(({id,placement,bounds,pointAnchor,autoX,autoY})=>{
+    const swap = Math.abs(Math.round(((placement.angle??0)-frame.angle)/90)) % 2;
+    const size = {};
+    if (!autoX) size.width = uniform ? bounds.width * scaleX : snapSize(bounds.width*(swap?scaleY:scaleX),bounds.width);
+    if (!autoY) size.height = uniform ? bounds.height * scaleY : snapSize(bounds.height*(swap?scaleX:scaleY),bounds.height);
+    const p = pointAnchor ? pointPosition(placement,bounds,pointAnchor) : placement;
+    const position = targets.length === 1 ? (pointAnchor ? p : next) : {
+      x:next.x+(p.x-frame.x)*scaleX, y:next.y+(p.y-frame.y)*scaleY,
+    };
+    return {type:'transform-object', id, bounds:size, placement:pointAnchor ?
+      pointOrigin({...position,angle:placement.angle},size,pointAnchor) : position};
+  });
 }
 
 function signedAngle(degrees) {
@@ -99,7 +121,7 @@ export function rotateSelection(frame, targets, from, to, snap) {
   }
   if (!angle) return [];
   return targets.map(({id, kind, placement}) => ({
-    type: kind === 'grid' ? 'transform-grid' : 'transform-object', id,
+    type: kind === 'grid' ? 'transform-grid' : kind === 'polyline' ? 'transform-path' : 'transform-object', id,
     placement: {...transformPoint({...center, angle}, placement.x - center.x, placement.y - center.y),
       angle: (placement.angle ?? 0) + angle},
   }));

@@ -89,7 +89,7 @@ export async function verifyGridBorders(page) {
     assert.ok(Math.abs(fitting.withoutLeftBorder.zoom - 220 / 85) < 1e-9);
 
     await page.evaluate(async () => {
-      const {createEditor} = await import('/src/index.mjs');
+      const {createEditor} = await import('/src/three-viewer.mjs');
       const {viewer, host, doc, options} = gridBorderTest;
       viewer.dispose();
       const editor = createEditor(host, doc, {...options, transformControls:true,

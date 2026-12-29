@@ -3,7 +3,7 @@ import test from 'node:test';
 import {createDocumentCore} from '../src/core.mjs';
 import {createEditorSession} from '../src/editor.mjs';
 import {readObjectBinding} from '../src/geometry-reader.mjs';
-import {createReader} from '@conalog/patch-map/headless';
+import {createReader} from './compiled-reader.mjs';
 
 const object = id => ({kind: 'object', id, placement: {x: 0, y: 0}, bounds: {width: 20, height: 20}});
 const layer = ref => ({ref, definition: 'box'});
