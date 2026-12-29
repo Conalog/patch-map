@@ -15,6 +15,7 @@ function options(input = {}) {
   for (const key of ['useAppearanceForHit', 'canSelectNonInteractive']) {
     if (typeof input[key] === 'function') result[key] = (row) => input[key](sourceRow(row));
   }
+  if (input.resolveMoveOrigin) result.resolveMoveOrigin = (point) => artwork(input.resolveMoveOrigin(authored(point)));
   if (input.resolveMoveDelta) result.resolveMoveDelta = (delta) => artwork(input.resolveMoveDelta(authored(delta)));
   if (input.edgePan) result.edgePan = {...input.edgePan, speed: input.edgePan.speed * scale};
   if (input.canSelectDecoration) result.canSelectDecoration = (row) => input.canSelectDecoration(sourceRow(row));

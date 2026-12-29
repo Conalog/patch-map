@@ -45,6 +45,10 @@ export async function verifyBlueprint(browser, origin, backend) {
       const editor = createEditor(map, bp, {
         backend,
         transformControls: true,
+        resolveMoveOrigin(point) {
+          window.lastOrigin = point;
+          return point;
+        },
         camera: {animate: false, initial: {center: [10, 7.5], zoom: 1, rotation: 0}},
       });
       await editor.ready;
@@ -106,6 +110,16 @@ export async function verifyBlueprint(browser, origin, backend) {
       assert.deepEqual(await p.evaluate(() => editor.camera.toScreen([2, 2])), [80, 80]);
       assert.deepEqual(original.geo.features.map((f) => f.id).sort(), ['g.0.0', 'g.1.0', 'g.1.1', 'p', 'r']);
     });
+    await check('single move uses metres for both directions', async () => {
+      await select(['r']);
+      await drag([120, 120], [160, 160]);
+      assert.deepEqual(await p.evaluate(() => window.lastOrigin), {x: 2, y: 2});
+      const after = await snap();
+      near(after.r.x, 3);
+      near(after.r.y, 3);
+      await history(after);
+    });
+    await reset();
     await check('grid excluded from resize frame', async () => {
       await select(['r', 'p', 'g']);
       const br = await handle('bottom-right');
