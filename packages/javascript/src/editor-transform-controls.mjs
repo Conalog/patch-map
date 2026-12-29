@@ -270,7 +270,10 @@ export function createEditorTransformControls({document, color, getSelection, ge
 
   function key(event) {
     if (!active) {
-      if (event.type === 'keydown' && event.key === 'Escape' && canvasPressed()) cancelCanvasGesture();
+      if (event.type === 'keydown' && event.key === 'Escape' && canvasPressed() && cancelCanvasGesture()) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
       return;
     }
     if (event.key === 'Escape' && event.type === 'keydown') {

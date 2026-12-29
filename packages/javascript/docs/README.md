@@ -241,7 +241,9 @@ The handles stay visible while pressing or moving the selection.
 Drag just outside any corner to rotate around the center of the selection.
 Only rotatable members move. Hold Shift for proportional resizing or
 absolute 15-degree rotation snapping. Escape or pointer cancellation restores
-the original geometry. Each completed drag creates one undo step.
+the original geometry. With transform controls enabled, Escape that cancels
+a canvas drag is consumed. A subsequent Escape reaches the host editor.
+Each completed drag creates one undo step.
 
 Use `transformControls: {keepAspectRatio, canResize, canRotate}` to customize
 the gestures for your map. `canResize` applies to placed objects and

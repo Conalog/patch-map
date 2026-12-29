@@ -93,7 +93,18 @@ export async function verifyBlueprint(browser, origin, backend) {
       await p.mouse.down();
       await p.mouse.move(...to, {steps: 6});
       assert.deepEqual((await snap()).geo, original.geo, 'spatial preview must use committed state');
-      if (cancel) await p.keyboard.press('Escape');
+      if (cancel) {
+        await p.evaluate(() => {
+          window.hostEscapes = 0;
+          document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') window.hostEscapes++;
+          }, {once: true});
+        });
+        await p.keyboard.press('Escape');
+        assert.equal(await p.evaluate(() => window.hostEscapes), 0, 'drag cancellation must not exit host editing');
+        await p.keyboard.press('Escape');
+        assert.equal(await p.evaluate(() => window.hostEscapes), 1, 'idle Escape belongs to the host');
+      }
       await p.mouse.up();
       await p.evaluate(() => settle());
     };
