@@ -165,3 +165,14 @@ test('grid dimension edits precede rotation in one batch and undo together', () 
     assert.deepEqual(editor.export(), sequential.export());
   }
 });
+
+test('compaction must reduce the authored UTF-8 payload even for height fractions', () => {
+  for (const heightFraction of [0, 0.4]) {
+    const structure = ['a', 'b'].map((id) => ({
+      id, kind: 'entity', geometry: {kind: 'rect', x: 1, y: 1, width: 1, height: 1},
+    }));
+    const scene = structure.map(({id: ref}) => ({ref, elements: [{kind: 'rect', id: 'k', heightFraction}]}));
+    const {editor} = open({structure, appearance: {layoutView: {scene}}});
+    assert.deepEqual(editor.export({compactAppearance: true}), editor.export());
+  }
+});

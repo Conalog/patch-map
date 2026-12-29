@@ -112,7 +112,14 @@ export function editorOperations(editor, session = editor) {
     return editor.transaction(input?.edits ? {...input, edits: edits(input.edits, records)} : input, options);
   }
   function snapshot(options) {
-    return sourceDocument(editor.export(options));
+    const result = sourceDocument(editor.export(options));
+    if (options?.compactAppearance !== true) return result;
+    // Compaction only rewrites appearance. Internal frames and units have
+    // different byte costs from the authored representation.
+    const original = sourceDocument(editor.export({...options, compactAppearance: false}));
+    const encoder = new TextEncoder();
+    const bytes = (doc) => encoder.encode(JSON.stringify(doc.appearance)).byteLength;
+    return bytes(result) < bytes(original) ? result : original;
   }
   const registration = () => ({georeference: records.get('registration', 'value')});
   const spatial = createSpatial(
