@@ -1,0 +1,20 @@
+{
+  "georeference": {"origin": [127,37], "bearing": 0},
+  "structure": [
+    {"id":"a","kind":"entity","label":"A","geometry":{"kind":"point","x":0,"y":0}},
+    {"id":"g","kind":"grid","rows":1,"columns":2,"geometry":{"x":1,"y":2,"cellBounds":{"width":1,"height":2},"gap":{"x":0.1,"y":0.1}}},
+    {"id":"note","kind":"annotation","geometry":{"kind":"point","x":0,"y":4}},
+    {"id":"wire","kind":"connection","links":[{"source":"g.0.0","target":"g.0.1"}]},
+    {"id":"rel","kind":"hierarchy","source":"a","target":"wire"}
+  ],
+  "appearance": {
+    "definitions":{"tile":{"elements":[{"id":"body","kind":"rect","fill":"#ffffff"}]}},
+    "layoutView":{"scene":[
+      {"ref":"g","definition":"tile"},
+      {"ref":"a","box":{"width":1,"height":1},"elements":[{"id":"body","kind":"rect","fill":"#0077bb"}]},
+      {"ref":"note","elements":[{"id":"t","kind":"text","text":"Area A","font":{"size":0.4}}]},
+      {"ref":"wire","kind":"line","width":0.05,"color":"#22c55e"}
+    ]}
+  },
+  "metadata": {}
+}
