@@ -150,6 +150,18 @@ This small source places two generated cells and a marker, with a label that bel
 
 ## 8. GeoJSON exchange
 
+**Decision.** Each call to `spatial.toGeoJSON(options)` uses one consistent Blueprint snapshot for coordinates, registration, attributes and optional appearance.
+
+| Handle | Source at the time of the call |
+|---|---|
+| Reader | The Blueprint supplied to the reader. |
+| Viewer | The loaded Blueprint. Runtime updates such as `viewer.objects.update()` do not change the exported geometry or artwork. |
+| Editor | The latest committed local edits, including undo and redo, even before server save. Exclude unfinished gestures and previews. |
+
+For the same options, `editor.spatial.toGeoJSON(options)` must equal `createReader(editor.export()).spatial.toGeoJSON(options)`. Reuse the committed state without requiring another reader or a full copy. Exclude live display values, selection highlights and zoom-dependent styling from every export, including `includeAppearance: true`.
+
+Test with a registered Point at (10, 20). A Viewer runtime move to (30, 40) and a temporary colour change leave the export unchanged. During an Editor drag the original position still applies. After release, convert (30, 40) with the committed registration. Undo restores (10, 20) and redo restores (30, 40). Verify the same snapshot rule for authored colour and registration edits.
+
 Round longitude and latitude to eight decimal places only at the GeoJSON output boundary. Check ring closure, winding and validity after rounding. Long edges may require intermediate points because GeoJSON interpolates in longitude and latitude. The point accuracy target in §3 does not guarantee accuracy between vertices.
 
 Use RFC 7946 FeatureCollection. Export one Feature per placed entity and occupied cell, including hidden items. Keep source ID as Feature.id. Point stays Point, Rect and each Cell become a rotated Polygon, path becomes LineString, and polygon becomes Polygon with holes. Close rings and normalize geographic winding to counterclockwise exterior and clockwise holes. Exclude annotations, empty cells, unplaced entities, connections, hierarchy and separate grid envelopes. Registered empty drawings yield an empty collection.
