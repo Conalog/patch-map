@@ -68,6 +68,10 @@ function exportFeatures({structure, appearance, georeference}, {includeAppearanc
 // measured artwork do not participate in physical geometry.
 export function createSpatial(getBlueprint, getRow, exportSource = getBlueprint) {
   return Object.freeze({
+    getGeoreference() {
+      const ref = getBlueprint().georeference;
+      return ref == null ? null : structuredClone(ref);
+    },
     getBounds(id) {
       if (getRow) return physicalBounds(id,getRow);
       const {structure} = getBlueprint();

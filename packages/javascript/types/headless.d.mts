@@ -16,7 +16,7 @@ export type Coordinate = readonly [x: number, y: number];
 export type CellCoordinate = readonly [row: number, column: number];
 export type LngLat = readonly [longitude: number, latitude: number];
 export interface Georeference {
-  origin: LngLat;
+  origin?: LngLat;
   /** Clockwise degrees from true north to local up. */
   bearing: number;
 }
@@ -174,6 +174,7 @@ export interface GeographicCollection {
 }
 
 export interface Spatial {
+  getGeoreference(): Georeference | null;
   /** Local physical extents in metres, independent of artwork. */
   getBounds(id: string): (Point & Bounds) | undefined;
   toLngLat(point: Point): [longitude: number, latitude: number];

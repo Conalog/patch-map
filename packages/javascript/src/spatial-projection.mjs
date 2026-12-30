@@ -19,7 +19,7 @@ export function validateGeoreference(value) {
   if (typeof value !== 'object' || Array.isArray(value) || !Number.isFinite(value.bearing) || Object.keys(value).some(k => k !== 'origin' && k !== 'bearing')) {
     throw new TypeError('INVALID_GEOREFERENCE');
   }
-  checkPosition(value.origin);
+  if (Object.hasOwn(value, 'origin')) checkPosition(value.origin);
 }
 
 function reduced(latitude) {
@@ -47,6 +47,7 @@ function longitudeShift(cos2Alpha, sinAlpha, sigma, sin, cos, m) {
 export function projection(registration) {
   if (registration == null) throw new Error('MISSING_GEOREFERENCE');
   validateGeoreference(registration);
+  if (!registration.origin) throw new Error('MISSING_GEOREFERENCE');
   const {origin:[lon, lat], bearing} = registration;
   const U = reduced(lat);
   const S = Math.sin(U), C = Math.cos(U);

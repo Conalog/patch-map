@@ -129,6 +129,23 @@ test('failed external command restores authored geometry, registration and histo
   assert.deepEqual(editor.export(), before);
 });
 
+test('direction alone survives export and history without inventing an origin', () => {
+  const {editor, session} = open();
+  const registered = {origin: [127, 37], bearing: 20};
+  editor.spatial.setGeoreference(registered);
+  editor.spatial.getGeoreference().origin[0] = 0;
+  editor.spatial.setGeoreference({bearing: 270});
+  const reader = createReader(editor.export());
+  assert.deepEqual(reader.spatial.getGeoreference(), {bearing: 270});
+  assert.throws(() => reader.spatial.toLngLat({x: 0, y: 0}), /MISSING_GEOREFERENCE/);
+  assert.throws(() => reader.spatial.fromLngLat([127, 37]), /MISSING_GEOREFERENCE/);
+  assert.throws(() => editor.spatial.toGeoJSON(), /MISSING_GEOREFERENCE/);
+  session.undo();
+  assert.deepEqual(editor.spatial.getGeoreference(), registered);
+  session.redo();
+  assert.deepEqual(editor.spatial.getGeoreference(), {bearing: 270});
+});
+
 test('styled geographic export follows committed box edits including compact snapshots', () => {
   const {editor, session} = open();
   editor.spatial.setGeoreference({origin: [127, 37], bearing: 15});

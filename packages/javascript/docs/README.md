@@ -50,7 +50,10 @@ for editing.
 
 Viewer exports the loaded source. Editor exports committed edits, including undo
 and redo, excluding previews. Use `editor.spatial.setGeoreference({origin:[127,37],bearing:0})`
-or pass null to clear registration. This operation participates in history.
+to register a position, pass `{bearing: 30}` to store direction alone, or pass null
+to clear both. This operation participates in history. Read a detached copy with
+`spatial.getGeoreference()`. Without an origin, coordinate conversion and GeoJSON
+export throw `MISSING_GEOREFERENCE` while local geometry stays available.
 Saving with `editor.export()` does not generate GeoJSON.
 
 ## Edit a map

@@ -149,7 +149,7 @@ async function verifyEditor(host: HTMLElement) {
       for (const record of change.records) updates.push(record.at);
     });
     if (!editor.spatial.setGeoreference(null) || editor.export().georeference !== null ||
-        !editor.undo() || editor.export().georeference?.origin[0] !== 127 ||
+        !editor.undo() || editor.export().georeference?.origin?.[0] !== 127 ||
         !editor.redo() || editor.export().georeference !== null ||
         updates.join() !== 'georeference,georeference,georeference') {
       throw new Error('Registration change missing from history');
