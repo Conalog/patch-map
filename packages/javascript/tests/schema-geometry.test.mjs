@@ -46,54 +46,54 @@ for (const angle of [45, 135]) {
 }
 
 test('rotated structural bounds and extended element hit retain the owner ID', () => {
-  const structure = [{kind: 'object', id: 'panel', placement: {x: 100, y: 100, angle: 135}, bounds: {width: 20, height: 30}}];
-  const appearance = {definitions: {panel: {elements: [
+  const structure = [{kind: 'object', id: 'tile', placement: {x: 100, y: 100, angle: 135}, bounds: {width: 20, height: 30}}];
+  const appearance = {definitions: {tile: {elements: [
     {id: 'body', kind: 'rect', fill: '#2563eb'},
     {id: 'name', kind: 'text', text: 'label', orientation: 'readable', extendHitArea: true,
       font: {size:{min:1,max:128}}, frame: {x: 50, width: 40, height: 0}},
-  ]}}, layoutView: {scene: [{ref: 'panel', definition: 'panel'}]}};
+  ]}}, layoutView: {scene: [{ref: 'tile', definition: 'tile'}]}};
   const core = createDocumentCore({structure, appearance});
   try {
-    const object = core.object('panel');
+    const object = core.object('tile');
     const inside = transformPoint(object, 10, 15);
     assert.ok(contains(object, inside.x, inside.y));
-    assert.equal(core.hit(inside.x, inside.y), 'panel');
+    assert.equal(core.hit(inside.x, inside.y), 'tile');
     const outside = transformPoint(object, 60, 15);
     assert.ok(!contains(object, outside.x, outside.y));
     assert.equal(core.hit(outside.x, outside.y), null);
     for (const height of [20, 10]) {
-      core.objects.update('panel', {elements:{update: [{id:'name',frame:{height}}]}});
-      assert.equal(core.hit(outside.x, outside.y), 'panel');
+      core.objects.update('tile', {elements:{update: [{id:'name',frame:{height}}]}});
+      assert.equal(core.hit(outside.x, outside.y), 'tile');
     }
-    core.objects.update('panel', {visible: false});
+    core.objects.update('tile', {visible: false});
     assert.equal(core.hit(outside.x, outside.y), null);
-    assert.equal(core.object('panel').width, 20);
+    assert.equal(core.object('tile').width, 20);
   } finally {
     core.dispose();
   }
 });
 
 test('readable rectangles use the owner center with or without an authored height fraction', () => {
-  const structure = [{kind: 'object', id: 'panel', placement: {x: 60, y: 50, angle: 180}, bounds: {width: 30, height: 30}}];
+  const structure = [{kind: 'object', id: 'tile', placement: {x: 60, y: 50, angle: 180}, bounds: {width: 30, height: 30}}];
   for (const hasHeightFraction of [false, true]) {
     const frame = {anchor: 'left-top', x: -25, width: 10, height: 25, ...(hasHeightFraction ? {heightFraction: 1} : {})};
-    const appearance = {layoutView: {scene: [{ref: 'panel', elements: [
+    const appearance = {layoutView: {scene: [{ref: 'tile', elements: [
       {id: 'rect', kind: 'rect', orientation: 'readable', extendHitArea: true, frame},
     ]}]}};
     const core = createDocumentCore({structure, appearance});
     try {
-      const originalBounds = core.viewBounds({targets: 'panel'});
-      assert.equal(core.hit(10, 30), 'panel');
-      assert.equal(core.hit(10, 42), 'panel');
+      const originalBounds = core.viewBounds({targets: 'tile'});
+      assert.equal(core.hit(10, 30), 'tile');
+      assert.equal(core.hit(10, 42), 'tile');
       assert.equal(core.hit(80, 42), null);
-      core.objects.update('panel', {elements: {update: [{id: 'rect', frame: {heightFraction: .5}}]}});
-      assert.equal(core.hit(10, 30), 'panel');
+      core.objects.update('tile', {elements: {update: [{id: 'rect', frame: {heightFraction: .5}}]}});
+      assert.equal(core.hit(10, 30), 'tile');
       assert.equal(core.hit(10, 42), null);
       assert.equal(core.hit(80, 42), null);
-      core.objects.update('panel', {elements: {update: [{id: 'rect', frame: {heightFraction: null}}]}});
-      assert.equal(core.hit(10, 30), 'panel');
-      assert.equal(core.hit(10, 42), 'panel');
-      assert.deepEqual(core.viewBounds({targets: 'panel'}), originalBounds);
+      core.objects.update('tile', {elements: {update: [{id: 'rect', frame: {heightFraction: null}}]}});
+      assert.equal(core.hit(10, 30), 'tile');
+      assert.equal(core.hit(10, 42), 'tile');
+      assert.deepEqual(core.viewBounds({targets: 'tile'}), originalBounds);
     } finally { core.dispose(); }
   }
 });
@@ -110,8 +110,8 @@ test('missing and cleared bar values leave the body and name independently avail
 test('public object reads detach nested attributes and placement from live geometry', () => {
   const document = {structure: [{kind: 'object', id: 'P',
     placement: {x: 20, y: 30}, bounds: {width: 40, height: 50}, attributes: {model: {label: 'original'}}}],
-    appearance: {definitions: {panel: {elements: [{id: 'body', kind: 'rect', fill: '#2563eb'}]}},
-      layoutView: {scene: [{ref: 'P', definition: 'panel'}]}}};
+    appearance: {definitions: {tile: {elements: [{id: 'body', kind: 'rect', fill: '#2563eb'}]}},
+      layoutView: {scene: [{ref: 'P', definition: 'tile'}]}}};
   const core = createDocumentCore(document);
   try {
     const snapshot = core.object('P');

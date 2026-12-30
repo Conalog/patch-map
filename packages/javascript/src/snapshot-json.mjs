@@ -35,8 +35,8 @@ function appearanceChildScope(scope, key) {
   }
 }
 
-export function cloneSnapshotJSON(input, {forExport = false, undefinedOverrides} = {}) {
-  return copy(input, new Map(), new WeakMap(), forExport, 'document', undefinedOverrides);
+export function cloneSnapshotJSON(input, {forExport = false, undefinedOverrides, strict = false} = {}) {
+  return copy(input, new Map(), new WeakMap(), forExport, 'document', undefinedOverrides, strict);
 }
 
 export function detachSharedSnapshotValues(root) {
@@ -56,7 +56,7 @@ export function detachSharedSnapshotValues(root) {
   visit(root);
 }
 
-function copy(value, seen, foreignPrototypes, forExport, scope, undefinedOverrides) {
+function copy(value, seen, foreignPrototypes, forExport, scope, undefinedOverrides, strict) {
   if (value === null || typeof value === 'boolean' || typeof value === 'string') return value;
   if (Number.isFinite(value)) return forExport && value === 0 ? 0 : value;
   if (typeof value !== 'object') invalidJSON();
@@ -85,6 +85,7 @@ function copy(value, seen, foreignPrototypes, forExport, scope, undefinedOverrid
     if (typeof key !== 'string' || !field?.enumerable || !Object.hasOwn(field, 'value')) invalidJSON();
     let child;
     if (!array && field.value === undefined) {
+      if (strict) invalidJSON();
       if (forExport) {
         if (scope !== 'override' || !undefinedOverrides) continue;
         // Resolve what this override clears before omitting the cloned field.
@@ -94,10 +95,10 @@ function copy(value, seen, foreignPrototypes, forExport, scope, undefinedOverrid
       // Metadata can normalize dates, so its copies cannot be reused by other
       // fields that reference the same input objects.
       if (scope === 'document' && key === 'metadata') {
-        child = copy(field.value, new Map(), foreignPrototypes, forExport, 'metadata', undefinedOverrides);
+        child = copy(field.value, new Map(), foreignPrototypes, forExport, 'metadata', undefinedOverrides, strict);
       } else {
         const nextScope = childScope ?? (scope && undefinedOverrides ? appearanceChildScope(scope, key) : undefined);
-        child = copy(field.value, seen, foreignPrototypes, forExport, nextScope, undefinedOverrides);
+        child = copy(field.value, seen, foreignPrototypes, forExport, nextScope, undefinedOverrides, strict);
       }
     }
     if (key === '__proto__') {

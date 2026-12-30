@@ -1,4 +1,5 @@
 import {contains} from './structure.mjs';
+import {shapeStrokeEntry} from './connection-picking.mjs';
 import {containsProjection} from './element-geometry.mjs';
 import {gpuHeightProgress} from './height-motion.mjs';
 import {worldRectangle, cameraAngle, cameraRectangle, worldQueryBounds, rectangleContainedByBox, rectangleIntersectsBox, rectangleSegmentEntry} from './selection-region.mjs';
@@ -90,12 +91,17 @@ function projection(mesh, time, duration) {
   return pose;
 }
 
-export function createSelectionPicker(order, frameTime, duration) {
+export function createSelectionPicker(order, frameTime, duration, shapes) {
   let bodyBounds = new WeakMap();
   let cameraBounds = new WeakMap();
   let groups;
   let memberships;
   let indexedLength = 0;
+  function orderChanged() {
+    if (groups) groups.length = 0;
+    groups = memberships = undefined;
+    indexedLength = 0;
+  }
   function regionGroups() {
     if (order.length <= indexThreshold) return null;
     // Painter order is fixed by the viewer. Rebuild on a length change too so
@@ -124,7 +130,7 @@ export function createSelectionPicker(order, frameTime, duration) {
       // Mesh geometry/visibility and GPU height interpolation stay live. A node
       // with extensions always gets its exact test, outside the static bounds too.
       if (node.hitElements) group.extensions.push(i);
-      else if (!includeBody(group, node.placement)) group.missingBodies = true;
+      else if (!includeBody(group, node.hitByAppearance ? node.hitFrame : node.placement)) group.missingBodies = true;
     }
     group.dirty = false;
   }
@@ -139,7 +145,8 @@ export function createSelectionPicker(order, frameTime, duration) {
   function body(node, camera) {
     // The renderer replaces the placement on publication. Only region queries
     // need this cache, and retired placements can be collected immediately.
-    const placement = node.placement;
+    const placement = node.hitByAppearance ? node.hitFrame : node.placement;
+    if (!placement) return null;
     let bounds = bodyBounds.get(placement);
     if (bounds === undefined) {
       bounds = worldRectangle(placement);
@@ -167,20 +174,20 @@ export function createSelectionPicker(order, frameTime, duration) {
         group.version++;
       }
     },
+    orderChanged,
     dispose() {
-      if (groups) groups.length = 0;
-      groups = memberships = undefined;
-      indexedLength = 0;
+      orderChanged();
       bodyBounds = new WeakMap();
       cameraBounds = new WeakMap();
     },
-    point({x, y}) {
+    point({x, y}, filter, purpose) {
       for (let i = order.length - 1; i >= 0; i--) {
         const node = order[i];
         if (!node.visible || !node.interactive) continue;
-        const hit = contains(node.placement, x, y) || (node.hitElements &&
+        const placement = node.hitByAppearance ? node.hitFrame : node.placement;
+        const hit = (placement && contains(placement, x, y)) || (node.hitElements &&
           extensions(node, pose => containsProjection(node.placement, pose, x, y)));
-        if (hit) return node.selectionId;
+        if (hit && (!filter || filter(node.selectionId, purpose))) return node.selectionId;
       }
       return null;
     },
@@ -243,7 +250,7 @@ export function createSelectionPicker(order, frameTime, duration) {
           t = Math.min(t, rectangleSegmentEntry(cameraRectangle(worldRectangle(node.placement, pose), camera), a, b, radius, yScale));
           return t === 0;
         });
-        if (Number.isFinite(t) && (!filter || filter(node.selectionId))) hits.push({t, id: node.selectionId});
+        if (Number.isFinite(t) && (!filter || filter(node.selectionId))) hits.push({t, id: node.selectionId, index: node.paintIndex});
       }
       const indexable = safeBounds(a.x, a.y, b.x, b.y) &&
         Math.max(radius, yScale, 1 / yScale) <= broadPhaseLimit;
@@ -263,8 +270,13 @@ export function createSelectionPicker(order, frameTime, duration) {
           } else for (let i = group.end - 1; i >= group.start; i--) visit(order[i]);
         }
       }
+      if (shapes?.length) for (const node of shapes) {
+        if (!node.group.visible || visited.has(node.id)) continue;
+        const t = shapeStrokeEntry(node, a, b, radius, yScale, camera);
+        if (Number.isFinite(t) && (!filter || filter(node.id))) hits.push({t, id: node.id, index: node.paintIndex});
+      }
       const added = [];
-      for (const {id} of hits.sort((a, b) => a.t - b.t)) {
+      for (const {id} of hits.sort((a, b) => a.t - b.t || b.index - a.index)) {
         if (!visited.has(id)) { visited.add(id); added.push(id); }
       }
       return added;

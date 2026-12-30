@@ -2,7 +2,7 @@
   "structure": [
     {
       "kind": "grid",
-      "id": "roof",
+      "id": "matrix",
       "rows": 2,
       "columns": 3,
       "emptyCells": [
@@ -24,12 +24,12 @@
         "y": 6
       },
       "attributes": {
-        "tiltDeg": 18
+        "priority": 18
       }
     },
     {
       "kind": "object",
-      "id": "inv",
+      "id": "hub",
       "placement": {
         "x": 186,
         "y": 40
@@ -41,7 +41,7 @@
     },
     {
       "kind": "object",
-      "id": "mppt",
+      "id": "branch",
       "placement": null
     },
     {
@@ -51,15 +51,15 @@
     },
     {
       "kind": "connection",
-      "id": "string",
+      "id": "route",
       "links": [
         {
-          "source": "roof.0.2",
-          "target": "roof.1.2"
+          "source": "matrix.0.2",
+          "target": "matrix.1.2"
         },
         {
-          "source": "roof.0.0",
-          "target": "roof.0.2"
+          "source": "matrix.0.0",
+          "target": "matrix.0.2"
         }
       ]
     },
@@ -68,26 +68,26 @@
       "id": "splitWire",
       "links": [
         {
-          "source": "roof.1.2",
-          "target": "roof.1.0"
+          "source": "matrix.1.2",
+          "target": "matrix.1.0"
         },
         {
-          "source": "roof.1.2",
-          "target": "roof.1.1"
+          "source": "matrix.1.2",
+          "target": "matrix.1.1"
         }
       ]
     },
     {
       "kind": "hierarchy",
-      "id": "inv-mppt",
-      "source": "inv",
-      "target": "mppt"
+      "id": "hub-branch",
+      "source": "hub",
+      "target": "branch"
     },
     {
       "kind": "hierarchy",
-      "id": "mppt-string",
-      "source": "mppt",
-      "target": "string"
+      "id": "branch-route",
+      "source": "branch",
+      "target": "route"
     },
     {
       "kind": "object",
@@ -105,7 +105,7 @@
   "appearance": {
     "assets": {},
     "definitions": {
-      "panel": {
+      "tile": {
         "elements": [
           {
             "id": "body",
@@ -148,7 +148,7 @@
           {
             "id": "name",
             "kind": "text",
-            "text": "Panel",
+            "text": "Tile",
             "font": {
               "size": {
                 "min": 8,
@@ -173,8 +173,8 @@
     "layoutView": {
       "scene": [
         {
-          "ref": "roof",
-          "definition": "panel",
+          "ref": "matrix",
+          "definition": "tile",
           "cellOverrides": [
             {
               "cell": [
@@ -193,17 +193,17 @@
           ]
         },
         {
-          "ref": "string",
+          "ref": "route",
           "definition": "wire"
         },
         {
-          "ref": "inv",
+          "ref": "hub",
           "definition": "node",
           "overrides": {
             "elements": [
               {
                 "id": "name",
-                "text": "INV"
+                "text": "HUB"
               }
             ]
           }
@@ -213,7 +213,7 @@
             {
               "id": "content",
               "kind": "text",
-              "text": "Roof A",
+              "text": "Zone A",
               "fill": "#17324c"
             }
           ],
@@ -237,12 +237,12 @@
       ],
       "nodes": [
         {
-          "ref": "inv",
+          "ref": "hub",
           "overrides": {
             "elements": [
               {
                 "id": "name",
-                "text": "INV"
+                "text": "HUB"
               }
             ]
           }
@@ -259,23 +259,23 @@
           }
         },
         {
-          "ref": "mppt",
+          "ref": "branch",
           "overrides": {
             "elements": [
               {
                 "id": "name",
-                "text": "MPPT"
+                "text": "Fork"
               }
             ]
           }
         },
         {
-          "ref": "string",
+          "ref": "route",
           "overrides": {
             "elements": [
               {
                 "id": "name",
-                "text": "String 1"
+                "text": "Route 1"
               }
             ]
           }

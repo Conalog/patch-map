@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createDocumentCore} from '../src/core.mjs';
 import {layoutTextFrame, textLayout} from '../src/text-layout.mjs';
+import {trackedGlyphs} from '../src/canvas-text-spacing.mjs';
 
 const graphemes = new Intl.Segmenter(undefined, {granularity: 'grapheme'});
-function measure(text) {
-  const width = Array.from(graphemes.segment(text)).length * 32;
+function measure(text, _weight, spacing = 0) {
+  const count = Array.from(graphemes.segment(text)).length;
+  const width = count * 32 + Math.max(0, count - 1) * spacing;
   return {width, actualBoundingBoxLeft: width / 2, actualBoundingBoxRight: width / 2,
     actualBoundingBoxAscent: text ? 48 : 0, actualBoundingBoxDescent: text ? 16 : 0};
 }
@@ -13,6 +15,48 @@ function layout(text, size, width, height, options = {}) {
   return textLayout(text, {font: {size}, ...options}, width, height, measure);
 }
 const lines = result => result.lines.map(line => line.text);
+
+test('absolute text spacing updates automatic bounds, wrapping, fitting and baseline positions', () => {
+  const spacing = {lineHeight: 20, letterSpacing: 3};
+  const natural = layout('e\u0301👩🏽‍🔬한\nAB', 10, undefined, undefined, spacing);
+  assert.equal(natural.width, 21);
+  assert.equal(natural.height, 40);
+  assert.equal(natural.lines[1].y - natural.lines[0].y, 20);
+  assert.deepEqual(lines(layout('AA BB', 10, 26, 80, {...spacing, wrap:'word'})), ['AA', 'BB']);
+  const fitted = layout('ABC', {min:4,max:20}, 21, 40, spacing);
+  assert.ok(Math.abs(fitted.fontSize - 10) < 1 / 256);
+  assert.equal(fitted.clipped, false);
+});
+
+test('Canvas fallback positions combining characters and emoji as whole glyph runs', () => {
+  const tracked = trackedGlyphs({measureText: measure}, 'e\u0301👩🏽‍🔬한', 4);
+  assert.deepEqual(tracked.glyphs, [
+    {glyph:'e\u0301', x:16}, {glyph:'👩🏽‍🔬', x:52}, {glyph:'한', x:88},
+  ]);
+  assert.equal(tracked.width, 104);
+  assert.equal(tracked.actualBoundingBoxLeft, 52);
+  assert.equal(tracked.actualBoundingBoxRight, 52);
+});
+
+test('text spacing patches are validated and null restores the authored values', () => {
+  const storage = {structure:[{kind:'object', id:'note', placement:{x:0, y:0}}],
+    appearance:{layoutView:{scene:[{ref:'note', elements:[{kind:'text', id:'label', text:'AB\nCD',
+      font:{size:10}, lineHeight:20}]}]}}};
+  const core = createDocumentCore(storage, 'layoutView', measure);
+  try {
+    const change = (lineHeight, letterSpacing) => core.objects.update('note',
+      {elements:{update:[{id:'label', lineHeight, letterSpacing}]}});
+    const bounds = () => core.viewBounds({targets:'note'});
+    assert.deepEqual(bounds(), {left:0, top:0, right:10, bottom:40});
+    change(30, 3);
+    assert.deepEqual(bounds(), {left:0, top:0, right:13, bottom:60});
+    assert.throws(() => change(0, 0), /INVALID_TEXT_LINE_HEIGHT/);
+    assert.throws(() => change(30, -1), /INVALID_TEXT_LETTER_SPACING/);
+    assert.deepEqual(bounds(), {left:0, top:0, right:13, bottom:60});
+    change(null, null);
+    assert.deepEqual(bounds(), {left:0, top:0, right:10, bottom:40});
+  } finally {core.dispose();}
+});
 
 test('bound text style uses authored defaults and recomputes content-sized frame geometry', () => {
   const definition = {frame: {width: 20, height: 'auto'}, font:{size:10},
@@ -76,21 +120,21 @@ test('the v1 reader validates auto axes against resolved object bounds and font 
 });
 
 test('auto frame extents update diagnostic hit and fit without changing structure bounds', () => {
-  const document = {structure:[{kind:'object', id:'panel', placement:{x:0,y:0}, bounds:{width:5,height:5}},
+  const document = {structure:[{kind:'object', id:'tile', placement:{x:0,y:0}, bounds:{width:5,height:5}},
 {kind:'object', id:'note', placement:{x:20,y:16,angle:90}}
 ],
-    appearance:{layoutView:{scene:[{ref:'panel', elements:[{kind:'text', id:'label',
+    appearance:{layoutView:{scene:[{ref:'tile', elements:[{kind:'text', id:'label',
       text:"", extendHitArea:true, frame:{width:'auto', height:'auto', anchor:'left-top'}, font:{size:10}}]},
       {ref:'note', interactive:false, elements:[{id:'content', kind:'text', text:"", font:{size:10}}]}]}}};
   const core = createDocumentCore(document, 'layoutView', measure);
   try {
-    core.objects.updateMany([{objectId:'panel',elements:{update: [{id:'label',text:'A'}]}},{objectId:'note',elements:{update: [{id:'content',text:'A'}]}}]);
+    core.objects.updateMany([{objectId:'tile',elements:{update: [{id:'label',text:'A'}]}},{objectId:'note',elements:{update: [{id:'content',text:'A'}]}}]);
     assert.equal(core.hit(12, 3), null);
     assert.deepEqual(core.viewBounds({targets:'note'}), {left:7.5, top:16, right:20, bottom:21});
-    core.objects.updateMany([{objectId:'panel',elements:{update: [{id:'label',text:'AAAA'}]}},{objectId:'note',elements:{update: [{id:'content',text:'AAAA'}]}}]);
-    assert.equal(core.hit(12, 3), 'panel');
+    core.objects.updateMany([{objectId:'tile',elements:{update: [{id:'label',text:'AAAA'}]}},{objectId:'note',elements:{update: [{id:'content',text:'AAAA'}]}}]);
+    assert.equal(core.hit(12, 3), 'tile');
     assert.equal(core.hit(10, 26), null);
-    assert.deepEqual(core.structure.get('panel').bounds, {width:5, height:5});
+    assert.deepEqual(core.structure.get('tile').bounds, {width:5, height:5});
     assert.deepEqual(core.viewBounds({targets:'note'}), {left:7.5, top:16, right:20, bottom:36});
   } finally {core.dispose();}
 });

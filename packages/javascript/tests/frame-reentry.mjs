@@ -38,10 +38,10 @@ export async function verifyFrameReentry(page) {
       })),
       appearance: {
         definitions: {
-          panel: {elements: [bar, title]},
+          tile: {elements: [bar, title]},
           labeledBar: {elements: [bar, title, {id: 'value', kind: 'text', text:''}]},
         },
-        layoutView: {scene: ids.map(ref => ({ref, definition: ref === 'A' ? 'labeledBar' : 'panel'}))},
+        layoutView: {scene: ids.map(ref => ({ref, definition: ref === 'A' ? 'labeledBar' : 'tile'}))},
       },
       initialCamera: {pan: {x: 20, y: 20}, zoom: 1},
       onFrame: frame => frames.push(frame.applied.map(([id]) => id)),

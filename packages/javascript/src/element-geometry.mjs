@@ -1,3 +1,5 @@
+import {transformPoint} from './structure.mjs';
+
 // Diagram projection is shared by drawing, bounds and the owner's extended hit area.
 // Coordinates stay in the object's pre-rotation local frame until publication.
 // Fractions of the space left after sizing. "none" starts at the owner origin.
@@ -7,6 +9,22 @@ export const frameAnchors = Object.freeze({
   'left-top': [0, 0], 'right-top': [1, 0], 'left-bottom': [0, 1], 'right-bottom': [1, 1],
   none: [0, 0],
 });
+
+export function connectionEndpoint(object) {
+  const [x, y] = frameAnchors[object.pointAnchor ?? 'center'];
+  return transformPoint(object, (object.width ?? 0) * x, (object.height ?? 0) * y);
+}
+
+export function rectangleBorderOutset(view, object, element, rect) {
+  const {border} = element;
+  if (!border?.width || border.align === 'inside') return 0;
+  if (border.align === 'center') return border.width / 2;
+  // Full-cell frames share the cell boundary. Partial and animated fills stay inside.
+  return view === 'layoutView' && object.group !== undefined && element.frame?.heightFraction === undefined &&
+    rect.x === 0 && rect.y === 0 && rect.width === object.width && rect.height === object.height
+    ? border.width / 2 : 0;
+}
+
 export function needsReadableHalfTurn(cosine, sine) {
   // A vertical label has one stable reading direction: -90°.
   return cosine < -1e-7 || (Math.abs(cosine) <= 1e-7 && sine >= 0);
@@ -76,5 +94,10 @@ export function layout(frame = {}, object, intrinsic) {
   const [alignX, alignY] = frameAnchors[anchor];
   const x = anchor === 'none' ? 0 : left + (contentWidth === undefined ? 0 : (contentWidth - width) * alignX);
   const y = anchor === 'none' ? 0 : top + (contentHeight === undefined ? 0 : (contentHeight - height) * alignY);
-  return {x: x + (frame.x ?? 0), y: y + (frame.y ?? 0), width, height};
+  // An unresolved Point axis starts at the anchor. Explicit axes have
+  // already been shifted to the box origin by the geometry reader.
+  const origin = object.pointAnchor && frameAnchors[object.pointAnchor];
+  const dx = origin && object.width === undefined ? width * origin[0] : 0;
+  const dy = origin && object.height === undefined ? height * origin[1] : 0;
+  return {x: x + (frame.x ?? 0) - dx, y: y + (frame.y ?? 0) - dy, width, height};
 }

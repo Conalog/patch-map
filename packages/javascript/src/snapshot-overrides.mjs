@@ -65,10 +65,12 @@ export function preserveUndefinedOverrides({structure, appearance}) {
     return {...grid, cellOverrides: row.cellOverrides.map(cell => {
       const clean = normalizedOverride(cell, definitions, effective);
       if (!clean) return cell;
+      const interactive = cell.interactive ?? cell.overrides?.interactive ??
+        (cell.definition !== undefined ? clean.interactive ?? true : undefined);
       return materialize(cell, clean, {
         visible: cell.visible ?? cell.overrides?.visible ??
           (cell.definition !== undefined ? clean.visible : undefined) ?? common.visible,
-        interactive: cell.interactive ?? row.interactive ?? clean.interactive ?? true,
+        ...(interactive === undefined ? {} : {interactive}),
       });
     })};
   }

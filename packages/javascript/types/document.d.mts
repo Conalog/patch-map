@@ -1,14 +1,13 @@
-import type {Bounds, CellCoordinate, Placement, StructureDocument} from './headless.mjs';
+import type {Bounds, CellCoordinate, Layout, StructureDocument} from './headless.mjs';
 
 export interface ObjectPatch {
   elements?: ElementChanges;
-  /** Color of a connection or polyline in the layout view. Null restores its authored color. */
+  /** Color of a connection or path in the layout view. Null restores its authored color. */
   style?: {color: StoredColor | null};
   /** Overrides the authored animation policy for height changes in this patch. */
   animate?: boolean;
   visible?: boolean;
-  placement?: {x?: number; y?: number; angle?: number};
-  bounds?: Bounds;
+  layout?: Partial<Layout>;
 }
 
 export interface ObjectUpdate extends ObjectPatch {
@@ -77,14 +76,23 @@ interface ElementFields<Size extends FrameSize | 'auto' = FrameSize> {
   alpha?: number;
 }
 
+/** A common radius or four unscaled distances in the rectangle's local frame. */
+export type RectangleRadius = number | {
+  topLeft: number;
+  topRight: number;
+  bottomRight: number;
+  bottomLeft: number;
+};
+
 export interface RectangleElement<Color extends StoredColor = StoredColor> extends ElementFields {
   kind: 'rect';
-  frame?: ElementFrame & {heightFraction?: number};
-  /** Animate changes to frame.heightFraction by default. Defaults to true. */
+  /** Displayed fraction of the authored height, from zero through one. */
+  heightFraction?: number;
+  /** Animate changes to heightFraction by default. Defaults to true. */
   animate?: boolean;
   fill?: Color;
-  border?: {width?: number; color?: Color};
-  radius?: number;
+  border?: {width?: number; color?: Color; align?: 'inside' | 'center'};
+  radius?: RectangleRadius;
 }
 
 export interface ImageElement<Color extends StoredColor = StoredColor> extends ElementFields {
@@ -104,8 +112,12 @@ export interface TextElement<Color extends StoredColor = StoredColor> extends El
   kind: 'text';
   text?: string;
   fill?: Color;
-  /** The weight defaults to 600. */
+  /** Defaults to 0.35 metres at weight 400. */
   font?: {size?: TextSize; weight?: TextWeight};
+  /** Positive baseline-to-baseline distance in drawing units. Defaults to 1.25 times the fitted font size. */
+  lineHeight?: number;
+  /** Nonnegative extra space between characters in drawing units. Defaults to 0. */
+  letterSpacing?: number;
   wrap?: TextWrap;
   overflow?: TextOverflow;
   align?: FrameAlignment;
@@ -114,22 +126,24 @@ export interface TextElement<Color extends StoredColor = StoredColor> extends El
 export interface ElementPatch {
   id: string;
   frame?: ({ [K in keyof Omit<ElementFrame<FrameSize | 'auto'>, 'inset'>]?: ElementFrame<FrameSize | 'auto'>[K] | null } & {
-    /** Only accepted when the element ID refers to a rectangle. */
-    heightFraction?: number | null;
     inset?: number | {[K in keyof Inset]?: number | null} | null;
   }) | null;
+  /** Only accepted when the element ID refers to a rectangle. */
+  heightFraction?: number | null;
   visible?: boolean | null;
   orientation?: 'follow' | 'readable' | null;
   extendHitArea?: boolean | null;
   alpha?: number | null;
   fill?: StoredColor | null;
-  border?: {width?: number | null; color?: StoredColor | null} | null;
-  radius?: number | null;
+  border?: {width?: number | null; color?: StoredColor | null; align?: 'inside' | 'center' | null} | null;
+  radius?: RectangleRadius | null;
   /** Only accepted when the element ID refers to an image. Null restores the authored tint. */
   tint?: StoredColor | number | null;
   asset?: string | null;
   text?: string | null;
   font?: {size?: number | {min?: number | null; max?: number | null} | null; weight?: TextWeight | null} | null;
+  lineHeight?: number | null;
+  letterSpacing?: number | null;
   wrap?: TextWrap | null;
   overflow?: TextOverflow | null;
   align?: FrameAlignment | null;
@@ -140,7 +154,13 @@ export type ElementDefinition<Color extends StoredColor = StoredColor> =
 
 type DefinitionElement = RectangleElement | TextElement | (Omit<ImageElement, 'asset'> & {asset?: string});
 
+export interface PointBox extends Partial<Bounds> {
+  angle?: number;
+  anchor?: FrameAlignment;
+}
+
 export interface ObjectDefinition {
+  box?: PointBox;
   kind?: 'object';
   /** Shared image layout may leave asset to each bound override. */
   elements: readonly DefinitionElement[];
@@ -155,6 +175,16 @@ export interface LineStyle<Color extends StoredColor = StoredColor> {
   join?: 'round' | 'miter' | 'bevel';
   alpha?: number;
 }
+
+export type PolygonDefinition = {
+  kind: 'polygon';
+  alpha?: number;
+  visible?: boolean;
+  interactive?: boolean;
+} & (
+  | {fill: StoredColor; border?: {width: number; color: StoredColor}}
+  | {fill?: StoredColor; border: {width: number; color: StoredColor}}
+);
 
 export interface LineDefinition extends LineStyle {
   kind: 'line';
@@ -173,8 +203,8 @@ export interface ObjectOverrides extends Omit<Partial<ObjectDefinition>, 'elemen
 }
 
 type ObjectPresentation =
-  | {definition: string; elements?: never; overrides?: ObjectOverrides}
-  | {elements: readonly ElementDefinition[]; definition?: never; overrides?: never};
+  | {definition: string; elements?: never; overrides?: ObjectOverrides; box?: never}
+  | {elements: readonly ElementDefinition[]; box?: PointBox; definition?: never; overrides?: never};
 
 type ObjectBinding = (ObjectPresentation | {
   definition?: never; elements?: never; overrides?: ObjectOverrides;
@@ -190,6 +220,7 @@ type ObjectSceneEntry = ObjectPresentation & {
 interface GridChildrenEntry {
   ref: string;
   visible?: boolean;
+  interactive?: boolean;
   children: readonly (ObjectPresentation & {ref: string; visible?: boolean; interactive?: boolean})[];
 }
 
@@ -199,13 +230,21 @@ type LineReference = {
   color?: never; width?: never; cap?: never; join?: never; alpha?: never;
 };
 
-/** Line presentation for a structural connection or polyline. */
-type LineSceneEntry = {ref: string; visible?: boolean} & (
+/** Line presentation for a structural connection or path. */
+type LineSceneEntry = {ref: string; visible?: boolean; interactive?: boolean; box?: never; elements?: never} & (
   | LineReference & {kind?: never}
   | LineDefinition & {definition?: never; overrides?: never}
 );
 
-export type SceneEntry = ObjectSceneEntry | GridChildrenEntry | LineSceneEntry;
+type PolygonSceneEntry = {ref: string; visible?: boolean; interactive?: boolean; elements?: never; box?: never} & (
+  | PolygonDefinition & {definition?: never; overrides?: never}
+  | {kind?: never; definition: string; overrides?: Partial<Omit<PolygonDefinition, 'kind'>>}
+);
+
+export type SceneEntry = ObjectSceneEntry | GridChildrenEntry | LineSceneEntry | PolygonSceneEntry;
+
+type Detached<T> = T extends unknown ? Omit<T, 'ref' | 'cellOverrides'> : never;
+export type FeatureAppearance = Detached<ObjectSceneEntry | LineSceneEntry | PolygonSceneEntry>;
 
 export interface LayoutView {
   scene: readonly SceneEntry[];
@@ -221,11 +260,11 @@ export interface TreeView {
 export interface StoredAppearance {
   palette?: ColorPalette;
   assets?: Record<string, {source: string}>;
-  definitions?: Record<string, ObjectDefinition | LineDefinition>;
+  definitions?: Record<string, ObjectDefinition | LineDefinition | PolygonDefinition>;
   layoutView?: LayoutView;
   treeView?: TreeView;
 }
 
-export interface StoredDocument extends StructureDocument {
+export interface PatchMapData extends StructureDocument {
   appearance: StoredAppearance;
 }

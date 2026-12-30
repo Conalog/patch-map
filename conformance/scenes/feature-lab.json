@@ -1,10 +1,10 @@
 {
   "scenarios": [
     {
-      "id": "service",
-      "title": "서비스 · 5천 패널 blueprint",
-      "kind": "service",
-      "fixture": "scenes/service-blueprint",
+      "id": "network",
+      "title": "그리드 · 셀 5,000개",
+      "kind": "network",
+      "fixture": "scenes/grid-network",
       "initialFit": [
         {
           "id": "g0"
@@ -13,20 +13,20 @@
           "id": "text"
         },
         {
-          "id": "combiner-0"
+          "id": "start-0"
         },
         {
-          "id": "inverter-0"
+          "id": "end-0"
         }
       ],
-      "hint": "patch-service의 panelGroup·인버터·접속함 생성 형식입니다. 5 × 20 패널 50그룹 중 첫 그룹을 확대해 표시합니다. 전체 보기로 50그룹을 보고, 첫 그룹 버튼으로 돌아오세요. bar/text·데이터 없음·통신 상태를 바꿀 수 있습니다.",
+      "hint": "5 × 20 셀 50그룹 중 첫 그룹을 확대해 표시합니다. 전체 보기로 50그룹을 보고, 첫 그룹 버튼으로 돌아오세요. bar/text·데이터 없음·통신 상태를 바꿀 수 있습니다.",
       "commands": []
     },
     {
-      "id": "service-display",
-      "title": "서비스 · Bar·Text·상태 표시",
-      "kind": "service",
-      "fixture": "scenes/service-blueprint",
+      "id": "network-display",
+      "title": "그리드 · Bar·Text·상태 표시",
+      "kind": "network",
+      "fixture": "scenes/grid-network",
       "initialFit": [
         {
           "id": "g0"
@@ -35,16 +35,16 @@
           "id": "text"
         },
         {
-          "id": "combiner-0"
+          "id": "start-0"
         },
         {
-          "id": "inverter-0"
+          "id": "end-0"
         }
       ],
-      "hint": "서비스 commonState의 dataChart, dataText, noData, wifi를 첫 그룹에 순서대로 적용합니다. 조작 버튼은 전체 5,000개에 적용됩니다.",
+      "hint": "dataChart, dataText, noData, wifi를 첫 그룹에 순서대로 적용합니다. 조작 버튼은 전체 5,000개에 적용됩니다.",
       "commands": [
         {
-          "id": "발전량 bar 25%",
+          "id": "측정값 bar 25%",
           "op": "updateBatch",
           "input": {
             "targets": [
@@ -263,7 +263,7 @@
           }
         },
         {
-          "id": "발전량 bar 85%",
+          "id": "측정값 bar 85%",
           "op": "updateBatch",
           "input": {
             "targets": [
@@ -1874,7 +1874,7 @@
           }
         },
         {
-          "id": "발전량 복귀",
+          "id": "측정값 복귀",
           "op": "updateBatch",
           "input": {
             "targets": [
@@ -2305,10 +2305,10 @@
       ]
     },
     {
-      "id": "service-edit",
-      "title": "서비스 · 패널·문구·연결 편집",
-      "kind": "service",
-      "fixture": "scenes/service-blueprint",
+      "id": "network-edit",
+      "title": "그리드 · 셀·문구·연결 편집",
+      "kind": "network",
+      "fixture": "scenes/grid-network",
       "initialFit": [
         {
           "id": "g0"
@@ -2317,16 +2317,16 @@
           "id": "text"
         },
         {
-          "id": "combiner-0"
+          "id": "start-0"
         },
         {
-          "id": "inverter-0"
+          "id": "end-0"
         }
       ],
-      "hint": "실제 panelGroup의 셀을 비활성/활성으로 바꾸고 문구를 편집합니다. Undo와 relation 편집 취소도 같은 blueprint에서 확인합니다.",
+      "hint": "그리드의 셀을 비활성/활성으로 바꾸고 문구를 편집합니다. Undo와 relation 편집 취소도 같은 blueprint에서 확인합니다.",
       "commands": [
         {
-          "id": "패널 편집 시작",
+          "id": "셀 편집 시작",
           "op": "editor.execute",
           "input": {
             "type": "enter-grid-edit",
@@ -2363,7 +2363,7 @@
           }
         },
         {
-          "id": "패널 편집 종료",
+          "id": "셀 편집 종료",
           "op": "editor.execute",
           "input": {
             "type": "exit-grid-edit",
@@ -2391,9 +2391,9 @@
           "input": {
             "type": "commit-text-edit",
             "target": "text",
-            "text": "PG-01 · 발전량 한글 😀",
+            "text": "G-01 · 측정값 한글 😀",
             "preserveStyle": true,
-            "actionId": "service-label"
+            "actionId": "network-label"
           },
           "expect": {
             "status": "committed"
@@ -2418,7 +2418,7 @@
           "op": "editor.execute",
           "input": {
             "type": "enter-relation-edit",
-            "target": "string-0"
+            "target": "path-0"
           },
           "expect": {
             "status": "committed"
@@ -2429,7 +2429,7 @@
           "op": "editor.execute",
           "input": {
             "type": "exit-relation-edit",
-            "relationId": "string-0"
+            "relationId": "path-0"
           },
           "expect": {
             "status": "committed"
@@ -2438,10 +2438,10 @@
       ]
     },
     {
-      "id": "service-rotation",
-      "title": "서비스 · 회전·정방향",
-      "kind": "service",
-      "fixture": "scenes/service-blueprint",
+      "id": "network-rotation",
+      "title": "그리드 · 회전·정방향",
+      "kind": "network",
+      "fixture": "scenes/grid-network",
       "initialFit": [
         {
           "id": "g0"
@@ -2450,13 +2450,13 @@
           "id": "text"
         },
         {
-          "id": "combiner-0"
+          "id": "start-0"
         },
         {
-          "id": "inverter-0"
+          "id": "end-0"
         }
       ],
-      "hint": "첫 그룹은 upright, 두 번째 그룹은 follow-item으로 바꿉니다. 회전 후 첫/두 그룹의 숫자 방향을 비교하세요. 원본 크기와 panelGroup 형태를 유지합니다.",
+      "hint": "첫 그룹은 upright, 두 번째 그룹은 follow-item으로 바꿉니다. 회전 후 첫/두 그룹의 숫자 방향을 비교하세요. 원본 크기와 그리드 형태를 유지합니다.",
       "commands": [
         {
           "id": "첫 그룹 upright",
@@ -2473,7 +2473,7 @@
                   "x": 0,
                   "y": 0,
                   "angle": 0,
-                  "display": "panelGroup"
+                  "display": "grid"
                 },
                 "item": {
                   "padding": 3,
@@ -2549,7 +2549,7 @@
                   "contentOrientation": "upright"
                 },
                 "id": "g0",
-                "label": "PG-01",
+                "label": "G-01",
                 "cells": [
                   [
                     1,
@@ -2681,7 +2681,7 @@
                   "x": 980,
                   "y": 0,
                   "angle": 0,
-                  "display": "panelGroup"
+                  "display": "grid"
                 },
                 "item": {
                   "padding": 3,
@@ -2757,7 +2757,7 @@
                   "contentOrientation": "follow-item"
                 },
                 "id": "g1",
-                "label": "PG-02",
+                "label": "G-02",
                 "cells": [
                   [
                     1,
@@ -2939,10 +2939,10 @@
       ]
     },
     {
-      "id": "service-transform",
-      "title": "서비스 · 배치·조회·트랜잭션",
-      "kind": "service",
-      "fixture": "scenes/service-blueprint",
+      "id": "network-transform",
+      "title": "그리드 · 배치·조회·트랜잭션",
+      "kind": "network",
+      "fixture": "scenes/grid-network",
       "initialFit": [
         {
           "id": "g0"
@@ -2951,13 +2951,13 @@
           "id": "text"
         },
         {
-          "id": "combiner-0"
+          "id": "start-0"
         },
         {
-          "id": "inverter-0"
+          "id": "end-0"
         }
       ],
-      "hint": "인버터 이동·회전, 작업 구역 크기 변경과 Undo, 실제 패널 대상 조회, 잘못된 대상이 섞인 일괄 변경의 원자적 거절을 확인합니다.",
+      "hint": "끝 노드 이동·회전, 작업 구역 크기 변경과 Undo, 셀 대상 조회, 잘못된 대상이 섞인 일괄 변경의 원자적 거절을 확인합니다.",
       "commands": [
         {
           "id": "그룹 셀 조회",
@@ -2968,18 +2968,18 @@
           }
         },
         {
-          "id": "인버터 선택",
+          "id": "끝 노드 선택",
           "op": "selection.set",
           "input": [
-            "inverter-0"
+            "end-0"
           ]
         },
         {
-          "id": "인버터 이동",
+          "id": "끝 노드 이동",
           "op": "transform.moveBy",
           "input": {
             "targets": [
-              "inverter-0"
+              "end-0"
             ],
             "delta": [
               60,
@@ -2991,11 +2991,11 @@
           }
         },
         {
-          "id": "인버터 회전",
+          "id": "끝 노드 회전",
           "op": "transform.rotateBy",
           "input": {
             "targets": [
-              "inverter-0"
+              "end-0"
             ],
             "degrees": 45
           },
@@ -3055,10 +3055,10 @@
       ]
     },
     {
-      "id": "service-lifecycle",
-      "title": "서비스 · 선택·캡처·수명주기",
-      "kind": "service",
-      "fixture": "scenes/service-blueprint",
+      "id": "network-lifecycle",
+      "title": "그리드 · 선택·캡처·수명주기",
+      "kind": "network",
+      "fixture": "scenes/grid-network",
       "initialFit": [
         {
           "id": "g0"
@@ -3067,13 +3067,13 @@
           "id": "text"
         },
         {
-          "id": "combiner-0"
+          "id": "start-0"
         },
         {
-          "id": "inverter-0"
+          "id": "end-0"
         }
       ],
-      "hint": "실제 panelGroup 위에서 탭·길게 누르기·박스 선택·pan/pinch·캡처·독립 맵·뷰 재연결을 확인하세요. OS 접근성/모션 감소와 앱 홈 이동도 이 장면에서 시험할 수 있습니다.",
+      "hint": "그리드 위에서 탭·길게 누르기·박스 선택·pan/pinch·캡처·독립 맵·뷰 재연결을 확인하세요. OS 접근성/모션 감소와 앱 홈 이동도 이 장면에서 시험할 수 있습니다.",
       "commands": []
     },
     {

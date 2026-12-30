@@ -77,10 +77,14 @@ function* authoredBindings({layoutView, treeView}) {
 
 function readBinding(row, definitions) {
   const {definition, overrides, elements, ...fields} = row;
+  // Keep box inheritance and polygon paint attached to their original definitions.
+  if (row.box || overrides?.box || definitions[definition]?.box) return;
+  if (row.kind === 'polygon' || (definition !== undefined && definitions[definition]?.kind === 'polygon')) return;
   if (definition === undefined && elements === undefined && row.kind !== 'line') return;
   if (row.kind === 'line' || (definition !== undefined && definitions[definition].kind === 'line')) {
-    const {ref, visible, ...inline} = fields;
+    const {ref, visible, interactive, ...inline} = fields;
     const binding = visible === undefined ? {ref} : {ref, visible};
+    if (interactive !== undefined) binding.interactive = interactive;
     const base = definition === undefined ? inline : definitions[definition];
     return {binding, base};
   }

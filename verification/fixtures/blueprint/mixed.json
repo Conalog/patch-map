@@ -1,0 +1,19 @@
+{
+  "structure": [
+    {"kind":"entity","id":"marker","geometry":{"kind":"point","x":10,"y":20}},
+    {"kind":"entity","id":"area","geometry":{"kind":"rect","x":0,"y":0,"width":1,"height":2}},
+    {"kind":"grid","id":"grid","rows":2,"columns":3,"filledCells":[[0,0],[1,2]],"geometry":{"x":1,"y":2,"angle":90,"cellBounds":{"width":1,"height":2},"gap":{"x":0.1,"y":0.1}}},
+    {"kind":"connection","id":"single","links":[{"source":"grid.0.0","target":"grid.0.0"}]},
+    {"kind":"annotation","id":"title","geometry":{"kind":"point","x":3,"y":4}}
+  ],
+  "appearance":{
+    "definitions":{"marker":{"box":{"width":1,"height":2},"elements":[{"id":"body","kind":"rect","fill":"#ffbb00"}]}},
+    "layoutView":{"scene":[
+      {"ref":"marker","definition":"marker"},
+      {"ref":"area","elements":[{"id":"bar","kind":"rect","fill":"#4488ff","heightFraction":0.5}]},
+      {"ref":"grid","elements":[{"id":"face","kind":"rect","fill":"#999999"}]},
+      {"ref":"single","kind":"line","width":0.05,"color":"#445566"},
+      {"ref":"title","elements":[{"id":"label","kind":"text","text":"Area"}]}
+    ]}
+  }
+}

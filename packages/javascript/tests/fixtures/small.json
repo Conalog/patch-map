@@ -88,7 +88,7 @@
       }
     },
     "definitions": {
-      "panel": {
+      "tile": {
         "elements": [
           {
             "id": "frame",
@@ -121,7 +121,7 @@
           }
         ]
       },
-      "inverter": {
+      "card": {
         "elements": [
           {
             "id": "frame",
@@ -151,7 +151,7 @@
           {
             "id": "name",
             "kind": "text",
-            "text": "INV",
+            "text": "BOX",
             "frame": {
               "anchor": "top"
             }
@@ -238,11 +238,11 @@
         {
           "children": [
             {
-              "definition": "panel",
+              "definition": "tile",
               "ref": "G1.0.0"
             },
             {
-              "definition": "panel",
+              "definition": "tile",
               "visible": false,
               "ref": "G1.0.2"
             }
@@ -250,13 +250,13 @@
           "ref": "G1"
         },
         {
-          "definition": "inverter",
+          "definition": "card",
           "ref": "I1",
           "overrides": {
             "elements": [
               {
                 "id": "name",
-                "text": "INV-01"
+                "text": "BOX-01"
               }
             ]
           }

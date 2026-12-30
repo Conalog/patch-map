@@ -100,7 +100,7 @@ export async function verifyViewHighlight(page) {
         layoutView: {scene: [...ids.map(ref => ({ref, definition: ref, interactive: ref !== 'D'})),
           {ref: 'wire', kind: 'line', color: '#0000ff', width: 3},
           {ref: 'decoration', kind: 'line', color: '#ff00ff', width: 4}]}});
-      const changes = ids.map(objectId => ({objectId, elements:{update: [{id:"bar",frame:{heightFraction:1},fill:'#ff0000'},{id:"number",text:'12.5'},{id:"korean",text:'발전량'}]}}));
+      const changes = ids.map(objectId => ({objectId, elements:{update: [{id:"bar",frame:{heightFraction:1},fill:'#ff0000'},{id:"number",text:'12.5'},{id:"korean",text:'측정값'}]}}));
       const selections = [], hovers = [];
       const viewer = mount({structure, appearance: appearance({})});
       viewer.on('click', event => selections.push(event.objectId));
@@ -127,7 +127,7 @@ export async function verifyViewHighlight(page) {
       const composite = 1 - (1 - .32) ** 2;
       close(pixel(viewer, 112, 90), [255 * composite + clear[0] * (1 - composite), clear[1] * (1 - composite), clear[2] * (1 - composite), 255],
         'each overlapping element must be dimmed before compositing');
-      close(pixel(viewer, 292, 90), pixel(viewer, 112, 90), 'nonselectable equipment must still be dimmed');
+      close(pixel(viewer, 292, 90), pixel(viewer, 112, 90), 'nonselectable block must still be dimmed');
       close(pixel(viewer, 101, 25), [clear[0] * .68, 255 * .32 + clear[1] * .68, clear[2] * .68, 255], 'border alpha');
       const baseCamera = viewer.diagnostics.snapshot().camera;
       const baseLines = [pixel(viewer, 85, 60), pixel(viewer, 80, 130)];
@@ -205,7 +205,7 @@ export async function verifyViewHighlight(page) {
       equal(pixel(viewer, 22, 90), clear, 'missing IDs must dim all rendered nodes');
       viewer.highlight.set([], {dimMultiplier: .32}); advance();
       compare(viewer, undimmed, 'empty set must clear highlight');
-      // Service recomputes the union: removing A leaves the shared target B from filter B.
+      // The caller recomputes the union: removing A leaves the shared target B from filter B.
       viewer.highlight.set(['A', 'B'], {dimMultiplier: 0}); advance();
       viewer.highlight.set(['B', 'C'], {dimMultiplier: 0}); advance();
       equal(pixel(viewer, 22, 90), clear, 'filter union replacement must remove A');
@@ -299,7 +299,7 @@ export async function verifyLateHighlightImage(page) {
       while (viewer.diagnostics.stats.frames === before) await new Promise(requestAnimationFrame);
       return {dimmed, cleared: sample()};
     });
-    const expected = alpha => [237 * (1 - alpha), 255 * alpha + 241 * (1 - alpha), 255 * alpha + 247 * (1 - alpha), 255];
+    const expected = alpha => [250 * (1 - alpha), 250 + 5 * alpha, 250 + 5 * alpha, 255];
     for (const [name, alpha] of [['dimmed', .16], ['cleared', .5]]) {
       assert.ok(result[name].every((channel, i) => Math.abs(channel - expected(alpha)[i]) <= 2), JSON.stringify({name, result}));
     }
@@ -310,13 +310,15 @@ export async function verifyLateHighlightImage(page) {
   }
 }
 
-export async function verifyKuchinashiHighlight(page, fixture) {
+export async function verifyFixtureHighlight(page, fixture) {
   const result = await page.evaluate(async fixture => {
     const response = await fetch(fixture);
-    if (!response.ok) throw new Error('Missing Kuchinashi v1 fixture: ' + fixture);
+    if (!response.ok) throw new Error('Missing external v1 fixture: ' + fixture);
     const documentV1 = await response.json();
     const {createDiagnosticViewer} = await import('/src/diagnostics.mjs');
-    const panel = 'HXuYYJMgaZG2xy9.0.5', connection = 'C29ZwIFD7KB7VO9';
+    const {crossGridCase} = await import('/tests/cross-grid-fixture.mjs');
+    const expected = crossGridCase(documentV1);
+    const {cell, connection} = expected;
     const results = [];
     for (const view of ['layoutView', 'treeView']) {
       const host = document.body.appendChild(document.createElement('div'));
@@ -328,14 +330,16 @@ export async function verifyKuchinashiHighlight(page, fixture) {
       try {
         await viewer.ready;
         const members = viewer.structure.serialMembersOf(connection);
-        const groups = [...new Set(members.map(id => id.split('.')[0]))];
-        if (members.length !== 24 || groups.length !== 2 || !members.includes(panel)) throw new Error('Expected cross-grid 24-panel connection');
+        const groups = [...new Set(members.map(id => id.replace(/\.\d+\.\d+$/, '')))];
+        if (JSON.stringify(members) !== JSON.stringify(expected.members) || viewer.structure.parentOf(connection) !== expected.parent) {
+          throw new Error('Unexpected cross-grid path or parent');
+        }
         const nextFrame = async action => {
           const before = viewer.diagnostics.stats.frames;
           action();
           const deadline = Date.now() + 20000;
           while (viewer.diagnostics.stats.frames === before) {
-            if (Date.now() > deadline) throw new Error('Kuchinashi highlight frame timeout');
+            if (Date.now() > deadline) throw new Error('external highlight frame timeout');
             await new Promise(requestAnimationFrame);
           }
         };
@@ -352,7 +356,7 @@ export async function verifyKuchinashiHighlight(page, fixture) {
           await nextFrame(() => viewer.diagnostics.setCamera({pan: {x: 300 - p.x * 2, y: 200 - p.y * 2}, zoom: 2, animation: false}));
         };
         const active = [...members, connection, viewer.structure.parentOf(connection)];
-        await nextFrame(() => viewer.selection.set([panel]));
+        await nextFrame(() => viewer.selection.set([cell]));
         const selectedCamera = viewer.diagnostics.snapshot().camera;
         await nextFrame(() => viewer.highlight.set(active, {dimMultiplier: 0}));
         if (viewer.selection.get().length !== 1 || JSON.stringify(viewer.diagnostics.snapshot().camera) !== JSON.stringify(selectedCamera)) {
@@ -367,26 +371,27 @@ export async function verifyKuchinashiHighlight(page, fixture) {
           await nextFrame(() => viewer.highlight.clear());
           const original = sample();
           if (highlighted.some((value, i) => Math.abs(value - original[i]) > 2)) throw new Error('Real member did not retain its original pixel: ' + id);
-          if (Math.max(...highlighted.slice(0, 3).map((value, i) => Math.abs(value - [237, 241, 247][i]))) > 5) clearPixels++;
+          await nextFrame(() => viewer.highlight.set([expected.parent], {dimMultiplier: 0}));
+          if (sample().some((value, i) => Math.abs(value - highlighted[i]) > 2)) clearPixels++;
           await nextFrame(() => viewer.highlight.set(active, {dimMultiplier: 0}));
         }
-        if (clearPixels !== 24) throw new Error('A highlighted Kuchinashi member contributed no probe pixel: ' + clearPixels);
-        // Use a different real panel; zero alpha may not remove it from pointer selection.
+        if (clearPixels !== members.length) throw new Error('A highlighted member contributed no probe pixel: ' + clearPixels);
+        // Use a different real cell; zero alpha may not remove it from pointer selection.
         const memberSet = new Set(members);
         const dimmed = viewer.diagnostics.snapshot().objects.map(node => viewer.diagnostics.core.selectionId(node.id))
-          .find(id => id && id.includes('.') && !memberSet.has(id));
-        if (!dimmed) throw new Error('No nonmember panel in ' + view);
+          .find(id => id && /\.\d+\.\d+$/.test(id) && !memberSet.has(id));
+        if (!dimmed) throw new Error('No nonmember cell in ' + view);
         await center(dimmed);
         const dimmedPixel = sample();
         const beforeCamera = viewer.diagnostics.snapshot().camera;
         for (const type of ['pointerdown', 'pointerup']) viewer.diagnostics.canvas.dispatchEvent(new PointerEvent(type,
           {bubbles: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX: 300, clientY: 200,
             button: 0, buttons: type === 'pointerdown' ? 1 : 0}));
-        if (picks.at(-1) !== dimmed || viewer.selection.get().length !== 1) throw new Error('Dimmed real panel did not retain its original target ID');
+        if (picks.at(-1) !== dimmed || viewer.selection.get().length !== 1) throw new Error('Dimmed real cell did not retain its original target ID');
         await nextFrame(() => viewer.highlight.clear());
-        if (sample().every((value, i) => Math.abs(value - dimmedPixel[i]) <= 5)) throw new Error('Nonmember real panel did not actually dim');
+        if (sample().every((value, i) => Math.abs(value - dimmedPixel[i]) <= 2)) throw new Error('Nonmember real cell did not actually dim');
         if (JSON.stringify(viewer.diagnostics.snapshot().camera) !== JSON.stringify(beforeCamera)) throw new Error('Highlight moved the real-map camera');
-        results.push({view, panels: clearPixels, groups, dimmedPick: dimmed, selectionCount: 1, cameraStable: true});
+        results.push({view, cells: clearPixels, groups, dimmedPick: dimmed, selectionCount: 1, cameraStable: true});
       } finally {viewer.dispose(); host.remove();}
     }
     return results;
@@ -415,10 +420,10 @@ async function main() {
       try {
         const synthetic = await verifyViewHighlight(page);
         synthetic.lateImage = await verifyLateHighlightImage(page);
-        const kuchinashi = process.env.PATCHMAP_TEST_FULL_V1
-          ? await verifyKuchinashiHighlight(page, process.env.PATCHMAP_TEST_FULL_V1) : {skipped: 'PATCHMAP_TEST_FULL_V1 not supplied'};
+        const storedFixture = process.env.PATCHMAP_TEST_FULL_V1
+          ? await verifyFixtureHighlight(page, process.env.PATCHMAP_TEST_FULL_V1) : {skipped: 'PATCHMAP_TEST_FULL_V1 not supplied'};
         assert.deepEqual(errors, []);
-        const result = {backend, synthetic, kuchinashi, pageErrors: errors};
+        const result = {backend, synthetic, storedFixture, pageErrors: errors};
         results.push(result);
         console.log(JSON.stringify(result));
       } finally {await page.close();}

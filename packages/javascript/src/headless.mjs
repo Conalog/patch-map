@@ -1,1 +1,1 @@
-export {createStructure} from './structure.mjs';
+export {createReader} from './blueprint-reader.mjs';

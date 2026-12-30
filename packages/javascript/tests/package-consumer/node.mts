@@ -1,75 +1,68 @@
-import {convertBlueprint} from '@conalog/patch-map/convert';
-import type {BlueprintInput, ConvertedDocument} from '@conalog/patch-map/convert';
-import {createStructure} from '@conalog/patch-map/headless';
+import {createReader} from '@conalog/patch-map/headless';
 import type {StructureDocument} from '@conalog/patch-map/headless';
 
-const blueprint = {data: {children: [
-  {id: 'roof', label:'Array', type: 'grid', cells: [[1, 0, 1]], item: {size: 20, components: [
-    {type: 'background', source: {fill: 'primary.default'}},
-    {type: 'text', id: 'name', text: 'PV', attrs: {alpha: .5}, style:{fontSize:9}},
+const document = {
+  georeference:{origin:[127,37],bearing:0},
+  structure: [
+    {kind:'grid', id:'matrix', label:'Array', rows:1, columns:3,
+      geometry:{x:0,y:0,cellBounds:{width:0.5,height:0.5},gap:{x:0.1,y:0.1}}, emptyCells:[[0,1]]},
+    {kind:'connection', id:'wire', links:[{source:'matrix.0.0',target:'matrix.0.2'}]},
+    {kind:'annotation', id:'guide', geometry:{kind:'path',points:[[0,0.75],[1.5,0.75]]}},
+  ],
+  appearance:{layoutView:{scene:[
+    {ref:'matrix',elements:[{kind:'rect',id:'body',fill:'#eee'}]},
+    {ref:'guide',kind:'line',width:0.05}, {ref:'wire',kind:'line'},
   ]}},
-  {id:'inv',type:'item',attrs:{display:'inverter'},components:[
-    {type:'text',id:'label',text:'INV-01'}, {type:'icon',source:'device'},
-  ]},
-  {id: 'wire', type: 'relations', attrs:{display:'string'}, links: [{source: 'roof.0.0', target: {id: 'roof.0.2'}}], style: {opacity: .5}},
-  {id: 'guide', type: 'polyline', points: [[0,30],[60,30]], style: {width: 2}},
-]}} as const satisfies BlueprintInput;
-
-const incoming: unknown = JSON.parse(JSON.stringify(blueprint));
-const converted: ConvertedDocument = convertBlueprint(incoming);
-const document: StructureDocument = converted;
-const structure = createStructure(document);
-const cell = structure.get('roof.0.2');
+} as const;
+const {structure, appearance, objects, fragments, spatial} = createReader(document);
+if (appearance.get('matrix')?.kind !== 'grid' || objects.get('matrix.0.2')?.appearance?.kind !== 'elements')
+  throw Error('Installed layout queries missing');
+const captured = fragments.capture(['matrix']);
+if (fragments.remap(captured, {structureIds: {matrix: 'copy'}}).structure[0]?.id !== 'copy')
+  throw Error('Installed fragment methods missing');
+const cell = structure.get('matrix.0.2');
 const wire = structure.get('wire');
 const guide = structure.get('guide');
-if (cell?.kind !== 'cell' || cell.bounds.width !== 20 || cell.placement.angle !== 0
-    || structure.get('roof')?.label !== 'Array'
-    || wire?.kind !== 'connection' || wire.attributes?.display !== 'string'
-    || guide?.kind !== 'polyline' || guide.points[1]?.[0] !== 60
-    || structure.get('roof.0.1') !== undefined
-    || structure.cellsOf('roof').join(',') !== 'roof.0.0,roof.0.2'
-    || structure.serialMembersOf('wire')?.join(',') !== 'roof.0.0,roof.0.2') {
-  throw new Error('Unexpected grid or connectivity from installed headless and converter exports');
+if (cell?.kind !== 'cell' || cell.geometry.width !== 0.5 || cell.geometry.angle !== 0
+    || structure.get('matrix')?.label !== 'Array'
+    || wire?.kind !== 'connection'
+    || guide?.kind !== 'annotation' || guide.geometry.kind !== 'path' || guide.geometry.points[1]?.[0] !== 1.5
+    || structure.get('matrix.0.1') !== undefined
+    || structure.cellsOf('matrix').join(',') !== 'matrix.0.0,matrix.0.2'
+    || structure.serialMembersOf('wire')?.join(',') !== 'matrix.0.0,matrix.0.2') {
+  throw new Error('Unexpected grid or connectivity from installed headless export');
 }
-const roof = converted.appearance.layoutView.scene.find(entry => 'ref' in entry && entry.ref === 'roof');
-const guideAppearance = converted.appearance.layoutView.scene.find(entry => entry.ref === 'guide');
-if (!guideAppearance || !('kind' in guideAppearance) || guideAppearance.kind !== 'line' || guideAppearance.width !== 2) {
-  throw new Error('Unexpected line presentation from installed converter');
-}
-const presentation = roof && 'definition' in roof && roof.definition
-  ? converted.appearance.definitions[roof.definition] : roof;
-const label = presentation && 'elements' in presentation
-  ? presentation.elements?.find(element => element.kind === 'text') : undefined;
-const fontSize = label?.kind === 'text' ? label.font?.size : undefined;
-const inverter = converted.appearance.layoutView.scene.find(entry => entry.ref === 'inv');
-const inverterElements = inverter && 'elements' in inverter ? inverter.elements : undefined;
-const inverterLabel = inverterElements?.find(element => element.kind === 'text');
-if (inverterLabel?.kind !== 'text' || inverterLabel.font?.size !== 9 || inverterLabel.overflow !== 'ellipsis' ||
-    !inverterElements?.some(element => element.kind === 'image' && element.id === 'icon:image:cloudAlert' &&
-      /^https:\/\/file\.conalog\.com\/files\/patch-map\/.+\.svg$/.test(element.asset))) {
-  throw new Error('Unexpected built-in inverter presentation from installed converter');
-}
-const {primary, gray, red, black, white} = converted.appearance.palette;
-if (!label || label.kind !== 'text' || label.id !== 'text' || label.alpha !== .5 || fontSize !== 9 || label.text !== 'PV' ||
-    typeof primary !== 'object' || primary.base !== '#0c73bf' ||
-    typeof gray !== 'object' || gray.base !== '#D9D9D9' || typeof red !== 'object' || red.base !== '#EF4444' ||
-    black !== '#1A1A1A' || white !== '#FFFFFF' ||
-    Object.keys(converted).sort().join(',') !== 'appearance,structure') {
-  throw new Error('Unexpected text or document from installed converter');
-}
-
 const namedKinds: StructureDocument = {structure:[
-  {id:'object',kind:'object',label:'Device',placement:null},
-  {id:'grid',kind:'grid',label:'Array',placement:{x:0,y:0},rows:1,columns:1,cellBounds:{width:20,height:40}},
+  {id:'object',kind:'entity',label:'Device',geometry:null},
+  {id:'grid',kind:'grid',label:'Array',rows:1,columns:1,geometry:{x:0,y:0,cellBounds:{width:0.5,height:1},gap:{x:0,y:0}}},
   {id:'connection',kind:'connection',label:'Circuit',links:[{source:'object',target:'grid.0.0'}]},
   {id:'hierarchy',kind:'hierarchy',label:'Membership',source:'object',target:'connection'},
 ]};
-if(createStructure(namedKinds).get('hierarchy')?.label!=='Membership')throw Error('Installed structural label missing');
+if(createReader(namedKinds).structure.get('hierarchy')?.label!=='Membership')throw Error('Installed structural label missing');
 
-const imageTemplate: ConvertedDocument = {
-  structure:[{id:'device',kind:'object',placement:{x:0,y:0},bounds:{width:40,height:40}}],
-  appearance:{assets:{},palette:converted.appearance.palette,definitions:{equipment:{elements:[{id:'icon',kind:'image'}]}},layoutView:{scene:[
-    {ref:'device',definition:'equipment',overrides:{elements:[{id:'icon',asset:'/images/device.svg'}]}},
+const imageTemplate = {
+  structure:[{id:'device',kind:'entity',geometry:{kind:'point',x:0,y:0}}],
+  appearance:{assets:{},definitions:{card:{box:{width:1,height:1},elements:[{id:'icon',kind:'image'}]}},layoutView:{scene:[
+    {ref:'device',definition:'card',overrides:{elements:[{id:'icon',asset:'/images/device.svg'}]}},
   ]}},
-};
-if(createStructure(imageTemplate).get('device')?.kind!=='object')throw Error('Shared image template type missing');
+} as const;
+if(createReader(imageTemplate).structure.get('device')?.kind!=='entity')throw Error('Shared image template type missing');
+
+const geo = spatial.toGeoJSON({includeAppearance:true});
+if (geo.features.map(f => f.id).join(',') !== 'matrix.0.0,matrix.0.2' ||
+    geo.features[0].geometry.type !== 'Polygon' || !geo.features[0].properties.appearance ||
+    spatial.getBounds('matrix.0.0')?.width !== 0.5 ||
+    spatial.fromLngLat(spatial.toLngLat({x:0,y:0})).x !== 0) {
+  throw Error('Installed headless spatial contract failed');
+}
+
+const site = createReader({
+  georeference:{origin:[127,37],bearing:90},
+  structure:[{kind:'entity',id:'area',geometry:{kind:'polygon',rings:[[[0,0],[1,0],[1,1],[0,0]]]}}],
+  appearance:{layoutView:{scene:[{ref:'area',kind:'polygon',fill:'#0088cc'}]}},
+});
+const paint = site.appearance.get('area');
+if (paint?.kind !== 'polygon' || paint.style.fill !== '#0088cc' ||
+    site.spatial.toGeoJSON().features[0].geometry.type !== 'Polygon') {
+  throw Error('Installed headless polygon query failed');
+}

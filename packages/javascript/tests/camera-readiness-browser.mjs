@@ -85,13 +85,13 @@ try {
         const {createDiagnosticViewer}=await import('/src/diagnostics.mjs');
         const viewer=createDiagnosticViewer(document.getElementById('host'),{
           backend,pixelRatio:1,camera:{animate:false},
-          structure:[{kind:'object',id:'panel',placement:{x:90,y:0},bounds:{width:20,height:20}}],
-          appearance:{layoutView:{scene:[{ref:'panel',elements:[
+          structure:[{kind:'object',id:'tile',placement:{x:90,y:0},bounds:{width:20,height:20}}],
+          appearance:{layoutView:{scene:[{ref:'tile',elements:[
             {kind:'rect',id:'body',fill:'#123456'},
           ]}]}},
         });
         try {
-          viewer.camera.focus('panel');
+          viewer.camera.focus('tile');
           viewer.camera.panBy([20,0]);
           viewer.camera.configure({zoomLimits:[.2,.5]});
           await viewer.ready;

@@ -14,10 +14,6 @@
       "types": "./types/index.d.mts",
       "default": "./src/index.mjs"
     },
-    "./convert": {
-      "types": "./types/convert.d.mts",
-      "default": "./src/convert.mjs"
-    },
     "./headless": {
       "types": "./types/headless.d.mts",
       "default": "./src/headless.mjs"
@@ -34,7 +30,6 @@
   },
   "dependencies": {
     "@noble/hashes": "2.4.0",
-    "chroma-js": "3.2.0",
     "three": "0.187.0"
   },
   "devDependencies": {

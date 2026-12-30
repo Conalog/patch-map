@@ -56,9 +56,9 @@ export async function verifyCamera(page) {
     assert.deepEqual(await selected(),['east']);
     await page.evaluate(() => cameraTest.v.interaction.configure({drag:'box',partialIntersection:true}));
     await drag(175,150,184,157);
-    assert.deepEqual(await selected(),[], 'blank wedge inside the rotated panel AABB');
+    assert.deepEqual(await selected(),[], 'blank wedge inside the rotated tile AABB');
     await drag(174,129,180,134);
-    assert.deepEqual(await selected(),['east'], 'a box clipping one corner of the rotated panel');
+    assert.deepEqual(await selected(),['east'], 'a box clipping one corner of the rotated tile');
     const at90 = await page.evaluate(async () => {
       const {v,flush,pixel,label} = cameraTest;
       const animation = v.camera.rotateTo(90,{durationMs:90,path:'clockwise'});
@@ -84,7 +84,7 @@ export async function verifyCamera(page) {
       const focus = v.camera.getState();
       v.camera.setState({center:[-40,-40],zoom:.2,rotation:90},{animate:false}); await flush();
       const fitting = await motion(() => v.camera.fit('east',{padding:10}));
-      // At 90°, the east panel's world center (26, 0) projects to (x, y + 26 × zoom).
+      // At 90°, the east tile's world center (26, 0) projects to (x, y + 26 × zoom).
       const distances = fitting.map(view => Math.hypot(view.x - view.width / 2,
         view.y + 26 * view.zoom - view.height / 2));
       const fit = v.camera.getState();
@@ -98,6 +98,14 @@ export async function verifyCamera(page) {
       let accepted;
       const wheeling = await motion(() => { accepted = wheel(200,{metaKey:true}); });
       const anchor = v.camera.getState();
+      v.camera.setState({center:[0,0],zoom:1,rotation:0},{animate:false}); await flush();
+      v.camera.configure({wheel:{sensitivity:Math.LN2 * 1.1 / 500,lineHeight:20}});
+      let pixelZoom, lineZoom;
+      await motion(() => { pixelZoom = wheel(-200,{ctrlKey:true}); });
+      const afterPixel = v.camera.getState().zoom;
+      v.camera.configure({wheel:{activationModifier:'none'}});
+      await motion(() => { lineZoom = wheel(10,{deltaMode:1}); });
+      const afterLine = v.camera.getState().zoom;
       v.camera.setState(focus,{animate:false}); await flush();
       host.style.width='380px';
       const deadline = performance.now() + 5000;
@@ -114,6 +122,7 @@ export async function verifyCamera(page) {
         wheelScales:wheeling.map(view => view.zoom),
         anchorError:Math.max(...wheeling.map(view => Math.abs((200 - view.x)/view.zoom - 10))),
         wheel:[ignored,atLimit,accepted],anchor,resized,selected:v.selection.get(),
+        customWheel:{pixelZoom,lineZoom,afterPixel,afterLine},
         cancelled:await interrupted.finished};
     });
     const near = (values,expected) => values.every((v,i) => Math.abs(v - expected[i]) < 1e-8);
@@ -123,7 +132,7 @@ export async function verifyCamera(page) {
       'wheel zoom reaches its target on the first submitted frame and stays there');
     let previous = Math.hypot(66,40) * .2;
     for (const d of controls.distances) {
-      assert.ok(d <= previous + 1e-7, 'fit must move the off-center panel toward the center on each submitted frame');
+      assert.ok(d <= previous + 1e-7, 'fit must move the off-center tile toward the center on each submitted frame');
       previous = d;
     }
     assert.ok(previous < 1e-7);
@@ -132,6 +141,9 @@ export async function verifyCamera(page) {
     assert.equal(controls.focus.zoom,2);
     assert.equal(controls.fit.zoom,4);
     assert.deepEqual(controls.wheel,[false,false,true]);
+    assert.equal(controls.customWheel.pixelZoom,true);
+    assert.equal(controls.customWheel.lineZoom,true);
+    assert.ok(near([controls.customWheel.afterPixel,controls.customWheel.afterLine],[2 ** .44,1]));
     // The wheel cursor is 40 px right of center. At 90° this lies on the negative world y axis.
     assert.ok(near(controls.anchor.center,[26,-10 + 40 / controls.anchor.zoom]));
     assert.ok(near(controls.resized.center,[26,0]));

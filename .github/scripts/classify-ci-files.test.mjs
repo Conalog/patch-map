@@ -171,7 +171,7 @@ test('Shared assets and preparation select both package gates', () => {
 
 test('npm-only package and test tools stay in the npm gate', () => {
   for (const path of ['packages/javascript/tools/pack-local.mjs',
-    'packages/javascript/tools/serve.mjs', 'packages/javascript/tools/kuchinashi.mjs']) {
+    'packages/javascript/tools/serve.mjs']) {
     assert.deepEqual(classifyChangedPaths([path]), { fullValidation: true, flutterValidation: false, contractValidation: false });
   }
 });

@@ -1,5 +1,5 @@
 import {finite, transformPoint} from './structure.mjs';
-import {projectElement} from './element-geometry.mjs';
+import {connectionEndpoint, projectElement} from './element-geometry.mjs';
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -27,6 +27,7 @@ export function createViewBounds({sequence, objects, graph, bindings, isVisible,
   }
 
   return {
+    invalidate() { entries = undefined; },
     measure(options = {}, angle = 0) {
       if (!record(options)) throw new Error('INVALID_VIEW_BOUNDS_OPTIONS');
       if (options.filter !== undefined && typeof options.filter !== 'function') throw new Error('INVALID_CAMERA_FILTER');
@@ -88,11 +89,13 @@ export function createViewBounds({sequence, objects, graph, bindings, isVisible,
         for (const [x, y] of entry.style.points) include(x, y);
       }
       function includeRelationLine(entry) {
-        for (const link of graph.relations.get(entry.id).links) {
+        const relation = graph.relations.get(entry.id);
+        if (!relation) return;
+        for (const link of relation.links) {
           const a = objects.get(link.source), b = objects.get(link.target);
           if (!a || !b || a.placement === null || b.placement === null) continue;
           for (const object of [a, b]) {
-            const point = transformPoint(object, (object.width ?? 0) / 2, (object.height ?? 0) / 2);
+            const point = connectionEndpoint(object);
             include(point.x, point.y);
           }
         }
@@ -111,6 +114,7 @@ export function createViewBounds({sequence, objects, graph, bindings, isVisible,
           }
           // Generated tree edges connect node boxes; they have no logical ID for a host filter.
           if (view === 'treeView' && entry.type === 'decoration') continue;
+          if (entry.type === 'relation' && !graph.relations.has(entry.id)) continue;
           const id = selectedRef(entry.id);
           if (visited.has(id)) continue;
           visited.add(id);
